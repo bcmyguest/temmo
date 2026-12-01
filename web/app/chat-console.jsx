@@ -431,6 +431,7 @@ export function Console({ account }) {
     inspect: id => navigate({ project, level: "tasks", task: id }),
     move: (id, status) => action("move-task", { id, status }, "Task moved"),
     recover: (id, harness) => action("recover-builder", { id, harness }, "Builder started"),
+    markSeen: () => action("shipped-seen", {}, "Marked seen"),
     review: (id, decision, note, packet) => action("review", { id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned"),
     linkDecisions: (count, label) => <DecisionsLink count={count} label={label} open={() => navigate({ level: "inbox" })}/>,
     open: address => navigate({ project, level: "session", harness: address.split("#")[0], session: address, tab: "activity" }),

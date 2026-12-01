@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { BRANCH_NAME, COMMIT_ID, REVIEW_FILES_MAX, REVIEW_PATH_MAX, changeSummary, reviewIsCurrent } from "./build-review.ts";
 import { isValidName, listProjects } from "./config.ts";
 import { RUN_ID } from "./pattern-runs.ts";
+import { markSeen } from "./shipped.ts";
 import { withLock } from "./state.ts";
 import { appDir } from "./names.ts";
 import { writeJson } from "./store.ts";
@@ -496,6 +497,8 @@ export function createFileBackend(file: string) {
      * or the branch has moved), a task that is no longer in review, and a return with no note.
      */
     decideReview: (id: string, decision: Json, now: number = Date.now()) => mutate((doc) => decideReview(doc, id, decision, now)),
+    /** Records the operator's check-in; the shipped view then counts only builds accepted after it. */
+    markSeen: (entry: { by?: string; at?: number }, now: number = Date.now()) => mutate((doc) => markSeen(doc, { ...entry, at: entry?.at ?? now })),
     remove: (id: string) => mutate((doc) => removeTask(doc, id)),
     /** Writes a whole document into an empty store; refuses when the store file exists. */
     async replaceAll(next: TaskDoc): Promise<number> {

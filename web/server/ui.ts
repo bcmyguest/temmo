@@ -112,7 +112,7 @@ export { mentionedNames, mentionedTeams, startOnlyMentions };
 
 const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -2227,6 +2227,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           await project.tasks.update(id, { answer: { text, by: by ? `operator:${by}` : "operator" } });
         } catch (err: Json) { reject(400, err.message); }
         return json(201, { status: "Decided", detail: id });
+      }
+      // The check-in view counts only builds accepted after this moment.
+      if (action === "shipped-seen") {
+        if (!project.tasks) reject(400, "This project has no task store");
+        await project.tasks.markSeen({ by: by ? `operator:${by}` : "operator" });
+        broadcast();
+        return json(201, { status: "Marked seen" });
       }
       // AG-UI run input from an A2UI surface: its userAction is the answer, mapped onto the approval or question reply path.
       if (action === "a2ui") {

@@ -1,6 +1,7 @@
 // The task board for the UI snapshot: each task with its owner's presence, its last progress line and its review packet.
 
 import { reviewIsCurrent } from "../../lib/build-review.ts";
+import { seenAt, shippedSince } from "../../lib/shipped.ts";
 
 // The board renders every card on each push; one branch-tip read per checkout per window is enough for a stale badge.
 const TIP_TTL_MS = 2000;
@@ -9,7 +10,7 @@ const TIP_TTL_MS = 2000;
 type Json = any;
 type ReviewContext = { root: string; project: string };
 /** The snapshot's task board; error replaces the tasks when the store is unreadable. */
-export type Board = { tasks: Json[]; outcomes?: Json; error?: string };
+export type Board = { tasks: Json[]; outcomes?: Json; shipped?: Json[]; seen?: number; error?: string };
 
 /** The review packet a card and its review view read; `stale` and the diff link are derived, never stored. */
 function reviewOf(task: Json, context: ReviewContext | undefined): Json {
@@ -31,12 +32,16 @@ export function taskBoard(
   assignment?: (task: Json, sessions: Json[]) => Json, reviewContext?: ReviewContext,
 ): Board {
   if (!backend) return { tasks: [] };
-  let list: Json[], outcomes: Json;
+  let doc: Json;
   try {
-    ({ tasks: list, outcomes } = backend.projectBoard ? backend.projectBoard() : { tasks: backend.list() });
+    doc = backend.projectBoard ? backend.projectBoard() : { tasks: backend.list() };
   } catch (err) {
     return { tasks: [], error: (err as Error).message };
   }
+  const { tasks: list, outcomes } = doc as { tasks: Json[]; outcomes?: Json[] };
+  // The check-in list: builds accepted since the operator last looked; awaiting-merge stays out.
+  const seen = seenAt(doc);
+  const shipped = shippedSince(list, seen);
   const owners = new Map(agents.map(agent => [agent.id, agent]));
   const runOf = new Map(runs.map(run => [run.id, run.sessions?.[run.active] || ""]));
   const sessionOf = new Map<string, Json>();
@@ -47,6 +52,8 @@ export function taskBoard(
   }
   return {
     ...(outcomes ? { outcomes } : {}),
+    shipped,
+    seen,
     tasks: list.map(task => {
       const owner = task.owner || sessionOf.get(task.id)?.address;
       const previous = previousBuilder(task);
