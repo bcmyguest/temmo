@@ -284,6 +284,17 @@ test("an error result ends the run with RUN_ERROR carrying the runId", async () 
   await handle.close();
 });
 
+test("an error result with no errors list reports its result text, not the subtype", async () => {
+  // An API error ends with subtype "success", is_error true and the reason only in `result`.
+  const sdk = fakeSdk({ onUser: (message, api) => api.result({ subtype: "success", is_error: true, result: "API Error: 529 overloaded" }) });
+  const { adapter, events, ctx } = harness(sdk);
+  const handle = await adapter.open(OPTIONS, ctx);
+  await handle.send({ text: "x" });
+  const error = await waitFor(() => events.find((e) => e.type === EventType.RUN_ERROR));
+  assert.equal(error.message, "API Error: 529 overloaded");
+  await handle.close();
+});
+
 test("a process that exits mid-run ends it with RUN_ERROR", async () => {
   const sdk = fakeSdk({ onUser: () => {} });
   const { adapter, events, ctx } = harness(sdk);
