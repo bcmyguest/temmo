@@ -188,8 +188,7 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
       const limit = classifyLimit("claude", { kind: "rate_limit_event", rate_limit_info: msg.rate_limit_info });
       if (limit) ctx.emit({ type: EventType.CUSTOM, name: LIMIT, value: limit, ...attribution });
     } else if (msg.type === "result") {
-      // An API error can end with subtype "success" and its reason only in `result`.
-      finishRun(msg.is_error && !run?.cancelled ? { error: msg.errors?.join("; ") || (typeof msg.result === "string" && msg.result) || msg.subtype } : {});
+      finishRun(msg.is_error && !run?.cancelled ? { error: msg.errors?.join("; ") || msg.subtype } : {});
     }
   }
 
