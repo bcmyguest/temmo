@@ -17,7 +17,6 @@ import { checkPrompt, sessionStartPlace, startSession } from "./sessions/launch.
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { withLock, writeState } from "./state.ts";
 import { autoDefaults } from "./config.ts";
-import { factoryOn } from "./factory-switch.ts";
 import { formatHarnessModel, parseHarnessModel } from "./harness.ts";
 import type { Cfg } from "./messaging.ts";
 
@@ -587,12 +586,6 @@ async function activate(cfg: Cfg, run: Run, targets: Target[], arrival: Arrival,
       }
       continue;
     }
-    // A factory whose project switch is off starts no child run; the child's token is dropped and the run records why.
-    if (target.role.pattern && run.pattern === "factory" && !factoryOn(cfg, env)) {
-      await skipForFactoryOff(cfg, run.id, target);
-      details.push(`factory off: ${target.role.id} not started`);
-      continue;
-    }
     const result = await launchSafe(cfg, run, target.role, env, start, arrival, target.index);
     if (result.status === "failed") return { failed: `could not start ${target.role.id}: ${result.detail}` };
     if (typeof result.session === "string") {
@@ -719,17 +712,6 @@ export async function applyPatternAdvance(cfg: Cfg, id: string, event: unknown, 
     return { id, status: "failed", active: applied.run.active, handoff: applied.record, detail: failed.error };
   }
   return { id, status: "running", active: applied.run.active, handoff: applied.record, detail: (activated.details as string[]).join("; ") };
-}
-
-/** Drops the child token a factory run would have started while its switch is off; the run records the outcome and ends when no token is left. */
-async function skipForFactoryOff(cfg: Cfg, id: string, target: Target): Promise<void> {
-  await updateRun(cfg, id, (current) => {
-    const live = (current.live ?? []).filter((token: Token) => !(token.role === target.role.id && token.index === target.index));
-    const next: Run = { ...current, live, outcome: "factory off", notes: [...(current.notes ?? []), `factory off: ${target.role.id} not started`] };
-    if (!live.length && next.status === "running") next.status = "done";
-    setActive(next);
-    return { run: next };
-  });
 }
 
 /** Starts the roles a finished leave named. Does not decide again. */
