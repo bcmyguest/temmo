@@ -97,6 +97,19 @@ To read a brief from a file, use `temmo builder start --task <id> --brief <file>
 - Read the builder failure before retrying. Keep a usage-limit verdict and reset time on the existing task. Retry with another operator-approved model or after reset, and continue landing eligible changes.
 - Every tick ends with a send_to_all status line: merged, started, running count, and what is waiting on the operator.
 
+## Tool sets per session
+
+Every MCP tool definition goes into each turn's prompt, so sessions temmo starts list only what they use (`lib/tool-sets.ts`). The trim applies to the `temmo` server's tools/list; `run_code` and direct calls still reach every tool.
+
+| Session | Tools listed |
+|---|---|
+| Host session the operator starts | All of them, unchanged |
+| Managed (spawned agent, builder, team member) without a pattern role | 14-tool worker set: ask_question, request_approval, request_pr, fetch_origin, send_to_all, list_agents, send, respond, wait, inbox, set_identity, session_pad, task_list, task_update |
+| Pattern role | Worker set plus pattern_advance |
+| Pattern role pm, ceo or lane | Worker set plus pattern_advance, team_status and team_start |
+
+The runner and `startSession` set `TEMMO_PATTERN_ROLE` beside `TEMMO_MANAGED` for Claude and Codex members; the Claude, Codex, pi and Cursor OpenShell sandboxes pass both variables through. Set `TEMMO_FULL_TOOLS=1` in the environment temmo starts sessions from (the runner's service env) to list every tool again.
+
 ## UI capability map
 
 `lib/ui-capabilities.ts` lists each runner capability and every phone control that drives it. A capability is an optional `SessionHandle` method or a `Capabilities` field in `runner/types.d.ts`. `test/ui-capabilities.test.mjs` runs in `npm test`, so CI fails when the UI and the runner disagree. For each adapter in `runner/adapters`, the test opens a handle against the fakes the adapter tests use, then checks:
