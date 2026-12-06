@@ -94,9 +94,9 @@ export function FallbacksBody({ loaded, notice, busy = false, move, remove, add 
       ? <ol className="flex flex-col">{view.fallbacks.map((label, index) => <li key={index + ":" + label} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b py-2 last:border-b-0">
           <span className="tabular-nums text-muted-foreground">{index + 1}.</span>
           <span className="min-w-0 flex-1 break-words font-mono text-sm">{label}</span>
-          <button type="button" aria-label={`Move ${label} up`} disabled={busy || index === 0} onClick={() => move?.(index, -1)} className={STEP}><ArrowUp aria-hidden className="size-3.5"/></button>
-          <button type="button" aria-label={`Move ${label} down`} disabled={busy || index === view.fallbacks.length - 1} onClick={() => move?.(index, 1)} className={STEP}><ArrowDown aria-hidden className="size-3.5"/></button>
-          <button type="button" aria-label={`Remove ${label}`} disabled={busy} onClick={() => remove?.(index)} className={STEP}><X aria-hidden className="size-3.5"/></button>
+          <Button type="button" aria-label={`Move ${label} up`} disabled={busy || index === 0} onClick={() => move?.(index, -1)} className={STEP}><ArrowUp aria-hidden className="size-3.5"/></Button>
+          <Button type="button" aria-label={`Move ${label} down`} disabled={busy || index === view.fallbacks.length - 1} onClick={() => move?.(index, 1)} className={STEP}><ArrowDown aria-hidden className="size-3.5"/></Button>
+          <Button type="button" aria-label={`Remove ${label}`} disabled={busy} onClick={() => remove?.(index)} className={STEP}><X aria-hidden className="size-3.5"/></Button>
         </li>)}</ol>
       : <p className="text-sm text-muted-foreground">{"No fallbacks are set. Each team's own fallbacks apply."}</p>}
     <AddFallback busy={busy} add={add}/>
