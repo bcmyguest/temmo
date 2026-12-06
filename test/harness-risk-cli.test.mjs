@@ -1,7 +1,7 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,9 +11,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BIN = path.join(ROOT, "harness-core/bin/harness.mjs");
 const SHA = "e".repeat(40);
 
+const dirs = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
 // A fake gh on PATH: answers from fixture files in the test's dir and logs the writes.
 function fakeGh(fx) {
   const dir = mkdtempSync(path.join(tmpdir(), "harness-risk-"));
+  dirs.push(dir);
   const gh = path.join(dir, "gh");
   writeFileSync(gh, `#!/bin/sh
 FX="${dir}"
