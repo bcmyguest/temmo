@@ -32,7 +32,7 @@ export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
-  pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; signOut?: () => void; account?: string;
+  pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   setFactory?: (project: string, on: boolean) => void;
@@ -278,7 +278,7 @@ export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?
 }
 
 /** The app menu: project views, decisions, schedules, harness lessons, the project's pause switch, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
+function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, openSettings, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
   const managed = Boolean(current) && !data.autoProjects?.includes(current);
@@ -324,6 +324,7 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
       <MenuItem className={ITEM} onSelect={openSchedules}><span className="flex-1">Scheduled jobs</span></MenuItem>
       {openLessons && <MenuItem className={ITEM} onSelect={openLessons}><span className="flex-1">Harness lessons</span></MenuItem>}
       {openConcurrency && <MenuItem className={ITEM} onSelect={openConcurrency}><span className="flex-1">Concurrency limits</span></MenuItem>}
+      {openSettings && <MenuItem className={ITEM} onSelect={openSettings}><span className="flex-1">Settings</span></MenuItem>}
       {(data.closedProjects?.length || 0) > 0 && <MenuSub>
         <MenuSubTrigger className={ITEM}><span className="flex-1">Closed projects</span><span className="text-xs text-muted-foreground">{data.closedProjects?.length}</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
         <MenuSubContent className={MENU}>
