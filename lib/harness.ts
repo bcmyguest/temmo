@@ -89,6 +89,11 @@ export function parseHarnessModel(text: unknown): HarnessModel | null {
   return { harness, model };
 }
 
+/** The items of a comma list of harness or harness:model labels, such as a role's `fallback`, trimmed; empty items dropped. */
+export function fallbackList(value: unknown): string[] {
+  return typeof value === "string" ? value.split(",").map((item) => item.trim()).filter(Boolean) : [];
+}
+
 /** "harness:model", or "harness" when the model is empty. */
 export function formatHarnessModel({ harness, model }: HarnessModel): string {
   return model ? `${harness}:${model}` : harness;
