@@ -25,7 +25,7 @@ import { openQuestions, parsePhoneReply, parseQuestionText } from "../lib/questi
 import { replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
-import { PR_NOTE_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr } from "../lib/sandbox-pr.ts";
+import { PR_BODY_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr } from "../lib/sandbox-pr.ts";
 import { formatInbox } from "../lib/format.ts";
 import { attachmentOf, cacheAttachmentsWithin, localizedAttachment } from "../lib/attachment-cache.ts";
 import { operatorVerified, streamEvents } from "../lib/messaging.ts";
@@ -2549,7 +2549,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     // request_pr (lib/sandbox-pr.ts): a runner-owned session asks its runner to push its branch and open its PR.
     if (broadcast && m?.kind === "pr-request" && isValidName(m.from) && APPROVAL_ID.test(String(m.id)) && SESSION_LABEL.test(String(m.session))) {
-      void openSessionPr(cfg, topic, `${m.from}#${m.session}`, String(m.id), typeof m.note === "string" ? m.note.slice(0, PR_NOTE_MAX) : "");
+      void openSessionPr(cfg, topic, `${m.from}#${m.session}`, String(m.id), typeof m.note === "string" ? m.note.slice(0, PR_BODY_MAX) : "");
       return;
     }
     if (m?.kind !== "msg" || typeof m.body !== "string" || !isValidName(m.from)) return;
