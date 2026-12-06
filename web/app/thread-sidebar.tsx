@@ -7,7 +7,6 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescripti
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
@@ -20,8 +19,7 @@ import { Logo } from "./logo";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
 
-// factory is present only for a project with a scheduled factory tick: whether that factory starts new runs.
-type Project = { id: string; waiting?: number; paused?: boolean; factory?: boolean };
+type Project = { id: string; waiting?: number; paused?: boolean };
 type Selected = { level: string; project?: string; session?: string; tab?: string; thread?: string };
 type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
@@ -35,7 +33,6 @@ export type SidebarProps = {
   pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
-  setFactory?: (project: string, on: boolean) => void;
 };
 // One POST /api/thread op on one thread: rename {title}, pin {pinned}, status {status}.
 export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fields: Record<string, unknown>, done: string) => void;
@@ -354,17 +351,6 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
   </Menu>;
 }
 
-// A factory's on/off switch on its project row; the factory tick reads it on its next run (lib/factory-switch.ts).
-function FactorySwitch({ project, on, disabled, set }: { project: string; on: boolean; disabled: boolean; set: (project: string, on: boolean) => void }) {
-  return <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent max-md:min-h-11" title={"Factory in " + project + (on ? ": on" : ": off")}>
-    Factory
-    <Switch checked={on} disabled={disabled} aria-label={"Factory in " + project} onCheckedChange={next => set(project, next)}
-      className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-disabled:opacity-50">
-      <SwitchThumb className="block size-3 translate-x-0.5 rounded-full bg-background shadow transition-transform data-checked:translate-x-3.5"/>
-    </Switch>
-  </label>;
-}
-
 export function ThreadSidebar(props: SidebarProps) {
   const { data, selected, now, navigate, newThread, disabled, controls } = props;
   const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
@@ -404,14 +390,13 @@ export function ThreadSidebar(props: SidebarProps) {
     </div>}
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
-        {data.projects.map(project => <li key={project.id} className="flex min-w-0 items-center gap-1">
+        {data.projects.map(project => <li key={project.id}>
           <button type="button" onClick={() => navigate({ project: project.id, level: "project" })}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
+            className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
             <span className="min-w-0 flex-1 break-all">{project.id}</span>
             {(project.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{project.waiting} waiting</span>}
             {project.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
           </button>
-          {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
       </ul> : <>
         {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length}>

@@ -448,7 +448,6 @@ export function Console({ account }) {
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     pause: () => action("project-pause", { paused: !paused }, paused ? "New work resumed" : "New work paused"),
-    setFactory: (id, on) => action("factory", { project: id, on }, (on ? "Factory on in " : "Factory off in ") + id),
     controls: <>
       <AfkToggle mode={data.mode || "off"} disabled={!ready || working} set={mode => action("afk", { mode }, "AFK " + mode)}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
