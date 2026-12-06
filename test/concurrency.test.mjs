@@ -59,7 +59,7 @@ test("the view names the file, what was set, the spawn caps and every problem", 
   assert.equal(view.limits.lanes, 4);
   assert.equal(view.limits.factoryRuns, 1);
   assert.deepEqual(view.set, ["lanes"]);
-  assert.equal("fallbacks" in view, false, "the fallbacks moved to the Settings page, which reads them through /api/fallbacks");
+  assert.deepEqual(view.fallbacks, ["claude:claude-haiku-5-5", "bogus"]);
   assert.deepEqual(view.spawn, { children: 4, depth: 2 });
   assert.equal("notApplied" in view, false, "the runner applies every limit, so the view marks none as not applied");
   assert.equal(view.problems.length, 2, view.problems.join("\n"));

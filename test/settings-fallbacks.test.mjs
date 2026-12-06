@@ -143,6 +143,13 @@ test("the concurrency form no longer shows the fallbacks row or its hint", () =>
   assert.doesNotMatch(html, /and <code>fallbacks<\/code>/);
 });
 
+test("the row controls are ui-sdk Buttons, not bare buttons", () => {
+  const source = readFileSync(new URL("../web/app/settings.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /<button[\s>]/);
+  assert.match(source, /<Button type="button" aria-label=\{`Move/);
+  assert.match(source, /<Button type="button" aria-label=\{`Remove/);
+});
+
 test("the app menu opens a Settings sheet from the console", () => {
   const sidebar = readFileSync(new URL("../web/app/thread-sidebar.tsx", import.meta.url), "utf8");
   const console = readFileSync(new URL("../web/app/chat-console.jsx", import.meta.url), "utf8");

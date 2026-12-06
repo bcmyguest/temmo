@@ -184,7 +184,8 @@ export type FallbacksWrite = { file: string; backup: string | null; fallbacks: s
 
 /**
  * Replaces the "fallbacks" key of defaults.json with raw, a list of harness or harness:model labels in the order they are
- * tried. Anything else is refused with each bad entry named, and the file is left as it was.
+ * tried. Anything else is refused with each bad entry named, and the file is left as it was. Each label is checked for shape
+ * only (a known harness, and a model that is well formed as lib/harness.ts reads it), not that the model exists.
  */
 export function writeFallbacks(raw: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): FallbacksWrite {
   const problems = Array.isArray(raw) ? fallbackProblems(raw) : ["fallbacks must be a list of harness or harness:model"];
