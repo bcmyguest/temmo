@@ -643,7 +643,8 @@ export function Console({ account }) {
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
             {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
-              open={item => navigate({ project: item.project, level: "tasks", task: item.id })}/>}
+              open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
+              markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
             {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}

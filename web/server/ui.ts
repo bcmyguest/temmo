@@ -60,7 +60,7 @@ import { REVIEW_ACTIONS, STATUSES, TaskNotFoundError, openTasks } from "../../li
 import { priorityOf } from "../../lib/task-order.ts";
 import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDestinations } from "../lib/message-routing.js";
 import { taskTags } from "../lib/task-tags.js";
-import { shippedTasks } from "./shipped.ts";
+import { shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun } from "../../lib/pattern-runs.ts";
@@ -1654,7 +1654,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       ...(cards ? { sessions: cards } : {}),
       ...(scope === "home" ? {
         ...(!hosted ? { shipped: shown.flatMap(item => item.failed ? [] :
-          shippedTasks(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
+          shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
         unavailable: shown.filter(item => item.failed).map(item => item.cfg.project),
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.
         ...(wantProgress ? { progress: shown.flatMap(item => item.failed ? [] : progressPosts(item))

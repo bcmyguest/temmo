@@ -1,7 +1,8 @@
 // The task board for the UI snapshot: each task with its owner's presence, its last progress line and its review packet.
 
 import { reviewIsCurrent } from "../../lib/build-review.ts";
-import { seenAt, shippedSince } from "../../lib/shipped.ts";
+import { seenAt } from "../../lib/shipped.ts";
+import { shippedBuilds } from "./shipped.ts";
 
 // The board renders every card on each push; one branch-tip read per checkout per window is enough for a stale badge.
 const TIP_TTL_MS = 2000;
@@ -39,9 +40,9 @@ export function taskBoard(
     return { tasks: [], error: (err as Error).message };
   }
   const { tasks: list, outcomes } = doc as { tasks: Json[]; outcomes?: Json[] };
-  // The check-in list: builds accepted since the operator last looked; awaiting-merge stays out.
+  // The check-in list: builds accepted and landed on origin/main since the operator last looked (shared with Home).
   const seen = seenAt(doc);
-  const shipped = shippedSince(list, seen);
+  const shipped = reviewContext ? shippedBuilds(list, reviewContext.project, reviewContext.root, seen) : [];
   const owners = new Map(agents.map(agent => [agent.id, agent]));
   const runOf = new Map(runs.map(run => [run.id, run.sessions?.[run.active] || ""]));
   const sessionOf = new Map<string, Json>();
