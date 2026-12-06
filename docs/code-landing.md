@@ -1,0 +1,86 @@
+# Code landing for sessions without a team
+
+- **Status**: Proposed (design only; no code changes)
+- **Task**: design-the-code-landing-flow-for-users-w
+- **Base**: origin/main a894e46c
+- **Reviewer**: a model other than the author's approves this doc before the operator merges it
+
+A session outside a team has no defined path for its commits to be reviewed, handed off and landed. The task that asked for this design says six approved PRs were waiting on the operator's hand-run merges when it was written. This page maps the paths that exist today, proposes one flow for a solo session, and lists what to build next. Where a path is not on `main`, the page says so.
+
+## 1. Today's paths
+
+| # | Path | Trigger | Code | What it does | Gap |
+|---|---|---|---|---|---|
+| 1 | `request_pr` from a runner-owned session | agent tool call | `lib/surfaces/ops.ts:154`, `lib/sandbox-pr.ts` (`requestSessionPr`), runner's `pr-request` handler (`runner/runner.ts`, near `:2550`) | runner copies sandbox commits to the host branch, `git push origin`, opens the PR into `main` through `requestLand` (`lib/land.ts:136`); a note becomes the PR body | no review request, no approval record, no reviewer |
+| 2 | `request_pr` from a session the runner does not own | agent tool call | `lib/pr-card.ts`, `docs/approvals.md` | posts a **Create PR** card; nothing runs until the operator taps | one operator tap per PR |
+| 3 | `temmo land finish <branch>` | operator or agent shell | `lib/land-cli.ts:42`, `finishBranch` (`lib/land.ts:177`) | `landing: pr` pushes and opens a draft PR; `packet` submits a review packet to a task; `branch` only pushes | a draft PR still needs a human to mark ready and merge |
+| 4 | `LAND_FINISH` from a pattern member | reply line | `lib/land-member.ts`, `runner/runner.ts:557`, `lib/pattern-runs.ts:209` | finishes the run branch `team/<run>` on the host | only for pattern runs |
+| 5 | Merge sweep | host tick | `lib/merge-sweep.ts`, [ADR 0004](adr/0004-factory-merge-policy-from-main.md) | merges a `team/*` PR when a task records `approved <sha>`, no open finding blocks, checks are green and the policy allows | `team/*` only; ships in `shadow` mode |
+| 6 | Operator merge from the phone | Land green reviews, `POST /api/land-reviews` (`docs/phone-ui.md:298`) | `mergePr` (`lib/land.ts:220`) | `gh pr merge --merge --match-head-commit` after checks are green | one tap per PR; see drift below |
+| 7 | `run_in_terminal` | agent asks, operator clicks Run | `lib/run-terminal.ts`, `lib/surfaces/run-terminal-ops.ts`, [Run in terminal](run-in-terminal.md) | runs an operator-read host script; off unless `runInTerminal` is on | a script per landing; error-prone from a phone |
+| 8 | Hand-run fast-forward | operator | `CLAUDE.md` (Worktree sessions and landing); `docs/builders.md:105`; `lib/sandbox-claims.ts:86` and `:288` | `git merge --ff-only` into a host worktree or into `main` | pushes `main` by hand; bypasses the PR and its checks |
+| 9 | Runner's PR event | runner | `docs/approvals.md:17` | posts `PR opened|updated for <address> from <branch>: <url>` to the channel | notification only |
+
+**Not on `main` at a894e46c.** `lib/forge.ts`, `docs/adr/0005-forge-auto-merge.md` and `test/forge.test.mjs` exist at the tip of PR #254 (`f6c9d340`, which is also the `fix(land)` push-refusal commit). Task `landing-via-providers-approved-changes-m` (status `review`) is that work. This page reuses it as described and does not assume it has merged.
+
+**Drift: merge method.** Three places merge with three flags:
+
+- the merge sweep and ADR 0004 use `gh pr merge --rebase --match-head-commit` (`lib/merge-sweep.ts:365`);
+- the phone's `mergePr` uses `--merge` (`lib/land.ts:227`);
+- #254's forge uses `--auto --rebase` (its `lib/forge.ts`).
+
+One flag should win. See the operator question in section 6.
+
+## 2. Proposed flow for a solo session
+
+1. **Where the changes live.** One branch per thread, never `main`. The session commits in its OpenShell clone. At each turn's end the runner copies the new commits to the host worktree branch (`syncBack` with `commitsOnly`, `lib/sandbox-claims.ts`; [threads](threads.md#one-branch-per-thread)). Uncommitted work stays in the sandbox and is not landed.
+2. **Asking for review.** The session calls `request_pr` with its test proof. The runner opens the PR into `main` (path 1). Today nothing records that a review is wanted. Follow-up F2 links the PR to a task in `review` with its head SHA.
+3. **Review.** A reviewer on another model reviews the head against the task's acceptance criteria. An approval is recorded as task progress `approved <head sha>`, the same record the merge sweep reads (ADR 0004). Findings are recorded as `finding <severity> <id>`, and only their author resolves them.
+4. **Operator approval from the phone.** The operator sees the PR and its approval on one card and taps **Merge when green**. The tap records approval of that head SHA. A new push makes the approval stale.
+5. **Landing.** When every check on the approved head is green and the policy allows it, the PR merges with `--match-head-commit`. Until the forge provider (#254) is on `main` and its flag is on, the merge goes through the merge sweep (for `team/*`) or path 6 (for anything else).
+6. **Notification.** The merge posts the same `PR opened|updated` style event, plus the merged SHA, to the session's timeline.
+
+### Failure states
+
+| State | Detected by | Result | What the session does |
+|---|---|---|---|
+| Red CI | forge or `mergePr` (`checkState`, `lib/land.ts:113`) | merge refused, PR stays open | fix on the same branch; the head changes, so approval must be given again |
+| Push rejected | `requestLand` and `finishBranch` (`lib/land.ts`) | throws `git push <branch> failed: <git's reason>`; the runner answers `failed` with `why` | `fetch_origin`, rebase onto `origin/main`, retry `request_pr` |
+| Stale base | the PR shows conflicts or is behind `main` | merge refused until rebased | `fetch_origin`, rebase, push; approval on the old head does not carry over |
+| Head moved after approval | `mergePr` (`moved after you looked`) and the sweep's `--match-head-commit` | refused | re-review the new head |
+| No approval on this head | forge `verdict` (#254) and the sweep | refused; the forge makes no call | ask the reviewer for an approval on the new head |
+| Risk unknown or too high | forge `verdict` (#254; `AUTO_MERGE_RISK` is `low` and `medium`) | refused | operator merges by hand (path 6) |
+
+## 3. What it reuses
+
+- `request_pr`, `requestLand` and the runner's `pr-request` answer (paths 1 and 9).
+- `finishBranch`'s `packet` landing, which already submits a review packet to a task (`lib/land.ts`).
+- The merge sweep's policy, read from `origin/main` (ADR 0004).
+- `mergePr`'s head pin.
+- From `landing-via-providers-approved-changes-m` (#254): the forge provider, the `TEMMO_FORGE_AUTO_MERGE` flag and ADR 0005.
+- From `pr-and-review-flow-from-the-phone-diff-v` (decided, blocked on #254): the diff view and review comments on the phone.
+
+## 4. New pieces, as proposed follow-up tasks
+
+Each follow-up is a separate task. None is created by this PR.
+
+- **F1. One merge method.** Pick one flag and use it in `mergePr`, the sweep and the forge. *Acceptance:* a test asserts the flag in each path; `rg -- "--merge\b"` finds no merge call. *Blocked on the operator's answer in section 6.*
+- **F2. Review link.** `request_pr` takes an optional task id and sets it to `review` with the head SHA. *Acceptance:* a fake-runner test shows the task in `review` with that SHA, and a second push updates the SHA.
+- **F3. Reviewer routing for solo branches.** A review request on a solo branch starts one reviewer through `spawn_agent` on a different harness or model than the author's. *Acceptance:* a test with a fake spawn shows one reviewer whose model differs from the author's.
+- **F4. Failure notices.** A refused merge or push posts the failing check name or git's reason to the author's timeline. *Acceptance:* a test with a red fake check shows the check name in the notice.
+- **F5. Approval card.** The phone card records `approved <sha>` for the head shown on the card and refuses if the head moved. *Acceptance:* a test shows the approval on the shown SHA and a refusal after a push.
+
+## 5. Cost and risk per option
+
+More than one option is viable for steps 4 and 5.
+
+- **A. Forge auto-merge behind a flag (#254).** Cost: one `gh` call per approved PR, and GitHub's auto-merge setting must be on. Risk: a merge without a human tap; the head pin, green checks and the risk gate limit it, and the flag is off by default. A red check should never merge; if one does, ADR 0005 is revisited.
+- **B. Keep the sweep and the phone merge only (no forge).** Cost: no new code; the operator taps each solo PR. Risk: solo branches stall, which is what happens today.
+- **C. `run_in_terminal` for each landing.** Cost: the operator reads and runs a script each time. Risk: the script runs as the UI service user; the sha256 check and the 15-minute expiry help, but reading scripts on a phone is error-prone. Keep it as a stopgap only.
+- **D. Fast-forward `main` by hand (path 8).** Cost: lowest. Risk: it bypasses the PR and its checks, and agents are not allowed to push `main` (`CLAUDE.md`). Do not use it for solo sessions.
+
+Recommendation: A once #254 is on `main`, with B as the fallback while the flag is off. D is rejected.
+
+## 6. One question for the operator
+
+Which merge method should every landing use: rebase, as the merge sweep and #254 use, or a merge commit, as the phone's `mergePr` uses? Recommended: rebase, which makes F1 a one-line change.
