@@ -9,10 +9,17 @@ import { broadcastTopic } from "./config.ts";
 import { BRANCH, LandRefused, execRun, requestLand, type LandRun } from "./land.ts";
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { requestPr } from "./pr-card.ts";
+import { onHost } from "./run-terminal.ts";
+import { busTaskCall } from "./task-route.ts";
+import { recordOwnerProgress } from "./tasks.ts";
 
 /** Branches request_pr never pushes: the operator lands them. */
 export const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD"]);
 export const PR_NOTE_MAX = 500;
+/** request_pr's summary: what changed, why, the risk and how it was verified. It opens the PR body. */
+export const PR_SUMMARY_MAX = 300;
+/** The PR body is the summary, a blank line, then the note. */
+export const PR_BODY_MAX = PR_SUMMARY_MAX + 2 + PR_NOTE_MAX;
 /** How long the agent waits for the runner to take the request before it falls back to the operator card. */
 export const PR_ACK_SECONDS = 10;
 export const PR_WAIT_SECONDS = 180;
@@ -29,7 +36,7 @@ export async function publishPrRequest(cfg: Cfg, note: string): Promise<string> 
   if (!cfg.session) throw new Error("request_pr needs the session label");
   const id = randomBytes(6).toString("hex");
   await publish(cfg, broadcastTopic(cfg.project), encodeEnvelope("pr-request", {
-    from: cfg.peer, session: cfg.session, id, note: String(note).slice(0, PR_NOTE_MAX), ts: new Date().toISOString(),
+    from: cfg.peer, session: cfg.session, id, note: String(note).slice(0, PR_BODY_MAX), ts: new Date().toISOString(),
   }, cfg.wire), { title: "PR request" });
   return id;
 }
@@ -81,6 +88,44 @@ export async function requestSessionPr(cfg: Cfg, note: string, { harness = "", o
   return { id, status: reason === "done" ? "done" : "failed", ...rest };
 }
 
+/** The summary request_pr requires; a missing, blank or over-long one is refused, naming the field. */
+export function summaryProblem(summary: unknown): string | null {
+  if (typeof summary !== "string" || !summary.trim()) return "request_pr needs summary: say what changed, why, the risk, and how it was verified";
+  if ([...summary.trim()].length > PR_SUMMARY_MAX) return `request_pr summary is over ${PR_SUMMARY_MAX} characters; shorten it`;
+  return null;
+}
+
+/** The PR body: the summary first, then the note (the test proof and risk notes). */
+export function prBody(summary: string, note: unknown = ""): string {
+  return [summary.trim(), String(note ?? "").trim()].filter(Boolean).join("\n\n").slice(0, PR_BODY_MAX);
+}
+
+/**
+ * request_pr: refuses without a summary, records the summary as progress on the session's building task (best effort: a
+ * task store fault becomes a note, never a refused PR), then opens or updates the PR with the summary first in its body.
+ */
+export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; note?: unknown; seconds?: number }, { harness = "", owned = false, env = process.env, ackSeconds, signal }: {
+  harness?: string; owned?: boolean; env?: NodeJS.ProcessEnv; ackSeconds?: number; signal?: AbortSignal;
+} = {}): Promise<PrRequestResult & { notes?: string[] }> {
+  const problem = summaryProblem(args.summary);
+  if (problem) throw new Error(problem);
+  const summary = String(args.summary).trim();
+  const notes: string[] = [];
+  try {
+    // A sandbox's own store path is empty; the bus records on the host store (docs/tasks.md#sandboxed-sessions).
+    const recorded = onHost(env)
+      ? await recordOwnerProgress(cfg, summary, env)
+      : (await busTaskCall(cfg, "progress", { text: summary, session: cfg.session })).recorded;
+    if (!recorded) notes.push("no building task is owned by this session; the summary went to the PR only");
+  } catch (error) {
+    notes.push(`task store unavailable: ${(error as Error).message}`);
+  }
+  const result = await requestSessionPr(cfg, prBody(summary, args.note), {
+    harness, owned, signal, ...(ackSeconds !== undefined ? { ackSeconds } : {}), ...(typeof args.seconds === "number" ? { seconds: args.seconds } : {}),
+  });
+  return notes.length ? { ...result, notes } : result;
+}
+
 /** A branch request_pr may push: a valid name that is not main, master or a detached HEAD. */
 export function pushableBranch(branch: string): boolean {
   return BRANCH.test(branch) && !PROTECTED_BRANCHES.has(branch) && !branch.includes("..");
@@ -127,7 +172,7 @@ export async function pushSessionPr({ cwd, note = "", syncBack, run = execRun }:
   if (!pushableBranch(branch)) throw new LandRefused(`refusing to push ${branch || "a worktree with no branch"}: ${PROTECTED_BRANCHES.has(branch) ? "the operator lands it" : "not a branch name request_pr pushes"}`);
   if (syncBack) await syncBack();
   await refuseLanded(branch, { run, cwd });
-  const body = String(note).trim().slice(0, PR_NOTE_MAX);
+  const body = String(note).trim().slice(0, PR_BODY_MAX);
   const opened = await requestLand(branch, { run, cwd, ...(body ? { description: body } : {}) });
   if (!opened.created && body) {
     const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
