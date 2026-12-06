@@ -11,7 +11,6 @@ export type ConcurrencyView = {
   exists: boolean;
   limits: { factoryRuns: number; teamRuns: number | null; lanes: number; starts: Record<string, number> };
   set: Key[];
-  fallbacks: string[];
   spawn: { children: number; depth: number };
   problems: string[];
   /** Starts waiting in the runner's start queue, oldest first; null when the runner did not answer. */
@@ -33,7 +32,7 @@ function Row({ label, source, children }: { label: string; source: string; child
   </div>;
 }
 
-/** The concurrency limits from defaults.json: run caps, lanes, start caps per harness or model, fallbacks. Edit limits opens the form. */
+/** The concurrency limits from defaults.json: run caps, lanes, start caps per harness or model. Edit limits opens the form. */
 export function ConcurrencyLimits() {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [editing, setEditing] = useState(false);
@@ -126,14 +125,11 @@ export function ConcurrencyBody({ loaded, edit, cancel }: { loaded: Loaded; edit
       <Row label="Live sessions per harness or model" source={source("starts")}>
         {starts.length ? <ul className="flex flex-col">{starts.map(([label, limit]) => <li key={label}>{label}: {limit}</li>)}</ul> : "No limit"}
       </Row>
-      <Row label="Fallback models, in order" source={view.fallbacks.length ? "Set in defaults.json; a team's own fallbacks come first" : "None set; each team's own fallbacks apply"}>
-        {view.fallbacks.length ? <ol className="flex flex-col">{view.fallbacks.map((label) => <li key={label}>{label}</li>)}</ol> : "None"}
-      </Row>
       <Row label="Spawned agents per session" source="Fixed in the runner">{view.spawn.children} live, {view.spawn.depth} levels deep</Row>
     </dl>
     <WaitingStarts queued={view.queued} cancel={cancel}/>
     {edit && <button type="button" onClick={edit} className={cn(BUTTON, "self-start border")}>Edit limits</button>}
-    <p className="break-words text-xs text-muted-foreground">Edit <code>concurrency</code> and <code>fallbacks</code> in {view.file}.</p>
+    <p className="break-words text-xs text-muted-foreground">Edit <code>concurrency</code> in {view.file}. Fallback models are on the Settings page.</p>
   </div>;
 }
 
