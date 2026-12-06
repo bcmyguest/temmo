@@ -497,8 +497,9 @@ export function createFileBackend(file: string) {
      * or the branch has moved), a task that is no longer in review, and a return with no note.
      */
     decideReview: (id: string, decision: Json, now: number = Date.now()) => mutate((doc) => decideReview(doc, id, decision, now)),
-    /** Records the operator's check-in; the shipped view then counts only builds accepted after it. */
-    markSeen: (entry: { by?: string; at?: number }, now: number = Date.now()) => mutate((doc) => markSeen(doc, { ...entry, at: entry?.at ?? now })),
+    /** Records the operator's check-in; the shipped view then counts builds accepted after it and those not landed then. */
+    markSeen: (entry: { by?: string; at?: number; landed?: (commit: string) => boolean }, now: number = Date.now()) =>
+      mutate((doc) => markSeen(doc, { ...entry, at: entry?.at ?? now })),
     remove: (id: string) => mutate((doc) => removeTask(doc, id)),
     /** Writes a whole document into an empty store; refuses when the store file exists. */
     async replaceAll(next: TaskDoc): Promise<number> {

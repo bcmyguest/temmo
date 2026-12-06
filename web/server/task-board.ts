@@ -1,7 +1,7 @@
 // The task board for the UI snapshot: each task with its owner's presence, its last progress line and its review packet.
 
 import { reviewIsCurrent } from "../../lib/build-review.ts";
-import { seenAt } from "../../lib/shipped.ts";
+import { pendingAt, seenAt } from "../../lib/shipped.ts";
 import { shippedBuilds } from "./shipped.ts";
 
 // The board renders every card on each push; one branch-tip read per checkout per window is enough for a stale badge.
@@ -42,7 +42,7 @@ export function taskBoard(
   const { tasks: list, outcomes } = doc as { tasks: Json[]; outcomes?: Json[] };
   // The check-in list: builds accepted and landed on origin/main since the operator last looked (shared with Home).
   const seen = seenAt(doc);
-  const shipped = reviewContext ? shippedBuilds(list, reviewContext.project, reviewContext.root, seen) : [];
+  const shipped = reviewContext ? shippedBuilds(list, reviewContext.project, reviewContext.root, seen, pendingAt(doc)) : [];
   const owners = new Map(agents.map(agent => [agent.id, agent]));
   const runOf = new Map(runs.map(run => [run.id, run.sessions?.[run.active] || ""]));
   const sessionOf = new Map<string, Json>();

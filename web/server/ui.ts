@@ -60,7 +60,7 @@ import { REVIEW_ACTIONS, STATUSES, TaskNotFoundError, openTasks } from "../../li
 import { priorityOf } from "../../lib/task-order.ts";
 import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDestinations } from "../lib/message-routing.js";
 import { taskTags } from "../lib/task-tags.js";
-import { shippedSinceCheckIn } from "./shipped.ts";
+import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun } from "../../lib/pattern-runs.ts";
@@ -2228,10 +2228,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         } catch (err: Json) { reject(400, err.message); }
         return json(201, { status: "Decided", detail: id });
       }
-      // The check-in view counts only builds accepted after this moment.
+      // The check-in view counts builds accepted after this moment, and those accepted before it that land later.
       if (action === "shipped-seen") {
         if (!project.tasks) reject(400, "This project has no task store");
-        await project.tasks.markSeen({ by: by ? `operator:${by}` : "operator" });
+        const root = taskRoot(project);
+        await project.tasks.markSeen({ by: by ? `operator:${by}` : "operator", ...(root ? { landed: onMain(root) } : {}) });
         broadcast();
         return json(201, { status: "Marked seen" });
       }

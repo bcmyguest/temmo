@@ -20,7 +20,7 @@ The project task list is a store outside git: `$XDG_DATA_HOME/temmo/tasks/<proje
 | `question` | optional decision for the operator: `{text, by, at, options?, answer?}`; text one line, at most 500 code points; up to 6 options of 80; `answer` is `{text, by, at}` |
 | `review` | optional build review packet on a task in `review` ([Builders](builders.md#review)) |
 | `created`, `updated` | epoch ms |
-| `seen` | optional document field `{ shipped: { at, by } }`: when the operator last checked in; Home's Shipped strip and the Tasks Shipped view count builds accepted after `at` |
+| `seen` | optional document field `{ shipped: { at, by, pending? } }`: when the operator last checked in; Home's Shipped strip and the Tasks Shipped view count builds accepted after `at`, plus those whose commit is in `pending` (accepted by then but not yet on `origin/main`, at most 200) |
 
 ## Backends
 
@@ -93,7 +93,7 @@ An agent that needs the operator to decide puts a question on the task (`task as
 
 ## Check-in: what shipped
 
-A build is shipped when its review packet carries a `decision` of `accept` and its commit is an ancestor of `origin/main` (`web/server/shipped.ts`). Accepting a packet does not by itself ship it: a packet awaiting a decision, one returned, and one accepted whose commit has not reached `origin/main` all stay out. Each shipped build names its commit, branch, file and line counts and the packet's criteria and check. **Mark seen** writes the document's `seen.shipped` through `POST` action `shipped-seen` (per project); the next check-in counts only builds accepted after it, and with no `seen` every shipped build counts. Home's Shipped strip and the Tasks view both read that one cut-off on the server. The board snapshot carries `shipped` and `seen` beside `tasks`, so the Tasks view needs no extra request.
+A build is shipped when its review packet carries a `decision` of `accept` and its commit is an ancestor of `origin/main` (`web/server/shipped.ts`). Accepting a packet does not by itself ship it: a packet awaiting a decision, one returned, and one accepted whose commit has not reached `origin/main` all stay out. Each shipped build names its commit, branch, file and line counts and the packet's criteria and check. **Mark seen** writes the document's `seen.shipped` through `POST` action `shipped-seen` (per project); the next check-in counts builds accepted after it, and with no `seen` every shipped build counts. A build accepted before Mark seen whose commit had not reached `origin/main` yet is kept in `seen.shipped.pending`, so accept, Mark seen, then land still shows it once it lands; the next Mark seen drops commits that have landed. Home's Shipped strip and the Tasks view both read that one cut-off on the server. The board snapshot carries `shipped` and `seen` beside `tasks`, so the Tasks view needs no extra request.
 
 ## UI
 

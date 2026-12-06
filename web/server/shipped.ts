@@ -1,6 +1,6 @@
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
 import { COMMIT_ID } from "../../lib/build-review.ts";
-import { seenAt } from "../../lib/shipped.ts";
+import { acceptedAt, pendingAt, seenAt } from "../../lib/shipped.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- task records are JSON
 type Json = any;
@@ -28,7 +28,7 @@ function mainState(root: string): MainState {
 }
 
 /** Whether a commit is an ancestor of origin/main in this checkout; false while origin/main is unknown. */
-function onMain(root: string): (commit: string) => boolean {
+export function onMain(root: string): (commit: string) => boolean {
   const { tip, commits } = mainState(root);
   return commit => {
     if (!tip) return false;
@@ -44,33 +44,39 @@ function onMain(root: string): (commit: string) => boolean {
   };
 }
 
+/** Each task whose review packet passes `keep` and whose commit is on origin/main, with the time `keep` gave it. */
+function landedReviews(tasks: Json[], root: string, keep: (review: Json) => number): { task: Json; at: number }[] {
+  const landed = onMain(root);
+  return tasks.flatMap(task => {
+    const at = COMMIT_ID.test(task?.review?.commit) ? keep(task.review) : 0;
+    return at && landed(task.review.commit) ? [{ task, at }] : [];
+  });
+}
+
+/** Every reviewed task whose commit is on origin/main, accepted or not. */
 export function shippedTasks(backend: { list: () => Json[] } | null | undefined, project: string, root: string | undefined): Shipped[] {
   if (!backend || !root) return [];
   let tasks: Json[];
   try { tasks = backend.list(); } catch { return []; }
-  const reviewed = tasks.filter(task => COMMIT_ID.test(task.review?.commit));
-  if (!reviewed.length) return [];
-  const landed = onMain(root);
-  return reviewed.flatMap(task => {
-    const { commit, at, decision } = task.review;
-    return landed(commit) ? [{ project, id: task.id, title: task.title, commit, at: decision?.at ?? at }] : [];
-  });
+  return landedReviews(tasks, root, review => review.decision?.at ?? review.at)
+    .map(({ task, at }) => ({ project, id: task.id, title: task.title, commit: task.review.commit, at }));
 }
 
 /**
  * The builds the operator has not checked in on, newest first: the review packet is accepted and its commit is on
  * origin/main. An accepted packet whose commit has not landed yet, and a packet awaiting a decision, stay out.
- * Builds accepted at or before `since` (the check-in moment) are dropped.
+ * Builds accepted at or before `since` (the check-in moment) are dropped unless their commit is in `pending`: it had
+ * not landed at that check-in.
  */
-export function shippedBuilds(tasks: Json[], project: string, root: string | undefined, since = 0): ShippedBuild[] {
+export function shippedBuilds(tasks: Json[], project: string, root: string | undefined, since = 0, pending: Set<string> = new Set()): ShippedBuild[] {
   if (!root) return [];
-  const landed = onMain(root);
-  return tasks.flatMap(task => {
-    const review = task?.review;
-    if (!COMMIT_ID.test(review?.commit) || review.decision?.action !== "accept") return [];
-    const at = Number.isFinite(review.decision.at) ? review.decision.at : Number.isFinite(review.at) ? review.at : 0;
-    if (!at || at <= since || !landed(review.commit)) return [];
-    return [{
+  const fresh = (review: Json) => {
+    const at = acceptedAt(review);
+    return at > since || (at && pending.has(review.commit)) ? at : 0;
+  };
+  return landedReviews(tasks, root, fresh).map(({ task, at }) => {
+    const review = task.review;
+    return {
       project, id: task.id, title: task.title,
       ...(task.priority ? { priority: task.priority } : {}),
       commit: review.commit, at,
@@ -80,7 +86,7 @@ export function shippedBuilds(tasks: Json[], project: string, root: string | und
       ...(review.files ? { files: review.files, insertions: review.insertions, deletions: review.deletions, more: review.more ?? 0 } : {}),
       ...(review.criteria ? { criteria: review.criteria } : {}),
       ...(review.check?.text ? { check: review.check.text } : {}),
-    }];
+    };
   }).sort((a, b) => b.at - a.at);
 }
 
@@ -89,5 +95,5 @@ export function shippedSinceCheckIn(backend: Json, project: string, root: string
   if (!backend || !root) return [];
   let doc: Json;
   try { doc = backend.projectBoard ? backend.projectBoard() : { tasks: backend.list() }; } catch { return []; }
-  return shippedBuilds(doc.tasks, project, root, seenAt(doc));
+  return shippedBuilds(doc.tasks, project, root, seenAt(doc), pendingAt(doc));
 }
