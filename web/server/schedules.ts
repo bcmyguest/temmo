@@ -2,6 +2,7 @@
 import { runnerRequest } from "../../runner/client.ts";
 import { listProjects } from "../../lib/config.ts";
 import { projectOfFolder } from "../../lib/schedule-session.ts";
+import { loadSchedules } from "../../runner/schedules.ts";
 
 const READ_TIMEOUT_MS = 2000;
 
@@ -40,4 +41,13 @@ export async function readScheduleRuns(name: string, { env = process.env, ...opt
   const cwd = (listed.schedules || []).find((item: Json) => item.name === name)?.cwd || "";
   const project = projectOfFolder(cwd, listProjects(env));
   return project ? runs.map((run) => ({ ...run, project })) : runs;
+}
+
+/** Projects with a scheduled factory tick (runner/factory-tick.mjs) in schedules.json; the project list shows their switch. */
+export function factoryProjects(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const projects = listProjects(env);
+  return new Set(loadSchedules(env).entries
+    .filter((entry) => entry.command.some((arg) => arg.endsWith("factory-tick.mjs")))
+    .map((entry) => projectOfFolder(entry.cwd, projects))
+    .filter(Boolean));
 }

@@ -1,4 +1,4 @@
-// Loads the UI at phone width. Pass --decisions, --composer, --home-sessions, --inactive, --kanban, --project-nav, or --ui-sdk.
+// Loads the UI at phone width. Pass --decisions, --composer, --home-sessions, --inactive, --kanban, --project-nav, --factory, or --ui-sdk.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, threads: withThreads = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -46,6 +46,9 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   });
   mkdirSync(join(env.XDG_CONFIG_HOME, "temmo"), { recursive: true });
   writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify(projectsConfig));
+  // The first project gets a scheduled factory tick, so the home project list shows its switch.
+  if (factory) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "schedules.json"), JSON.stringify([
+    { name: "factory", everyMinutes: 10, cwd: projectsConfig[0].root, command: ["node", "runner/factory-tick.mjs"], timeoutSec: 540 }]));
   const projects = loadProjects(env, { host: "operator" });
   fake.inject(broadcastTopic(names[0]), `Question from claude\n\nIMPORTANT, the agent waits for this answer: Use the new layout for #decision-first?\n\nReply in this topic: reply ${ids[0]} YOUR ANSWER`);
   fake.inject(broadcastTopic(names[1]), JSON.stringify({ v: 1, kind: "approval", from: "claude", harness: "claude",
@@ -383,6 +386,29 @@ async function checkProjectNav(page, { project }) {
   }
 }
 
+async function checkFactory(page, { project, stateDir }) {
+  const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
+  const threads = page.getByRole("button", { name: "Threads", exact: true });
+  for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 1280, height: 900 }].entries()) {
+    await page.setViewportSize(viewport);
+    const phone = viewport.width < 768;
+    await page.goto(new URL("/#home", page.url()).href);
+    if (phone) await threads.click();
+    const toggle = sidebar.getByRole("switch", { name: "Factory in " + project });
+    await toggle.waitFor();
+    assert.equal(await sidebar.getByRole("switch").count(), 1, "only the project with a factory schedule has a switch");
+    const want = index === 0;
+    assert.equal(await toggle.getAttribute("aria-checked"), String(!want));
+    await toggle.click();
+    await page.waitForFunction(([name, value]) => document.querySelector(`[aria-label="${name}"]`)?.getAttribute("aria-checked") === value, ["Factory in " + project, String(want)]);
+    assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want ? "on\n" : "off\n");
+    if (phone) assert.ok((await toggle.evaluate(el => el.closest("label").getBoundingClientRect().height)) >= 44);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await toggle.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
+    await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
+  }
+}
+
 async function checkUiSdk(page, fixture) {
   await page.goto(fixture.url + "/#project=" + fixture.project);
   await page.getByRole("button", { name: "Projects", exact: true }).click();
@@ -498,8 +524,9 @@ try {
   const kanban = process.argv.includes("--kanban");
   const projectNav = process.argv.includes("--project-nav");
   const uiSdk = process.argv.includes("--ui-sdk");
-  const mobile = composer || homeSessions || inactive || kanban || projectNav || uiSdk;
-  if (mobile || decisions) fixture = await phoneFixture({ homeSessions, inactive, kanban });
+  const factory = process.argv.includes("--factory");
+  const mobile = composer || homeSessions || inactive || kanban || projectNav || uiSdk || factory;
+  if (mobile || decisions) fixture = await phoneFixture({ homeSessions, inactive, kanban, factory });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
   const errors = [];
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -523,6 +550,7 @@ try {
   else if (decisions) await checkDecisions(page, fixture);
   else if (kanban) await checkKanban(page, fixture);
   else if (projectNav) await checkProjectNav(page, fixture);
+  else if (factory) await checkFactory(page, fixture);
   else if (homeSessions) await checkHomeSessions(page, fixture);
   else if (inactive) await checkInactive(page, fixture);
   else if (uiSdk) await checkUiSdk(page, fixture);
@@ -530,7 +558,7 @@ try {
   else await page.waitForTimeout(6000);
   console.log(errors.slice(0, 15).join("\n") || "no errors");
   console.log("text:", (await page.innerText("body")).slice(0, 300).replace(/\n+/g, " | "));
-  if (((operatorWorkflow || kanban || projectNav || uiSdk) && errors.length) || /pageerror|couldn.t load/.test(errors.join("\n"))) process.exitCode = 1;
+  if (((operatorWorkflow || kanban || projectNav || uiSdk || factory) && errors.length) || /pageerror|couldn.t load/.test(errors.join("\n"))) process.exitCode = 1;
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
