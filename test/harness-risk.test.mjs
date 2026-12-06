@@ -74,6 +74,11 @@ test("the repo's .harness/risk.yaml loads and names every level it uses", () => 
   assert.ok(rules.diff.medium < rules.diff.high);
 });
 
+test("the repo's risk floor rates a change to the push gates high", () => {
+  const rules = loadRules(readFileSync(path.join(ROOT, ".harness/risk.yaml"), "utf8"));
+  for (const file of [".pre-commit-config.yaml", ".oncebitten/rules/x/rule.toml"]) assert.equal(floor({ files: [file] }, rules).level, "high", file);
+});
+
 test("loadRules refuses an unknown level and a non-numeric diff threshold", () => {
   assert.throws(() => loadRules("paths:\n  urgent:\n    - x\n"), /level/);
   assert.throws(() => loadRules("diff:\n  medium: lots\n"), /number/);

@@ -10,6 +10,8 @@ paths:
     - harness-core/risk.mjs
     - harness-core/verify.mjs
     - .harness/risk.yaml
+    - .pre-commit-config.yaml
+    - .oncebitten/**
     - lib/land.ts
     - lib/land-cli.ts
   medium:
