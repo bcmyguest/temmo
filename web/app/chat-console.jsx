@@ -53,6 +53,7 @@ import { AgentName } from "./agent-mark";
 import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
 import { ConcurrencyLimits } from "./concurrency";
+import { FallbacksSettings } from "./settings";
 import { shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
 import { Composer, modelsOf, useModels } from "./chat-composer";
@@ -133,6 +134,7 @@ export function Console({ account }) {
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const [concurrencyOpen, setConcurrencyOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
   const [notice, setNotice] = useState("");
   const [replyTo, setReplyTo] = useState(null);
@@ -446,7 +448,7 @@ export function Console({ account }) {
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
     stop: session => action("interrupt", { target: session }, "Interrupt requested"),
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
-    openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
+    openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     pause: () => action("project-pause", { paused: !paused }, paused ? "New work resumed" : "New work paused"),
     setFactory: (id, on) => action("factory", { project: id, on }, (on ? "Factory on in " : "Factory off in ") + id),
     controls: <>
@@ -497,6 +499,13 @@ export function Console({ account }) {
         <div className="px-4 pt-4"><SheetTitle>Concurrency limits</SheetTitle>
         <SheetDescription>How many runs and sessions go at once</SheetDescription></div>
         <div className="pt-3">{concurrencyOpen && <ConcurrencyLimits/>}</div>
+      </SheetContent>
+    </Sheet>
+    <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
+      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
+        <div className="px-4 pt-4"><SheetTitle>Settings</SheetTitle>
+        <SheetDescription>Fallback models for every team, in the order they are tried</SheetDescription></div>
+        <div className="pt-3">{settingsOpen && <FallbacksSettings/>}</div>
       </SheetContent>
     </Sheet>
     <OutcomeRequest project={outcomeProject} close={() => setOutcomeProject("")} disabled={working} error={outcomeError}
