@@ -1,5 +1,5 @@
 /** team.dot: parses the DOT subset temmo reads and serializes the canonical form. Attribute rules: docs/teams.md. */
-import { claudePermissionError, HARNESSES, isHarness, parseHarnessModel } from "../harness.ts";
+import { claudePermissionError, fallbackList, HARNESSES, isHarness, parseHarnessModel } from "../harness.ts";
 
 const DOT_DONE = "done";
 export const DOT_KINDS: readonly string[] = ["broadcast", "pair", "fan-in"];
@@ -219,7 +219,9 @@ function nodeFrom(id: string, attrs: Attr[], line: number, warnings: DotWarning[
   }
   if (seen.has("fallback")) {
     const { value, line: at } = seen.get("fallback") ?? { value: "", line };
-    node.fallback = checkAgent(value, at);
+    const items = fallbackList(value).map((item) => checkAgent(item, at));
+    if (!items.length) throw new DotError("fallback needs at least one harness or harness:model", at);
+    node.fallback = items.join(",");
   }
   if (seen.has("code_mode")) {
     const { value, line: at } = seen.get("code_mode") ?? { value: "", line };
