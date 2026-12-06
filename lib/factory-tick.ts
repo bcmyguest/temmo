@@ -43,7 +43,7 @@ function readRun(cfg: Cfg, id: string): Json | undefined {
 export async function factoryTick({ cfg, root, runner, env = process.env, run, tasks = openTasks(cfg.project, env) }: {
   cfg: Cfg; root: string; runner: Json; env?: NodeJS.ProcessEnv; run?: LandRun; tasks?: Json;
 }): Promise<string[]> {
-  if (!factoryOn(cfg, env)) return ["skipped: factory is off; turn it on from the project list, or set \"factory\": true in defaults.json"];
+  if (!factoryOn(cfg, env)) return ["skipped: factory is off; set \"factory\": true in defaults.json to run it"];
   const mission = missionPath(root);
   if (!existsSync(join(root, mission))) return [`skipped: no mission file ${mission}; write the product vision there or set "mission" in ${factoryConfig(root)}`];
   // Under the operator's address the sweep's notice reads as a system message, never as the operator's words.
