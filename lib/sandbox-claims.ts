@@ -350,8 +350,11 @@ export async function syncBackWork(a: {
   const status = await a.exec(a.sandbox, [`${TOOLS}/bin/git`, "-C", `${WORK}/${basename(a.cwd)}`, "status", "--porcelain"]);
   if (status.code !== 0) throw new Error(`git status in the sandbox failed: ${status.stderr.trim() || `exit ${status.code}`}`);
   if (status.stdout.trim()) throw new Error("commit your work in the sandbox first");
-  if (!(await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, cwd: a.cwd, log: a.log, label: a.landing.label, trailer: a.landing.trailer }))) {
-    throw new Error("could not copy the sandbox commits to the host worktree");
+  // syncSandboxBack never throws; its last log line says why it failed, and the refusal carries it.
+  let cause = "";
+  const log: Log = (line) => { cause = line; a.log(line); };
+  if (!(await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, cwd: a.cwd, log, label: a.landing.label, trailer: a.landing.trailer }))) {
+    throw new Error(`could not copy the sandbox commits to the host worktree: ${cause || "no cause was logged"}`);
   }
 }
 
