@@ -108,7 +108,7 @@ Every MCP tool definition goes into each turn's prompt, so sessions temmo starts
 | Pattern role | Worker set plus pattern_advance |
 | Pattern role pm, ceo or lane | Worker set plus pattern_advance, team_status and team_start |
 
-The runner and `startSession` set `TEMMO_PATTERN_ROLE` beside `TEMMO_MANAGED` for Claude and Codex members. Set `TEMMO_FULL_TOOLS=1` in the environment temmo starts sessions from (the runner's service env) to list every tool again.
+The runner and `startSession` set `TEMMO_PATTERN_ROLE` beside `TEMMO_MANAGED` for Claude and Codex members; the Claude, Codex, pi and Cursor OpenShell sandboxes pass both variables through. Set `TEMMO_FULL_TOOLS=1` in the environment temmo starts sessions from (the runner's service env) to list every tool again.
 
 ## UI capability map
 

@@ -28,3 +28,8 @@ export function agentToolNames(names: readonly string[], env: Env): string[] {
   const keep = new Set<string>([...WORKER_TOOLS, ...(role ? ROLE_TOOLS : []), ...(role && LEAD_ROLES.has(role) ? LEAD_TOOLS : [])]);
   return names.filter((name) => keep.has(name));
 }
+
+/** The session env's pattern role and full-tools switch, for a sandboxed harness's env: its MCP server then lists the same tools. */
+export function toolListEnv(env: Env = {}): Record<string, string> {
+  return Object.fromEntries([PATTERN_ROLE_ENV, FULL_TOOLS_ENV].flatMap((key) => (typeof env[key] === "string" ? [[key, env[key]]] : [])));
+}
