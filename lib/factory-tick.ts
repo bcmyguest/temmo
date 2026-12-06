@@ -1,10 +1,10 @@
 // One scheduled factory tick: the merge sweep, then a new factory run while fewer than concurrency.factoryRuns are
 // unsettled (default 1). Runs share one backlog; a lane's claim (lib/tasks.ts claimTask) keeps two runs off one task.
-// Off until defaults.json has "factory": true, so the schedule can point here before the operator turns it on.
+// Off until the project's factory switch (lib/factory-switch.ts) or defaults.json "factory" turns it on.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { autoDefaults } from "./config.ts";
 import { concurrencyLimits } from "./concurrency.ts";
+import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
 import { mergeSweep } from "./merge-sweep.ts";
 import { sendMessage } from "./messaging.ts";
@@ -43,7 +43,7 @@ function readRun(cfg: Cfg, id: string): Json | undefined {
 export async function factoryTick({ cfg, root, runner, env = process.env, run, tasks = openTasks(cfg.project, env) }: {
   cfg: Cfg; root: string; runner: Json; env?: NodeJS.ProcessEnv; run?: LandRun; tasks?: Json;
 }): Promise<string[]> {
-  if (autoDefaults(env)?.factory !== true) return ['skipped: factory is off; set "factory": true in defaults.json to run it'];
+  if (!factoryOn(cfg, env)) return ["skipped: factory is off; turn it on from the project list, or set \"factory\": true in defaults.json"];
   const mission = missionPath(root);
   if (!existsSync(join(root, mission))) return [`skipped: no mission file ${mission}; write the product vision there or set "mission" in ${factoryConfig(root)}`];
   // Under the operator's address the sweep's notice reads as a system message, never as the operator's words.
