@@ -18,6 +18,7 @@ import { recordSession, type SessionCfg } from "./registry.ts";
 import { lessonsNote } from "../lessons.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../worktree-setup.ts";
 import { noSubagentArgs, noSubagentEnv } from "../subagent-guard.ts";
+import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { pickedWorktree, type WorktreePick } from "./git-refs.ts";
 
 export const START_HARNESSES = HARNESSES;
@@ -221,7 +222,7 @@ function readHead(file: string): string {
 }
 
 /** Spawns the harness detached with its log file, waits up to waitMs for its session id, and reports onEnd at exit. */
-export async function startSession(cfg: SessionCfg, { harness = "", prompt = "", model, mode = "agent", place = "folder", origin = "", codeMode, requireRunCode = false, system = false, claudePermission, managed = false, pick, env = process.env, run: spawnChild = spawn, git = runGit, now = Date.now, waitMs = ID_WAIT_MS, onEnd }: {
+export async function startSession(cfg: SessionCfg, { harness = "", prompt = "", model, mode = "agent", place = "folder", origin = "", codeMode, requireRunCode = false, system = false, claudePermission, managed = false, patternRole, pick, env = process.env, run: spawnChild = spawn, git = runGit, now = Date.now, waitMs = ID_WAIT_MS, onEnd }: {
   harness?: string; prompt?: string; model?: string; mode?: string; place?: string; origin?: string; codeMode?: unknown; requireRunCode?: boolean; system?: boolean; claudePermission?: string; managed?: boolean; patternRole?: string;
   pick?: WorktreePick;
   env?: NodeJS.ProcessEnv; run?: typeof spawn; git?: typeof runGit; now?: () => number; waitMs?: number;
@@ -241,6 +242,7 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
   // A session temmo starts (a team member) runs with native subagents off (lib/subagent-guard.ts).
   if (managed && START_HARNESSES.includes(harness as Harness)) {
     try { Object.assign(childVars, noSubagentEnv(harness as Harness, childVars)); } catch (error) { return { status: "failed", detail: (error as Error).message }; }
+    if (patternRole) childVars[PATTERN_ROLE_ENV] = patternRole;
   }
   const tree = place === "worktree" ? worktreeNames(harness, now()) : null;
   const folder = startFolder(root, origin);
