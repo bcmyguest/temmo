@@ -431,6 +431,7 @@ export function Console({ account }) {
     inspect: id => navigate({ project, level: "tasks", task: id }),
     move: (id, status) => action("move-task", { id, status }, "Task moved"),
     recover: (id, harness) => action("recover-builder", { id, harness }, "Builder started"),
+    markSeen: () => action("shipped-seen", {}, "Marked seen"),
     review: (id, decision, note, packet) => action("review", { id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned"),
     linkDecisions: (count, label) => <DecisionsLink count={count} label={label} open={() => navigate({ level: "inbox" })}/>,
     open: address => navigate({ project, level: "session", harness: address.split("#")[0], session: address, tab: "activity" }),
@@ -642,7 +643,8 @@ export function Console({ account }) {
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
             {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
-              open={item => navigate({ project: item.project, level: "tasks", task: item.id })}/>}
+              open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
+              markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
             {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}

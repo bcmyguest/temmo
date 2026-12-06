@@ -16,7 +16,7 @@ const PRIORITY_BADGE = {
   P2: "border-border bg-muted text-muted-foreground",
   P3: "border-border bg-transparent text-muted-foreground",
 };
-const VIEWS = [["board", "Board"], ["graph", "Graph"]];
+const VIEWS = [["board", "Board"], ["graph", "Graph"], ["shipped", "Shipped"]];
 const CARD = "flex w-full min-w-0 flex-col gap-1.5 rounded-xl bg-card shadow-surface p-3 text-left text-sm";
 const LAZY = "[content-visibility:auto] [contain-intrinsic-size:auto_7rem]";
 
@@ -243,7 +243,43 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
   </section>;
 });
 
-export function TaskBoard({ project, board, now, open, compose, linkDecisions, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls }) {
+/** One accepted build: the task it shipped, the landed commit, and what the review packet said changed. */
+function ShippedRow({ item, now }) {
+  const changes = Array.isArray(item.files) && item.files.length ? `${plural(item.files.length, "file")} +${item.insertions || 0}/-${item.deletions || 0}` : "";
+  return <li className={cn(CARD, "gap-1")}>
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{ageOf(item.at, now)}</span>
+    </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <span className="font-mono">{item.id}</span>
+      {item.commit && <span className="font-mono [overflow-wrap:anywhere]">{String(item.commit).slice(0, 12)}</span>}
+      {item.branch && <span className="min-w-0 truncate font-mono">{item.branch}</span>}
+      {changes && <span>{changes}</span>}
+    </div>
+    {(item.criteria || item.check) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.criteria || item.check}</p>}
+  </li>;
+}
+
+/**
+ * What shipped since the operator last checked in: builds whose review was accepted, newest first. Awaiting-merge
+ * stays out (an undecided packet is not shipped); Mark seen moves the cut-off to now.
+ */
+function ShippedList({ board, now, markSeen }) {
+  const [busy, setBusy] = useState(false);
+  const shipped = board?.shipped ?? [];
+  return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2">
+    <div className="flex min-w-0 items-center gap-2">
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground">{shipped.length ? `${plural(shipped.length, "build")} accepted since you last looked` : "Nothing has landed since you last looked."}</p>
+      {shipped.length > 0 && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0" disabled={busy}
+        onClick={async () => { setBusy(true); try { await markSeen?.(); } finally { setBusy(false); } }}>Mark seen</Button>}
+    </div>
+    {shipped.length ? <ul className="flex flex-col gap-2">{shipped.map(item => <ShippedRow key={item.id} item={item} now={now}/>)}</ul>
+      : <p className="text-xs text-muted-foreground">Accepted builds show here until you mark them seen.</p>}
+  </div>;
+}
+
+export function TaskBoard({ project, board, now, open, compose, linkDecisions, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const [view, setView] = useState("board");
@@ -345,7 +381,7 @@ export function TaskBoard({ project, board, now, open, compose, linkDecisions, r
         {VIEWS.map(([id, name]) => <Button key={id} type="button" size="sm" variant={view === id ? "default" : "outline"}
           aria-pressed={view === id} className="h-8 rounded-md" onClick={() => setView(id)}>{name}</Button>)}
       </div>
-      {view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : <>
+      {view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={board} now={clock} markSeen={markSeen}/> : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "default" : "outline"}
             aria-pressed={filter === status} className="h-8 rounded-md capitalize" onClick={() => {
