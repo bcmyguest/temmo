@@ -80,19 +80,6 @@ export function mergeNode(nodePath: string, cwd: string, env: Env): string {
 
 export class LandRefused extends Error {}
 
-// git prints the cause above its last line ("error: failed to push some refs"): a rejected ref, a remote message or a
-// fatal line. Keep those and name the cause, so the agent or operator sees why the push was refused.
-export function pushFailure(branch: string, result: { status: number | null; stderr?: unknown }): Error {
-  const lines = String(result.stderr ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
-  const causes = lines.filter((line) => /^(!|remote:|fatal:|error:)/.test(line) && !/^error: failed to push some refs/.test(line));
-  const rejected = lines.some((line) => /\(fetch first\)|non-fast-forward/.test(line));
-  const denied = lines.some((line) => /Permission denied|Authentication failed|Could not read from remote|does not appear to be a git repository/.test(line));
-  const named = rejected ? "origin already has commits on this branch that this one lacks (non-fast-forward): fetch and rebase, or push a new branch name"
-    : denied ? "origin is unreachable or refuses this host's credentials: an operator fix is needed" : "";
-  const detail = [named, causes.join("; ")].filter(Boolean).join(" | ");
-  return new Error(`git push ${branch} failed: ${detail || lastLine(String(result.stderr ?? "")) || `exit ${result.status}`}`);
-}
-
 /** The default run: execFile resolving {status, stdout, stderr}; rejects only when the file cannot start. */
 export function execRun(file: string, argv: string[], options: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
@@ -149,7 +136,7 @@ export async function listOpenPrs({ run = execRun, cwd = HOST_CHECKOUT }: RunSco
 export async function requestLand(branch: string, { run = execRun, cwd = process.cwd(), proof, title: chosen, description }: RunScope & { proof?: string; title?: string; description?: string } = {}): Promise<{ url: string; created: boolean }> {
   if (!BRANCH.test(branch) || branch === "main") throw new LandRefused(`refusing to land ${branch}`);
   const pushed = await run("git", ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { cwd, encoding: "utf8" });
-  if (pushed.status !== 0) throw pushFailure(branch, pushed);
+  if (pushed.status !== 0) throw new Error(`git push ${branch} failed: ${lastLine(pushed.stderr) || `exit ${pushed.status}`}`);
   const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
   if (open.length) return { url: open[0].url, created: false };
   if (proof === undefined && chosen === undefined && description === undefined) {
@@ -197,7 +184,7 @@ export async function finishBranch(branch: string, { landing, proof = "", title:
   };
   const push = async () => {
     const pushed = await run("git", ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { cwd, encoding: "utf8" });
-    if (pushed.status !== 0) throw pushFailure(branch, pushed);
+    if (pushed.status !== 0) throw new Error(`git push ${branch} failed: ${lastLine(pushed.stderr) || `exit ${pushed.status}`}`);
   };
   if (landing === "branch") {
     await push();
