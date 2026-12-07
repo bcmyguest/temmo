@@ -25,7 +25,7 @@ import { openQuestions, parsePhoneReply, parseQuestionText } from "../lib/questi
 import { replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
-import { PR_BODY_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr } from "../lib/sandbox-pr.ts";
+import { PR_NOTE_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr } from "../lib/sandbox-pr.ts";
 import { formatInbox } from "../lib/format.ts";
 import { attachmentOf, cacheAttachmentsWithin, localizedAttachment } from "../lib/attachment-cache.ts";
 import { operatorVerified, streamEvents } from "../lib/messaging.ts";
@@ -58,7 +58,6 @@ import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, LIMIT, NOTICE, PERMISSION
 import { sessionOfCommand } from "../lib/schedule-session.ts";
 import { ALLOW_HOST_AGENT_ENV } from "../lib/agent-guard.ts";
 import { noSubagentEnv } from "../lib/subagent-guard.ts";
-import { PATTERN_ROLE_ENV } from "../lib/tool-sets.ts";
 import { lessonsNote } from "../lib/lessons.ts";
 import { createTurnHold } from "../lib/turn-hold.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../lib/worktree-setup.ts";
@@ -266,10 +265,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   let queueTimer: Json = null;
   // Session workflow id -> managed, from the workflow's durable input; the owned record file is writable by the session itself.
   const managedByWorkflow = new Map();
-  const ownedEnv = (managed: Json, harness: Json, role?: Json) => {
+  const ownedEnv = (managed: Json, harness: Json) => {
     const base = childEnv(env);
-    // The MCP server lists the tools this pattern role needs (lib/tool-sets.ts).
-    if (managed && typeof role === "string" && MANAGED_ENV_HARNESSES.has(harness)) base[PATTERN_ROLE_ENV] = role;
     // A fresh ticket per open and resume: the harness binds it at SessionStart, so a grandchild that inherits it is refused.
     return managed && MANAGED_ENV_HARNESSES.has(harness) ? { ...base, ...noSubagentEnv(harness, base) } : base;
   };
@@ -551,7 +548,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     sessions.set(record.address, s);
     // A session restored after a restart has no handle: its adapter rebuilds the sandbox claim the restart lost.
     if (!holder.live && record.status !== "ended") {
-      try { adapters.get(record.harness)?.restore?.(record, contextFor(holder, record.harness, wf.signal), ownedEnv(record.managed, record.harness, record.patternRole)); } catch (error: Json) { log(`${record.harness}: could not restore ${record.address}: ${error.message}`); }
+      try { adapters.get(record.harness)?.restore?.(record, contextFor(holder, record.harness, wf.signal), ownedEnv(record.managed, record.harness)); } catch (error: Json) { log(`${record.harness}: could not restore ${record.address}: ${error.message}`); }
     }
     return s;
   }
@@ -590,7 +587,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const fresh = s.freshStart === true && typeof adapter.restart === "function";
       s.live = await (fresh ? adapter.restart : adapter.resume).call(adapter,
         { ...s.record, ...(claudePermission ? { claudePermission } : {}), allowFullAccess: hostFullAccessAllowed(s.record.place, env) },
-        contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness, s.record.patternRole), staged);
+        contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness), staged);
       // A fresh conversation lives under a new native id; the record keeps pointing at what the next resume must open.
       if (fresh) { s.freshStart = false; if (s.live?.nativeId) s.record.nativeId = s.live.nativeId; }
       save(s);
@@ -888,7 +885,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...family, status: "starting", run: null, approvals: [], createdAt: now(),
         });
       };
-      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: hostFullAccessAllowed(place, env), beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
+      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place).settings, env: ownedEnv(managed, harness), allowFullAccess: hostFullAccessAllowed(place, env), beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {
@@ -2552,7 +2549,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     // request_pr (lib/sandbox-pr.ts): a runner-owned session asks its runner to push its branch and open its PR.
     if (broadcast && m?.kind === "pr-request" && isValidName(m.from) && APPROVAL_ID.test(String(m.id)) && SESSION_LABEL.test(String(m.session))) {
-      void openSessionPr(cfg, topic, `${m.from}#${m.session}`, String(m.id), typeof m.note === "string" ? m.note.slice(0, PR_BODY_MAX) : "");
+      void openSessionPr(cfg, topic, `${m.from}#${m.session}`, String(m.id), typeof m.note === "string" ? m.note.slice(0, PR_NOTE_MAX) : "");
       return;
     }
     if (m?.kind !== "msg" || typeof m.body !== "string" || !isValidName(m.from)) return;

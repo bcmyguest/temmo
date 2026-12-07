@@ -7,7 +7,7 @@ import { VERIFIED_SOURCE, VERIFIED_TAG } from "../format.ts";
 import { messageView, respond, sendAndAwait, waitForIdle, waitForMessages } from "../agents.ts";
 import { readInbox, type InboxMessage } from "../messaging.ts";
 import { askQuestion, requestWait, waitForAnswer } from "../questions.ts";
-import { PR_SUMMARY_MAX, requestPullRequest } from "../sandbox-pr.ts";
+import { requestSessionPr } from "../sandbox-pr.ts";
 import { SIGNED_TOOL_MAX, SIGNED_WAIT_DEFAULT_S, SIGNED_WAIT_MAX_S, requestSignedApproval } from "../approval-request.ts";
 import { requestFetchOrigin, waitForFetchOrigin, FETCH_REF_DEFAULT } from "../fetch-origin.ts";
 import { HISTORY_DEFAULT, HISTORY_MAX, PRIORITIES, RESPOND_STATES, channelHistory, replyToOperator, sendMessage } from "../messaging.ts";
@@ -152,22 +152,21 @@ export const OPS: Op[] = [
   },
   {
     name: "request_pr",
-    description: "Open this session's pull request. summary is required: what changed, why, the risk, and how it was verified. It is the first section of the PR body and is recorded as progress on your building task. note (the test proof and risk notes) follows it in the body. In a runner-owned session (an OpenShell sandbox) the runner copies your sandbox commits to your branch, pushes it (never main or master), opens or updates its PR with that body, and returns the URL. Elsewhere the phone shows a Create PR card; the operator's tap opens the PR on the host from the thread's branch and the URL is posted to the channel.",
+    description: "Open this session's pull request. In a runner-owned session (an OpenShell sandbox) the runner copies your sandbox commits to your branch, pushes it (never main or master), opens or updates its PR with note as the body, and returns the URL. Elsewhere the phone shows a Create PR card; the operator's tap opens the PR on the host from the thread's branch and the URL is posted to the channel.",
     inputSchema: {
-      type: "object", required: ["session", "summary"], additionalProperties: false,
+      type: "object", required: ["session"], additionalProperties: false,
       properties: {
         session: IDENTITY,
-        summary: { type: "string", minLength: 1, maxLength: PR_SUMMARY_MAX, description: "What changed, why, the risk, and how it was verified; the first section of the PR body and the task's progress." },
-        note: { type: "string", maxLength: 500, description: "Proof of testing and any risk notes; the PR body is summary, then note." },
+        note: { type: "string", maxLength: 500, description: "Proof of testing and any risk notes; used as the PR body." },
         wait_seconds: { type: "integer", minimum: 1, maximum: 600, default: 180, description: "How long to wait for the runner's push and PR before answering pending." },
       },
     },
     surfaces: ["mcp"],
     needsSession: true,
-    handler: (args, { cfg, host, env, signal }) => requestPullRequest(cfg, {
-      summary: args.summary, note: typeof args.note === "string" ? args.note : "",
+    handler: (args, { cfg, host, env, signal }) => requestSessionPr(cfg, typeof args.note === "string" ? args.note : "", {
+      harness: host, owned: Boolean(env.TEMMO_OWNED || env.OPENSHELL_SANDBOX), signal,
       ...(typeof args.wait_seconds === "number" ? { seconds: args.wait_seconds } : {}),
-    }, { harness: host, owned: Boolean(env.TEMMO_OWNED || env.OPENSHELL_SANDBOX), env, signal }),
+    }),
   },
   {
     name: "fetch_origin",

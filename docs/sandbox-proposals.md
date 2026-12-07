@@ -12,8 +12,8 @@ is what writes the shared config and re-applies it to every live sandbox.
 1. **Propose.** An agent calls the `propose_sandbox_change` MCP tool with any
    of `add_hosts` / `remove_hosts` (entries as `host:port`, `host:port+udp`,
    `*` wildcards, same grammar as `sandbox_policy`), `add_tools` /
-   `remove_tools` (names from the host PATH, matching `TOOL_NAME` in
-   `lib/sandbox-tools.ts`), and a `reason`. The tool validates the change
+   `remove_tools` (names from the host PATH, same grammar as
+   `docs/sandbox-tools.md`), and a `reason`. The tool validates the change
    (the delta must fit 200 characters, so the card always shows all of it),
    renders a before/after diff, and posts an approval card to the operator's
    phone; a tool missing from the host PATH is refused at apply time. The tool

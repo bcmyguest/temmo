@@ -16,7 +16,6 @@ import { argv, LAUNCH_BINARY } from "../../lib/harness.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, permissionSettings } from "../contract.ts";
 import { builderPolicy } from "../../lib/builder.ts";
 import { MANAGED_ENV, subagentDenial } from "../../lib/subagent-guard.ts";
-import { toolListEnv } from "../../lib/tool-sets.ts";
 import {
   destroyOwnedSandboxes, ensureSandbox as ensureSandboxIn, execArgv as sandboxExecArgv, runTool, refreshSandboxPolicies,
   sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadLogins, uploadSecret, uploadTree,
@@ -244,7 +243,7 @@ function connect(argv, { env, cwd, log, onRequest, onNotify }) {
  * so send_to_all, reply_to_operator and ask_question can publish. A team worktree reuses the clone and still
  * gets the token: the marker skips only the worktree upload.
  */
-export async function prepareSandbox({ openshell, env, sandbox, cwd, home = homedir(), project = "", cursorTree, launcher = SANDBOX_LAUNCHER, staged = new Set(), reuseWorktree = false, managed = false, toolEnv = {}, log = () => {} }) {
+export async function prepareSandbox({ openshell, env, sandbox, cwd, home = homedir(), project = "", cursorTree, launcher = SANDBOX_LAUNCHER, staged = new Set(), reuseWorktree = false, managed = false, log = () => {} }) {
   const remoteWork = `${SANDBOX_ROOT}/work`;
   const workdir = `${remoteWork}/${basename(cwd)}`;
   const marker = `${SANDBOX_ROOT}/.team-worktree-ready`;
@@ -258,7 +257,7 @@ export async function prepareSandbox({ openshell, env, sandbox, cwd, home = home
   await uploadToolchain({ openshell, env, sandbox, label: "cursor", log });
   // The app scripts the sandbox's bus MCP server runs; stageNtfy below stages the bus config and token.
   await uploadAppTree({ openshell, env, sandbox });
-  const execEnv = { ...TOOL_ENV, HOME: SANDBOX_HOME, XDG_CONFIG_HOME: `${SANDBOX_HOME}/.config`, ...toolListEnv(toolEnv) };
+  const execEnv = { ...TOOL_ENV, HOME: SANDBOX_HOME, XDG_CONFIG_HOME: `${SANDBOX_HOME}/.config` };
   if (cursorTree) {
     // The host install tree is about 500 MB, so it is uploaded once per sandbox and reused after that; the
     // bin/ symlink is one small upload and always replaces the old target.
@@ -428,7 +427,7 @@ export default function cursorAdapter(config = {}) {
         session.sandbox = sandbox;
         const prepared = await prepareSandbox({
           openshell: openshellBin, env, sandbox, cwd: spec.cwd, home: spec.home ?? spec.env?.HOME, project: spec.project, cursorTree,
-          staged: stagedTrees, reuseWorktree: Boolean(spec.patternRun), managed: spec.managed === true, toolEnv: spec.env, log: (l) => ctx.log(l),
+          staged: stagedTrees, reuseWorktree: Boolean(spec.patternRun), managed: spec.managed === true, log: (l) => ctx.log(l),
         });
         argv = execArgv({ openshell: openshellBin, sandbox, args: cursorArgs, workdir: prepared.workdir, env: { ...prepared.env, ...SANDBOX_CURSOR_ENV } });
         // The CLI runs in the sandbox, so it must be told the sandbox path, not the host's.

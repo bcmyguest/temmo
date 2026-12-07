@@ -19,7 +19,6 @@ import {
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { MANAGED_ENV } from "../../lib/subagent-guard.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
-import { toolListEnv } from "../../lib/tool-sets.ts";
 import { NODE_IN, uploadApp } from "../../lib/sandbox-app.ts";
 
 export { stageToolchain, TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
@@ -82,14 +81,14 @@ export function codexInstall(env: NodeJS.ProcessEnv): Install {
 }
 
 /** The env a sandboxed Codex app-server runs with: the sandbox home and its CODEX_HOME, the owned marker, and the managed marker for a managed session. */
-export function codexSandboxEnv(managed: boolean, sessionEnv: Record<string, string | undefined> = {}) {
-  return { ...BASE_ENV, ...toolListEnv(sessionEnv), CODEX_HOME: `${HOME_IN}/.codex`, TEMMO_OWNED: "codex", ...(managed ? { [MANAGED_ENV]: "1" } : {}) };
+export function codexSandboxEnv(managed: boolean) {
+  return { ...BASE_ENV, CODEX_HOME: `${HOME_IN}/.codex`, TEMMO_OWNED: "codex", ...(managed ? { [MANAGED_ENV]: "1" } : {}) };
 }
 
 /** The env a sandboxed Claude runs with: the SDK's own variables (no secrets), the sandbox home and the quiet switches. */
 export function claudeSandboxEnv(sdkEnv: Record<string, string | undefined>) {
   const kept = Object.entries(sdkEnv).filter((pair): pair is [string, string] => typeof pair[1] === "string" && CLAUDE_PASS.test(pair[0]) && !SECRET.test(pair[0]));
-  return { ...Object.fromEntries(kept), ...toolListEnv(sdkEnv), ...BASE_ENV, ...CLAUDE_QUIET };
+  return { ...Object.fromEntries(kept), ...BASE_ENV, ...CLAUDE_QUIET };
 }
 
 /**
