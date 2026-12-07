@@ -9,6 +9,7 @@ import { HOME_IN, uploadSecret } from "../../lib/sandbox.ts";
 import { NODE_IN, PI_AGENT_IN } from "../../lib/sandbox-app.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { MANAGED_ENV } from "../../lib/subagent-guard.ts";
+import { toolListEnv } from "../../lib/tool-sets.ts";
 import { createCliSandbox } from "./cli-sandbox.ts";
 import type { Install } from "./cli-sandbox.ts";
 
@@ -94,7 +95,7 @@ export function piPolicy({ ports, hosts }: { ports: number[]; hosts: string[] })
 export function piSandboxEnv(sessionEnv: Record<string, string | undefined>, { approvals, managed }: { approvals: string; managed: boolean }) {
   const kept = Object.entries(sessionEnv ?? {}).filter((pair): pair is [string, string] => typeof pair[1] === "string" && PI_PASS.test(pair[0]));
   return {
-    ...Object.fromEntries(kept), HOME: HOME_IN, XDG_CONFIG_HOME: `${HOME_IN}/.config`, TMPDIR: "/tmp", PI_CODING_AGENT_DIR: PI_AGENT_IN, PI_OFFLINE: "1",
+    ...Object.fromEntries(kept), ...toolListEnv(sessionEnv), HOME: HOME_IN, XDG_CONFIG_HOME: `${HOME_IN}/.config`, TMPDIR: "/tmp", PI_CODING_AGENT_DIR: PI_AGENT_IN, PI_OFFLINE: "1",
     TEMMO_OWNED: "pi", [approvals]: "1", ...(managed ? { [MANAGED_ENV]: "1" } : {}),
   };
 }

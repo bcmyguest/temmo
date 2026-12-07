@@ -10,6 +10,7 @@ import { CLIENT } from "../../lib/codex-compact.ts";
 import { codexThreadConfig } from "../../lib/code-mode.ts";
 import { CODEX_NO_SUBAGENT_ARGS } from "../../lib/subagent-guard.ts";
 import { codexSandboxEnv, createCodexSandbox, withSelfNote } from "./cli-sandbox.ts";
+import { PATTERN_ROLE_ENV } from "../../lib/tool-sets.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
 import { tokensFromCodex } from "../../lib/turn-usage.ts";
@@ -490,8 +491,14 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
   env?: NodeJS.ProcessEnv; command?: Json; requestMs?: number; sandbox?: CliSandbox | null;
 } = {}) {
   const pool: Json = { command, requestMs, server: null, starting: null, booting: null };
-  // Managed sessions share a second app-server with native subagents off and TEMMO_MANAGED in its env (spec answer 5).
-  const managedPool: Json = { command: { ...command, args: [...command.args, ...CODEX_NO_SUBAGENT_ARGS] }, requestMs, server: null, starting: null, booting: null };
+  // Managed sessions share an app-server per pattern role, with native subagents off and TEMMO_MANAGED in its env (spec answer 5).
+  // A child's env is fixed when it starts, so each role's child carries only its own TEMMO_PATTERN_ROLE and lists only its tools.
+  const managedPools = new Map<string, Json>();
+  const managedPoolFor = (env: Json): Json => {
+    const role = String(env?.[PATTERN_ROLE_ENV] ?? "");
+    if (!managedPools.has(role)) managedPools.set(role, { command: { ...command, args: [...command.args, ...CODEX_NO_SUBAGENT_ARGS] }, requestMs, server: null, starting: null, booting: null });
+    return managedPools.get(role);
+  };
   // The argv tail a managed session's own launcher gets, so an OpenShell child runs without subagents too.
   const launcherArgs = (args: Json, managed: Json) => (managed ? [...args, ...CODEX_NO_SUBAGENT_ARGS] : args);
   // OpenShell sessions' own app-server pools, so shutdown stops their exec clients too; exited ones are dropped.
@@ -506,7 +513,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
   async function openBox(project: string, cwd: string, vars: Json, managed: boolean, ctx: SessionContext, resumeId: string | null) {
     if (!sandbox) throw new Error("codex has no OpenShell sandbox in this runner");
     const box = await sandbox.open({ project, cwd, home: vars?.HOME, log: ctx.log, ...(resumeId ? { id: resumeId, resume: true } : {}) });
-    return { box, argv: box.argv(APP_SERVER_ARGS, codexSandboxEnv(managed)) };
+    return { box, argv: box.argv(APP_SERVER_ARGS, codexSandboxEnv(managed, vars)) };
   }
   // address: the owned record's on a resume or restart (a restart starts a new thread); an open names its new thread.
   async function boxed(box: CliBox, ctx: SessionContext, start: () => Promise<Json>, address?: string) {
@@ -534,7 +541,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       if (options.place === "openshell" && (!file || args[0] !== "sandbox" || args[1] !== "exec" || !commandAt || !args[commandAt])) {
         throw new Error("Codex OpenShell sessions require a prepared OpenShell launcher");
       }
-      const sessionPool = file ? launcherPool(file, launcherArgs(args, options.managed)) : options.managed ? managedPool : pool;
+      const sessionPool = file ? launcherPool(file, launcherArgs(args, options.managed)) : options.managed ? managedPoolFor(options.env) : pool;
       const opened = options.place === "openshell" ? { ...options, permission: openshellPermission(options.permission) } : options;
       try {
         return await openThread(sessionPool, opened, ctx);
@@ -548,7 +555,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       const { settings, error } = permissionSettings("codex", record.permissionMode, record.place);
       if (error) throw new Error(error);
       const [file, ...args] = staged?.argv ?? [];
-      const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPool : pool;
+      const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPoolFor(resumeEnv) : pool;
       const session = newSession({
         pool: sessionPool, ctx, env: resumeEnv, cwd: staged?.workdir ?? record.cwd, place: record.place,
         mode: record.permissionMode, model: record.model, settings: staged ? openshellPermission(settings) : settings, codeMode: record.codeMode,
@@ -569,7 +576,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       const { settings, error } = permissionSettings("codex", record.permissionMode, record.place);
       if (error) throw new Error(error);
       const [file, ...args] = staged?.argv ?? [];
-      const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPool : pool;
+      const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPoolFor(restartEnv) : pool;
       const session = newSession({
         pool: sessionPool, ctx, env: restartEnv, cwd: staged?.workdir ?? record.cwd, place: record.place,
         mode: record.permissionMode, model: record.model, settings: staged ? openshellPermission(settings) : settings, codeMode: record.codeMode,
@@ -608,7 +615,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       return (page.data || []).flatMap((entry: Json) => entry.skills || []).map((skill: Json) => ({ name: skill.name, description: skill.description }));
     },
     async shutdown() {
-      for (const each of [pool, managedPool, ...launched]) {
+      for (const each of [pool, ...managedPools.values(), ...launched]) {
         const server = each.server;
         each.server = null;
         server?.child.kill();
