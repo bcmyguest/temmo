@@ -38,6 +38,19 @@ test("the section names each failure state and what the user sees", async () => 
   }
 });
 
+test("step 4 cites its real end-to-end and unit tests, and the doc no longer claims it has none", async () => {
+  const text = await section();
+  assert.doesNotMatch(text, /no end-to-end test/i);
+  for (const file of ["test/sandbox-pr.test.mjs", "test/request-pr-merged-branch.test.mjs", "test/openshell-place-pr-landing.test.mjs"]) {
+    assert.ok(text.includes(`\x60${file}\x60`), `step 4 does not cite ${file}`);
+  }
+});
+
+test("the section quotes the landing notice the runner posts, word for word", async () => {
+  const text = await section();
+  assert.ok(text.includes("landed 1 commit from the sandbox on branch <branch>; open its PR with: temmo land request <branch>"), "landing notice text is not the runner's");
+});
+
 test("the section says whether a real OpenShell sandbox was used", async () => {
   const text = await section();
   assert.match(text, /real (OpenShell )?sandbox/i);
