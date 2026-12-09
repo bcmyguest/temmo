@@ -18,6 +18,28 @@ npm run build
 
 - **When** a change runs commands inside an OpenShell sandbox (`openshell sandbox exec`, or a staged toolchain's `git` or `node`), **then** run that code against a real OpenShell sandbox before merge, and set `GIT_EXEC_PATH` and `LD_LIBRARY_PATH` in the command, because the fake (`test/helpers/fake-openshell.mjs`) passes without them and the gap shows only on a real sandbox (cursor sessions, last 2026-12-04).
 
+### Landing an openshell-place session
+
+A session started from the phone with `place=openshell` runs in a sandbox, so its commits must cross to the host branch. The path, step by step:
+
+1. **Phone start.** The runner's `start` takes `place: "openshell"`; the harness adapter opens the sandbox (`runner/adapters/claude.ts`, `runner/adapters/cli-sandbox.ts`). The session gets its own clone under `/sandbox/work/<folder>`, where `<folder>` is the basename of its host worktree.
+2. **Sandbox session.** The agent edits and commits in that clone. The sandbox has no git remote and no token (the first prompt carries `SANDBOX_GIT_NOTE` in `lib/sandbox-pr.ts`).
+3. **Commit, turn end.** `landTurn` in `runner/runner.ts` calls `syncBack({ commitsOnly: true })`, which `landCommits` in `lib/sandbox-claims.ts` runs. Only the new commits cross, as a bundle, into the host worktree branch. Uncommitted files stay in the sandbox. Success posts `landed N commits from the sandbox on branch <branch>`, with the `temmo land request <branch>` hint.
+4. **request_pr.** `requestPullRequest` in `lib/sandbox-pr.ts` publishes a `pr-request`; the owning runner's `openSessionPr` (`runner/runner.ts`) calls `pushSessionPr` in `lib/sandbox-pr.ts`. That copies the commits (`syncBack`), refuses `main`, `master` and a detached HEAD, then `requestLand` in `lib/land.ts` pushes the branch and opens or edits its PR.
+5. **Host branch.** The operator lands the branch by name (`cd ~/ai-collab && git merge --ff-only <branch> && git push origin main`) or merges the PR. The sandbox never pushes.
+
+Tests: `test/openshell-turn-landing.test.mjs` runs steps 2 to 3 against `test/helpers/fake-openshell.mjs` and shows a commit reaching the host worktree branch, uncommitted scratch staying out, and a failed copy-back noted once. Step 4 has no end-to-end test; `refuseLanded` and `pushableBranch` are unit-tested. No real OpenShell sandbox was available for this section, so the real-sandbox gap is open and the checks above use the fake.
+
+Failure states and what the user sees:
+
+- **No commits.** A turn that commits nothing posts no landing note. `request_pr` refuses the push with `refusing to push <branch>: it has no commits ahead of origin/main`.
+- **Dirty tree.** A turn end leaves uncommitted work in the sandbox, silently. A land finish or close refuses with `commit your work in the sandbox first`.
+- **Copy-back fails.** The turn posts `not copied to the host worktree yet: <reason>` once per distinct reason, and the session carries on.
+- **Branch already merged.** `request_pr` refuses with `its PR <url> is already merged; start a new branch from origin/main`, so no duplicate PR opens.
+- **Commits already in main.** `request_pr` refuses when every commit is already in origin/main by patch id, with `nothing new to open a PR for`.
+- **Shared sandbox.** Sessions of one harness in one project share one sandbox (`harnessSandboxName` in `lib/sandbox.ts`). Each session's clone is its own `/sandbox/work` folder and lands on its own host worktree branch. The sandbox is deleted with the last claim (`releaseClaim` in `lib/sandbox-claims.ts`); a landed copy that no other session uses is removed earlier.
+- **No runner answers.** `request_pr` falls back to the operator's Create PR card (`lib/pr-card.ts`) after the ack wait.
+
 ## Publish build
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.
