@@ -65,8 +65,7 @@ test("a decided run sits behind the summary line as one row; expanded, it stays 
 test("Run shows running at once and reverts when the server refuses", browserTest, async (t) => {
   const { fixture, page, request } = await open(t);
   request("sleep 3\necho done\n");
-  // A run request shows only in its session's view and thread since 00b01be8 (#240).
-  await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=claude&session=${encodeURIComponent(fixture.address)}`);
+  await page.goto(`${fixture.url}/#project=${fixture.project}&level=project`);
   const cards = page.locator("[data-run-requests]");
   const run = cards.getByRole("button", { name: "Run", exact: true });
   await cards.getByText("matches the bytes shown").waitFor({ timeout: 15_000 });
