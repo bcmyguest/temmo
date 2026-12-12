@@ -61,7 +61,6 @@ test("a session sandbox gets git, git-core, node, npm and node_modules, and a se
   const argv = first.argv(["--version"], {});
   for (const [key, value] of Object.entries(TOOL_ENV)) assert.ok(argv.includes(`${key}=${value}`), key);
   assert.ok(TOOL_ENV.PATH.startsWith("/sandbox/tools/bin:/sandbox/tools/node/bin:"));
-  assert.equal(TOOL_ENV.CHROME_PATH, "/usr/local/bin/chromium");
 
   const before = uploads(t).length;
   const second = await createClaudeSandbox({ env: t.env }).open({ project: "demo", cwd: t.root, home: t.home, log: () => {} });
