@@ -41,6 +41,7 @@ test("run threads leave My threads for one collapsed Automation row each, and a 
   // Collapsed until tapped; expanding lists the run's members.
   const trigger = runA.getByRole("button").first();
   assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+  await automation.scrollIntoViewIfNeeded();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "sidebar-automation-1280.png"), animations: "disabled" });
   await trigger.click();
   const members = runA.getByRole("list", { name: "Members of Split the sidebar" });
@@ -53,5 +54,6 @@ test("run threads leave My threads for one collapsed Automation row each, and a 
   await runA.waitFor();
   const target = await trigger.evaluate(node => node.getBoundingClientRect().height);
   assert.ok(target >= 44, "the run row keeps a 44px tap target on a phone, got " + target);
+  await automation.scrollIntoViewIfNeeded();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "sidebar-automation-390x844.png"), animations: "disabled" });
 });
