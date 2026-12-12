@@ -258,6 +258,17 @@ function parseGateJson(stdout: unknown): Json | undefined {
   }
 }
 
+/** The hold a high-risk merge gets: blocks the task reviewed at headSha on the Merge/Hold ask and records the head in its progress. */
+export function mergeHold(tasks: { update: (id: string, patch: Json) => Promise<unknown> }, taskId: string, headSha: string, number: number): (question: string) => Promise<void> {
+  return async (question: string) => {
+    await tasks.update(taskId, {
+      status: "blocked",
+      ask: { text: question, by: "land", options: ["Merge", "Hold"] },
+      progress: { by: "land", text: `merge held #${number} at ${headSha}: waits for the operator` },
+    });
+  };
+}
+
 export type MergeOptions = RunScope & {
   /** The operator answered Merge to the high-risk ask for this head: merge it despite the high risk. */
   operatorMerge?: boolean;
@@ -389,7 +400,7 @@ export function deployedField(env: Env = process.env): DeployedField {
 /** The UI's adapter: the host's gh and systemd calls. */
 export const hostLand = {
   list: () => listOpenPrs(),
-  merge: (number: number, headSha: string) => mergePr(number, headSha),
+  merge: (number: number, headSha: string, options?: MergeOptions) => mergePr(number, headSha, options),
   open: (branch: string, cwd: string, proof: string) => requestLand(branch, { cwd, proof }),
   startDeploy: () => startDeploy(),
   lastDeploy: (env?: Env) => readLastDeploy(env),
