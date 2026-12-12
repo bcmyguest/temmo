@@ -4,11 +4,11 @@ import "../lib/names.ts"; // first: folds AI_COLLAB_* env into TEMMO_* before ot
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
-import { loadProjects, stateDir, autoDefaults, autoDeployEnabled } from "../lib/config.ts";
+import { loadProjects, stateDir, autoDeployEnabled } from "../lib/config.ts";
 import { autoDeployEntry, readLastDeploy, restartNote } from "../lib/land.ts";
 import { HARNESSES } from "./contract.ts";
-import { openWorkflows } from "../lib/workflows.ts";
-import { pgUrl } from "../lib/postgres.ts";
+import { openWorkflows, resolveWorkflowEngine } from "../lib/workflows.ts";
+import { pgReachable, pgUrl } from "../lib/postgres.ts";
 import { createRunner } from "./runner.ts";
 import { listenControl, runnerSocket } from "./control.ts";
 import { loadSchedules, registerSchedules } from "./schedules.ts";
@@ -44,6 +44,13 @@ export async function loadAdapters(names, { dir = join(HERE, "adapters"), env = 
 /** Runs the service until SIGTERM or SIGINT. */
 export async function main(env = process.env) {
   const log = (message) => process.stderr.write(`temmo-runner: ${message}\n`);
+  // The dbos engine is the default: with Postgres down, one plain line says what to start, not a stack trace.
+  const engine = resolveWorkflowEngine(env);
+  if (engine === "dbos" && !(await pgReachable(env))) {
+    log(`no Postgres on ${env.TEMMO_PG_HOST || "127.0.0.1"}:${env.TEMMO_PG_PORT || "5432"} for the dbos workflow engine: run \`temmo postgres up\`, or set TEMMO_WORKFLOW_ENGINE=sqlite`);
+    process.exitCode = 1;
+    return;
+  }
   // "runner" names only the base config; sessions publish as their harness.
   const projects = loadProjects(env, { host: "runner" });
   if (!projects.length) log("no enabled project; serving the control socket only");
@@ -56,8 +63,7 @@ export async function main(env = process.env) {
   let runner;
   let control;
   try {
-    // "dbos" runs the workflows on Postgres (temmo postgres up); the sqlite durable log stays the default.
-    const engine = env.TEMMO_WORKFLOW_ENGINE || autoDefaults(env)?.workflowEngine || "sqlite";
+    // "dbos" runs the workflows on Postgres (temmo postgres up); "sqlite" keeps the durable log in runner.db.
     durable = await openWorkflows({ engine, file: db, log, ...(engine === "dbos" ? { pgUrl: pgUrl(env) } : {}) });
     // Registered before boot so PENDING ticks recover with the sessions; invalid entries are reported, not fatal.
     const { entries: configured, errors } = loadSchedules(env);

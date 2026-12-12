@@ -44,7 +44,7 @@ The checks use a 390-pixel viewport and the in-process bus fixture. They cover m
 
 ## Owned-session runner
 
-`runner/` holds the `temmo-runner` service: the adapter contract, the claude, codex, cursor, opencode, pi ([pi](pi.md)) and fake adapters, durable workflows through `lib/workflows.ts` (SQLite `runner.db` by default, DBOS on Postgres with `"workflowEngine": "dbos"`), message delivery (`runner/delivery.ts`), schedules and the control socket. Adapters code against [the owned-sessions contract](owned-sessions-contract.md). Run it with `npm run runner`; `deploy/temmo-runner.service` is the user-unit template.
+`runner/` holds the `temmo-runner` service: the adapter contract, the claude, codex, cursor, opencode, pi ([pi](pi.md)) and fake adapters, durable workflows through `lib/workflows.ts` (DBOS on Postgres by default, SQLite `runner.db` with `"workflowEngine": "sqlite"`), message delivery (`runner/delivery.ts`), schedules and the control socket. Adapters code against [the owned-sessions contract](owned-sessions-contract.md). Run it with `npm run runner`; `deploy/temmo-runner.service` is the user-unit template.
 
 ### Runner tests
 

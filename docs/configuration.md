@@ -20,7 +20,7 @@ Configuration lives in `${XDG_CONFIG_HOME:-~/.config}/temmo/`. Keep the token an
 
 The [session-end reflector](harness-improvement.md) is on by default: `"reflect": false` stops its sweep, `"reflectModel": "harness:model"` picks the cheap model that writes the lessons (default Cursor DeepSeek), and `"reflectEveryMinutes": N` sets the sweep interval (default 15, max 1440).
 
-`"workflowEngine": "dbos"` runs the runner's durable workflows on DBOS Transact over Postgres instead of the SQLite log (default `"sqlite"`); see [DBOS workflow engine](#dbos-workflow-engine).
+`"workflowEngine": "dbos"` is the default: the runner's durable workflows run on DBOS Transact over Postgres. `"workflowEngine": "sqlite"` keeps them in the SQLite log (`runner.db`); see [DBOS workflow engine](#dbos-workflow-engine).
 
 A session in a git repo without a `projects.json` entry then joins under a project ID made from the origin’s repository name and a hash of its host and repository path. Repos without an origin use their main checkout’s folder name. An empty `.temmo-off` file in the repo root keeps that repo out. The first session records the repo in `$TEMMO_STATE_DIR/auto-projects/`, and the UI adds it within 10 seconds. The runner reads projects only at startup, so `spawn_agent` and `temmo spawn` in a new repo answer "Unknown project" until the next `temmo deploy` restarts it. Checkouts with the same origin share one project.
 
@@ -118,11 +118,11 @@ Invalid values disable the plugin and say why (`temmo peers` prints the reason).
 
 ## DBOS workflow engine
 
-`lib/workflows.ts` opens the runner's workflows on the engine `TEMMO_WORKFLOW_ENGINE` names, else `defaults.json` `workflowEngine`, else `sqlite`. With `dbos`, `temmo postgres up` starts the loopback Postgres container (`deploy/postgres/compose.yaml`); the password lives in `${XDG_CONFIG_HOME:-~/.config}/temmo/pg-password` (0600).
+`lib/workflows.ts` opens the runner's workflows on the engine `TEMMO_WORKFLOW_ENGINE` names, else `defaults.json` `workflowEngine`, else `dbos`. With `dbos`, `temmo postgres up` starts the loopback Postgres container (`deploy/postgres/compose.yaml`); the password lives in `${XDG_CONFIG_HOME:-~/.config}/temmo/pg-password` (0600). With Postgres down and no engine named, the runner exits with one line that names `temmo postgres up`; set `TEMMO_WORKFLOW_ENGINE=sqlite` (or `"workflowEngine": "sqlite"`) to run without Postgres.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TEMMO_WORKFLOW_ENGINE` | `defaults.json` `workflowEngine`, else `sqlite` | `sqlite` or `dbos`. |
+| `TEMMO_WORKFLOW_ENGINE` | `defaults.json` `workflowEngine`, else `dbos` | `dbos` or `sqlite`. |
 | `TEMMO_PG_HOST`, `TEMMO_PG_PORT` | `127.0.0.1`, `5432` | Postgres address. |
 | `TEMMO_PG_DATABASE` | `ai_collab` | System database. The DBOS tests use `ai_collab_test` and refuse to run against `ai_collab`. |
 | `TEMMO_PG_PASSWORD_FILE` | `<config dir>/pg-password` | Password file. |
