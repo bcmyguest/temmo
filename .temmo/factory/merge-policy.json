@@ -1,10 +1,11 @@
 {
-  "$comment": "Read from origin/main by the factory merge sweep, never from the PR. Modes: disabled, shadow (log only), live. A PR that touches a never path, a test that exists on main, a path outside a non-empty only list, or more than maxFiles files or maxLines lines waits for the operator's tap. An open review finding at or above blockSeverity blocks the merge outright. docs/teams.md#merge-policy",
+  "$comment": "Read from origin/main by the factory merge sweep, never from the PR. Modes: disabled, shadow (log only), live. A PR that touches a never path, a test that exists on main, a path outside a non-empty only list, or more than maxFiles files or maxLines lines waits for the operator's tap, unless every reason is on noTap: those merge and say so on the task. A Merge answer still counts after a rebase when the new head names no reason the question did not. An open review finding at or above blockSeverity blocks the merge outright. docs/teams.md#merge-policy",
   "mode": "live",
   "blockSeverity": "medium",
   "maxFiles": 25,
   "maxLines": 800,
   "only": [],
+  "noTap": ["existing tests", "config defaults"],
   "never": [
     { "glob": "{.temmo,.ai-collab}/factory/**", "reason": "the factory policy" },
     { "glob": ".github/**", "reason": "CI or workflows" },
