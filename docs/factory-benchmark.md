@@ -10,7 +10,7 @@ This page covers the first slice: the manifest, a dry-run replay, the scorer and
 node tools/factory-bench.mjs manifest <store.json> [--max 30]
 ```
 
-The store is the task store file (`docs/tasks.md`). A task enters the manifest when it is:
+The store is the project's task store file, `$XDG_DATA_HOME/temmo/tasks/<project>.json` (default `~/.local/share/temmo/tasks/<project>.json`); see `docs/tasks.md`. A task enters the manifest when it is:
 
 - `done`, with its review decision `accept`;
 - carrying a base SHA in its review packet (`review.base`, 40 hex characters);
