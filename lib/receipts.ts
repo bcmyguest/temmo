@@ -65,3 +65,8 @@ export function readReceipts(events: Array<{ message: string }>, reads: Map<stri
   }
   return reads;
 }
+
+/** The distinct readers of a message, sorted: "peer#session" for a session, "peer" otherwise. A session that read it twice counts once. */
+export function seenBy(reads: Map<string, Set<string>>, id: string): string[] {
+  return [...(reads.get(id) ?? [])].sort();
+}

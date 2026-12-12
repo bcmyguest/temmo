@@ -31,7 +31,7 @@ import { approvalEnd, readReply } from "../../lib/operator.ts";
 import { PR_TOOL } from "../../lib/pr-card.ts";
 import { disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
 import { readState, statePath } from "../../lib/state.ts";
-import { readReceipts } from "../../lib/receipts.ts";
+import { readReceipts, seenBy } from "../../lib/receipts.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
 import { interruptSession } from "../../lib/sessions/control.ts";
 import { slashCommand } from "../../lib/slash.ts";
@@ -1316,6 +1316,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const sorted = list.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
     const recent = new Set(sorted.slice(-MAX_MESSAGES));
     const liveMode = projectModeReader(project);
+    // Project chat counts each post's readers (receipts: a hook delivery or an inbox read, never a peek).
+    const projectChat = !session && !harness;
     return sorted.filter(item => archived || recent.has(item) || (session && item.queued))
       .map(item => {
         if (item.kind === "Approval") return { ...item, approval: withModeControl(project.cfg, item.from, approvalState(liveMode, item.approval, ends, replies, senders)) };
@@ -1331,7 +1333,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         if (item.kind === "Question" && ends.get(item.question) === "skipped") return { ...item, skipped: true };
         const stated = item.from === "operator" && item.kind === "Message" && item.to && !item.terminal && !item.replyTo ? { ...item, receipt: receiptOf(project, item, agentList, reads) } : item;
-        return quoted(stated);
+        const shown = quoted(stated);
+        return projectChat && item.kind === "Message" ? { ...shown, seenBy: seenBy(reads, item.id) } : shown;
       });
   }
 
