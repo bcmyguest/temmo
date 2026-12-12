@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { teamCallGraph, toDot, toGraph } from "@/lib/pattern-graph";
-import { SCOPE_LABELS, canCopy, canDelete, handoffLine, firedCounts, pendingEvents, runOverlay, runsOf } from "@/lib/pattern-view";
+import { SCOPE_LABELS, canCopy, canDelete, handoffLine, firedCounts, pendingEvents, runsOf } from "@/lib/pattern-view";
 import { SuspensionCard } from "./cards";
 import { ConfirmButton, HandoffDiagram, RoleGraph } from "./pattern-graph";
 import { TeamAuthor } from "./team-author";
@@ -255,7 +255,6 @@ function RunView({ run, data, go, act, busy, disabled, notice }) {
   const [note, setNote] = useState("");
   const active = definition.roles.find(role => role.id === run.active);
   const fired = firedCounts(run);
-  const overlay = runOverlay(run);
   return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-3 py-4 text-sm">
     <div className="flex flex-col gap-1">
       <p className="text-xs text-muted-foreground">Run {run.id} · <button type="button" className="underline-offset-2 hover:underline" onClick={() => go({ pattern: run.pattern })}>@{run.pattern}</button></p>
@@ -267,25 +266,20 @@ function RunView({ run, data, go, act, busy, disabled, notice }) {
       {run.error && <p role="alert" className="text-xs text-destructive">{run.error}</p>}
     </div>
 
-    <div className="rounded-xl bg-card shadow-surface p-2"><RoleGraph graph={toGraph(definition)} active={run.status === "running" ? run.active : ""} used={run} overlay={overlay} label={`Run ${run.id} graph`}/></div>
+    <div className="rounded-xl bg-card shadow-surface p-2"><RoleGraph graph={toGraph(definition)} active={run.status === "running" ? run.active : ""} used={run} label={`Run ${run.id} graph`}/></div>
 
     <section className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-muted-foreground">Roles</h3>
       <ul className="flex flex-col gap-1.5 text-xs">
         {definition.roles.map(role => {
           const address = run.sessions?.[role.id] ?? "";
-          const holders = overlay.live.get(role.id) ?? [];
+          const agent = data.agents?.find(item => item.id === address);
           const entered = (run.handoffs ?? []).filter(handoff => handoff.to === role.id).length;
           return <li key={role.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5">
             <span className="font-mono font-semibold">{role.id}</span>
-            {holders.length > 0 && <Tag tone="border-primary text-primary">active</Tag>}
-            {(holders.length ? holders : [{ index: 0, address }]).map(holder => {
-              const agent = data.agents?.find(item => item.id === holder.address);
-              return <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>
-                <span className="font-mono text-muted-foreground">{shortAddress(holder.address)}</span>
-                {holder.address && <span className={agent?.online ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
-              </span>;
-            })}
+            {run.active === role.id && run.status === "running" && <Tag tone="border-primary text-primary">active</Tag>}
+            <span className="font-mono text-muted-foreground">{shortAddress(address)}</span>
+            {address && <span className={agent?.online ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
             <span className="ml-auto text-muted-foreground">entered {entered}</span>
           </li>;
         })}

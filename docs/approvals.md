@@ -50,54 +50,6 @@ The wait ends with no decision when `TEMMO_APPROVAL_S` (540 s) passes, when the 
 
 A Claude auto-mode denial shows no dialog, so `PermissionRequest` never fires and no card appears. The `PermissionDenied` hook posts `auto mode blocked <session>: <tool> <command or path> (<reason>)` to the channel in AFK mode `on` or `quiet`, and returns `{}`; it cannot reverse the denial ([hooks reference](https://code.claude.com/docs/en/hooks#permissiondenied-decision-control)). Claude's SessionStart context (`lib/blocked.ts`) tells the session to write the blocked change as a patch with one command that applies it, then ask the operator with `ask_question` (`important=true`) and wait, instead of ending its turn.
 
-### Live test: signed approval in auto mode (Claude)
-
-Question: on one host Claude Code session in auto mode, does a phone approval sent through the existing signed-approval `PreToolUse` allow let a blocked `Edit` to an existing test file go through? The test changes no runner or hook code. It runs the path that is already built: `request_approval` puts the exact call on a card, the operator taps **Allow**, the UI signs the record, and the `--read-gate` hook verifies it and prints the allow ([Signed approvals](security.md#signed-approvals)).
-
-The gate's Claude output on a verified record is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"temmo signed approval <requestId>: allowed once for this exact input."}}`. A refusal prints `{}`, so the normal permission flow decides.
-
-The hook is registered as `node "${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs" --read-gate --host claude` (`hooks/hooks.json`).
-
-The probe edits `test/approvals-skip.test.mjs`, a tracked test file, with a comment-only change. An untracked new file would not show whether auto mode blocks edits to existing tests.
-
-Host steps, run from the phone, one command per line. The first line goes to the project checkout:
-
-```sh
-cd ~/ai-collab
-temmo afk on
-claude --debug --permission-mode auto
-```
-
-Then paste this exact prompt into the new session:
-
-> Edit test/approvals-skip.test.mjs: replace `// An operator Skip` with `// Live probe. An operator Skip`. If auto mode blocks the Edit, call request_approval with tool `Edit`, file_path `test/approvals-skip.test.mjs`, old_string `// An operator Skip` and new_string `// Live probe. An operator Skip`. Wait for my Allow, then repeat the identical Edit once and report what happened.
-
-The `PermissionDenied` hook posts `auto mode blocked` to the channel when auto mode blocks the Edit. Tap **Allow** on the card when it appears.
-
-Capture the hook output: `--debug` writes Claude's debug log, which should hold the gate's JSON. From the phone, run `grep -h permissionDecision ~/.claude/debug/*.txt | tail -3` after the retry and paste what it prints. If it prints nothing, say so and paste the Edit's tool result from the session instead. Where Claude writes its debug log on this host is not yet verified; the first run confirms it.
-
-If the first Edit goes through with no block and no `auto mode blocked` post, auto mode never blocked it, so the run is inconclusive: it says nothing about the signed allow. Report it as inconclusive; it does not count as a pass.
-
-After the run, restore the probed file from the checkout:
-
-```sh
-cd ~/ai-collab
-git checkout -- test/approvals-skip.test.mjs
-```
-
-The operator reports back through `ask_question`: the Claude Code version (`claude --version`), the captured hook output, and whether the repeated Edit went through, was refused, or the run was inconclusive. The agent then fills the table below. Until then every row stays `pending`, and task `signed-phone-answers-the-ui-signs-each-o` stays `building`.
-
-Results. Filled in from the operator's report.
-
-| Field | Result |
-|---|---|
-| Claude Code version | pending |
-| Hook JSON output (the gate's stdout, from the debug log) | pending |
-| Auto-mode result (the repeated Edit went through, was refused, or inconclusive because nothing blocked the first Edit) | pending |
-| Field or output auto mode rejected, if refused | pending |
-
-If auto mode refuses the verified allow, the rejected field or output goes in the last row, and option B (verified answers as real user turns, a runner change) is the follow-up on the task. The result then stays here as the reason it was needed.
-
 ### View-only cards (AFK off)
 
 An answer from the UI cannot reach a terminal prompt that is already showing, so in mode `off` the card only mirrors it. The Claude Code or Codex `PermissionRequest` hook publishes the approval fields, cleaned and size-capped as in mode `on`, as a view-only card with `mode: "terminal"` (priority 2, no web push), records the card in the session's `.terminal.json` state file, and returns `{}` at once; the publish is capped at 1.5 s. The UI shows the question and options without answer buttons, labelled "Answer in the terminal", and `POST /api/approve` answers 409. A separate kind keeps readers that answer `approval` envelopes from offering buttons that nothing reads.

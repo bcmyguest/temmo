@@ -27,52 +27,12 @@ export function handoffLine(handoff) {
   return `${handoff.seq}. ${handoff.from} → ${handoff.to} "${handoff.on}"${handoff.override ? " (operator)" : ""}`;
 }
 
-/** A handoff's identity: from, to and the event. A graph edge has the same three fields, so it keys the same way. */
-export function handoffKey(handoff) {
-  return `${handoff.from}\n${handoff.to}\n${handoff.on}`;
-}
-
 /** How many times each handoff (from, to, on) fired in a run; returns a counter for one handoff. */
 export function firedCounts(run) {
   const counts = new Map();
   for (const handoff of run?.handoffs ?? []) {
-    const key = handoffKey(handoff);
+    const key = `${handoff.from}\n${handoff.to}\n${handoff.on}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return (handoff) => counts.get(handoffKey(handoff)) ?? 0;
-}
-
-/** A role instance's address: the run's instances, with instance 0 from the sessions map for runs begun before instances. */
-function addressOf(run, role, index) {
-  return run.instances?.[role]?.[index] ?? (index === 0 ? run.sessions?.[role] ?? "" : "");
-}
-
-/**
- * A run's state on its graph. `live` maps each role running now to its instances, `{ index, address }` by index (empty once the run is not running).
- * `path` maps each handoff's edge key to the seqs it fired at, in log order. `latest` is the edge key of the newest handoff, null before any.
- */
-export function runOverlay(run) {
-  const live = new Map();
-  const path = new Map();
-  let latest = null;
-  if (!run) return { live, path, latest };
-  if (run.status === "running") {
-    for (const token of [...(run.live ?? [])].sort((a, b) => a.index - b.index)) {
-      const holders = live.get(token.role) ?? [];
-      holders.push({ index: token.index, address: addressOf(run, token.role, token.index) });
-      live.set(token.role, holders);
-    }
-  }
-  let newest = -Infinity;
-  for (const handoff of run.handoffs ?? []) {
-    const key = handoffKey(handoff);
-    path.set(key, [...(path.get(key) ?? []), handoff.seq]);
-    if (handoff.seq > newest) { newest = handoff.seq; latest = key; }
-  }
-  return { live, path, latest };
-}
-
-/** A role's live instances on its node: each index and the first four characters of its address id ("0·bbbb 1·dddd"). */
-export function liveLine(holders) {
-  return (holders ?? []).map(({ index, address }) => `${index}·${(address.split("#").pop() || "–").slice(0, 4)}`).join(" ");
+  return (handoff) => counts.get(`${handoff.from}\n${handoff.to}\n${handoff.on}`) ?? 0;
 }

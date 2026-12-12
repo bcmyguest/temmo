@@ -1,8 +1,6 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
 import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, hostLand } from "../../lib/land.ts";
-import { forgeEnabled } from "../../lib/forge.ts";
-import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
@@ -103,7 +101,7 @@ export type UiOptions = {
   // Codex, Cursor and OpenCode agent starts go to the runner; the served UI turns it on.
   runnerStarts?: boolean; models?: typeof listModels; push?: Push | null;
   auth?: Auth | null; runner?: typeof runnerClient; hasDraft?: typeof terminalHasDraft; hosted?: boolean; landingCheckout?: string;
-  runMergeReview?: typeof mergeReview; land?: typeof hostLand; prFlow?: typeof hostPrFlow;
+  runMergeReview?: typeof mergeReview; land?: typeof hostLand;
   /** The thread store client per project; tests and the UI fixture pass an in-memory one. */
   threadClient?: (cfg: Json) => Json;
 };
@@ -114,7 +112,7 @@ export { mentionedNames, mentionedTeams, startOnlyMentions };
 
 const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -561,7 +559,7 @@ function originalOf(quote: Json) {
   return { sender: typeof source.sender === "string" ? source.sender : "", body: typeof source.body === "string" ? source.body : "" };
 }
 
-export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, threadClient: threadClientOf }: UiOptions) {
+export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, threadClient: threadClientOf }: UiOptions) {
   if (!configs.length) throw new Error("No temmo project is configured");
   for (const item of configs) if (!item.enabled) throw new Error(item.reason);
   if (allowedOrigin && (!allowedOrigin.startsWith("https://") || new URL(allowedOrigin).origin !== allowedOrigin)) {
@@ -629,18 +627,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
     const watcher = watch(registry, () => { threads?.sync(); broadcast(); });
     watcher.unref();
-    // A run file write (a start, a handoff, a finish) reaches an open run view in the next snapshot.
-    const runs = join(item.stateDir, "runner", "pattern-runs", item.project);
-    mkdirSync(runs, { recursive: true, mode: 0o700 });
-    const runWatcher = watch(runs, () => broadcast());
-    runWatcher.unref();
     threads?.sync();
     // Task edits from the CLI or an agent reach open streams through the backend's watch.
     const tasks = hosted ? null : tasksOf(item.project, env);
     const unwatchTasks = tasks ? tasks.watch(broadcast) : () => {};
     runTerminal.watch(item);
     const project = {
-      cfg: item, hub: hubs.get(key), watcher, runWatcher, tasks, unwatchTasks, threads,
+      cfg: item, hub: hubs.get(key), watcher, tasks, unwatchTasks, threads,
       operator: { ...item, peer: "operator", session: "" },
       topic: broadcastTopic(item.project), status: statusTopic(item.project), activity: activityTopic(item.project),
       receipts: receiptsTopic(item.project),
@@ -1843,33 +1836,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
-  // Every project's task store: a PR's linked build review gives its approval and risk.
-  const allTasks = (): TaskLike[] => [...projects.values()].flatMap((project: Json) => (project.tasks ? project.tasks.list() : []));
-
-  // GET /api/pr-flow: the open PRs into main with their linked task, approval, CI and the forge gate, and whether the flag is on.
-  async function prFlowApi(request: Request) {
-    try {
-      caller(request);
-      if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      return json(200, { ...(await prFlow.flow(allTasks(), env)), enabled: forgeEnabled(env) });
-    } catch (err: Json) {
-      return json(err.status || 502, { error: err.message });
-    }
-  }
-
-  // GET /api/pr-flow/diff?number=N: one PR's files with their changed lines (read-only).
-  async function prDiffApi(request: Request) {
-    try {
-      caller(request);
-      if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      const number = Number(new URL(request.url).searchParams.get("number"));
-      if (!Number.isInteger(number) || number < 1) reject(400, "Give the PR number");
-      return json(200, await prFlow.diff(number));
-    } catch (err: Json) {
-      return json(err.status || 502, { error: err.message });
-    }
-  }
-
   // The signed-in GitHub user, or a 401 while sign-in is on; null while it is off.
   function caller(request: Request) {
     if (!auth) return null;
@@ -2091,20 +2057,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
       const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
-      // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
-      if (action === "pr-land") {
-        const number = input.number;
-        const headSha = typeof input.headSha === "string" ? input.headSha : "";
-        if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
-        let outcome: Json;
-        try {
-          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env);
-        } catch (err: Json) {
-          reject(err instanceof LandRefused ? 409 : 502, err.message);
-        }
-        return json(201, { status: "auto-merge", detail: outcome.detail });
-      }
-
       // Merges one PR whose checks are green at the head the operator reviewed, then starts deploy detached.
       if (action === "land") {
         const number = input.number;
@@ -2840,8 +2792,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     file,
     handle,
     land: landApi,
-    prFlow: prFlowApi,
-    prDiff: prDiffApi,
     push: pushApi,
     /** Adds every enabled config not yet watched (auto-joined repos); returns how many were added. */
     refresh(list: Json) {
@@ -2858,7 +2808,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       clearTimeout(pushTimer ?? undefined);
       for (const project of projects.values()) {
         project.watcher.close();
-        project.runWatcher.close();
         project.unwatchTasks();
         project.threads?.close();
       }

@@ -162,18 +162,6 @@ export function edgeLines(edge, used = null) {
   return [on, meta.filter(Boolean).join(" · ")];
 }
 
-/**
- * An overlay edge label: edgeLines with the fired count, then the newest three fired seqs in path order ("… #2 #3 #4" when more fired).
- * An edge that has not fired is its plain label.
- */
-export function overlayLines(edge, seqs = []) {
-  const [on, meta] = edgeLines(edge, seqs.length || null);
-  if (!seqs.length) return [on, meta];
-  const shown = seqs.slice(-3).map(seq => `#${seq}`);
-  if (seqs.length > 3) shown.unshift("…");
-  return [on, `${meta} · ${shown.join(" ")}`];
-}
-
 /** The node's first line: its id, with ×count when a role runs more than once. */
 export function nodeTitle(node) {
   return node.count > 1 ? `${node.id} ×${node.count}` : node.id;
