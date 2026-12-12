@@ -54,7 +54,7 @@ test("a PR with no linked task lists with no task and no approval", () => {
 test("the gate says why a PR cannot land: the flag, then approval, risk and checks", () => {
   assert.deepEqual(prRows([pr()], [accepted({ risk: "low" })], false)[0].gate, { merge: false, reason: "TEMMO_FORGE_AUTO_MERGE is off" });
   assert.deepEqual(prRows([pr()], [accepted({ risk: "low" })], true)[0].gate, { merge: true });
-  assert.deepEqual(prRows([pr()], [accepted()], true)[0].gate, { merge: false, reason: "risk is unknown" });
+  assert.deepEqual(prRows([pr()], [accepted()], true)[0].gate, { merge: false, reason: "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)" });
   assert.deepEqual(prRows([pr({ statusCheckRollup: pending })], [accepted({ risk: "low" })], true)[0].gate, { merge: false, reason: "checks pending" });
   assert.deepEqual(prRows([pr({ statusCheckRollup: red })], [accepted({ risk: "low" })], true)[0].gate, { merge: false, reason: "checks failure" });
 });

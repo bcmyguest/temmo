@@ -2,7 +2,10 @@
 // Approve-and-land goes through the forge provider (lib/forge.ts), so the flag, approval, risk and green checks all gate it.
 // gh runs through an injected `run`, as in lib/land.ts; tests pass a fake.
 import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRun } from "./land.ts";
-import { forgeEnabled, githubForge, landPr, verdict, type ForgePr, type Landed } from "./forge.ts";
+import { forgeEnabled, githubForge, landPr, verdict, type ForgePr, type Landed, type Verdict } from "./forge.ts";
+
+const NO_RISK = "risk is unknown";
+const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh prints JSON and the task store holds untyped records
 type Json = any;
@@ -21,6 +24,13 @@ async function gh(run: LandRun, cwd: string, argv: string[]): Promise<string> {
     throw new Error(`gh ${argv.slice(0, 2).join(" ")} failed: ${last || `exit ${result.status}`}`);
   }
   return String(result.stdout).trim();
+}
+
+/** The forge gate, with a refusal for a missing risk record worded as what is missing. */
+function gateOf(forge: ForgePr, enabled: boolean): Verdict {
+  const decision = verdict(forge, enabled);
+  if (!decision.merge && decision.reason === NO_RISK) return { merge: false, reason: NO_RISK_TEXT };
+  return decision;
 }
 
 /** The task whose build review is on this branch: the one accepted at this head if any, else the first on the branch. */
@@ -45,7 +55,7 @@ export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean) {
       number: pr.number, title: pr.title, url: pr.url, branch: pr.headRefName, headSha: pr.headRefOid,
       additions: pr.additions, deletions: pr.deletions, task: task ? task.id : null,
       approved: forge.approved, checks: checkState(forge.checks),
-      gate: verdict(forge, enabled),
+      gate: gateOf(forge, enabled),
     };
   });
 }
@@ -65,7 +75,10 @@ export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Sco
   const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", VIEW_FIELDS]));
   if (pr.state !== "OPEN") throw new LandRefused(`#${number} is ${String(pr.state).toLowerCase()}`);
   if (pr.headRefOid !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
-  const outcome = await landPr(githubForge(run, cwd), forgePrOf(pr, tasks), forgeEnabled(env));
+  const forge = forgePrOf(pr, tasks);
+  const gate = gateOf(forge, forgeEnabled(env));
+  if (!gate.merge) throw new LandRefused(gate.reason);
+  const outcome = await landPr(githubForge(run, cwd), forge, forgeEnabled(env));
   if (outcome.action === "refused") throw new LandRefused(outcome.reason);
   return outcome;
 }
