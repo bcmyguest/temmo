@@ -100,6 +100,11 @@
   roots: [site/**]
   adrs: []
 
+- name: workflows
+  summary: The durable workflow engines, sqlite (default) and DBOS on Postgres, behind one Workflows interface that the runner, schedules and start queue call.
+  roots: [lib/workflows.ts, lib/durable.ts, lib/start-queue.ts]
+  adrs: [docs/adr/0006-one-workflow-interface.md]
+
 - name: harness
   summary: The ship-time harness, guidance loaded at the moment it applies, recorded verify, and a risk call that decides what merges.
   roots: [.harness/**, docs/harness2-v2.md]
