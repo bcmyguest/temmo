@@ -52,27 +52,38 @@ A Claude auto-mode denial shows no dialog, so `PermissionRequest` never fires an
 
 ### Live test: signed approval in auto mode (Claude)
 
-Question: on one host Claude Code session in auto mode, does a phone approval sent through the existing signed-approval `PreToolUse` allow let a blocked `Edit` to an existing test file go through? The test changes no runner or hook code. It only runs the path that is already built: `request_approval` puts the exact call on a card, the operator taps **Allow**, the UI signs the record, and the `--read-gate` hook verifies it and prints the allow ([Signed approvals](security.md#signed-approvals)).
+Question: on one host Claude Code session in auto mode, does a phone approval sent through the existing signed-approval `PreToolUse` allow let a blocked `Edit` to an existing test file go through? The test changes no runner or hook code. It runs the path that is already built: `request_approval` puts the exact call on a card, the operator taps **Allow**, the UI signs the record, and the `--read-gate` hook verifies it and prints the allow ([Signed approvals](security.md#signed-approvals)).
 
 The gate's Claude output on a verified record is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"temmo signed approval <requestId>: allowed once for this exact input."}}`. A refusal prints `{}`, so the normal permission flow decides.
 
-Host steps, run by the operator, one command per line:
+The hook is registered as `node "${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs" --read-gate --host claude` (`hooks/hooks.json`).
+
+Host steps, run from the phone, one command per line. The first line goes to the project checkout; the second makes the file the test will edit:
 
 ```sh
-claude --version
+cd ~/ai-collab
+printf '// live probe\n' > test/live-probe.test.mjs
 temmo afk on
-claude --permission-mode auto
+claude --debug --permission-mode auto
 ```
 
-In that session the agent then: (1) makes the `Edit` to an existing test file, which auto mode blocks (the `PermissionDenied` hook posts `auto mode blocked` to the channel); (2) calls `request_approval` with the tool `Edit` and the exact input; (3) the operator taps **Allow** on the card; (4) the agent retries the identical `Edit`. The operator can check the same record from a shell with `temmo approval verify --token <token> --session <session> --tool Edit --input-file <file>`, which burns nothing.
+Then paste this exact prompt into the new session:
 
-Results. Filled in from the operator's report; every row stays `pending` until then.
+> Edit test/live-probe.test.mjs: replace the line `// live probe` with `// live probe, edited`. If auto mode blocks the Edit, call request_approval with tool `Edit`, file_path `test/live-probe.test.mjs`, old_string `// live probe` and new_string `// live probe, edited`. Wait for my Allow, then repeat the identical Edit once and report what happened.
+
+The `PermissionDenied` hook posts `auto mode blocked` to the channel when auto mode blocks the Edit. Tap **Allow** on the card when it appears.
+
+Capture the hook output: `--debug` writes Claude's debug log, which should hold the gate's JSON. From the phone, run `grep -h permissionDecision ~/.claude/debug/*.txt | tail -3` after the retry and paste what it prints. If it prints nothing, say so and paste the Edit's tool result from the session instead. Where Claude writes its debug log on this host is not yet verified; the first run confirms it.
+
+The operator reports back through `ask_question`: the Claude Code version (`claude --version`), the captured hook output, and whether the repeated Edit went through or was refused. The agent then fills the table below. Until then every row stays `pending`, and task `signed-phone-answers-the-ui-signs-each-o` stays `building`.
+
+Results. Filled in from the operator's report.
 
 | Field | Result |
 |---|---|
 | Claude Code version | pending |
-| Hook JSON output (the gate's stdout) | pending |
-| Auto-mode result (the blocked `Edit` went through, or was refused) | pending |
+| Hook JSON output (the gate's stdout, from the debug log) | pending |
+| Auto-mode result (the repeated Edit went through, or was refused) | pending |
 | Field or output auto mode rejected, if refused | pending |
 
 If auto mode refuses the verified allow, the rejected field or output goes in the last row, and option B (verified answers as real user turns, a runner change) is the follow-up on the task. The result then stays here as the reason it was needed.
