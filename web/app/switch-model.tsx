@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 // Trigger, popup and item styles as the session toolbar's pickers draw them.
 const CONTROL = "inline-flex h-11 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm sm:h-8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
 const POPUP = "z-50 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md";
+// Button size sm is 28px tall; on a phone each press is a 44px target, as the picker is.
+const BUTTON = "h-11 shrink-0 sm:h-7";
 const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm outline-none sm:min-h-9 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:cursor-default data-disabled:opacity-60";
 
 /** Picks a model from choices (harness:model, the current one already left out); the second press confirms the move. */
@@ -38,11 +40,11 @@ export function SwitchModel({ label, current, choices, disabled, onSwitch }: {
       {asking ? (
         <span className="flex flex-wrap items-center gap-2">
           <span>Switch {label} to {target}? Its turn is not cut; the old session closes.</span>
-          <Button type="button" size="sm" variant="destructive" className="shrink-0" disabled={disabled} onClick={() => { setAsking(false); onSwitch(target); }}>Switch</Button>
-          <Button type="button" size="sm" variant="ghost" className="shrink-0" onClick={() => setAsking(false)}>Keep</Button>
+          <Button type="button" size="sm" variant="destructive" className={BUTTON} disabled={disabled} onClick={() => { setAsking(false); onSwitch(target); }}>Switch</Button>
+          <Button type="button" size="sm" variant="ghost" className={BUTTON} onClick={() => setAsking(false)}>Keep</Button>
         </span>
       ) : (
-        <Button type="button" size="sm" variant="outline" className="shrink-0" disabled={disabled} onClick={() => setAsking(true)}>Switch model</Button>
+        <Button type="button" size="sm" variant="outline" className={BUTTON} disabled={disabled} onClick={() => setAsking(true)}>Switch model</Button>
       )}
     </div>
   );
