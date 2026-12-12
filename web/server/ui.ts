@@ -627,13 +627,18 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
     const watcher = watch(registry, () => { threads?.sync(); broadcast(); });
     watcher.unref();
+    // A run file write (a start, a handoff, a finish) reaches an open run view in the next snapshot.
+    const runs = join(item.stateDir, "runner", "pattern-runs", item.project);
+    mkdirSync(runs, { recursive: true, mode: 0o700 });
+    const runWatcher = watch(runs, () => broadcast());
+    runWatcher.unref();
     threads?.sync();
     // Task edits from the CLI or an agent reach open streams through the backend's watch.
     const tasks = hosted ? null : tasksOf(item.project, env);
     const unwatchTasks = tasks ? tasks.watch(broadcast) : () => {};
     runTerminal.watch(item);
     const project = {
-      cfg: item, hub: hubs.get(key), watcher, tasks, unwatchTasks, threads,
+      cfg: item, hub: hubs.get(key), watcher, runWatcher, tasks, unwatchTasks, threads,
       operator: { ...item, peer: "operator", session: "" },
       topic: broadcastTopic(item.project), status: statusTopic(item.project), activity: activityTopic(item.project),
       receipts: receiptsTopic(item.project),
@@ -2808,6 +2813,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       clearTimeout(pushTimer ?? undefined);
       for (const project of projects.values()) {
         project.watcher.close();
+        project.runWatcher.close();
         project.unwatchTasks();
         project.threads?.close();
       }

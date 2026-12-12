@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { NODE_H, NODE_W, edgeLines, layoutGraph, nodeTitle } from "@/lib/pattern-graph";
-import { firedCounts } from "@/lib/pattern-view";
+import { NODE_H, NODE_W, edgeLines, layoutGraph, nodeTitle, overlayLines } from "@/lib/pattern-graph";
+import { firedCounts, handoffKey, liveLine } from "@/lib/pattern-view";
 
 // Nodes are roles, arrows are handoffs: solid when required, dashed for guidance. `used` is a run; `active` names the node it is on.
+// `overlay` (runOverlay of a run) marks every live role, lists its instances' addresses, emphasizes the newest handoff's edge and labels each fired edge with its seqs.
 // With `openTeam`, a node that runs a team (node.pattern) is a link to that team's own graph.
-export function RoleGraph({ graph, active = "", used = null, label = "Pattern graph", openTeam = null }) {
+export function RoleGraph({ graph, active = "", used = null, label = "Pattern graph", openTeam = null, overlay = null }) {
   const markerId = "arrow" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const geo = layoutGraph(graph);
   const fired = used ? firedCounts(used) : null;
@@ -17,22 +18,25 @@ export function RoleGraph({ graph, active = "", used = null, label = "Pattern gr
       </marker>
     </defs>
     {geo.edges.map(edge => {
-      const [first, second] = edgeLines(edge, fired ? fired(edge) : null);
+      const key = handoffKey(edge);
+      const latest = overlay?.latest === key;
+      const [first, second] = overlay ? overlayLines(edge, overlay.path.get(key) ?? []) : edgeLines(edge, fired ? fired(edge) : null);
       const width = Math.max(first.length, second.length) * 6.6 + 14;
       const left = edge.anchor === "end" ? edge.lx - width + 4 : edge.anchor === "middle" ? edge.lx - width / 2 : edge.lx - 4;
       const x = edge.anchor === "start" ? edge.lx + 4 : edge.lx;
       return <g key={edge.index}>
-        <path d={edge.path} fill="none" className="stroke-current" strokeWidth="1.5" strokeDasharray={edge.required ? undefined : "5 4"} markerEnd={`url(#${markerId})`}>
+        <path d={edge.path} fill="none" className={latest ? "stroke-primary" : "stroke-current"} strokeWidth={latest ? "3" : "1.5"} strokeDasharray={edge.required ? undefined : "5 4"} markerEnd={`url(#${markerId})`}>
           <title>{`${edge.from} → ${edge.to}: "${edge.on}" (${edge.required ? "required" : "guidance"}, ${edge.kind})`}</title>
         </path>
-        <rect x={left} y={edge.ly - 15} width={width} height={30} rx={8} className="fill-background stroke-border" strokeWidth="1"/>
+        <rect x={left} y={edge.ly - 15} width={width} height={30} rx={8} className={latest ? "fill-background stroke-primary" : "fill-background stroke-border"} strokeWidth="1"/>
         <text x={x} y={edge.ly - 2} textAnchor={edge.anchor} fontSize="11" className="fill-foreground font-mono">{first}</text>
         <text x={x} y={edge.ly + 11} textAnchor={edge.anchor} fontSize="10" className="fill-muted-foreground font-mono">{second}</text>
       </g>;
     })}
     {geo.nodes.map(node => {
-      const isActive = node.id === active;
-      const detail = node.detail ?? (node.pattern ? `runs @${node.pattern}` : [node.agent, node.skill].filter(Boolean).join(" · "));
+      const holders = overlay?.live.get(node.id) ?? [];
+      const isActive = node.id === active || holders.length > 0;
+      const detail = holders.length ? liveLine(holders) : node.detail ?? (node.pattern ? `runs @${node.pattern}` : [node.agent, node.skill].filter(Boolean).join(" · "));
       const opens = Boolean(openTeam && node.pattern);
       const link = opens ? {
         role: "link", tabIndex: 0, "aria-label": `Open team ${node.pattern}`, className: "group cursor-pointer outline-none",
@@ -43,7 +47,7 @@ export function RoleGraph({ graph, active = "", used = null, label = "Pattern gr
         <rect x={node.x} y={node.y} width={NODE_W} height={NODE_H} rx={10} strokeWidth="1.5"
           className={cn(isActive ? "fill-primary stroke-primary" : node.done ? "fill-muted stroke-border" : "fill-card stroke-border",
             opens && "group-hover:stroke-primary group-focus-visible:stroke-ring group-focus-visible:[stroke-width:3]")}>
-          <title>{node.id}</title>
+          <title>{holders.length ? [node.id, ...holders.map(holder => holder.address || "not started")].join(" · ") : node.id}</title>
         </rect>
         <text x={node.x + NODE_W / 2} y={node.y + 19} textAnchor="middle" fontSize="13" fontWeight="600" className={cn("font-mono", isActive ? "fill-primary-foreground" : "fill-foreground")}>{nodeTitle(node)}</text>
         {detail && <text x={node.x + NODE_W / 2} y={node.y + 36} textAnchor="middle" fontSize="10" className={cn(isActive ? "fill-primary-foreground" : "fill-muted-foreground")}>
