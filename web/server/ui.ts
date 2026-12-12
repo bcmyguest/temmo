@@ -1,6 +1,6 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
 import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
-import { HOST_CHECKOUT, LandRefused, deployedField, hostLand } from "../../lib/land.ts";
+import { HOST_CHECKOUT, LandRefused, deployedField, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
@@ -1846,6 +1846,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Every project's task store: a PR's linked build review gives its approval and risk.
   const allTasks = (): TaskLike[] => [...projects.values()].flatMap((project: Json) => (project.tasks ? project.tasks.list() : []));
 
+  // The task whose build review was accepted at headSha, with the backend that holds it.
+  const taskReviewedAt = (headSha: string) => {
+    for (const project of projects.values()) {
+      const task = project.tasks?.list().find((t: Json) => t.review?.commit === headSha);
+      if (task) return { tasks: project.tasks, task };
+    }
+    return null;
+  };
+
   // GET /api/pr-flow: the open PRs into main with their linked task, approval, CI and the forge gate, and whether the flag is on.
   async function prFlowApi(request: Request) {
     try {
@@ -2110,8 +2119,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const number = input.number;
         const headSha = typeof input.headSha === "string" ? input.headSha : "";
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
+        // A high-risk PR blocks its reviewed task on the Merge/Hold ask; the operator's Merge answer merges this head.
+        const linked = taskReviewedAt(headSha);
+        const hold = linked ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined;
         try {
-          await land.merge(number, headSha);
+          await land.merge(number, headSha, { operatorMerge: input.answer === "merge", hold });
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
