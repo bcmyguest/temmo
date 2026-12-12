@@ -10,7 +10,7 @@ export type ThreadPr = { id?: string; number?: number; url?: string; state?: str
 export type Thread = {
   id: string; title?: string; branch?: string; worktree?: string; baseRef?: string; status?: string; pinned?: boolean;
   leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
-  place?: string; titleSource?: string | null;
+  place?: string; titleSource?: string | null; patternRun?: string | null; team?: boolean;
 };
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[] };
 export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };
