@@ -1,5 +1,6 @@
 // Pure session-state helpers shared by the UI server (ui.ts), the Home and Sessions views, and their tests.
 import { runState } from "./activity-rows.js";
+import { isCrashed } from "./attention.js";
 
 export const RECENT_MS = 60_000;
 export const WORKING_MS = 15 * 60_000;
@@ -27,6 +28,8 @@ export function waitingOn(pending, now) {
  * working (a running job, an open tool call under 15 min old, a running subagent, or activity in the last 60 s), idle (online), else offline.
  */
 export function sessionState(s, now) {
+  // A crashed run is offline (the Failed state, with its reason), never waiting on the operator.
+  if (isCrashed(s)) return "offline";
   if (waitingOn(s.pending, now)) return "waiting";
   if (s.runningJobs > 0) return "working";
   if (shownOnline(s) && s.afkHold) return "afk";
