@@ -36,7 +36,7 @@ type Rule = { glob: string; reason: string };
 export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
-export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "would bounce" | "skipped"; detail: string };
+export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "would bounce" | "skipped" | "refused"; detail: string };
 
 /** Parses the policy text; throws on anything malformed, so a bad policy merges nothing. */
 export function parsePolicy(text: string): Policy {
@@ -362,7 +362,15 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       continue;
     }
     if (pr.isDraft) await gh(run, cwd, ["pr", "ready", String(pr.number)]);
-    await gh(run, cwd, ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headRefOid]);
+    const merge = await run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headRefOid], { cwd, encoding: "utf8" });
+    if (merge.status !== 0) {
+      // A conflict with main or a moved head refuses this PR only; block its task once per head, which wakes the factory PM.
+      const why = String(merge.stderr ?? "").trim().split("\n")[0] || `exit ${merge.status}`;
+      const marker = `merge refused #${pr.number} at ${pr.headRefOid}`;
+      if (!(task.progress ?? []).some((entry: Json) => String(entry.text ?? "").startsWith(marker))) await tasks.update(task.id, { status: "blocked", progress: { by, text: `${marker}: ${why}; rebase onto main and push` } });
+      out.push({ pr: pr.number, task: task.id, action: "refused", detail: why });
+      continue;
+    }
     await tasks.update(task.id, { status: "done", progress: { by, text: `merged #${pr.number} at ${pr.headRefOid}` } });
     out.push({ pr: pr.number, task: task.id, action: "merged", detail });
     out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));
