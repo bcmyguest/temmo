@@ -21,7 +21,10 @@ function RunItem({ run, all, selected, now, open, stop }: {
         className={cn("flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", current && "bg-sidebar-accent/60")}>
         <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground transition-transform group-data-[open]/run:rotate-90 motion-reduce:transition-none"/>
         {run.waiting && <span role="img" aria-label="Needs you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
-        <span className={cn("min-w-0 flex-1 truncate", (current || run.waiting) && "font-medium")}>{run.name}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={cn("truncate", (current || run.waiting) && "font-medium")}>{run.name}</span>
+          {run.pattern && run.pattern !== run.name && <span className="truncate text-xs text-muted-foreground">{run.pattern}</span>}
+        </span>
         <span className={cn("shrink-0 text-xs", run.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{run.state}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel>

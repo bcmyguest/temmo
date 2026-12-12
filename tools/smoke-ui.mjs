@@ -217,6 +217,11 @@ async function threadFixture({ cfg, root, address, label, inject, settled = 0, a
     const groomer = record("codex", "run-b-groomer", { cwd: root, identityName: "Backlog groomer", ...live });
     inject(broadcastTopic(cfg.project), JSON.stringify({ v: 1, kind: "approval", from: "claude", harness: "claude", session: reviewer.split("#")[1],
       id: "a1b2c3d4e5f6", tool: "Bash", summary: "git push origin team/run-a", expiresAt: now + 3600_000 }));
+    // Run records the snapshot lists as data.runs: the names come from their task and pattern.
+    const runsDir = join(cfg.stateDir, "runner", "pattern-runs", cfg.project);
+    mkdirSync(runsDir, { recursive: true });
+    writeState(join(runsDir, "mxrunaaaaaaaaa.json"), { id: "mxrunaaaaaaaaa", pattern: "feature", status: "running", task: "Split the sidebar into My threads and Automation", startedAt: now - 60_000 });
+    writeState(join(runsDir, "mxrunbbbbbbbbb.json"), { id: "mxrunbbbbbbbbb", pattern: "factory", status: "running", task: "Groom the backlog", startedAt: now - 120_000 });
     return [
       thread("th_00000000000000c1", "Split the sidebar", [builder, reviewer], { patternRun: "mxrunaaaaaaaaa", updatedAt: now - 30_000 }),
       thread("th_00000000000000c2", "Groom the backlog", [groomer], { patternRun: "mxrunbbbbbbbbb", updatedAt: now - 90_000 }),

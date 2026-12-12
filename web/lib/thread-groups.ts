@@ -15,9 +15,9 @@ export type Thread = {
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[] };
 export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };
 // A pattern run as the snapshot lists it (the last 20 runs); team and factory runs are pattern runs too.
-export type PatternRun = { id: string; pattern?: string; status?: string };
+export type PatternRun = { id: string; pattern?: string; status?: string; task?: string };
 // One run under Automation: its name and state, whether a member waits on the operator, and its threads and members.
-export type RunRow = { id: string; name: string; state: string; waiting: boolean; updatedAt: number; threads: ThreadRow[]; agents: Agent[] };
+export type RunRow = { id: string; name: string; pattern: string; state: string; waiting: boolean; updatedAt: number; threads: ThreadRow[]; agents: Agent[] };
 export type GroupId = "pinned" | "waiting" | "working" | "active" | "settled" | "snoozed" | "archived";
 
 // Open groups first, in the order the operator acts on them; snoozed and archived start collapsed.
@@ -92,8 +92,9 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
     const lead = [...shown, ...rows].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
     const run = known.get(id);
     const title = lead.title && !RUN_TITLE.test(lead.title) ? lead.title : "";
+    const task = (run?.task || "").split("\n")[0].trim();
     automation.push({
-      id, name: run?.pattern || title || id, state: run?.status || lead.shown, waiting,
+      id, name: title || task || run?.pattern || id, pattern: run?.pattern || "", state: run?.status || lead.shown, waiting,
       updatedAt: Math.max(...rows.map(row => row.updatedAt || 0)), threads: rows, agents: rows.flatMap(row => row.agents),
     });
   }
