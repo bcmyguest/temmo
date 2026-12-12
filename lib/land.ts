@@ -10,6 +10,9 @@ import { findExecutable } from "./sessions/scope.ts";
 import { writeJson } from "./store.ts";
 import { reviewPacket, TITLE_MAX } from "./tasks.ts";
 import type { RunResult } from "./deploy-tree.ts";
+import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
+
+export { LandRefused };
 
 export const PR_FIELDS = "number,title,url,headRefName,headRefOid,additions,deletions,statusCheckRollup";
 export const SERVICES = SERVICE_ROLES.map(serviceName);
@@ -78,7 +81,6 @@ export function mergeNode(nodePath: string, cwd: string, env: Env): string {
   return existsSync(bundledNpm(resolved)) ? resolved : node;
 }
 
-export class LandRefused extends Error {}
 
 // git prints the cause above its last line ("error: failed to push some refs"): a rejected ref, a remote message or a
 // fatal line. Keep those and name the cause, so the agent or operator sees why the push was refused.
@@ -255,33 +257,6 @@ export async function finishBranch(branch: string, { landing, proof = "", title:
   return { landing: "packet", task: id };
 }
 
-/** The harness gate's answer for one PR at one head: merge (low or medium risk), operator (high) or wait (not ready). */
-export type GateAnswer = { action: "merge" | "operator" | "wait"; reason: string };
-/** The harness CLI in the host checkout; `harness gate` exits 0 merge, 10 operator, 20 wait, and anything else is an error. */
-const HARNESS_BIN = join("harness-core", "bin", "harness.mjs");
-
-/** Runs `harness gate <pr> --sha <head>`; a head the gate did not look at, a wait and any error refuse (fail closed). */
-async function harnessGate(run: LandRun, cwd: string, number: number, headSha: string): Promise<GateAnswer> {
-  const result = await run(process.execPath, [join(cwd, HARNESS_BIN), "gate", String(number), "--sha", headSha, "--json"], { cwd, encoding: "utf8" })
-    .catch((err: Error) => { throw new LandRefused(`#${number} harness gate did not run: ${err.message}`); });
-  const answer = parseGateJson(result.stdout);
-  if (answer?.sha !== undefined && answer.sha !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
-  if (result.status === 0) return { action: "merge", reason: String(answer?.reason ?? "") };
-  if (result.status === 10) return { action: "operator", reason: String(answer?.reason ?? "high risk waits for the operator") };
-  if (result.status === 20) return { action: "wait", reason: String(answer?.reason ?? "not ready") };
-  const why = String(result.stderr ?? "").trim().split("\n")[0] || answer?.reason || `exit ${result.status ?? "by signal"}`;
-  throw new LandRefused(`#${number} harness gate failed: ${why}`);
-}
-
-function parseGateJson(stdout: unknown): Json | undefined {
-  try {
-    const value = JSON.parse(String(stdout ?? ""));
-    return value && typeof value === "object" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** The hold a high-risk merge gets: blocks the task reviewed at headSha on the Merge/Hold ask and records the head in its progress. */
 export function mergeHold(tasks: { update: (id: string, patch: Json) => Promise<Json> }, taskId: string, headSha: string, number: number): (question: string) => Promise<void> {
   return async (question: string) => {
@@ -308,12 +283,7 @@ export function heldAnswer(task: Json, number: number, headSha: string): "waitin
   return answer === "Merge" ? "merge" : answer ? "hold" : "waiting";
 }
 
-export type MergeOptions = RunScope & {
-  /** The operator answered Merge to the high-risk ask for this head: merge it despite the high risk. */
-  operatorMerge?: boolean;
-  /** Receives the ask ("Merge #N? risk high: ...") before a high-risk PR is refused, so the caller can block its task on it. */
-  hold?: (question: string) => Promise<void>;
-};
+export type MergeOptions = RunScope & GateOptions;
 
 /** Merges PR number at headSha when every check succeeded and the harness gate allows it; --match-head-commit refuses a head pushed since the operator looked. */
 export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
@@ -323,12 +293,7 @@ export async function mergePr(number: number, headSha: string, { run = execRun, 
   if (pr.headRefOid !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
   const checks = checkState(pr.statusCheckRollup);
   if (checks !== "success") throw new LandRefused(`#${number} checks are ${CHECK_WORDS[checks]}`);
-  const gate = await harnessGate(run, cwd, number, headSha);
-  if (gate.action === "wait") throw new LandRefused(`#${number} is not ready to merge: ${gate.reason}`);
-  if (gate.action === "operator" && !operatorMerge) {
-    await hold?.(`Merge #${number}? risk high: ${gate.reason}`);
-    throw new LandRefused(`#${number} is high risk and waits for the operator: ${gate.reason}`);
-  }
+  await gateMerge(run, cwd, number, headSha, { operatorMerge, hold });
   await gh(run, cwd, ["pr", "merge", String(number), "--merge", "--match-head-commit", headSha]);
   return { merged: true, number };
 }
