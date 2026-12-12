@@ -95,7 +95,12 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    reviewer-model check, the status and the merge decision. Not yet built: `harness gate` is not wired into
    `temmo land` (`lib/land.ts` `mergePr`), so merges still go through the existing path; the status is not yet
    a required branch-protection check.
-5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it.
+5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it. *Built (2026-12-12):*
+   `lib/lessons.ts` keeps one library per project (`<project>/harness-lessons/lessons.json`); each lesson carries
+   `harnesses` tags (a harness name, or `all`). `foldHarnessLibraries` migrates the per-harness files once, merging by
+   key and keeping evidence and `promoted`; a second run changes nothing. The start note and the reflector's brief take
+   the lessons tagged for the starting harness or `all`, under the same cap and order. `EXPERIENCE.md` is written from
+   the shared library. Tests: `test/lessons-shared-library.test.mjs`.
 
 ## Flow
 

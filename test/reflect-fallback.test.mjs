@@ -48,7 +48,7 @@ test("a reflection whose local model is down retries once on the Cursor model an
   assert.equal(result.added, 1);
   assert.deepEqual(asked, ["opencode", "cursor-agent"]);
   assert.match(result.detail, new RegExp(`^${HALOGEN} failed \\(opencode exited 1: ECONNREFUSED: Unable to connect\\); answered by cursor:deepseek-v4$`));
-  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons", "claude")).length, 1);
+  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons")).length, 1);
 });
 
 test("both models failing reports both; reflectFallback false or a Cursor reflectModel never retries", async (t) => {
