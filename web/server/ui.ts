@@ -15,7 +15,7 @@ import { mkdirSync, watch } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { buzzes, readAlertLevel, writeAlertLevel } from "../../lib/alerts.ts";
-import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
+import { MAX_BODY_CHARS, autoDefaults, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
 import { stripControl } from "../../lib/format.ts";
 import { withOperatorToken } from "../../lib/operator-token.ts";
@@ -80,9 +80,7 @@ import { createDispatcher } from "./dispatch.ts";
 import { idleUnreachable } from "../../lib/deliver-push.ts";
 import { runnerClient, runnerUp } from "../../runner/client.ts";
 import { runnerSocket } from "../../runner/control.ts";
-import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
-import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
-import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
+import { CLAUDE_CLI_MODES, runnerModeOfClaude } from "../../runner/contract.ts";
 import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, writeConcurrency } from "../../lib/concurrency.ts";
@@ -561,33 +559,6 @@ function originalOf(quote: Json) {
   const source = quote && typeof quote === "object" && !Array.isArray(quote) ? quote : null;
   if (!source) return {};
   return { sender: typeof source.sender === "string" ? source.sender : "", body: typeof source.body === "string" ? source.body : "" };
-}
-
-/** The runner modes a harness can run at this place (runner/contract.ts PERMISSION_TABLE less place-bound modes). */
-function hostModes(harness: string, place: string): string[] {
-  return Object.keys(PERMISSION_TABLE[harness] ?? {}).filter((mode) => !permissionSettings(harness, mode, place).error);
-}
-
-/** The Claude --permission-mode name of a runner mode (CLAUDE_CLI_MODES reversed). */
-const claudeNameOf = (mode: string) => Object.entries(CLAUDE_CLI_MODES).find(([, runnerMode]) => runnerMode === mode)?.[0];
-
-/**
- * What a host (folder or worktree) operator start of each harness takes when the composer names no mode: mode is null
- * when Claude's claudePermissionMode names no runner mode (inherit, auto-afk, dontAsk, plan); source says which setting won.
- */
-function permissionView(project: string, env: NodeJS.ProcessEnv) {
-  const set = permissionDefaults(project, env);
-  const claudeSetting = autoDefaults(env)?.claudePermissionMode;
-  const harnesses = Object.fromEntries(Object.keys(PERMISSION_TABLE).map((harness) => {
-    const modes = hostModes(harness, "folder");
-    const got = set.problems.length ? null : startPermission({ project, allowed: modes, env });
-    if (got && "mode" in got) return [harness, { modes, mode: got.mode, requested: got.requested, source: got.source }];
-    if (harness !== "claude") return [harness, { modes, mode: "supervised", source: "fallback" }];
-    const claude = claudePermissionSetting(env);
-    const mode = claude.mode ? runnerModeOfClaude(claude.mode) : null;
-    return [harness, { modes, mode, ...(mode ? {} : { claude: claude.mode ?? null }), source: claudeSetting === undefined ? "fallback" : "claudePermissionMode" }];
-  }));
-  return { project, key: PERMISSION_DEFAULT_KEY, order: PERMISSION_ORDER, global: set.global, value: set.project, problems: set.problems, harnesses };
 }
 
 export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, threadClient: threadClientOf }: UiOptions) {
@@ -1708,8 +1679,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       threads: project.threads?.list() || [],
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
-      // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.
-      permissionDefaults: permissionView(project.cfg.project, env),
       // The describe-a-team writer (TEMMO_TEAM_AUTHOR_MODEL, else cursor deepseek); the composer prefills it and can override it.
       authorDefault: authorModel(env),
       // Native code mode for new starts (defaults.json codeMode, default on); the composer prefills its toggle.
@@ -2130,7 +2099,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
-      const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
+      const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
       // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
       if (action === "pr-land") {
         const number = input.number;
@@ -2458,17 +2427,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           if (codeMode === true) reject(400, "A code-mode start runs supervised; drop permission or code mode");
           if (where === "openshell") reject(400, "An OpenShell start runs full-access; drop permission or pick folder or worktree");
         }
-        // The composer's permission picker (a runner mode) or the project / global permissionDefault (lib/permission-default.ts).
-        const permissionPick = permissionMode === undefined || permissionMode === null || permissionMode === "" ? undefined : permissionMode;
-        if (permissionPick !== undefined && permissionChosen !== undefined) reject(400, "Name permission or permissionMode, not both");
-        if (permissionPick !== undefined && chosenMode !== "agent") reject(400, "permissionMode applies to Agent starts only");
-        if (permissionPick !== undefined && where === "openshell" && permissionPick !== OPENSHELL_PERMISSION) reject(400, "An OpenShell start runs full-access; drop permissionMode or pick folder or worktree");
-        const resolved = chosenMode === "agent" && permissionChosen === undefined ? startPermission({ project: name, picked: permissionPick, allowed: hostModes(harness, where), place: where, env }) : null;
-        if (resolved && "error" in resolved) reject(400, resolved.error);
-        const granted = resolved && "mode" in resolved ? resolved : null;
-        if (granted?.mode === "full-access" && env[ALLOW_HOST_AGENT_ENV] !== "1") reject(400, `full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the host to allow it`);
-        // The response names the mode the session got, and warns when the harness took a safer one than configured.
-        const modeNote = (got: unknown) => granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source, ...(granted.mode !== granted.requested ? { warning: `${harness} has no ${granted.requested}; started ${granted.mode}` } : {}) } : {};
         if (Date.now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");
         lastStartAt = Date.now();
         const threadTree = inThread?.worktree && inThread.worktree !== taskRoot(project) ? inThread.worktree : "";
@@ -2489,29 +2447,27 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (runnerStarts && launch === startSession && harness !== "claude" && chosenMode === "agent" && (codeMode !== true || harness === "pi")) {
           const placed = threadTree ? { place: "worktree", worktreePath: threadTree } : { place: where, ...pick };
           const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
-            .start({ project: name, harness, prompt: checked.text, ...placed, system: false, ...(granted ? { permissionMode: granted.mode } : {}), ...(chosen !== undefined ? { model: chosen } : {}) })
+            .start({ project: name, harness, prompt: checked.text, ...placed, system: false, ...(chosen !== undefined ? { model: chosen } : {}) })
             .catch(() => reject(503, "The session runner is unavailable"));
           // At a harness or model limit the runner queues the start; the session, and its thread claim, come when it opens.
-          if (result.status === 202) return json(202, { ...result.body, ...modeNote(undefined) });
+          if (result.status === 202) return json(202, result.body);
           if (result.status !== 201) reject(result.status, result.body.error || "The runner refused the start");
           await project.threads?.claim(result.body.session, { thread: inThread, prompt: checked.text });
-          return json(201, { ...result.body, ...modeNote(result.body.permissionMode) });
+          return json(201, result.body);
         }
         if (launch === startSession && harness === "claude" && codeMode === true) {
           const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
-            .start({ project: name, harness, prompt: checked.text, place: where, permissionMode: granted?.mode ?? "supervised", codeMode: true, system: false, ...pick, ...(chosen !== undefined ? { model: chosen } : {}) })
+            .start({ project: name, harness, prompt: checked.text, place: where, permissionMode: "supervised", codeMode: true, system: false, ...pick, ...(chosen !== undefined ? { model: chosen } : {}) })
             .catch(() => reject(503, "The session runner is unavailable"));
           // At a harness or model limit the runner queues the start; the session, and its thread claim, come when it opens.
           if (result.status === 202) return json(202, result.body);
           if (result.status !== 201) reject(result.status, result.body.error || "The runner refused the start");
           await project.threads?.claim(result.body.session, { prompt: checked.text });
-          return json(201, { ...result.body, ...modeNote(result.body.permissionMode) });
+          return json(201, result.body);
         }
-        // A Claude CLI start passes the mode's Claude name; other CLI starts have no runner mode to take.
-        const claudeName = harness === "claude" && granted ? claudeNameOf(granted.mode) : undefined;
-        const started: Json = await start(cfg, { harness, prompt: checked.text, env, place: where, mode: chosenMode, ...(inThread ? { origin: inThread.worktree } : {}), ...(Object.keys(pick).length ? { pick } : {}), ...(permissionChosen !== undefined ? { claudePermission: permissionChosen } : claudeName ? { claudePermission: claudeName } : {}), ...(chosen !== undefined ? { model: chosen } : {}), ...(typeof codeMode === "boolean" ? { codeMode } : {}) });
+        const started: Json = await start(cfg, { harness, prompt: checked.text, env, place: where, mode: chosenMode, ...(inThread ? { origin: inThread.worktree } : {}), ...(Object.keys(pick).length ? { pick } : {}), ...(permissionChosen !== undefined ? { claudePermission: permissionChosen } : {}), ...(chosen !== undefined ? { model: chosen } : {}), ...(typeof codeMode === "boolean" ? { codeMode } : {}) });
         await project.threads?.claim(started.session, { thread: inThread, prompt: checked.text });
-        return json(201, { ...started, ...(claudeName && started.status === "started" ? modeNote(undefined) : {}) });
+        return json(201, started);
       }
       // A queued message is already on the bus: the urgent marker makes the recipient's next hook poll at once.
       if (action === "nudge") {
@@ -2847,21 +2803,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
-  // GET [?project=<name>]: the permissionDefault settings (defaults.json, each projects.json entry) and what each harness resolves to.
-  async function permissionDefaultApi(request: Request) {
-    try {
-      caller(request);
-      if (request.method !== "GET") reject(405, "Method not allowed");
-      const named = new URL(request.url).searchParams.get("project");
-      if (named !== null && !projects.has(named)) reject(404, "Unknown project");
-      const names = named !== null ? [named] : [...projects.keys()];
-      const { global, problems } = permissionDefaults("", env);
-      return json(200, { key: PERMISSION_DEFAULT_KEY, order: PERMISSION_ORDER, global, problems, projects: names.map((name) => permissionView(name, env)) });
-    } catch (err: Json) {
-      return json(err.status || 400, { error: err.message });
-    }
-  }
-
   // DELETE ?id=<queued start id>: cancels one waiting start in the runner's start queue, with the checks of the other
   // operator writes; answers the concurrency view with the queue as it is now.
   async function startQueue(request: Request) {
@@ -2906,7 +2847,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     schedules,
     lessons,
     concurrency,
-    permissionDefault: permissionDefaultApi,
     startQueue,
     reviewDiff,
     threadDiff,

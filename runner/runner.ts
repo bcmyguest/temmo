@@ -1,6 +1,5 @@
 // Runner core: one durable "session" workflow per owned session; control calls and bus input become durable messages.
 import { isProjectPaused, PROJECT_PAUSED } from "../lib/project-pause.ts";
-import { startPermission } from "../lib/permission-default.ts";
 import { adaptSqlite } from "../lib/workflows.ts";
 import { concurrencyLimits, lanesFor } from "../lib/concurrency.ts";
 import { START_QUEUE, countsAgainst, createStartQueue, startQueueWorkflow, type QueuedInput } from "../lib/start-queue.ts";
@@ -1472,20 +1471,15 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // An unnamed Claude start takes the configured claudePermissionMode when it names a runner mode.
     // A non-Claude start maps claudePermission through runnerModeOfClaude when the adapter supports the mode.
     // Members (pattern, continuation, spawned, managed) default to auto; operator starts default to supervised.
-    // An operator start that names no mode takes the project or global permissionDefault, or the next safer mode the harness has.
     const member = Boolean(patternRun || continuation || spawned || managedInput === true);
-    const allowed = adapter.capabilities.permissionModes.filter((m: string) => !permissionSettings(harness, m, place).error);
-    const configured = permissionMode === undefined && claudePermission === undefined ? startPermission({ project, allowed, member, place, env }) : null;
-    if (configured && "error" in configured) fail(400, configured.error);
-    const defaultMode = configured?.mode;
-    const claude = harness === "claude" && place !== "openshell" && permissionMode === undefined && !defaultMode ? claudePermissionFor(harness, configs.get(project), env, { setting: claudePermission ?? (member ? "auto" : undefined) }) : {};
+    const claude = harness === "claude" && place !== "openshell" && permissionMode === undefined ? claudePermissionFor(harness, configs.get(project), env, { setting: claudePermission ?? (member ? "auto" : undefined) }) : {};
     if (claude.error) fail(400, claude.error);
     if (claude.flag && !runnerModeOfClaude(claude.flag)) fail(400, `claudePermissionMode ${claude.flag} has no runner mode; use default, acceptEdits, auto or bypassPermissions`);
     const configuredMode = claude.flag ? runnerModeOfClaude(claude.flag) : null;
     const mapped = harness === "claude" || typeof claudePermission !== "string" ? null : runnerModeOfClaude(claudePermission);
     const mappedMode = mapped && adapter.capabilities.permissionModes.includes(mapped) ? mapped : null;
     const memberMode = adapter.capabilities.permissionModes.includes("auto") ? "auto" : defaultPermission(harness, place);
-    const mode = place === "openshell" ? OPENSHELL_PERMISSION : permissionMode ?? defaultMode ?? configuredMode ?? mappedMode ?? (member ? memberMode : "supervised");
+    const mode = place === "openshell" ? OPENSHELL_PERMISSION : permissionMode ?? configuredMode ?? mappedMode ?? (member ? memberMode : "supervised");
     checkMode(harness, mode, place);
     const checked: Json = checkPrompt(spawned && typeof prompt === "string" ? spawnBriefNote(prompt, parent) : prompt);
     if (checked.error) fail(400, checked.error);
@@ -1556,7 +1550,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         delay(timeout, null, { signal: timer.signal }).then(() => fail(504, `${harness} did not open within ${timeout / 1000} s`)),
       ]);
       outcome = "Return";
-      return { status: "started", session: s.record.address, nativeId: s.record.nativeId, workflowId, ...(taskId ? { taskId } : {}), ...(spawned ? { cwd: s.record.cwd } : {}), permissionMode: mode, detail: `${harness} owned session started` };
+      return { status: "started", session: s.record.address, nativeId: s.record.nativeId, workflowId, ...(taskId ? { taskId } : {}), ...(spawned ? { cwd: s.record.cwd } : {}), detail: `${harness} owned session started` };
     } catch (error: Json) {
       // A start the caller was told failed must not leave a child running: a continuation or a spawn is cancelled.
       if ((continuation || spawned) && error.status === 504) {
