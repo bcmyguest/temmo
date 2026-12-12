@@ -19,6 +19,8 @@ export interface ControlRunner {
   advancePattern(input: Json): Awaitable<Json>;
   /** The operator's cancel: settle the run, cancel its workflow and child runs, close its sessions. */
   cancelPattern(input: Json): Awaitable<Json>;
+  /** The operator's model switch for a live role member: failover to harness[:model], the old session closed. */
+  switchPattern(input: Json): Awaitable<Json>;
   schedules(): Awaitable<Json>;
   scheduleRuns(name: string): Awaitable<Json>;
   runSchedule(name: string, caller: string): Awaitable<Json>;
@@ -90,6 +92,7 @@ export async function route(runner: ControlRunner, method: string | undefined, u
     if (!a) return [201, await runner.startPattern(input)];
     if (a === "advance") return [200, await runner.advancePattern(input)];
     if (a === "cancel") return [200, await runner.cancelPattern(input)];
+    if (a === "switch") return [200, await runner.switchPattern(input)];
   }
   if (area === "schedules") {
     if (!a && method === "GET") return [200, await runner.schedules()];

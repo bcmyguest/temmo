@@ -17,6 +17,27 @@ export function pendingEvents(run) {
   return (run.definition?.handoffs ?? []).filter(handoff => handoff.from === run.active).map(handoff => handoff.on);
 }
 
+/** The session of a role instance: its instances entry, else (instance 0 of an older run) the role's sessions entry. */
+export function memberAddress(run, roleId, index) {
+  const address = run.instances?.[roleId]?.[index];
+  if (typeof address === "string" && address) return address;
+  return index === 0 ? run.sessions?.[roleId] ?? "" : "";
+}
+
+/** harness:model a role instance runs on now: its last failover's target, else the role's own model. */
+export function memberLabel(run, role, index) {
+  const moved = (run.failovers ?? []).filter(item => item.role === role.id && item.index === index).at(-1);
+  if (typeof moved?.to === "string") return moved.to;
+  return role.model ? `${role.harness}:${role.model}` : role.harness;
+}
+
+/** The harness:model choices for a live member: every model the model lists allow, minus the one it runs on. */
+export function switchChoices(models, current) {
+  return Object.entries(models ?? {})
+    .flatMap(([harness, list]) => (Array.isArray(list) ? list : []).map(model => `${harness}:${model}`))
+    .filter(label => label !== current);
+}
+
 /** Runs of one pattern, newest first (listRuns order is kept). */
 export function runsOf(runs, name) {
   return (runs ?? []).filter(run => run.pattern === name);

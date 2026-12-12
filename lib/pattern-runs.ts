@@ -18,7 +18,7 @@ import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { withLock, writeState } from "./state.ts";
 import { autoDefaults } from "./config.ts";
 import { factoryOn } from "./factory-switch.ts";
-import { formatHarnessModel, parseHarnessModel } from "./harness.ts";
+import { formatHarnessModel, parseHarnessModel, type HarnessModel } from "./harness.ts";
 import type { Cfg } from "./messaging.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- run files and pattern definitions are JSON read from disk
@@ -327,6 +327,24 @@ function lastArrival(run: Run, role: string, index: number): Arrival | undefined
   return into ? { from: into.from, on: into.on, note: into.note } : undefined;
 }
 
+/** A model an operator moves a live role member to: harness and model, as the DOT parser checks them. */
+export type SwitchTarget = HarnessModel;
+
+/** harness:model a role instance runs on now: its last failover's target, else the role's own model. */
+export function instanceLabel(run: Run, role: Role, index: number): string {
+  const moved = (run.failovers ?? []).filter((item: Json) => item.role === role.id && item.index === index).at(-1);
+  return typeof moved?.to === "string" ? moved.to : roleLabel(role);
+}
+
+/**
+ * Why a live member cannot switch model now, or "" when it can: a session mid-turn (or one already being switched) is never
+ * cut, so the operator retries when its turn ends.
+ */
+export function switchBlocker(record: { status?: string; switchingPattern?: boolean }, address: string): string {
+  if (record.status !== "idle" || record.switchingPattern) return `${address} is mid-turn; switch its model when the turn ends`;
+  return "";
+}
+
 export type FailoverResult = { status: "ignored"; detail: string } | { status: "replaced"; session: string; label: string } | { status: "failed"; detail: string };
 
 /**
@@ -335,18 +353,24 @@ export type FailoverResult = { status: "ignored"; detail: string } | { status: "
  * brief and records the move. With the chain spent, the run fails with every reason. A session that holds no live instance
  * of a running run is ignored.
  */
-export async function failoverRole(cfg: Cfg, id: string, address: string, reason: string, { env = process.env, start = startSession }: { env?: Env; start?: Start } = {}): Promise<FailoverResult> {
+export async function failoverRole(cfg: Cfg, id: string, address: string, reason: string, { env = process.env, start = startSession, to }: { env?: Env; start?: Start; to?: SwitchTarget } = {}): Promise<FailoverResult> {
   const run = readRunFile(runFile(cfg, id), id);
   if (run.status !== "running") return { status: "ignored", detail: `run ${id} is ${run.status}` };
   const token = (run.live ?? []).find((item: Token) => addressOf(run, item.role, item.index) === address);
   if (!token) return { status: "ignored", detail: `${address} holds no live role of run ${id}` };
   const role = roleById(run, token.role);
-  const current = (run.failovers ?? []).filter((item: Json) => item.role === role.id && item.index === token.index).at(-1)?.to ?? roleLabel(role);
+  const current = instanceLabel(run, role, token.index);
+  // An operator switch names one target and no fallback: its failed start leaves the live session in place.
+  if (to && role.pattern) return { status: "ignored", detail: `${role.id} is a call role; switch the model of the team it calls` };
+  if (to && formatHarnessModel({ harness: to.harness, model: to.model }) === current) return { status: "ignored", detail: `${address} already runs on ${current}` };
   const reasons = [`${current}: ${reason}`];
   const arrival = lastArrival(run, role.id, token.index);
-  for (const next of roleChain(role, { fallbacks: runFallbacks(run, env), tried: triedLabels(run, role, token.index) })) {
+  const chain = to ? [{ harness: to.harness, model: to.model, label: formatHarnessModel({ harness: to.harness, model: to.model }) }] : roleChain(role, { fallbacks: runFallbacks(run, env), tried: triedLabels(run, role, token.index) });
+  for (const next of chain) {
     const as = { ...role, harness: next.harness, model: next.model || undefined };
-    const takeover = `You take over this role on ${next.label} from ${address} (${current}), which stopped: ${reason.slice(0, 200)}. Read the worktree and git log first; continue the work rather than restart it.`;
+    const takeover = to
+      ? `You take over this role on ${next.label} from ${address} (${current}); the operator switched its model. Read the worktree and git log first; continue the work rather than restart it.`
+      : `You take over this role on ${next.label} from ${address} (${current}), which stopped: ${reason.slice(0, 200)}. Read the worktree and git log first; continue the work rather than restart it.`;
     const result = await launchOnce(cfg, run, as, env, start, arrival, token.index, takeover);
     if (result.status === "failed" || typeof result.session !== "string") {
       reasons.push(`${next.label}: ${result.detail ?? "no session"}`);
@@ -360,8 +384,18 @@ export async function failoverRole(cfg: Cfg, id: string, address: string, reason
     }));
     return { status: "replaced", session: result.session, label: next.label };
   }
+  if (to) return { status: "failed", detail: reasons.join("; ") };
   const failed = await failRun(cfg, id, `role ${role.id} stopped and no fallback started (${reasons.join("; ")})`);
   return { status: "failed", detail: failed.error };
+}
+
+/**
+ * The operator's model switch for a live role member: runs through the runner, which checks the target and refuses a member mid-turn.
+ * Throws the runner's refusal (a 409 when the member cannot switch, a 400 for an unknown harness or model).
+ */
+export async function switchRun(cfg: Cfg, id: string, address: string, to: string, { env = process.env }: { env?: Env } = {}): Promise<Json> {
+  if (!runStatus(cfg, id).runner) throw new Error("A model switch needs a runner-owned run (temmo pattern start)");
+  return runnerPattern(env, "/v1/pattern-runs/switch", { project: cfg.project, id, address, to });
 }
 
 /** Fails a running run with `reason` and tells its roles; a settled run is left as it is. */
@@ -531,7 +565,7 @@ export async function cancelRun(cfg: Cfg, id: string, reason: string, env: Env =
 
 async function runnerPattern(env: Env, path: string, input: Json): Promise<Json> {
   const { status, body }: Json = await runnerRequest("POST", path, input, { socket: runnerSocket(env), timeoutMs: 0 });
-  if (status >= 400 || !body) throw new Error(body?.error ?? "Pattern runner request failed");
+  if (status >= 400 || !body) throw Object.assign(new Error(body?.error ?? "Pattern runner request failed"), { status });
   return body;
 }
 

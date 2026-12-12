@@ -12,7 +12,9 @@ import { EventType } from "@ag-ui/core";
 import { DOT_EVENT_MAX } from "../lib/catalog/dot.ts";
 import { redactingLog, secretSeeds } from "../lib/redact.ts";
 import { getPattern } from "../lib/catalog/patterns.ts";
-import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnter, cutPatternEntry, cutPatternLeave, cutPatternRun, failoverRole, isCallAddress, launchPatternRun, listRuns, NOTE_MAX, preparePatternRun, RUN_ID, runStatus, sessionsOfRun, settleRun } from "../lib/pattern-runs.ts";
+import { validateMember } from "../lib/catalog/teams.ts";
+import { listModels } from "../lib/models.ts";
+import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnter, cutPatternEntry, cutPatternLeave, cutPatternRun, failoverRole, isCallAddress, launchPatternRun, listRuns, NOTE_MAX, preparePatternRun, RUN_ID, runStatus, sessionsOfRun, settleRun, switchBlocker } from "../lib/pattern-runs.ts";
 import { staleRoles, stallLimits } from "../lib/pattern-stall.ts";
 import { nudgePlan, patternNudges } from "../lib/pattern-nudge.ts";
 import { checkWakePlan, checkWakeText, describeFailures, patternCheckWakes } from "../lib/pattern-checks.ts";
@@ -1780,6 +1782,43 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   /**
+   * The operator's model switch for a live role member: the target is checked as a DOT member is, a member
+   * mid-turn is refused rather than cut, the role moves through failoverRole with reason operator (brief, last handoff note
+   * and a takeover line carry over), then the old session closes.
+   */
+  async function switchPattern({ project, id, address, to }: Json = {}) {
+    const cfg = patternConfig(project);
+    if (typeof id !== "string" || !RUN_ID.test(id)) fail(400, "Invalid pattern run id");
+    if (typeof address !== "string") fail(400, "Pick a live role member");
+    const s = sessions.get(address);
+    if (!s || s.record.patternRun !== id || s.record.status === "ended") fail(409, `${address} is not a live member of run ${id}`);
+    if (typeof to !== "string" || !to.trim()) fail(400, "Pick a harness or harness:model");
+    let member: string;
+    try {
+      member = await validateMember(to.trim(), cfg, env, await listModels(cfg.stateDir, env, { peers: cfg.peers }));
+    } catch (error: Json) {
+      fail(400, error.message);
+    }
+    const split = member.indexOf(":");
+    const target: Json = { harness: split < 0 ? member : member.slice(0, split), model: split < 0 ? "" : member.slice(split + 1) };
+    // The flag is the session's, set below before any await; the record only says whether a turn is in flight.
+    const blocked = switchBlocker({ status: s.record.status, switchingPattern: s.switchingPattern }, address);
+    if (blocked) fail(409, blocked);
+    s.switchingPattern = true;
+    let result: Json;
+    try {
+      result = await failoverRole(cfg, id, address, "operator", { env, to: target, start: (_cfg: Json, { patternRun: run, ...options }: Json) => startAndWait({ ...options, project }, run) });
+    } finally {
+      s.switchingPattern = false;
+    }
+    if (result.status !== "replaced") fail(409, result.detail ?? "The switch did not start");
+    // The old session closes only while idle; a turn that began during the switch finishes, and it no longer holds the role.
+    if (s.record.status === "idle") await close(address).catch((error: Json) => log(`could not close ${address} after switching run ${id}: ${error.message}`));
+    else log(`pattern ${id}: ${address} began a turn during the switch; it stays open without the role`);
+    return { status: "replaced", run: id, session: result.session, label: result.label };
+  }
+
+  /**
    * After a pattern role's turn (inside run.wait, so a replay answers from the record): a handoff clears the nudge count;
    * a successful turn with none, unless it answered a message, sets done.nudge to the next nudge text, or, with the
    * nudges spent, fails the role over (the run fails when its chain is spent).
@@ -2706,7 +2745,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, cancelPattern, switchPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),
