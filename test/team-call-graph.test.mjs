@@ -34,6 +34,7 @@ const leaves = {
   "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
   "@/lib/pattern-graph": graphLib,
   "@/lib/pattern-view": await import("../web/lib/pattern-view.js"),
+  "./switch-model": { SwitchModel: () => null },
 };
 const { RoleGraph } = load("../web/app/pattern-graph.jsx", leaves);
 const { PatternsPage } = load("../web/app/patterns-page.jsx", {

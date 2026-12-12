@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { teamCallGraph, toDot, toGraph } from "@/lib/pattern-graph";
-import { SCOPE_LABELS, canCopy, canDelete, handoffLine, firedCounts, pendingEvents, runsOf } from "@/lib/pattern-view";
+import { SCOPE_LABELS, canCopy, canDelete, handoffLine, firedCounts, memberAddress, memberLabel, pendingEvents, runsOf, switchChoices } from "@/lib/pattern-view";
+import { SwitchModel } from "./switch-model";
 import { SuspensionCard } from "./cards";
 import { ConfirmButton, HandoffDiagram, RoleGraph } from "./pattern-graph";
 import { TeamAuthor } from "./team-author";
@@ -173,7 +174,7 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
     const run = runs.find(item => item.id === selected.run);
     if (!run) return <p className="py-16 text-center text-sm text-muted-foreground">Run {selected.run} is not in the last 20 runs.</p>;
     // Keyed on the handoff count so the operator's chosen event resets after each advance.
-    return <RunView key={run.id + ":" + (run.handoffs?.length ?? 0)} run={run} data={data} go={go} act={act} busy={busy} disabled={disabled} notice={notice}/>;
+    return <RunView key={run.id + ":" + (run.handoffs?.length ?? 0)} run={run} data={data} go={go} act={act} busy={busy} disabled={disabled} notice={notice} models={models}/>;
   }
 
   const current = patterns.find(item => item.name === selected.pattern);
@@ -248,7 +249,7 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
   </div>;
 }
 
-function RunView({ run, data, go, act, busy, disabled, notice }) {
+function RunView({ run, data, go, act, busy, disabled, notice, models }) {
   const definition = run.definition ?? { roles: [], handoffs: [] };
   const events = pendingEvents(run);
   const [event, setEvent] = useState(events[0] ?? "");
@@ -281,6 +282,15 @@ function RunView({ run, data, go, act, busy, disabled, notice }) {
             <span className="font-mono text-muted-foreground">{shortAddress(address)}</span>
             {address && <span className={agent?.online ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
             <span className="ml-auto text-muted-foreground">entered {entered}</span>
+            {run.status === "running" && (run.live ?? []).filter(token => token.role === role.id && memberAddress(run, role.id, token.index)).map(token => {
+              const address = memberAddress(run, role.id, token.index);
+              const current = memberLabel(run, role, token.index);
+              const seats = (run.live ?? []).filter(item => item.role === role.id).length;
+              return <div key={token.index} className="basis-full">
+                <SwitchModel label={seats > 1 ? `${role.id} ${token.index + 1}` : role.id} current={current} choices={switchChoices(models, current)}
+                  disabled={disabled || Boolean(busy)} onSwitch={to => act("switch", { switchRun: run.id, switchMember: address, switchTo: to }, () => go({ run: run.id }))}/>
+              </div>;
+            })}
           </li>;
         })}
       </ul>

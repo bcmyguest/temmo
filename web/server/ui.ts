@@ -63,7 +63,7 @@ import { taskTags } from "../lib/task-tags.js";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { taskBoard } from "./task-board.ts";
-import { advanceRun, listRuns, rolesByAddress, startRun } from "../../lib/pattern-runs.ts";
+import { advanceRun, listRuns, rolesByAddress, startRun, switchRun } from "../../lib/pattern-runs.ts";
 import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
@@ -2056,7 +2056,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
-      const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
+      const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, switchRun: switchRunId, switchMember, switchTo, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
       // Merges one PR whose checks are green at the head the operator reviewed, then starts deploy detached.
       if (action === "land") {
         const number = input.number;
@@ -2308,6 +2308,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           const started = await startRun(cfg, String(startPattern), String(patternTask ?? ""), env, { start, models: await models(cfg.stateDir, env, { peers: cfg.peers }) })
             .catch((error) => reject(400, error.message));
           return json(201, started);
+        }
+        // The operator moves a live role member to another model; the runner refuses a member mid-turn.
+        if (switchRunId) {
+          const switched = await switchRun(cfg, String(switchRunId), String(switchMember ?? ""), String(switchTo ?? ""), { env })
+            .catch((error) => reject(error.status === 409 ? 409 : 400, error.message));
+          broadcast();
+          return json(201, switched);
         }
         // Operator override: the run's active role need not be the caller; the handoff records the operator's login.
         if (advanceRunId) {
