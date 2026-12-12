@@ -274,7 +274,7 @@ function autoProjectName(root: string, origin: string): string {
 }
 
 /** Entries of projects.json with an absolute root; [] when the file is missing or invalid. */
-function explicitProjects(env: NodeJS.ProcessEnv): Json[] {
+export function explicitProjects(env: NodeJS.ProcessEnv = process.env): Json[] {
   const projects = readJson(path.join(configDir(env), "projects.json"));
   return Array.isArray(projects)
     ? projects.filter((project: Json) => typeof project?.root === "string" && path.isAbsolute(project.root))
