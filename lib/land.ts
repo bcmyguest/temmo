@@ -231,80 +231,14 @@ export async function finishBranch(branch: string, { landing, proof = "", title:
   return { landing: "packet", task: id };
 }
 
-/** The harness gate's answer for one PR at one head: merge (low or medium risk), operator (high) or wait (not ready). */
-export type GateAnswer = { action: "merge" | "operator" | "wait"; reason: string };
-/** The harness CLI in the host checkout; `harness gate` exits 0 merge, 10 operator, 20 wait, and anything else is an error. */
-const HARNESS_BIN = join("harness-core", "bin", "harness.mjs");
-
-/** Runs `harness gate <pr> --sha <head>`; a head the gate did not look at, a wait and any error refuse (fail closed). */
-async function harnessGate(run: LandRun, cwd: string, number: number, headSha: string): Promise<GateAnswer> {
-  const result = await run(process.execPath, [join(cwd, HARNESS_BIN), "gate", String(number), "--sha", headSha, "--json"], { cwd, encoding: "utf8" })
-    .catch((err: Error) => { throw new LandRefused(`#${number} harness gate did not run: ${err.message}`); });
-  const answer = parseGateJson(result.stdout);
-  if (answer?.sha !== undefined && answer.sha !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
-  if (result.status === 0) return { action: "merge", reason: String(answer?.reason ?? "") };
-  if (result.status === 10) return { action: "operator", reason: String(answer?.reason ?? "high risk waits for the operator") };
-  if (result.status === 20) return { action: "wait", reason: String(answer?.reason ?? "not ready") };
-  const why = String(result.stderr ?? "").trim().split("\n")[0] || answer?.reason || `exit ${result.status ?? "by signal"}`;
-  throw new LandRefused(`#${number} harness gate failed: ${why}`);
-}
-
-function parseGateJson(stdout: unknown): Json | undefined {
-  try {
-    const value = JSON.parse(String(stdout ?? ""));
-    return value && typeof value === "object" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The hold a high-risk merge gets: blocks the task reviewed at headSha on the Merge/Hold ask and records the head in its progress. */
-export function mergeHold(tasks: { update: (id: string, patch: Json) => Promise<Json> }, taskId: string, headSha: string, number: number): (question: string) => Promise<void> {
-  return async (question: string) => {
-    await tasks.update(taskId, {
-      status: "blocked",
-      ask: { text: question, by: "land", options: ["Merge", "Hold"] },
-      progress: { by: "land", text: `merge held #${number} at ${headSha}: waits for the operator` },
-    });
-  };
-}
-
-/**
- * Where the operator stands on PR number's high-risk ask at headSha, read from its task: null when land has not held it
- * at this head (no ask, another PR, or the latest hold was for another head), else "waiting", "hold" or "merge".
- * Like merge-sweep, only the task store's answer counts, and only for the ask that the hold at this head put there.
- */
-export function heldAnswer(task: Json, number: number, headSha: string): "waiting" | "hold" | "merge" | null {
-  const prefix = `merge held #${number} at `;
-  const held = [...(task.progress ?? [])].reverse().find((entry: Json) => String(entry.text ?? "").startsWith(prefix));
-  const question = task.question;
-  if (!held || !String(held.text).startsWith(`${prefix}${headSha}:`)) return null;
-  if (!question || question.by !== "land" || !String(question.text ?? "").startsWith(`Merge #${number}? `) || question.at > held.at) return null;
-  const answer = question.answer?.text;
-  return answer === "Merge" ? "merge" : answer ? "hold" : "waiting";
-}
-
-export type MergeOptions = RunScope & {
-  /** The operator answered Merge to the high-risk ask for this head: merge it despite the high risk. */
-  operatorMerge?: boolean;
-  /** Receives the ask ("Merge #N? risk high: ...") before a high-risk PR is refused, so the caller can block its task on it. */
-  hold?: (question: string) => Promise<void>;
-};
-
-/** Merges PR number at headSha when every check succeeded and the harness gate allows it; --match-head-commit refuses a head pushed since the operator looked. */
-export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
+/** Merges PR number at headSha when every check succeeded; --match-head-commit refuses a head pushed since the operator looked. */
+export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT }: RunScope = {}): Promise<{ merged: true; number: number }> {
   if (!Number.isInteger(number) || number < 1 || !SHA.test(headSha)) throw new LandRefused("Give the PR number and its head commit");
   const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", "state,headRefOid,statusCheckRollup"]));
   if (pr.state !== "OPEN") throw new LandRefused(`#${number} is ${pr.state.toLowerCase()}`);
   if (pr.headRefOid !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
   const checks = checkState(pr.statusCheckRollup);
   if (checks !== "success") throw new LandRefused(`#${number} checks are ${CHECK_WORDS[checks]}`);
-  const gate = await harnessGate(run, cwd, number, headSha);
-  if (gate.action === "wait") throw new LandRefused(`#${number} is not ready to merge: ${gate.reason}`);
-  if (gate.action === "operator" && !operatorMerge) {
-    await hold?.(`Merge #${number}? risk high: ${gate.reason}`);
-    throw new LandRefused(`#${number} is high risk and waits for the operator: ${gate.reason}`);
-  }
   await gh(run, cwd, ["pr", "merge", String(number), "--merge", "--match-head-commit", headSha]);
   return { merged: true, number };
 }
@@ -415,7 +349,7 @@ export function deployedField(env: Env = process.env): DeployedField {
 /** The UI's adapter: the host's gh and systemd calls. */
 export const hostLand = {
   list: () => listOpenPrs(),
-  merge: (number: number, headSha: string, options?: MergeOptions) => mergePr(number, headSha, options),
+  merge: (number: number, headSha: string) => mergePr(number, headSha),
   open: (branch: string, cwd: string, proof: string) => requestLand(branch, { cwd, proof }),
   startDeploy: () => startDeploy(),
   lastDeploy: (env?: Env) => readLastDeploy(env),

@@ -92,12 +92,9 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
 4. **Risk and review.** A script computes the floor from `.harness/risk.yaml`; a reviewer on another model
    raises it if warranted and posts `harness/review`; low and medium auto-merge. Built in `harness-core/`
    (`harness risk`, `harness review`, `harness gate`; see its README): the floor, the raise-only verdict, the
-   reviewer-model check, the status and the merge decision. `mergePr` in `lib/land.ts` runs
-   `harness gate <pr> --sha <head>` after the checks test and before `gh pr merge`: low and medium merge, high
-   is held for the operator (the `hold` callback gets the ask, and an operator's Merge answer passes
-   `operatorMerge` for that head), and a head that moved, a wait or a gate error refuses. Not yet built: the
-   status is not yet a required branch-protection check (the operator's call), and the factory merge sweep
-   (`lib/merge-sweep.ts`) still runs its own `gh pr merge`, so it does not pass through the gate.
+   reviewer-model check, the status and the merge decision. Not yet built: `harness gate` is not wired into
+   `temmo land` (`lib/land.ts` `mergePr`), so merges still go through the existing path; the status is not yet
+   a required branch-protection check.
 5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it.
 
 ## Flow

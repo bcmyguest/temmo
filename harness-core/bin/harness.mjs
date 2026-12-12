@@ -8,7 +8,7 @@
  * harness risk <pr> [--json]   print the risk floor and the rules that set it (.harness/risk.yaml)
  * harness review <pr> --level <low|medium|high> --reason <text> --author <model> --reviewer <model> [--dry-run]
  *                                post the verdict as a PR comment and the harness/review status
- * harness gate <pr> [--sha <head>] [--json]   exit 0 low/medium may merge, 10 high waits for the operator, 20 not ready or the head moved from --sha
+ * harness gate <pr> [--json]     exit 0 low/medium may merge, 10 high waits for the operator, 20 not ready
  * See harness-core/README.md for the contract and exit codes.
  */
 import { spawnSync } from "node:child_process";
@@ -112,17 +112,12 @@ function review() {
 }
 
 function gate() {
-  const pr = prNumber("usage: harness gate <pr-number> [--sha <40-hex head>] [--json]");
-  const want = flag("--sha");
-  if (want !== undefined && !/^[0-9a-f]{40}$/.test(want)) fail("usage: harness gate <pr-number> [--sha <40-hex head>] [--json]", 2);
+  const pr = prNumber("usage: harness gate <pr-number> [--json]");
   const f = facts(pr);
   const reviewed = reviewedLevel(f.sha);
   const floorLevel = floor(f, rulesFile()).level;
   const level = reviewed && LEVELS.indexOf(reviewed) >= LEVELS.indexOf(floorLevel) ? reviewed : null;
-  // --sha binds the answer to the head the caller looked at: a head pushed since is not ready, whatever its review says.
-  const moved = want !== undefined && want !== f.sha;
-  const d = moved ? { action: "wait", reason: "moved after you looked; reload and check its checks" }
-    : level ? decide({ level, ciState: f.ciState, verifyOk: f.verifyOk }) : { action: "wait", reason: reviewed ? "the review is below the floor" : "no harness/review status at the head" };
+  const d = level ? decide({ level, ciState: f.ciState, verifyOk: f.verifyOk }) : { action: "wait", reason: reviewed ? "the review is below the floor" : "no harness/review status at the head" };
   const code = { merge: 0, operator: 10, wait: 20 }[d.action];
   const out = { pr, sha: f.sha, level, action: d.action, reason: d.reason };
   if (rest.includes("--json")) process.stdout.write(`${JSON.stringify(out)}\n`);
