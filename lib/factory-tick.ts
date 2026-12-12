@@ -68,7 +68,7 @@ export async function wakeFactoryPm(cfg: Cfg, ids: string[], notify: (address: s
   const out: string[] = [];
   for (const run of listRuns(cfg)) {
     if (run.definition?.name !== "factory" || (run.status !== "running" && run.status !== "suspended")) continue;
-    const pm = (run as Json).instances?.pm?.[0] ?? (run as Json).sessions?.pm;
+    const pm = run.instances?.pm?.[0] ?? run.sessions?.pm;
     if (typeof pm !== "string" || !pm) continue;
     const text = `The factory tick put ${ids.length} task(s) back as decided because their runs ended: ${ids.join(", ")}. Each task's last note names the old team/<run> branch and PR to continue from. Assign them to lanes.`;
     try { await notify(pm, text); out.push(`woke: ${pm} (run ${run.id}) about ${ids.join(", ")}`); } catch (error) { out.push(`could not wake ${pm} (run ${run.id}): ${(error as Error).message}`); }
