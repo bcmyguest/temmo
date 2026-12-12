@@ -41,11 +41,11 @@ export type PatternMemberSeams = {
   landRun: LandRun;
 };
 
-export function createPatternMember(seams: PatternMemberSeams) {
-  const { env, now, log, save, start, awaitQueued, configs, patternConfig, sessions, close, advance, cancel, send, landRun } = seams;
-
 // The reaper's words for a stale role's state, in the reason it settles the run with.
 const STALE_WORDS = { dead: "session gone", idle: "idle", stuck: "stuck in a turn" } as const;
+
+export function createPatternMember(seams: PatternMemberSeams) {
+  const { env, now, log, save, start, awaitQueued, configs, patternConfig, sessions, close, advance, cancel, send, landRun } = seams;
 
   /** A pattern role's start: a queued one is awaited here, so the role gets its session when the slot frees. */
   async function startAndWait(options: Json, patternRun?: Json) {
