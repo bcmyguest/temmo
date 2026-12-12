@@ -47,7 +47,7 @@ for (const level of ["low", "medium"]) {
   test(`gate exit 0 at ${level} risk merges as today`, async () => {
     const run = fakeRun(() => ok(gateJson({ level, reason: "low risk" })));
     assert.deepEqual(await mergePr(7, SHA, { run, cwd: "/host" }), { merged: true, number: 7 });
-    assert.deepEqual(mergeCalls(run)[0].argv, ["pr", "merge", "7", "--merge", "--match-head-commit", SHA]);
+    assert.deepEqual(mergeCalls(run)[0].argv, ["pr", "merge", "7", "--rebase", "--match-head-commit", SHA]);
   });
 }
 
@@ -71,7 +71,7 @@ test("an operator answer of Merge merges that exact sha at high risk", async () 
   const asks = [];
   assert.deepEqual(await mergePr(7, SHA, { run, cwd: "/host", operatorMerge: true, hold: async (q) => asks.push(q) }), { merged: true, number: 7 });
   assert.equal(asks.length, 0);
-  assert.deepEqual(mergeCalls(run)[0].argv, ["pr", "merge", "7", "--merge", "--match-head-commit", SHA]);
+  assert.deepEqual(mergeCalls(run)[0].argv, ["pr", "merge", "7", "--rebase", "--match-head-commit", SHA]);
 });
 
 test("an operator answer of Merge does not override a gate that is not ready", async () => {

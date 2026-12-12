@@ -94,7 +94,7 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    (`harness risk`, `harness review`, `harness gate`; see its README): the floor, the raise-only verdict, the
    reviewer-model check, the status and the merge decision. Three merge paths run the same gate,
    through `lib/merge-gate.ts`, before their merge call: `mergePr` in `lib/land.ts` (after the checks test, before
-   `gh pr merge --merge`), the merge sweep in `lib/merge-sweep.ts` (after its checks test, before
+   `gh pr merge --rebase`), the merge sweep in `lib/merge-sweep.ts` (after its checks test, before
    `gh pr merge --rebase`) and the forge provider in `lib/forge.ts` (before `gh pr merge --auto --rebase`).
    On each: low and medium merge; high is held for the operator, so no merge happens and the task is blocked on a
    Merge/Hold ask, asked once per head (`mergePr` gets the `hold` callback; the sweep and the phone's approve-and-land
