@@ -86,7 +86,7 @@ function Diff({ number }: { number: number }) {
       <summary className="cursor-pointer break-all">{file.path} <span>+{file.added}</span> <span>-{file.removed}</span></summary>
       {file.folded
         ? <p className="text-muted-foreground">Large file: its lines are folded.</p>
-        : <pre className="overflow-x-auto whitespace-pre text-xs">{(file.patch ?? "").split("\n").slice(0, 400).map((line, index) =>
+        : <pre className="overflow-x-auto whitespace-pre text-xs">{(file.patch ?? "").split("\n").map((line, index) =>
             <div key={index} className={line.startsWith("+") ? "text-emerald-600" : line.startsWith("-") ? "text-red-600" : undefined}>{line}</div>)}</pre>}
     </details>)}
   </details>;

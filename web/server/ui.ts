@@ -2086,7 +2086,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
       const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
-      // Merges one PR whose checks are green at the head the operator reviewed, then starts deploy detached.
       // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
       if (action === "pr-land") {
         const number = input.number;
@@ -2101,6 +2100,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(201, { status: "auto-merge", detail: outcome.detail });
       }
 
+      // Merges one PR whose checks are green at the head the operator reviewed, then starts deploy detached.
       if (action === "land") {
         const number = input.number;
         const headSha = typeof input.headSha === "string" ? input.headSha : "";
