@@ -1,6 +1,6 @@
 // Harness² v2 step 5: one shared lesson library per project, tagged by harness; per-harness libraries fold into it once.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { foldHarnessLibraries, lessonKey, lessonsDir, lessonsNote, readLessons, readProjectLessons, storeLessons, LESSONS_CAP } from "../lib/lessons.ts";
@@ -79,16 +79,38 @@ test("the start note selects lessons tagged for the starting harness or for all"
   assert.doesNotMatch(codex, /claude-only lesson/);
 });
 
-test("the cap bounds the one library and keeps the newest entries", (t) => {
+test("the cap keeps the newest LESSONS_CAP per tag, so one harness cannot evict another's lessons", (t) => {
   const sd = tempDir(t, "shared-cap-");
   const root = lessonsDir(sd, "proj");
   const entries = Array.from({ length: LESSONS_CAP + 5 }, (_, i) => ({ cue: "editing", lesson: `lesson ${i}`, evidence: `e${i}`, at: 1000 + i }));
-  storeLessons(root, "claude", entries.slice(0, 20));
-  storeLessons(root, "codex", entries.slice(20));
+  storeLessons(root, "claude", entries);
+  storeLessons(root, "codex", [{ cue: "editing", lesson: "codex lesson", evidence: "c1", at: 500 }]);
   const kept = readLessons(root);
-  assert.equal(kept.length, LESSONS_CAP);
+  assert.equal(kept.filter((l) => l.harnesses.includes("claude")).length, LESSONS_CAP);
   assert.ok(kept.some((l) => l.lesson === `lesson ${LESSONS_CAP + 4}`));
   assert.ok(!kept.some((l) => l.lesson === "lesson 0"));
+  assert.ok(kept.some((l) => l.lesson === "codex lesson"), "the oldest codex lesson survives the claude cap");
+});
+
+test("folding two full legacy libraries keeps LESSONS_CAP per harness, not LESSONS_CAP in all", (t) => {
+  const sd = tempDir(t, "shared-two-full-");
+  const full = (harness, base) => Array.from({ length: LESSONS_CAP }, (_, i) => ({ cue: "editing", lesson: `${harness} lesson ${i}`, evidence: `e${i}`, at: base + i }));
+  legacy(sd, "claude", full("claude", 1000));
+  legacy(sd, "codex", full("codex", 5000));
+  const root = lessonsDir(sd, "proj");
+  const kept = readLessons(root);
+  assert.equal(kept.length, 2 * LESSONS_CAP);
+  assert.equal(readLessons(root).filter((l) => l.harnesses.includes("claude")).length, LESSONS_CAP);
+  assert.match(lessonsNote(sd, "proj", "claude", ON), /claude lesson 39/);
+});
+
+test("a fold that loses the race for a harness skips it instead of throwing", (t) => {
+  const sd = tempDir(t, "shared-race-");
+  legacy(sd, "claude", [{ cue: "editing", lesson: "race lesson", evidence: "e", at: 1000 }]);
+  const root = shared(sd);
+  const folded = foldHarnessLibraries(root, { afterRead: (file) => rmSync(file) });
+  assert.equal(folded, 0);
+  assert.equal(readLessons(root).length, 1);
 });
 
 test("the project view groups the shared library by harness tag", (t) => {

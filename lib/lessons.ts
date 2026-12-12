@@ -96,9 +96,29 @@ function reinforce(lesson: Lesson, evidence: string, at: number): void {
   lesson.also = [...(lesson.also ?? []), evidence].slice(-ALSO_MAX);
 }
 
-// The cap drops the least recently seen, so a lesson sessions keep showing stays however old it is.
+/**
+ * The lessons the cap keeps: for each tag, the LESSONS_CAP most recently seen lessons carrying it, so one harness's
+ * volume cannot evict another's. A lesson kept under any of its tags stays. Untagged lessons form one group.
+ */
+function underCap(lessons: Lesson[]): Lesson[] {
+  const groups = new Map<string, Lesson[]>();
+  for (const lesson of lessons) {
+    for (const tag of lesson.harnesses?.length ? lesson.harnesses : [""]) {
+      const group = groups.get(tag);
+      if (group) group.push(lesson);
+      else groups.set(tag, [lesson]);
+    }
+  }
+  const keep = new Set<Lesson>();
+  for (const group of groups.values()) {
+    for (const lesson of [...group].sort((a, b) => lastSeen(a) - lastSeen(b)).slice(-LESSONS_CAP)) keep.add(lesson);
+  }
+  return lessons.filter((lesson) => keep.has(lesson));
+}
+
+// The cap drops the least recently seen per tag, so a lesson sessions keep showing stays however old it is.
 function writeLibrary(dir: string, lessons: Lesson[]): Lesson[] {
-  const kept = [...lessons].sort((a, b) => lastSeen(a) - lastSeen(b)).slice(-LESSONS_CAP).sort((a, b) => a.at - b.at);
+  const kept = underCap(lessons).sort((a, b) => a.at - b.at);
   writeState(join(dir, "lessons.json"), kept);
   writeFileAtomic(join(dir, "EXPERIENCE.md"), renderExperience(SHARED_LABEL, kept));
   return kept;
@@ -140,7 +160,7 @@ function mergeLesson(kept: Lesson, other: Lesson): Lesson {
  * shared library at <root>/lessons.json: each entry is tagged with its harness and merged by key, then its file is
  * renamed aside as lessons.json.folded, so a second run finds nothing to fold. Resolves the number of libraries folded.
  */
-export function foldHarnessLibraries(root: string): number {
+export function foldHarnessLibraries(root: string, { afterRead }: { afterRead?: (file: string) => void } = {}): number {
   let names: string[];
   try { names = readdirSync(root).filter(isValidName).sort(); } catch { return 0; }
   let folded = 0;
@@ -148,6 +168,7 @@ export function foldHarnessLibraries(root: string): number {
     const file = join(root, harness, "lessons.json");
     if (!existsSync(file)) continue;
     const incoming = readLessonFile(file).map((l) => ({ ...l, harnesses: harnessTags([harness]) }));
+    afterRead?.(file);
     const merged = new Map(readLessons(root).map((l) => [dedupeKey(l.lesson), l] as const));
     for (const entry of incoming) {
       const key = dedupeKey(entry.lesson);
@@ -155,7 +176,13 @@ export function foldHarnessLibraries(root: string): number {
       merged.set(key, kept ? mergeLesson(kept, entry) : entry);
     }
     writeLibrary(root, [...merged.values()]);
-    renameSync(file, join(root, harness, "lessons.json.folded"));
+    try {
+      renameSync(file, join(root, harness, "lessons.json.folded"));
+    } catch (error) {
+      // Another fold moved this file aside between the read and the rename: that fold merged it.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
     folded += 1;
   }
   return folded;
