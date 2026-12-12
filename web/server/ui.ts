@@ -70,6 +70,7 @@ import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
+import { attentionCount } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
@@ -1096,6 +1097,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return new Set(list.filter((agent: Json) => waitingOn(pending.get(agent.id), Date.now()) || asking.has(agent.id)).map((agent: Json) => agent.id));
   }
 
+  // The attention count of a project's placed sessions (lib/attention.ts): open approvals and unanswered questions, a crashed run left out.
+  // Every surface shows this one number, sent with the snapshot.
+  function attentionOf(project: Json, list: Json) {
+    const pending = pendingBySender(project, list);
+    const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
+    const now = Date.now();
+    return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now);
+  }
+
   // Sessions that still have a place to run: an offline one whose worktree was deleted is left out of cards and counts.
   function placed(list: Json) {
     return list.filter((agent: Json) => !agent.gone);
@@ -1616,14 +1626,19 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const finished = finishedRuns(project);
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
+    // One attention count per project, and the total the switcher, Home and Needs you show.
+    const attentionByProject = new Map<Json, number>(shown.map(item => [item, item === project ? attentionOf(project, placed(list))
+      : item.failed ? 0 : attentionOf(item, placed(agentsOf(item)))]));
+    const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
       // Waiting counts per project, present only when above 0; a failed project has no sessions to count.
+      attention: attentionTotal,
       projects: shown.map(item => {
-        const count = item === project ? waiting.size : item.failed ? 0 : waitingIds(item, placed(agentsOf(item))).size;
+        const count = attentionByProject.get(item) ?? 0;
         return { id: item.cfg.project, peers: item.cfg.peers, ...(isProjectPaused(item.cfg) ? { paused: true } : {}), ...(factories.has(item.cfg.project) ? { factory: factoryOn(item.cfg, env) } : {}), ...(count ? { waiting: count } : {}) };
       }),
       // Registered projects marked closed, listed so the sidebar can reopen them.

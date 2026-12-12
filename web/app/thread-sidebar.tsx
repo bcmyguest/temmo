@@ -2,7 +2,7 @@
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
 // Rendered beside the chat on a desktop and as the whole screen on a phone.
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
@@ -27,6 +27,8 @@ type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
   project?: string; projects: Project[]; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
   decisions?: unknown[]; mode?: string; hosted?: boolean; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
+  // The one attention count (open approvals and unanswered questions), the same on the switcher, Home and Needs you.
+  attention?: number;
 };
 export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
@@ -60,7 +62,7 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
 
 /** The project picker: the current project's full name, its waiting count, and every project in the menu. */
 function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
-  const waiting = data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
+  const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
   return <Menu presentation="auto">
     <MenuTrigger className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
       <span className="min-w-0 flex-1 truncate" title={current || "All projects"}>{current || "All projects"}</span>
@@ -192,6 +194,7 @@ function ThreadItem({ row, all, selected, now, navigate, project, listen, disabl
         className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-sidebar-accent/60")}>
       <span className="flex min-w-0 items-center gap-2">
         {waiting && <span role="img" aria-label="Needs you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
+        {row.failed && <span data-failed title={"Failed: " + row.failed} className="flex shrink-0 items-center gap-1 text-xs text-destructive"><CircleAlert aria-hidden className="size-3"/>Failed</span>}
         <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>
           {working || (row.updatedAt ? elapsed(now - row.updatedAt) : "")}
@@ -231,7 +234,7 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
   </li>;
 }
 
-function Group({ id, label, rows, children }: { id: GroupId | "sessions" | "inactive"; label: string; rows: number; children: ReactNode }) {
+function Group({ id, label, rows, count, children }: { id: GroupId | "sessions" | "inactive"; label: string; rows: number; count?: number; children: ReactNode }) {
   // Null until the operator toggles, so a Settled group that grows long once the snapshot lands still starts collapsed.
   const [toggled, setOpen] = useState<boolean | null>(null);
   const open = toggled ?? (!COLLAPSED.includes(id as GroupId) && id !== "inactive" && !(id === "settled" && rows > SETTLED_OPEN));
@@ -241,7 +244,7 @@ function Group({ id, label, rows, children }: { id: GroupId | "sessions" | "inac
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:py-2">
         <ChevronRight aria-hidden className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
-        <span className={cn(id === "waiting" && "text-primary")}>{label}</span><span className="tabular-nums">{rows}</span>
+        <span className={cn(id === "waiting" && "text-primary")}>{label}</span><span className="tabular-nums">{count ?? rows}</span>
       </button>
     </h2>
     {open && <ul className="flex flex-col">{children}</ul>}
@@ -414,7 +417,7 @@ export function ThreadSidebar(props: SidebarProps) {
           {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
       </ul> : <>
-        {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length}>
+        {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} count={id === "waiting" ? props.data.attention : undefined}>
           {groups[id].map(row => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
             act={props.threadAction} rename={setRenaming} stop={props.stop}/>)}
         </Group>)}
