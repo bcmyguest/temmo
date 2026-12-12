@@ -3,6 +3,7 @@
 // gh runs through an injected `run`, as in lib/land.ts; tests pass a fake.
 import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRun } from "./land.ts";
 import { forgeEnabled, githubForge, landPr, verdict, type ForgePr, type Landed, type Verdict } from "./forge.ts";
+import type { GateOptions } from "./merge-gate.ts";
 
 const NO_RISK = "risk is unknown";
 const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
@@ -70,7 +71,7 @@ export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT }: Scope, ta
 }
 
 /** Approve and land: re-reads the PR, refuses a head that moved, then asks the forge provider. A refused PR makes no merge call. */
-export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Scope, number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv): Promise<Landed> {
+export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Scope, number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, forgeGate: GateOptions = {}): Promise<Landed> {
   if (!Number.isInteger(number) || number < 1 || !SHA.test(headSha)) throw new LandRefused("Give the PR number and its head commit");
   const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", VIEW_FIELDS]));
   if (pr.state !== "OPEN") throw new LandRefused(`#${number} is ${String(pr.state).toLowerCase()}`);
@@ -78,7 +79,7 @@ export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Sco
   const forge = forgePrOf(pr, tasks);
   const gate = gateOf(forge, forgeEnabled(env));
   if (!gate.merge) throw new LandRefused(gate.reason);
-  const outcome = await landPr(githubForge(run, cwd), forge, forgeEnabled(env));
+  const outcome = await landPr(githubForge(run, cwd, forgeGate), forge, forgeEnabled(env));
   if (outcome.action === "refused") throw new LandRefused(outcome.reason);
   return outcome;
 }
@@ -112,5 +113,5 @@ export async function prDiff({ run = execRun, cwd = HOST_CHECKOUT }: Scope, numb
 export const hostPrFlow = {
   flow: (tasks: TaskLike[], env: NodeJS.ProcessEnv) => listFlow({}, tasks, env),
   diff: (number: number) => prDiff({}, number),
-  approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv) => approveAndLand({}, number, headSha, tasks, env),
+  approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, gate?: GateOptions) => approveAndLand({}, number, headSha, tasks, env, gate),
 };
