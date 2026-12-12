@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, start, models, peers = "claude", env: extraEnv = {}, attention = false } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -50,9 +50,12 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   if (factory) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "schedules.json"), JSON.stringify([
     { name: "factory", everyMinutes: 10, cwd: projectsConfig[0].root, command: ["node", "runner/factory-tick.mjs"], timeoutSec: 540 }]));
   const projects = loadProjects(env, { host: "operator" });
-  fake.inject(broadcastTopic(names[0]), `Question from claude\n\nIMPORTANT, the agent waits for this answer: Use the new layout for #decision-first?\n\nReply in this topic: reply ${ids[0]} YOUR ANSWER`);
-  fake.inject(broadcastTopic(names[1]), JSON.stringify({ v: 1, kind: "approval", from: "claude", harness: "claude",
-    id: ids[1], tool: "Review", summary: "Publish the draft for #decision-second", expiresAt: Date.now() + 120_000 }));
+  // attention: the attention fixture (test/attention-browser.test.mjs) injects its own items below, from live sessions only.
+  if (!attention) {
+    fake.inject(broadcastTopic(names[0]), `Question from claude\n\nIMPORTANT, the agent waits for this answer: Use the new layout for #decision-first?\n\nReply in this topic: reply ${ids[0]} YOUR ANSWER`);
+    fake.inject(broadcastTopic(names[1]), JSON.stringify({ v: 1, kind: "approval", from: "claude", harness: "claude",
+      id: ids[1], tool: "Review", summary: "Publish the draft for #decision-second", expiresAt: Date.now() + 120_000 }));
+  }
   const { writeState } = await import("../lib/state.ts");
   const { claimInbox, parseEnvelope, replyToOperator, sendMessage } = await import("../lib/messaging.ts");
   const cfg = projects.find(item => item.project === names[0]);
@@ -64,6 +67,32 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   });
   const sessions = [];
   const { processStart } = await import("../lib/process.ts");
+  // Attention fixture: two questions and one approval from live sessions, and a runner-owned run that crashed (offline with a reason).
+  let attentionThreads = [];
+  if (attention) {
+    const { writeState: writeOwned } = await import("../lib/state.ts");
+    const second = "claude#" + sessionLabel("attention-second");
+    const crashedLabel = sessionLabel("attention-crashed");
+    const crashed = "claude#" + crashedLabel;
+    for (const [id, sessionId] of [[second, "attention-second"], [crashed, "attention-crashed"]]) {
+      writeState(join(cfg.stateDir, cfg.project, "registry", id + ".json"), {
+        id, sessionId, cwd: projectsConfig[0].root, harness: "claude", seenAt: Date.now(), pid: process.pid, pidStart: processStart(process.pid),
+      });
+    }
+    // The crashed run stays offline with the runner's reason (lib/sessions/registry.ts downReason).
+    writeOwned(join(cfg.stateDir, cfg.project, "owned", crashedLabel + ".json"), {
+      v: 1, label: crashedLabel, address: crashed, peer: "claude", session: crashedLabel, status: "running", cwd: projectsConfig[0].root,
+      updatedAt: Date.now(), down: { reason: "the claude harness exited", at: Date.now() },
+    });
+    fake.inject(broadcastTopic(names[0]), `Question from ${address}\n\nWhich branch should the thread use?\n\nReply in this topic: reply 1a2b3c4d5e6f YOUR ANSWER`);
+    fake.inject(broadcastTopic(names[0]), `Question from ${second}\n\nShould the sidebar keep Settled open?\n\nReply in this topic: reply 2b3c4d5e6f7a YOUR ANSWER`);
+    fake.inject(broadcastTopic(names[0]), JSON.stringify({ v: 1, kind: "approval", from: "claude", session: label, harness: "claude",
+      id: "3c4d5e6f7a8b", tool: "Bash", summary: "Run the test suite", expiresAt: Date.now() + 120_000 }));
+    const now = Date.now();
+    const thread = (id, title, sessions, extra = {}) => ({ id, project: cfg.project, title, sessions, leadSession: sessions[0], status: "active", createdAt: now - 7200_000, updatedAt: now - 60_000, ...extra });
+    attentionThreads = [thread("th_00000000000000c1", "Attention thread", [address, second]),
+      thread("th_00000000000000c2", "Crashed run", [crashed], { updatedAt: now - 120_000 })];
+  }
   if (homeSessions) {
     for (const [index, name] of ["Trace reconnect", "", "Review notes"].entries()) {
       const sessionId = "jev-debugger-fixture-" + index;
@@ -91,8 +120,8 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
       seenAt: Date.now() - 25 * 60 * 60_000,
     });
   }
-  const threadList = withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0 }) : [];
-  const threadClient = withThreads ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
+  const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0 }) : [];
+  const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }) }));
   const next = createRequire(import.meta.url)("next");

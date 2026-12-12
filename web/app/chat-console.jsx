@@ -263,7 +263,8 @@ export function Console({ account }) {
   // The new-agent composer replaces the chat while it is open.
   const paused = data.projects.some(item => item.id === project && item.paused);
   const composing = level === "project" && Boolean(creating) && creating === project && ready && !paused;
-  const viewCounts = projectViewCounts(ready ? data : undefined);
+  // The tab badge shows the project's attention count, the same number the sidebar and Home show.
+  const viewCounts = { ...projectViewCounts(ready ? data : undefined), waiting: ready ? (data.projectAttention ?? 0) : 0 };
   const agent = level === "session" ? data.agents.find(item => item.id === selected.session) : undefined;
   const target = level === "session" ? selected.session : "all";
   const missing = level === "session" && !target;
@@ -648,7 +649,7 @@ export function Console({ account }) {
               open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
               markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
-            {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home}
+            {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? data.attention : data.projectAttention}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => navigate({ project: at, level: "session", harness: peerOf(address), session: address })}

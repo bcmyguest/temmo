@@ -56,7 +56,7 @@ test("elapsed time is compact", () => {
   assert.deepEqual([45_000, 12 * 60_000, 3 * 3_600_000, 2 * 86_400_000].map(elapsed), ["45s", "12m", "3h", "2d"]);
 });
 
-test("a session marked offline with a reason (harness exited or stalled) puts its thread in Needs you", () => {
+test("a crashed session (offline with a reason) is Failed with its reason, not Needs you", () => {
   const groups = threadGroups([
     { id: "th_down", status: "settled", sessions: ["codex#cccccccccccc"] },
     { id: "th_off", status: "settled", sessions: ["codex#dddddddddddd"] },
@@ -64,8 +64,10 @@ test("a session marked offline with a reason (harness exited or stalled) puts it
     { id: "codex#cccccccccccc", peer: "codex", online: false, offlineReason: "the codex app-server exited" },
     { id: "codex#dddddddddddd", peer: "codex", online: false },
   ], NOW);
-  assert.deepEqual(groups.waiting.map(row => row.id), ["th_down"]);
-  assert.deepEqual(groups.settled.map(row => row.id), ["th_off"]);
-  assert.equal(needsYou({ id: "codex#eeeeeeeeeeee", online: false, offlineReason: "no harness activity for 30 minutes" }, [], NOW), true);
+  assert.deepEqual(groups.waiting, []);
+  assert.deepEqual(groups.settled.map(row => row.id), ["th_down", "th_off"]);
+  assert.equal(groups.settled[0].failed, "the codex app-server exited");
+  assert.equal(groups.settled[1].failed, undefined, "offline with no reason is not a crash");
+  assert.equal(needsYou({ id: "codex#eeeeeeeeeeee", online: false, offlineReason: "no harness activity for 30 minutes" }, [], NOW), false);
   assert.equal(needsYou({ id: "codex#ffffffffffff", online: true, offlineReason: "stale" }, [], NOW), false);
 });
