@@ -10,10 +10,14 @@ export type ThreadPr = { id?: string; number?: number; url?: string; state?: str
 export type Thread = {
   id: string; title?: string; branch?: string; worktree?: string; baseRef?: string; status?: string; pinned?: boolean;
   leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
-  place?: string; titleSource?: string | null;
+  place?: string; titleSource?: string | null; patternRun?: string | null;
 };
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[] };
 export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };
+// A pattern run as the snapshot lists it (the last 20 runs); team and factory runs are pattern runs too.
+export type PatternRun = { id: string; pattern?: string; status?: string };
+// One run under Automation: its name and state, whether a member waits on the operator, and its threads and members.
+export type RunRow = { id: string; name: string; state: string; waiting: boolean; updatedAt: number; threads: ThreadRow[]; agents: Agent[] };
 export type GroupId = "pinned" | "waiting" | "working" | "active" | "settled" | "snoozed" | "archived";
 
 // Open groups first, in the order the operator acts on them; snoozed and archived start collapsed.
@@ -59,6 +63,42 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
   }
   for (const rows of Object.values(groups)) rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   return groups;
+}
+
+// My threads keeps the operator's groups; Automation holds one row per run.
+export type SidebarSections = { mine: Record<GroupId, ThreadRow[]>; automation: RunRow[] };
+
+// The title a pattern run's thread carries before its session names it (lib/threads.ts RUN_TITLE).
+const RUN_TITLE = /^run \S+$/;
+
+/**
+ * The sidebar's two sections. My threads: the operator's threads, grouped as threadGroups groups them. Automation: one row
+ * per team, pattern or factory run (a thread with a patternRun), waiting runs first, then the newest. A run whose threads
+ * are all archived leaves Automation unless a member waits; the waiting threads are the same ones threadGroups counts.
+ */
+export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = [], runs: PatternRun[] = []): SidebarSections {
+  const mine = threadGroups(threads.filter(thread => !thread.patternRun), agents, now, tasks);
+  const byRun = new Map<string, ThreadRow[]>();
+  for (const row of Object.values(threadGroups(threads.filter(thread => thread.patternRun), agents, now, tasks)).flat()) {
+    const id = String(row.patternRun);
+    byRun.set(id, [...(byRun.get(id) || []), row]);
+  }
+  const known = new Map(runs.map(run => [run.id, run]));
+  const automation: RunRow[] = [];
+  for (const [id, rows] of byRun) {
+    const waiting = rows.some(row => row.shown === "waiting");
+    const shown = rows.filter(row => row.shown !== "archived");
+    if (!waiting && !shown.length) continue;
+    const lead = [...shown, ...rows].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    const run = known.get(id);
+    const title = lead.title && !RUN_TITLE.test(lead.title) ? lead.title : "";
+    automation.push({
+      id, name: run?.pattern || title || id, state: run?.status || lead.shown, waiting,
+      updatedAt: Math.max(...rows.map(row => row.updatedAt || 0)), threads: rows, agents: rows.flatMap(row => row.agents),
+    });
+  }
+  automation.sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.updatedAt - a.updatedAt);
+  return { mine, automation };
 }
 
 /** Threads Archive inactive takes: not archived, updated over 24 h ago, and every listed session offline, ended or gone. */
