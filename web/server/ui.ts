@@ -1,6 +1,6 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
 import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
-import { HOST_CHECKOUT, LandRefused, deployedField, hostLand, mergeHold } from "../../lib/land.ts";
+import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
@@ -2119,11 +2119,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const number = input.number;
         const headSha = typeof input.headSha === "string" ? input.headSha : "";
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
-        // A high-risk PR blocks its reviewed task on the Merge/Hold ask; the operator's Merge answer merges this head.
+        // A high-risk PR blocks its reviewed task on the Merge/Hold ask once per head; only the task's Merge answer to
+        // the ask held at this head merges it. The request body carries no answer.
         const linked = taskReviewedAt(headSha);
-        const hold = linked ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined;
+        const answered = linked ? heldAnswer(linked.task, number, headSha) : null;
+        const hold = linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined;
         try {
-          await land.merge(number, headSha, { operatorMerge: input.answer === "merge", hold });
+          await land.merge(number, headSha, { operatorMerge: answered === "merge", hold });
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
