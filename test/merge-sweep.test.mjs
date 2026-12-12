@@ -6,6 +6,8 @@ import { mergeSweep, parsePolicy, needsOperator, openFindings } from "../lib/mer
 const POLICY = readFileSync(new URL("../.temmo/factory/merge-policy.json", import.meta.url), "utf8");
 // The shipped mode is live; each test pins the mode it checks.
 const live = POLICY.replace(/"mode": "\w+"/, '"mode": "live"');
+// The ask flow tested on existing tests, with noTap emptied so they still need a tap.
+const strict = live.replace(/"noTap": \[[^\]]*\],/, '"noTap": [],');
 const shadow = POLICY.replace(/"mode": "\w+"/, '"mode": "shadow"');
 const sha = (c) => c.repeat(40);
 const green = [{ status: "COMPLETED", conclusion: "SUCCESS" }];
@@ -80,22 +82,39 @@ test("shadow mode logs would merge, would ask and would withdraw and writes noth
 
 test("a PR that changes an existing test asks the operator on its task, and merges only after Merge on that head", async () => {
   const files = { 8: [modified("lib/foo.ts"), modified("test/foo.test.mjs")] };
-  const first = fakes({ prs: [pr(8, "b")], files, tasks: [approved("foo", "b")] });
+  const first = fakes({ policy: strict, prs: [pr(8, "b")], files, tasks: [approved("foo", "b")] });
   assert.deepEqual(await actions(first), ["asked"]);
   assert.deepEqual(first.updates[0][1].ask.options, ["Merge", "Hold"]);
   assert.match(first.updates[0][1].ask.text, /existing tests/);
   const question = { text: first.updates[0][1].ask.text, answer: { text: "Merge" } };
-  assert.deepEqual(await actions(fakes({ prs: [pr(8, "b")], files, tasks: [approved("foo", "b", { question })] })), ["merged"]);
-  assert.deepEqual(await actions(fakes({ prs: [pr(8, "b")], files, tasks: [approved("foo", "b", { question: { ...question, answer: { text: "Hold" } } })] })), ["held"]);
+  assert.deepEqual(await actions(fakes({ policy: strict, prs: [pr(8, "b")], files, tasks: [approved("foo", "b", { question })] })), ["merged"]);
+  assert.deepEqual(await actions(fakes({ policy: strict, prs: [pr(8, "b")], files, tasks: [approved("foo", "b", { question: { ...question, answer: { text: "Hold" } } })] })), ["held"]);
 });
 
-test("a push re-checks the PR: a ready PR without approval for its new head goes back to draft, and an old Merge answer does not carry over", async () => {
+test("a push re-checks the PR: a ready PR without approval for its new head goes back to draft; an old Merge answer carries over only while the reasons stay within it", async () => {
   const withdrawn = fakes({ prs: [pr(8, "c", { isDraft: false })], tasks: [approved("foo", "b")] });
   assert.deepEqual(await actions(withdrawn), ["withdrawn"]);
   assert.ok(ran(withdrawn, "gh pr ready 8 --undo"));
   const question = { text: `Merge #8 (${sha("b").slice(0, 12)})? It touches CI or workflows.`, answer: { text: "Merge" } };
-  const f = fakes({ prs: [pr(8, "c")], files: { 8: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "c", { question })] });
-  assert.deepEqual(await actions(f), ["asked"]);
+  const same = fakes({ prs: [pr(8, "c")], files: { 8: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "c", { question })] });
+  assert.deepEqual(await actions(same), ["merged"]);
+  const wider = fakes({ prs: [pr(8, "c")], files: { 8: [modified(".github/workflows/ci.yml"), modified("runner/runner.ts")] }, tasks: [approved("foo", "c", { question })] });
+  assert.deepEqual(await actions(wider), ["asked"]);
+  const otherPr = fakes({ prs: [pr(9, "c")], files: { 9: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "c", { question })] });
+  assert.deepEqual(await actions(otherPr), ["asked"]);
+  const held = fakes({ prs: [pr(8, "c")], files: { 8: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "c", { question: { ...question, answer: { text: "Hold" } } })] });
+  assert.deepEqual(await actions(held), ["asked"]);
+});
+
+test("reasons on the policy's noTap list merge without a tap and say so on the task; any other reason still asks", async () => {
+  const f = fakes({ prs: [pr(8, "b")], files: { 8: [modified("lib/foo.ts"), modified("test/foo.test.mjs"), modified("lib/config.ts")] }, tasks: [approved("foo", "b")] });
+  assert.deepEqual(await actions(f), ["merged"]);
+  assert.equal(f.updates[0][1].progress.text, `merged #8 at ${sha("b")} without a tap: existing tests, config defaults`);
+  const mixed = fakes({ prs: [pr(8, "b")], files: { 8: [modified("test/foo.test.mjs"), modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "b")] });
+  assert.deepEqual(await actions(mixed), ["asked"]);
+  assert.equal(mixed.updates[0][1].ask.text, `Merge #8 (${sha("b").slice(0, 12)})? It touches CI or workflows.`);
+  const none = fakes({ policy: strict, prs: [pr(8, "b")], files: { 8: [modified("test/foo.test.mjs")] }, tasks: [approved("foo", "b")] });
+  assert.deepEqual(await actions(none), ["asked"]);
 });
 
 test("an open finding at or above blockSeverity blocks; only its author clears it, the engineer cannot", async () => {

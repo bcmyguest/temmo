@@ -33,7 +33,7 @@ const BOUNCE_FROM = ["review", "decided"];
 const TEST_NAMES = 10;
 
 type Rule = { glob: string; reason: string };
-export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[] };
+export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[]; noTap: string[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
 export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "would bounce" | "skipped" | "refused"; detail: string };
@@ -45,7 +45,18 @@ export function parsePolicy(text: string): Policy {
   if (!SEVERITIES.includes(raw.blockSeverity)) throw new Error(`merge policy blockSeverity must be one of ${SEVERITIES.join(", ")}`);
   for (const key of ["maxFiles", "maxLines"]) if (!Number.isInteger(raw[key]) || raw[key] < 1) throw new Error(`merge policy ${key} must be a positive integer`);
   if (!Array.isArray(raw.only) || !Array.isArray(raw.never) || !raw.never.length) throw new Error("merge policy needs an only list and a non-empty never list");
-  return { mode: raw.mode, blockSeverity: raw.blockSeverity, maxFiles: raw.maxFiles, maxLines: raw.maxLines, only: raw.only.map(String), never: raw.never.map((rule: Json) => ({ glob: String(rule.glob), reason: String(rule.reason) })) };
+  return { mode: raw.mode, blockSeverity: raw.blockSeverity, maxFiles: raw.maxFiles, maxLines: raw.maxLines, only: raw.only.map(String), never: raw.never.map((rule: Json) => ({ glob: String(rule.glob), reason: String(rule.reason) })) , noTap: Array.isArray(raw.noTap) ? raw.noTap.map(String) : [] };
+}
+
+/**
+ * Whether the operator answered Merge for an earlier head of this PR, and the reviewer-approved current head touches no
+ * reason that question did not name; a rebase alone then keeps the answer.
+ */
+function carriedMerge(task: Json, number: number, reasons: string[]): boolean {
+  const text = String(task.question?.text ?? "");
+  if (task.question?.answer?.text !== MERGE_OPTION || !text.startsWith(`Merge #${number} (`)) return false;
+  const named = new Set((/It touches (.*)\.$/.exec(text)?.[1] ?? "").split(", "));
+  return reasons.every((reason) => named.has(reason));
 }
 
 /** Why the operator must tap before a merge: never paths, existing tests, paths off the only list, the blast radius. Renames count both paths. */
@@ -343,10 +354,13 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
     if (checks !== "success") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `checks ${checks}` }); continue; }
     const listed = await gh(run, cwd, ["api", "--paginate", `repos/{owner}/{repo}/pulls/${pr.number}/files`, "--jq", ".[] | {filename, previous_filename, status, additions, deletions}"]);
     const changes: Change[] = listed.split("\n").filter(Boolean).map((line) => JSON.parse(line));
-    const reasons = needsOperator(policy, changes);
+    const all = needsOperator(policy, changes);
+    // Reasons on the policy's noTap list merge without a tap; the operator is told afterwards.
+    const quiet = all.filter((reason) => policy.noTap.includes(reason));
+    const reasons = all.filter((reason) => !policy.noTap.includes(reason));
     if (reasons.length) {
       const short = pr.headRefOid.slice(0, 12);
-      const asked = String(task.question?.text ?? "").includes(short);
+      const asked = String(task.question?.text ?? "").includes(short) || carriedMerge(task, pr.number, reasons);
       const answer = asked ? task.question?.answer?.text : undefined;
       if (!asked) {
         if (live) await tasks.update(task.id, { ask: { text: `Merge #${pr.number} (${short})? It touches ${reasons.join(", ")}.`, by, options: [MERGE_OPTION, HOLD_OPTION] } });
@@ -355,7 +369,7 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       }
       if (answer !== MERGE_OPTION) { out.push({ pr: pr.number, task: task.id, action: "held", detail: answer ? `operator answered ${answer}` : "waiting for the operator" }); continue; }
     }
-    const detail = reasons.length ? "operator approved" : "low risk";
+    const detail = reasons.length ? "operator approved" : quiet.length ? `merged without a tap: ${quiet.join(", ")}` : "low risk";
     if (!live) {
       out.push({ pr: pr.number, task: task.id, action: "would merge", detail });
       out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));
@@ -371,7 +385,7 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       out.push({ pr: pr.number, task: task.id, action: "refused", detail: why });
       continue;
     }
-    await tasks.update(task.id, { status: "done", progress: { by, text: `merged #${pr.number} at ${pr.headRefOid}` } });
+    await tasks.update(task.id, { status: "done", progress: { by, text: `merged #${pr.number} at ${pr.headRefOid}${quiet.length ? ` without a tap: ${quiet.join(", ")}` : ""}` } });
     out.push({ pr: pr.number, task: task.id, action: "merged", detail });
     out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));
     // A restacked PR's head moved; the next tick evaluates it at its new head.
