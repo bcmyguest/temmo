@@ -55,7 +55,7 @@ test("scoreAttempt counts only the attempt's own task when two tasks share a run
 });
 
 test("an attempt with an unpriced turn has no known cost", () => {
-  const records = [rec("r1", 0.5, "t"), { ...rec("r1", null, "t") }];
+  const records = [rec("r1", 0.5), rec("r1", null)];
   const a = scoreAttempt({ task: "t", arm: "base", rep: 0, run: "r1", merged: true, reviewRounds: 1, escalations: 0 }, records);
   assert.equal(a.unpriced, 1);
   assert.equal(a.usd, null);
