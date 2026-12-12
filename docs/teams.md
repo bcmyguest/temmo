@@ -195,12 +195,12 @@ The PM, lanes and reviewers run in OpenShell by default, so their `task_list`, `
 
 ### Merge policy
 
-Agents never merge ([ADR 0004](adr/0004-factory-merge-policy-from-main.md)). A scheduled host tick, `node runner/factory-tick.mjs` (`lib/factory-tick.ts`), runs the merge sweep (`lib/merge-sweep.ts`) and then starts the factory run unless one is unsettled. The sweep re-evaluates every open `team/*` PR into `main` from scratch on each tick, so each push is checked again:
+Agents never merge ([ADR 0004](adr/0004-factory-merge-policy-from-main.md)). A scheduled host tick, `node runner/factory-tick.mjs` (`lib/factory-tick.ts`), first puts back as `decided` every building or blocked task whose run is done or failed (`releaseOrphans`), so a lane can claim it and continue from that run's `team/<run id>` PR; then it runs the merge sweep (`lib/merge-sweep.ts`) and starts the factory run unless one is unsettled. The sweep re-evaluates every open `team/*` PR into `main` from scratch on each tick, so each push is checked again:
 
 1. A task's progress must record `approved <head sha>`, written by the reviewer of the run named by the PR's `team/<run id>` branch (an address in the run file's `reviewer` instances, or one a failover replaced). The sweep ignores approvals, findings and resolutions written by any other session, so an engineer cannot approve its own PR. A ready PR whose head has no approval (a push after review) goes back to draft.
 2. No review finding at or above `blockSeverity` may be open. The reviewer records `finding <severity> <id>: <text>`; only the finding's author clears it with `resolved <id>`, so the engineer cannot clear the gate.
 3. Every check on that head must pass (`gh pr checks`).
-4. The operator taps Merge or Hold on a task question, `Merge #<n> (<sha>)? It touches <reasons>.`, when the PR changes a `never` path, a test that exists on `main`, a path outside a non-empty `only` list, more than `maxFiles` files or more than `maxLines` lines. A rename is checked on both paths. The answer binds to that head.
+4. The operator taps Merge or Hold on a task question, `Merge #<n> (<sha>)? It touches <reasons>.`, when the PR changes a `never` path, a test that exists on `main`, a path outside a non-empty `only` list, more than `maxFiles` files or more than `maxLines` lines. A rename is checked on both paths. Reasons on the policy's `noTap` list (shipped: existing tests, config defaults) need no tap: the PR merges and its task's progress says `merged #<n> at <sha> without a tap: <reasons>`. A Merge answer binds to that PR and still counts at a later head, such as after a rebase, while the reviewer approved the new head and it names no reason the question did not; Hold, or a new reason, asks again.
 5. The merge runs `gh pr ready` for a draft, then `gh pr merge <n> --rebase --match-head-commit <sha>`, and the task moves to `done`.
 6. Every other open `team/*` PR for the same task closes with the comment `Superseded by #<n>`. A PR's task is the task approving its head, else the run file's `taskId`, else the one task its run's reviewer approved at any head, else the one task a session of its run owns; a PR whose task is unclear stays open. PRs on other branches are never closed.
 7. Each open `team/*` PR stacked on the merged head is rebased onto `origin/main` and force-pushed with a lease. When the rebased diff has the same `git patch-id --stable`, the sweep records `restacked <old> as <new>` and the approval carries to the new head. When the rebase conflicts or the diff changed, it records `dropped approval <old>` and blocks the task, which wakes the PM to reopen or rebuild it.
@@ -218,6 +218,7 @@ The policy is a repo file, `.temmo/factory/merge-policy.json` (`.ai-collab/facto
 | `blockSeverity` | lowest open finding severity that blocks: `low`, `medium`, `high`, `critical` | `medium` |
 | `maxFiles`, `maxLines` | blast-radius cap; over it needs a tap | 25, 800 |
 | `only` | globs every changed path must match to merge without a tap; empty means any | `[]` |
+| `noTap` | reasons that merge without a tap, noted on the task | `existing tests`, `config defaults` |
 | `never` | `{glob, reason}` paths that always need a tap | the policy, CI, `.oncebitten/`, goldens, `runner/`, the bus, approval and sandbox code, config defaults, `.harness/` |
 
 To pause merging, change `mode` to `shadow` or `disabled` in a PR. The tick does nothing until `~/.config/temmo/defaults.json` has `"factory": true`; it logs `skipped: factory is off`.
