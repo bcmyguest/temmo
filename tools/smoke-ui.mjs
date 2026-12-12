@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -91,7 +91,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
       seenAt: Date.now() - 25 * 60 * 60_000,
     });
   }
-  const threadList = withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0 }) : [];
+  const threadList = withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   const threadClient = withThreads ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }) }));
@@ -169,10 +169,10 @@ function memoryThreads(list) {
  * Threads with every kind of session row: a live lead with a live child, running and finished subagents, a gone session whose
  * worktree was deleted, an address the registry no longer has, and a thread whose sessions are all gone.
  */
-async function threadFixture({ cfg, root, address, label, inject, settled = 0 }) {
+async function threadFixture({ cfg, root, address, label, inject, settled = 0, automation = false }) {
   const { writeState } = await import("../lib/state.ts");
   const { processStart } = await import("../lib/process.ts");
-  const { activityTopic } = await import("../lib/config.ts");
+  const { activityTopic, broadcastTopic } = await import("../lib/config.ts");
   const { buildActivity } = await import("../lib/activity.ts");
   const registry = join(cfg.stateDir, cfg.project, "registry");
   const tree = name => { const path = join(root, ".claude", "worktrees", name); mkdirSync(path, { recursive: true }); return path; };
@@ -207,7 +207,21 @@ async function threadFixture({ cfg, root, address, label, inject, settled = 0 })
     thread("th_00000000000000a3", "Old layout spike", [gone, missing], { updatedAt: now - 3 * 3600_000 }),
     // threads: N adds N old threads whose only session is gone, as a long-lived store accumulates.
     ...Array.from({ length: settled }, (_, index) => thread("th_" + String(index).padStart(16, "b"), "Old thread " + (index + 1), [missing], { updatedAt: now - (4 + index) * 3600_000 })),
+    // automation adds two pattern runs: one whose reviewer waits on an approval, one with a working member.
+    ...(automation ? runThreads() : []),
   ];
+
+  function runThreads() {
+    const builder = record("claude", "run-a-builder", { cwd: root, identityName: "Builder", ...live });
+    const reviewer = record("claude", "run-a-reviewer", { cwd: root, identityName: "Reviewer", ...live });
+    const groomer = record("codex", "run-b-groomer", { cwd: root, identityName: "Backlog groomer", ...live });
+    inject(broadcastTopic(cfg.project), JSON.stringify({ v: 1, kind: "approval", from: "claude", harness: "claude", session: reviewer.split("#")[1],
+      id: "a1b2c3d4e5f6", tool: "Bash", summary: "git push origin team/run-a", expiresAt: now + 3600_000 }));
+    return [
+      thread("th_00000000000000c1", "Split the sidebar", [builder, reviewer], { patternRun: "mxrunaaaaaaaaa", updatedAt: now - 30_000 }),
+      thread("th_00000000000000c2", "Groom the backlog", [groomer], { patternRun: "mxrunbbbbbbbbb", updatedAt: now - 90_000 }),
+    ];
+  }
 }
 
 // Home points to the Decision inbox with a count; the inbox is the one place that answers.

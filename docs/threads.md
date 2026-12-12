@@ -140,6 +140,8 @@ The UI server's sync posts a known lead again when `nextTitle` says its thread's
 
 ## Sidebar
 
+The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Needs you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Needs you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
+
 Each thread row and the thread header show where the thread runs (`threadPlace`): `main` for the project root, else the worktree folder name, then the branch.
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
