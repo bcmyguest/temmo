@@ -269,7 +269,7 @@ export async function mergePr(number: number, headSha: string, { run = execRun, 
   const checks = checkState(pr.statusCheckRollup);
   if (checks !== "success") throw new LandRefused(`#${number} checks are ${CHECK_WORDS[checks]}`);
   await gateMerge(run, cwd, number, headSha, { operatorMerge, hold });
-  await gh(run, cwd, ["pr", "merge", String(number), "--merge", "--match-head-commit", headSha]);
+  await gh(run, cwd, ["pr", "merge", String(number), "--rebase", "--match-head-commit", headSha]);
   return { merged: true, number };
 }
 

@@ -16,21 +16,15 @@ A session outside a team has no defined path for its commits to be reviewed, han
 | 3 | `temmo land finish <branch>` | operator or agent shell | `lib/land-cli.ts:42`, `finishBranch` (`lib/land.ts:190`) | `landing: pr` pushes and opens a draft PR; `packet` submits a review packet to a task; `branch` only pushes | a draft PR still needs a human to mark ready and merge |
 | 4 | `LAND_FINISH` from a pattern member | reply line | `lib/land-member.ts`, `runner/runner.ts:560`, `lib/pattern-runs.ts:210` | finishes the run branch `team/<run>` on the host | only for pattern runs |
 | 5 | Merge sweep | host tick | `lib/merge-sweep.ts`, [ADR 0004](adr/0004-factory-merge-policy-from-main.md) | merges a `team/*` PR when a task records `approved <sha>`, no open finding blocks, checks are green and the policy allows | `team/*` only; reads its mode (`disabled`, `shadow` or `live`) from `origin/main`; `live` today (`.temmo/factory/merge-policy.json`) |
-| 6 | Operator merge from the Home Land panel | **Merge**, `POST /api/land {number, headSha}` (`docs/phone-ui.md:302-304`) | `hostLand.merge` (`lib/land.ts:350`) → `mergePr` (`lib/land.ts:233`) | `gh pr merge --merge --match-head-commit` after checks are green; 409 if the head moved | one tap per PR; checks the head and the checks, not the task's `approved <sha>`; see drift below |
+| 6 | Operator merge from the Home Land panel | **Merge**, `POST /api/land {number, headSha}` (`docs/phone-ui.md:302-304`) | `hostLand.merge` (`lib/land.ts:350`) → `mergePr` (`lib/land.ts:233`) | `gh pr merge --rebase --match-head-commit` after checks are green; 409 if the head moved | one tap per PR; checks the head and the checks, not the task's `approved <sha>`; see drift below |
 | 6b | Land green reviews | `POST /api/land-reviews` (`docs/phone-ui.md:298`) | opens the PR for each review answered merge when green | opens the PR only; never pushes `main`; leaves the task in `review` | nothing merges; path 6 is still needed |
 | 7 | `run_in_terminal` | agent asks, operator clicks Run | `lib/run-terminal.ts`, `lib/surfaces/run-terminal-ops.ts`, [Run in terminal](run-in-terminal.md) | runs an operator-read host script; off unless `runInTerminal` is on | a script per landing; error-prone from a phone |
 | 8 | Hand-run fast-forward | operator | `CLAUDE.md` (Worktree sessions and landing); `docs/builders.md:105`; `lib/sandbox-claims.ts:86` and `:288` | `git merge --ff-only` into a host worktree or into `main` | pushes `main` by hand; bypasses the PR and its checks |
 | 9 | Runner's PR event | runner | `docs/approvals.md:17` | posts `PR opened|updated for <address> from <branch>: <url>` to the channel | notification only |
 
-**Status on `main` at 68513978.** `lib/forge.ts`, `docs/adr/0005-forge-auto-merge.md` and `test/forge.test.mjs` are on `main`, added by #254 (`de5603d9`). The task `landing-via-providers-approved-changes-m` is that work. Nothing outside the tests calls `landPr`, so the forge merges nothing today. Wiring it into the land path behind `TEMMO_FORGE_AUTO_MERGE` is follow-up F6.
+**Status on `main` at 68513978.** `lib/forge.ts`, `docs/adr/0005-forge-auto-merge.md` and `test/forge.test.mjs` are on `main`, added by #254 (`de5603d9`). The task `landing-via-providers-approved-changes-m` is that work. F6 is done: the phone's approve-and-land (`POST /api/pr-land`, `approveAndLand` in `lib/pr-flow.ts`) calls `landPr`, which enables auto-merge only when `TEMMO_FORGE_AUTO_MERGE` is `1` and the harness gate allows the head (`test/forge-land-path.test.mjs`).
 
-**Drift: merge method.** Three places merge with three flags:
-
-- the merge sweep and ADR 0004 use `gh pr merge --rebase --match-head-commit` (`lib/merge-sweep.ts:365`);
-- the phone's `mergePr` uses `--merge` (`lib/land.ts:240`);
-- the forge in `lib/forge.ts` uses `gh pr merge --auto --rebase` (`lib/forge.ts:49`), but nothing calls it yet (see the next paragraph).
-
-One flag should win. See the operator question in section 6.
+**Merge method (F1, done).** Every path rebases, pinned to the head: the merge sweep and ADR 0004 (`lib/merge-sweep.ts`), the phone's `mergePr` (`lib/land.ts`) with `gh pr merge --rebase --match-head-commit`, and the forge (`lib/forge.ts`) with `gh pr merge --auto --rebase --match-head-commit`. `test/land-rebase-method.test.mjs` asserts the flag in each path.
 
 ## 2. Proposed flow for a solo session
 
@@ -65,12 +59,12 @@ One flag should win. See the operator question in section 6.
 
 Each follow-up is a separate task. None is created by this PR.
 
-- **F1. One merge method.** Pick one flag and use it in `mergePr`, the sweep and the forge. *Acceptance:* a test asserts the flag in each path; `rg -- "--merge\b"` finds no merge call. *Blocked on the operator's answer in section 6.*
+- **F1. One merge method. Done:** rebase in `mergePr`, the sweep and the forge. *Acceptance:* a test asserts the flag in each path; `rg -- "--merge\b"` finds no merge call.
 - **F2. Review link.** `request_pr` takes an optional task id and sets it to `review` with the head SHA. *Acceptance:* a fake-runner test shows the task in `review` with that SHA, and a second push updates the SHA.
 - **F3. Reviewer routing for solo branches.** A review request on a solo branch starts one reviewer through `spawn_agent` on a different harness or model than the author's. *Acceptance:* a test with a fake spawn shows one reviewer whose model differs from the author's.
 - **F4. Failure notices.** A refused merge or push posts the failing check name or git's reason to the author's timeline. *Acceptance:* a test with a red fake check shows the check name in the notice.
 - **F5. Approval card and approval check.** The phone card records `approved <sha>` for the head shown on the card and refuses if the head moved. `mergePr` refuses a merge when the task has no `approved <sha>` for that head. *Acceptance:* a test shows the approval on the shown SHA, a refusal after a push, and a refusal of a merge with no approval.
-- **F6. Wire the forge into the land path.** `landPr` (`lib/forge.ts`) runs for an approved PR only when `forgeEnabled()` is true (`TEMMO_FORGE_AUTO_MERGE`), which is off by default. *Acceptance:* with the flag off, a fake `gh` records no `pr merge --auto` call; with the flag on and an approved green PR, one `pr merge --auto --rebase --match-head-commit <sha>` call; with the flag on and a red check or no approval, no call. The existing `test/forge.test.mjs` cases stay green.
+- **F6. Wire the forge into the land path. Done.** `landPr` (`lib/forge.ts`) runs for an approved PR only when `forgeEnabled()` is true (`TEMMO_FORGE_AUTO_MERGE`), which is off by default. *Acceptance:* with the flag off, a fake `gh` records no `pr merge --auto` call; with the flag on and an approved green PR, one `pr merge --auto --rebase --match-head-commit <sha>` call; with the flag on and a red check or no approval, no call. The existing `test/forge.test.mjs` cases stay green.
 
 ## 5. Cost and risk per option
 
@@ -85,4 +79,4 @@ Recommendation: A once F6 is merged, with B as the fallback while the flag is of
 
 ## 6. One question for the operator
 
-Which merge method should every landing use: rebase, as the merge sweep and `lib/forge.ts` use, or a merge commit, as the phone's `mergePr` uses? Recommended: rebase, which makes F1 a one-line change.
+Answered: rebase. F1 made `mergePr` rebase like the merge sweep and the forge.

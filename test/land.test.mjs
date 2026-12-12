@@ -107,7 +107,7 @@ test("merge refuses a head commit that moved after the operator looked", async (
 test("merge with green checks passes --match-head-commit", async () => {
   const run = fakeRun((file, argv) => (argv[1] === "view" ? ok(JSON.stringify({ state: "OPEN", headRefOid: SHA, statusCheckRollup: [CHECK("SUCCESS")] })) : ok()));
   assert.deepEqual(await mergePr(7, SHA, { run, cwd: "/host" }), { merged: true, number: 7 });
-  assert.deepEqual(ghCall(run, "merge")[0].argv, ["pr", "merge", "7", "--merge", "--match-head-commit", SHA]);
+  assert.deepEqual(ghCall(run, "merge")[0].argv, ["pr", "merge", "7", "--rebase", "--match-head-commit", SHA]);
 });
 
 // A host checkout whose HEAD moves to NEW on a successful pull.
