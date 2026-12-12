@@ -143,7 +143,7 @@ flowchart TD
   class runs own
 ```
 
-The durable core is the interesting amber-blue boundary. `lib/workflows.ts` offers one interface on two engines: the home-grown, DBOS-shaped log (`lib/durable.ts`: workflows, checkpointed steps, deduplicated messages) on DBOS Transact on Postgres, the default (`"workflowEngine": "dbos"`), or `node:sqlite` (`"workflowEngine": "sqlite"`). A crash replays pending workflows from the log, so a restart never double-launches an agent. The prose version, including the restart rules, is in [Owned sessions: durable execution](owned-sessions-contract.md#durable-execution) and [DBOS workflow engine](configuration.md#dbos-workflow-engine).
+The durable core is the interesting amber-blue boundary. `lib/workflows.ts` offers one interface on two engines: DBOS Transact on Postgres, the default (`"workflowEngine": "dbos"`), or the home-grown, DBOS-shaped log (`lib/durable.ts`: workflows, checkpointed steps, deduplicated messages) on `node:sqlite` (`"workflowEngine": "sqlite"`). A crash replays pending workflows from the log, so a restart never double-launches an agent. The prose version, including the restart rules, is in [Owned sessions: durable execution](owned-sessions-contract.md#durable-execution) and [DBOS workflow engine](configuration.md#dbos-workflow-engine).
 
 ## What is robust, what is ours
 

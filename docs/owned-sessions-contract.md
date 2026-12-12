@@ -62,7 +62,7 @@ The operator asked for DBOS-style durable execution: workflows and steps are che
 
 **Pick: the minimal layer.** DBOS would add a Postgres server to a single-user machine to run a single-process runner with a few concurrent sessions. The minimal layer keeps DBOS's names (`startWorkflow`, `step`, `recv`, `send`, `recover`), so if Postgres ever arrives, porting means swapping `runner/durable.mjs` for DBOS and wrapping the session workflow with `DBOS.registerWorkflow`. Costs: we own the layer's correctness (covered by `test/runner-durable.test.mjs`), and it has no queues, scheduler or workflow UI.
 
-Since then Postgres arrived for the bus store, and `lib/workflows.ts` runs the same interface on DBOS Transact (`@dbos-inc/dbos-sdk` pinned to 5.7.0) when `defaults.json` sets `"workflowEngine": "dbos"`. The SQLite log, now `lib/durable.ts`, stays available with `"workflowEngine": "sqlite"`. See [DBOS workflow engine](configuration.md#dbos-workflow-engine).
+Since then Postgres arrived for the bus store, and `lib/workflows.ts` runs the same interface on DBOS Transact (`@dbos-inc/dbos-sdk` pinned to 5.7.0) by default, or when `defaults.json` or `TEMMO_WORKFLOW_ENGINE` names `dbos`. The SQLite log, now `lib/durable.ts`, stays available with `"workflowEngine": "sqlite"`. See [DBOS workflow engine](configuration.md#dbos-workflow-engine).
 
 ### Log schema (`runner.db`)
 
