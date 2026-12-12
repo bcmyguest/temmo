@@ -138,9 +138,15 @@ Every new thread gets a title at once: a UI start from its prompt, a synced or s
 
 The UI server's sync posts a known lead again when `nextTitle` says its thread's title would change. A prompt in the activity stream triggers that sync, as a registry change does.
 
+A team thread (one with a `pattern_run`) shows a different title than the one stored: its lead's first prompt is the role brief (`Pattern "feature" run <id>, role "engineer".`), which names nothing. The UI snapshot applies `withTeamTitles` (`lib/team-thread-title.ts`): the title of the task the run builds (the task the run's `task` field names, else an unfinished task whose `run` is the run, else any task with that `run`), else the pattern and the lead's role (`feature · engineer`). An operator rename still wins. The stored row is not rewritten, so existing team threads take the new title on the next snapshot, and one whose run and task are both gone shows its stored title again. The snapshot also marks each team thread `team: true`.
+
 ## Sidebar
 
 Each thread row and the thread header show where the thread runs (`threadPlace`): `main` for the project root, else the worktree folder name, then the branch.
+
+Each session row under a thread shows the session's team role, its `harness:model` and where it runs (`sessionRowDetail` in `web/lib/agent-detail.js`): `engineer · claude:opus-5-5 · openshell`.
+
+The composer's Start in picker offers New thread and the open operator threads only (`startInThreads` in `web/lib/threads.js`): a team run starts its own members. Add agent on a team thread still starts in that thread.
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
 

@@ -10,16 +10,19 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 
+// The fixture's team run (phoneFixture team: true).
+const TEAM_RUN = "teamrun0001";
+
 /** The fixture's model lists. Claude and Codex are read from files; listing the others starts their CLI, which can outlive close(). */
 export async function fixtureModels(stateDir, env, options = {}) {
   const { listModels } = await import("../lib/models.ts");
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, team = false, start, models, peers = "claude", env: extraEnv = {} } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
-  const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
+  const { addTask, setTaskField, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
   const { startFakeNtfy } = await import("../test/helpers/fake-ntfy.mjs");
   const fake = await startFakeNtfy();
   const dir = mkdtempSync(join(tmpdir(), "temmo-decisions-"));
@@ -32,6 +35,8 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     mkdirSync(root);
     const doc = { v: 1, tasks: [] };
     addTask(doc, { id: project, title: project === names[0] ? "Mobile layout" : "Publish draft", priority: "P1" });
+    // team: the first project's team thread builds this task (lib/team-thread-title.ts).
+    if (team && project === names[0]) setTaskField(doc, addTask(doc, { id: "team-titles", title: "Title team threads from their task", status: "building", priority: "P1" }).id, "run", TEAM_RUN);
     if (kanban) {
       addTask(doc, { id: "archived", title: "Archived task", status: "done" });
       for (const status of ["open", "decided"]) {
@@ -91,7 +96,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
       seenAt: Date.now() - 25 * 60 * 60_000,
     });
   }
-  const threadList = withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0 }) : [];
+  const threadList = withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, team }) : [];
   const threadClient = withThreads ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }) }));
@@ -169,7 +174,7 @@ function memoryThreads(list) {
  * Threads with every kind of session row: a live lead with a live child, running and finished subagents, a gone session whose
  * worktree was deleted, an address the registry no longer has, and a thread whose sessions are all gone.
  */
-async function threadFixture({ cfg, root, address, label, inject, settled = 0 }) {
+async function threadFixture({ cfg, root, address, label, inject, settled = 0, team = false }) {
   const { writeState } = await import("../lib/state.ts");
   const { processStart } = await import("../lib/process.ts");
   const { activityTopic } = await import("../lib/config.ts");
@@ -207,7 +212,24 @@ async function threadFixture({ cfg, root, address, label, inject, settled = 0 })
     thread("th_00000000000000a3", "Old layout spike", [gone, missing], { updatedAt: now - 3 * 3600_000 }),
     // threads: N adds N old threads whose only session is gone, as a long-lived store accumulates.
     ...Array.from({ length: settled }, (_, index) => thread("th_" + String(index).padStart(16, "b"), "Old thread " + (index + 1), [missing], { updatedAt: now - (4 + index) * 3600_000 })),
+    ...(team ? [teamThread({ cfg, record, live, thread, tree, now })] : []),
   ];
+}
+
+/** A running feature run's thread: stored under its engineer's brief line, as the sync names it from the first prompt. */
+function teamThread({ cfg, record, live, thread, tree, now }) {
+  const cwd = tree("team-" + TEAM_RUN);
+  const engineer = record("claude", "team-engineer", { cwd, model: "opus-5-5", patternRun: TEAM_RUN, ...live });
+  const reviewer = record("codex", "team-reviewer", { cwd, model: "gpt-5.5-codex", patternRun: TEAM_RUN, ...live });
+  const runs = join(cfg.stateDir, "runner", "pattern-runs", cfg.project);
+  mkdirSync(runs, { recursive: true });
+  writeFileSync(join(runs, TEAM_RUN + ".json"), JSON.stringify({
+    id: TEAM_RUN, pattern: "feature", status: "running", task: "Build one task from the store", startedAt: now - 600_000,
+    definition: { name: "feature", roles: [{ id: "engineer", harness: "claude" }, { id: "reviewer", harness: "codex" }], handoffs: [] },
+    instances: { engineer: [engineer], reviewer: [reviewer] }, live: [{ role: "engineer", index: 0 }, { role: "reviewer", index: 0 }],
+  }));
+  return thread("th_00000000000000a4", `Pattern "feature" run ${TEAM_RUN}, role "engineer".`, [engineer, reviewer],
+    { patternRun: TEAM_RUN, titleSource: "auto", branch: "team/" + TEAM_RUN, worktree: cwd, updatedAt: now - 2000 });
 }
 
 // Home points to the Decision inbox with a count; the inbox is the one place that answers.

@@ -92,6 +92,7 @@ import { runTerminalUi } from "./run-terminal.ts";
 import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal.ts";
 import { projectThreads } from "./threads.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
+import { withTeamTitles } from "../../lib/team-thread-title.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
 type Json = any;
@@ -1616,6 +1617,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const finished = finishedRuns(project);
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
+    const board = taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
+      hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
+      project.tasks ? (task, sessions) => builderAssignment(project.cfg.project, task, sessions, env) : undefined,
+      hosted ? undefined : { project: project.cfg.project, root: taskRoot(project) });
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -1676,7 +1681,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
       startable: startable(project),
-      threads: project.threads?.list() || [],
+      // Team threads show their task's title (lib/team-thread-title.ts); the stored rows keep theirs.
+      threads: withTeamTitles(project.threads?.list() || [], { runs, tasks: board.tasks }),
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // The describe-a-team writer (TEMMO_TEAM_AUTHOR_MODEL, else cursor deepseek); the composer prefills it and can override it.
@@ -1691,10 +1697,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       patterns: hosted ? [] : patternRows(project.cfg, env),
       templates: teamTemplates(),
       runs: runs.slice(0, 20),
-      tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
-        hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
-        project.tasks ? (task, sessions) => builderAssignment(project.cfg.project, task, sessions, env) : undefined,
-        hosted ? undefined : { project: project.cfg.project, root: taskRoot(project) }),
+      tasks: board,
     };
   }
 

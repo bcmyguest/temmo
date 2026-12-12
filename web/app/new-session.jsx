@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces } from "@/lib/new-session";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
+import { ThreadPill } from "./thread-pill";
 import { initialChoice } from "@/lib/start-default";
 
 export const PROMPT_PLACEHOLDER = "Plan, search, build anything";
@@ -71,30 +72,6 @@ function ModePill({ mode, harness, set }) {
             <span className="truncate text-xs text-muted-foreground">{MODE_HINTS[option.id] || option.id}</span>
           </span>
           {option.id === current.id && <Check className="size-3.5 shrink-0 text-primary"/>}
-        </button>)}
-      </div>
-    </PopoverContent>
-  </Popover>;
-}
-
-/** Where the start goes: a new thread, or one of the project's threads (the agent joins its worktree). */
-function ThreadPill({ threads, thread, set }) {
-  const [open, setOpen] = useState(false);
-  const current = threads.find(item => item.id === thread);
-  const label = current ? current.title || "Untitled" : "New thread";
-  const options = [{ id: "", title: "New thread" }, ...threads];
-  return <Popover open={open} onOpenChange={setOpen}>
-    <Pill open={open} label={"Thread: " + label} className="min-w-0 shrink">
-      <span className="min-w-0 max-w-48 truncate font-medium text-foreground sm:max-w-72">{label}</span>
-    </Pill>
-    <PopoverContent className="max-h-80 w-72 overflow-y-auto">
-      <MenuLabel>Start in</MenuLabel>
-      <div role="listbox" aria-label="Thread">
-        {options.map(option => <button type="button" role="option" aria-selected={option.id === thread} key={option.id || "new"}
-          onClick={() => { set(option.id); setOpen(false); }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
-          <span className={cn("min-w-0 flex-1 truncate", !option.id && "font-medium")}>{option.id ? option.title || "Untitled" : "New thread"}</span>
-          {option.id === thread && <Check className="size-3.5 shrink-0 text-primary"/>}
         </button>)}
       </div>
     </PopoverContent>
