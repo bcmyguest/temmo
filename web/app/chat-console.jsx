@@ -18,6 +18,7 @@ import { NewAgentComposer } from "./new-session";
 import { PatternsPage } from "./patterns-page";
 import { LandReviews } from "./land-reviews";
 import { DeployedBanner, Land } from "./land-panel";
+import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
 import { TaskBoard, TaskQuestionCard } from "./tasks";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
@@ -639,6 +640,7 @@ export function Console({ account }) {
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {overview && <Land/>}
+            {overview && <PrFlow/>}
             {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
             {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}
