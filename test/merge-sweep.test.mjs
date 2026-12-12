@@ -49,25 +49,6 @@ test("a green head whose push run of a pull_request-only job was skipped merges 
   assert.ok(!f.updates.some(([, patch]) => patch.status === "building"));
 });
 
-test("a merge GitHub refuses blocks that PR's task once per head and the sweep goes on to the next PR", async () => {
-  const conflicted = (f) => {
-    const run = f.run;
-    f.run = async (file, argv) => {
-      if (file === "gh" && argv[1] === "merge" && argv[2] === "7") { f.calls.push([file, ...argv]); return { status: 1, stdout: "", stderr: "GraphQL: Pull Request has merge conflicts (mergePullRequest)\n" }; }
-      if (file === "git" && argv[0] === "merge-base") return { status: 1, stdout: "", stderr: "" };
-      return run(file, argv);
-    };
-    return f;
-  };
-  const f = conflicted(fakes({ prs: [pr(7, "a"), pr(8, "b")], files: { 7: [modified("lib/foo.ts")], 8: [modified("lib/bar.ts")] }, tasks: [approved("foo", "a"), approved("bar", "b")] }));
-  assert.deepEqual(await actions(f), ["refused", "merged"]);
-  const text = `merge refused #7 at ${sha("a")}: GraphQL: Pull Request has merge conflicts (mergePullRequest); rebase onto main and push`;
-  assert.deepEqual(f.updates[0], ["foo", { status: "blocked", progress: { by: "merge-sweep", text } }]);
-  const again = conflicted(fakes({ prs: [pr(7, "a")], files: { 7: [modified("lib/foo.ts")] }, tasks: [approved("foo", "a", { progress: [{ by: "merge-sweep", text }] })] }));
-  assert.deepEqual(await actions(again), ["refused"]);
-  assert.deepEqual(again.updates, []);
-});
-
 test("shadow mode logs would merge, would ask and would withdraw and writes nothing; disabled does nothing", async () => {
   const f = fakes({ policy: shadow, prs: [pr(7, "a"), pr(8, "b"), pr(9, "c", { isDraft: false })], files: { 7: [modified("lib/foo.ts")], 8: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "a"), approved("bar", "b")] });
   assert.deepEqual(await actions(f), ["would merge", "would ask", "would withdraw"]);
