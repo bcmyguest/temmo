@@ -36,7 +36,7 @@ type Rule = { glob: string; reason: string };
 export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[]; noTap: string[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
-export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "would bounce" | "skipped" | "refused"; detail: string };
+export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused"; detail: string };
 
 /** Parses the policy text; throws on anything malformed, so a bad policy merges nothing. */
 export function parsePolicy(text: string): Policy {
@@ -329,67 +329,72 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
   const closed = new Set<number>();
   const prs = await teamPrs(run, cwd);
   for (const pr of prs) {
-    if (moved.has(pr.number) || closed.has(pr.number)) continue;
-    const landed = await onMain(run, cwd, pr);
-    if (landed) {
-      if (live) await gh(run, cwd, ["pr", "close", String(pr.number), "--comment", `Closing: this diff is already on main (${landed}).`]);
-      closed.add(pr.number);
-      out.push({ pr: pr.number, action: live ? "closed" : "would close", detail: `already on main: ${landed}` });
-      continue;
-    }
-    if (checkState(pr.statusCheckRollup) === "failure") {
-      const bounced = await bounce({ run, cwd, tasks, runOf, by, pr, live, ...(notify ? { notify } : {}) });
-      if (bounced) out.push(bounced);
-    }
-    const reviewers = runReviewers(runOf, pr);
-    const task = headApproval(tasks.list(), pr.headRefOid, by, reviewers);
-    if (!task) {
-      if (!pr.isDraft && live) await gh(run, cwd, ["pr", "ready", String(pr.number), "--undo"]);
-      out.push({ pr: pr.number, action: pr.isDraft ? "skipped" : live ? "withdrawn" : "would withdraw", detail: "no approval for this head" });
-      continue;
-    }
-    const findings = openFindings(task, policy.blockSeverity, reviewers);
-    if (findings.length) { out.push({ pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.join(", ")}` }); continue; }
-    const checks = checkState(pr.statusCheckRollup);
-    if (checks !== "success") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `checks ${checks}` }); continue; }
-    const listed = await gh(run, cwd, ["api", "--paginate", `repos/{owner}/{repo}/pulls/${pr.number}/files`, "--jq", ".[] | {filename, previous_filename, status, additions, deletions}"]);
-    const changes: Change[] = listed.split("\n").filter(Boolean).map((line) => JSON.parse(line));
-    const all = needsOperator(policy, changes);
-    // Reasons on the policy's noTap list merge without a tap; the operator is told afterwards.
-    const quiet = all.filter((reason) => policy.noTap.includes(reason));
-    const reasons = all.filter((reason) => !policy.noTap.includes(reason));
-    if (reasons.length) {
-      const short = pr.headRefOid.slice(0, 12);
-      const asked = String(task.question?.text ?? "").includes(short) || carriedMerge(task, pr.number, reasons);
-      const answer = asked ? task.question?.answer?.text : undefined;
-      if (!asked) {
-        if (live) await tasks.update(task.id, { ask: { text: `Merge #${pr.number} (${short})? It touches ${reasons.join(", ")}.`, by, options: [MERGE_OPTION, HOLD_OPTION] } });
-        out.push({ pr: pr.number, task: task.id, action: live ? "asked" : "would ask", detail: reasons.join(", ") });
+    try {
+      if (moved.has(pr.number) || closed.has(pr.number)) continue;
+      const landed = await onMain(run, cwd, pr);
+      if (landed) {
+        if (live) await gh(run, cwd, ["pr", "close", String(pr.number), "--comment", `Closing: this diff is already on main (${landed}).`]);
+        closed.add(pr.number);
+        out.push({ pr: pr.number, action: live ? "closed" : "would close", detail: `already on main: ${landed}` });
         continue;
       }
-      if (answer !== MERGE_OPTION) { out.push({ pr: pr.number, task: task.id, action: "held", detail: answer ? `operator answered ${answer}` : "waiting for the operator" }); continue; }
-    }
-    const detail = reasons.length ? "operator approved" : quiet.length ? `merged without a tap: ${quiet.join(", ")}` : "low risk";
-    if (!live) {
-      out.push({ pr: pr.number, task: task.id, action: "would merge", detail });
+      if (checkState(pr.statusCheckRollup) === "failure") {
+        const bounced = await bounce({ run, cwd, tasks, runOf, by, pr, live, ...(notify ? { notify } : {}) });
+        if (bounced) out.push(bounced);
+      }
+      const reviewers = runReviewers(runOf, pr);
+      const task = headApproval(tasks.list(), pr.headRefOid, by, reviewers);
+      if (!task) {
+        if (!pr.isDraft && live) await gh(run, cwd, ["pr", "ready", String(pr.number), "--undo"]);
+        out.push({ pr: pr.number, action: pr.isDraft ? "skipped" : live ? "withdrawn" : "would withdraw", detail: "no approval for this head" });
+        continue;
+      }
+      const findings = openFindings(task, policy.blockSeverity, reviewers);
+      if (findings.length) { out.push({ pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.join(", ")}` }); continue; }
+      const checks = checkState(pr.statusCheckRollup);
+      if (checks !== "success") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `checks ${checks}` }); continue; }
+      const listed = await gh(run, cwd, ["api", "--paginate", `repos/{owner}/{repo}/pulls/${pr.number}/files`, "--jq", ".[] | {filename, previous_filename, status, additions, deletions}"]);
+      const changes: Change[] = listed.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+      const all = needsOperator(policy, changes);
+      // Reasons on the policy's noTap list merge without a tap; the operator is told afterwards.
+      const quiet = all.filter((reason) => policy.noTap.includes(reason));
+      const reasons = all.filter((reason) => !policy.noTap.includes(reason));
+      if (reasons.length) {
+        const short = pr.headRefOid.slice(0, 12);
+        const asked = String(task.question?.text ?? "").includes(short) || carriedMerge(task, pr.number, reasons);
+        const answer = asked ? task.question?.answer?.text : undefined;
+        if (!asked) {
+          if (live) await tasks.update(task.id, { ask: { text: `Merge #${pr.number} (${short})? It touches ${reasons.join(", ")}.`, by, options: [MERGE_OPTION, HOLD_OPTION] } });
+          out.push({ pr: pr.number, task: task.id, action: live ? "asked" : "would ask", detail: reasons.join(", ") });
+          continue;
+        }
+        if (answer !== MERGE_OPTION) { out.push({ pr: pr.number, task: task.id, action: "held", detail: answer ? `operator answered ${answer}` : "waiting for the operator" }); continue; }
+      }
+      const detail = reasons.length ? "operator approved" : quiet.length ? `merged without a tap: ${quiet.join(", ")}` : "low risk";
+      if (!live) {
+        out.push({ pr: pr.number, task: task.id, action: "would merge", detail });
+        out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));
+        continue;
+      }
+      if (pr.isDraft) await gh(run, cwd, ["pr", "ready", String(pr.number)]);
+      const merge = await run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headRefOid], { cwd, encoding: "utf8" });
+      if (merge.status !== 0) {
+        // A conflict with main or a moved head refuses this PR only; block its task once per head, which wakes the factory PM.
+        const why = String(merge.stderr ?? "").trim().split("\n")[0] || `exit ${merge.status}`;
+        const marker = `merge refused #${pr.number} at ${pr.headRefOid}`;
+        if (!(task.progress ?? []).some((entry: Json) => String(entry.text ?? "").startsWith(marker))) await tasks.update(task.id, { status: "blocked", progress: { by, text: `${marker}: ${why}; rebase onto main and push` } });
+        out.push({ pr: pr.number, task: task.id, action: "refused", detail: why });
+        continue;
+      }
+      await tasks.update(task.id, { status: "done", progress: { by, text: `merged #${pr.number} at ${pr.headRefOid}${quiet.length ? ` without a tap: ${quiet.join(", ")}` : ""}` } });
+      out.push({ pr: pr.number, task: task.id, action: "merged", detail });
       out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));
-      continue;
+      // A restacked PR's head moved; the next tick evaluates it at its new head.
+      for (const item of await restackDependents({ run, cwd, tasks, runOf, by, merged: pr, prs: prs.filter((item) => !closed.has(item.number)) })) { moved.add(item.pr); out.push(item); }
+    } catch (error) {
+      // One PR's failed gh or git call, such as closing a PR another tick just merged, skips that PR only.
+      out.push({ pr: pr.number, action: "error", detail: (error as Error).message });
     }
-    if (pr.isDraft) await gh(run, cwd, ["pr", "ready", String(pr.number)]);
-    const merge = await run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headRefOid], { cwd, encoding: "utf8" });
-    if (merge.status !== 0) {
-      // A conflict with main or a moved head refuses this PR only; block its task once per head, which wakes the factory PM.
-      const why = String(merge.stderr ?? "").trim().split("\n")[0] || `exit ${merge.status}`;
-      const marker = `merge refused #${pr.number} at ${pr.headRefOid}`;
-      if (!(task.progress ?? []).some((entry: Json) => String(entry.text ?? "").startsWith(marker))) await tasks.update(task.id, { status: "blocked", progress: { by, text: `${marker}: ${why}; rebase onto main and push` } });
-      out.push({ pr: pr.number, task: task.id, action: "refused", detail: why });
-      continue;
-    }
-    await tasks.update(task.id, { status: "done", progress: { by, text: `merged #${pr.number} at ${pr.headRefOid}${quiet.length ? ` without a tap: ${quiet.join(", ")}` : ""}` } });
-    out.push({ pr: pr.number, task: task.id, action: "merged", detail });
-    out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));
-    // A restacked PR's head moved; the next tick evaluates it at its new head.
-    for (const item of await restackDependents({ run, cwd, tasks, runOf, by, merged: pr, prs: prs.filter((item) => !closed.has(item.number)) })) { moved.add(item.pr); out.push(item); }
   }
   return out;
 }
