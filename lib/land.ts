@@ -81,7 +81,6 @@ export function mergeNode(nodePath: string, cwd: string, env: Env): string {
   return existsSync(bundledNpm(resolved)) ? resolved : node;
 }
 
-
 // git prints the cause above its last line ("error: failed to push some refs"): a rejected ref, a remote message or a
 // fatal line. Keep those and name the cause, so the agent or operator sees why the push was refused.
 export function pushFailure(branch: string, result: { status: number | null; stderr?: unknown }): Error {
