@@ -48,6 +48,26 @@ function allowedSingleEngine() {
   return sorted([...line.matchAll(/`(\w+)` \((sqlite|dbos) only\)/g)].map((m) => m[1]));
 }
 
+/** Listed names on both engines or on neither: those entries are stale. */
+function staleEntries(allowed, sqlite, dbos) {
+  return allowed.filter((k) => sqlite.includes(k) === dbos.includes(k));
+}
+
+/** Keys the sqlite engine hands a workflow, read by running one. */
+async function sqliteContextKeys() {
+  const dir = mkdtempSync(join(tmpdir(), "engine-parity-"));
+  const d = openDurable(join(dir, "wf.db"));
+  let keys = [];
+  d.register("parity.stale", async (ctx) => { keys = sorted(Object.keys(ctx)); return null; });
+  try {
+    await d.startWorkflow("parity.stale", "parity-stale-1", {});
+    return keys;
+  } finally {
+    d.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Names on one side only must be in the ADR's list, and every listed name must still be on one side only. */
 function assertParity(label, a, b) {
   const onlyOne = sorted([...a.filter((k) => !b.includes(k)), ...b.filter((k) => !a.includes(k))]);
@@ -56,7 +76,8 @@ function assertParity(label, a, b) {
   return onlyOne;
 }
 
-const dbosEngineAt = WORKFLOWS.indexOf("  return {\n    isAsync: true,\n    register(");
+const dbosFnAt = WORKFLOWS.indexOf("async function openDbosEngine(");
+const dbosEngineAt = WORKFLOWS.indexOf("\n  return {", dbosFnAt) + 1;
 const dbosCtxAt = WORKFLOWS.lastIndexOf("    return {", WORKFLOWS.indexOf("get replaying()"));
 
 test("the ADR keeps one Workflows interface and links this test", () => {
@@ -68,7 +89,7 @@ test("the ADR keeps one Workflows interface and links this test", () => {
 
 test("both engines expose exactly the Workflows interface", async () => {
   const iface = interfaceMembers(WORKFLOWS, "Workflows");
-  assert.ok(dbosEngineAt > 0, "DBOS engine object not found in lib/workflows.ts");
+  assert.ok(dbosFnAt > 0 && dbosEngineAt > dbosFnAt, "DBOS engine return not found in openDbosEngine (lib/workflows.ts)");
   const dbos = literalKeys(WORKFLOWS, dbosEngineAt);
   const dir = mkdtempSync(join(tmpdir(), "engine-parity-"));
   const wf = await openWorkflows({ file: join(dir, "wf.db") });
@@ -112,14 +133,21 @@ test("both engines hand a workflow the same context", async () => {
   }
 });
 
+test("the stale check counts a context-only name as on one engine", () => {
+  const engine = ["register", "startWorkflow"];
+  assert.deepEqual(staleEntries(["pause"], [...engine, "pause"], engine), []);
+  assert.deepEqual(staleEntries(["step"], [...engine, "step"], [...engine, "step"]), ["step"]);
+  assert.deepEqual(staleEntries(["ghost"], engine, engine), ["ghost"]);
+});
+
 test("every name on the ADR's single-engine list is still on one engine only", async () => {
   const allowed = allowedSingleEngine();
   const dir = mkdtempSync(join(tmpdir(), "engine-parity-"));
   const wf = await openWorkflows({ file: join(dir, "wf.db") });
   try {
-    const sqlite = sorted(Object.keys(wf));
-    const dbos = literalKeys(WORKFLOWS, dbosEngineAt);
-    for (const k of allowed) assert.notEqual(sqlite.includes(k), dbos.includes(k), `${k} is listed as single-engine but ${sqlite.includes(k) ? "both engines have it" : "neither engine has it"}; drop it from ADR 0006`);
+    const sqlite = [...sorted(Object.keys(wf)), ...(await sqliteContextKeys())];
+    const dbos = [...literalKeys(WORKFLOWS, dbosEngineAt), ...literalKeys(WORKFLOWS, dbosCtxAt)];
+    for (const k of staleEntries(allowed, sqlite, dbos)) assert.fail(`${k} is listed as single-engine but ${sqlite.includes(k) ? "both engines have it" : "neither engine has it"}; drop it from ADR 0006`);
   } finally {
     await wf.close();
     rmSync(dir, { recursive: true, force: true });
