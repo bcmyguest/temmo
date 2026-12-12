@@ -19,8 +19,11 @@ test("approvals.md holds the signed-approval live test section with its host ste
   assert.match(section, /Claude Code version/);
   assert.match(section, /auto-mode result/i);
   assert.match(section, /~\/ai-collab/, "missing the folder to run in");
-  assert.match(section, /test\/live-probe\.test\.mjs/, "missing the test file to edit");
-  assert.match(section, /Edit test\/live-probe\.test\.mjs/, "missing the exact prompt to paste");
+  // The probe edits a tracked test file, so auto mode has a real existing test to block; an untracked new file proves nothing.
+  assert.doesNotMatch(section, /live-probe/, "the probe must not create a new untracked file");
+  assert.match(section, /Edit test\/approvals-skip\.test\.mjs/, "missing the exact prompt to paste");
+  assert.match(section, /git checkout -- test\/approvals-skip\.test\.mjs/, "missing the line that restores the probed file");
+  assert.match(section, /inconclusive/, "a run with no block must count as inconclusive");
   assert.match(section, /request_approval/);
   assert.match(section, /--debug/, "missing how to capture the hook output");
   assert.match(section, /ask_question/, "missing the operator hand-off");
