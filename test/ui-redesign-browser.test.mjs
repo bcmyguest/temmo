@@ -29,12 +29,15 @@ test("the bell counts both projects' decisions in project scope and lists them",
 test("a gone session stays in its thread, dimmed, and opens its history", browserTest, async (t) => {
   const { fixture, page } = await open(t, 1440, "level=project");
   const [, , gone, missing] = fixture.threads[0].sessions;
-  const row = page.locator(`[data-session="${gone}"]`).first();
+  // Ended sessions fold behind an "N ended sessions" row since 8fad69a5 (#197).
+  const thread = page.getByRole("list", { name: "Sessions in " + fixture.threads[0].title, exact: true });
+  await thread.getByRole("button", { name: "2 ended sessions", exact: true }).click();
+  const row = thread.locator(`[data-session="${gone}"]`);
   await row.waitFor();
   assert.equal(await row.getAttribute("data-gone"), "true");
   await row.click();
   await page.waitForFunction(id => decodeURIComponent(location.hash).includes("session=" + id), gone);
-  await page.locator(`[data-session="${missing}"]`).first().click();
+  await thread.locator(`[data-session="${missing}"]`).click();
   await page.getByText("This session has ended, and the recent history holds none of its messages.").waitFor();
   assert.equal(await page.getByText("No messages yet").count(), 0);
 });
