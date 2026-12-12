@@ -36,6 +36,8 @@ function stack(t, { top, mainChange }) {
   git(root, "clone", "-q", origin, hub);
   const open = new Map([[1, "team/runbase"], [2, "team/runtop1"]]);
   const run = async (file, argv, options = {}) => {
+    // The harness gate (node harness-core/bin/harness.mjs gate ...) answers "merge": this temp checkout has no harness-core.
+    if (file === process.execPath) return { status: 0, stdout: JSON.stringify({ action: "merge", level: "low", reason: "ok" }), stderr: "" };
     if (file !== "gh") return execRun(file, argv, { ...options, env: ENV });
     if (argv[1] === "list") {
       const prs = [...open].map(([number, branch]) => ({ number, headRefName: branch, headRefOid: git(origin, "rev-parse", branch), isDraft: true, statusCheckRollup: green }));
