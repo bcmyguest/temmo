@@ -89,3 +89,19 @@ export function activeModel(listed, active) {
   if (!listed.length) return null;
   return listed[Math.min(Math.max(active, 0), listed.length - 1)];
 }
+
+/**
+ * The composer's permission picker for a start: null when it does not apply (Ask or Plan mode, no entry for the harness);
+ * fixed full-access in OpenShell; else the operator's pick for this thread, or the snapshot's resolved default.
+ * A Claude code-mode start runs supervised unless a permissionDefault names its mode (web/server/ui.ts start).
+ */
+export function permissionChoice(defaults, harness, { mode = "agent", place = "folder", codeMode = false, pick = "" } = {}) {
+  const entry = defaults?.harnesses?.[harness];
+  if (mode !== "agent" || !entry) return null;
+  if (place === "openshell") return { current: "full-access", label: "full-access", modes: [], fixed: true, source: "openshell", send: {} };
+  const configured = entry.source === "project" || entry.source === "global";
+  const fallback = harness === "claude" && codeMode && !configured ? "supervised" : entry.mode;
+  const picked = pick && entry.modes.includes(pick) ? pick : "";
+  const current = picked || fallback || "";
+  return { current, label: current || entry.claude || "default", modes: entry.modes, fixed: false, source: picked ? "thread" : entry.source, send: picked ? { permissionMode: picked } : {} };
+}

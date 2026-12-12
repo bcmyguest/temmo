@@ -101,6 +101,7 @@ export const UI_CAPABILITIES: Capability[] = [
   {
     name: "permissionModes", kind: "capability", controls: [
       { id: "mode-values", label: "/mode values and the card mode menu", source: "web/lib/permission-modes.js:8", offer: { modeList: true }, route: { display: "the values /mode, /permission and the card mode menu offer" } },
+      { id: "new-session-permission", label: "New session: permission picker", source: "web/app/new-session.jsx:299", offer: { modeList: true }, route: { display: "the start's permissionMode, from the snapshot's permissionDefaults modes (runner/contract.ts PERMISSION_TABLE)" } },
     ],
   },
   {

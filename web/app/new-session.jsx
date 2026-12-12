@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo } from "./logos";
 import { cn } from "@/lib/utils";
-import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces } from "@/lib/new-session";
+import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice } from "@/lib/new-session";
+import { RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
@@ -71,6 +72,35 @@ function ModePill({ mode, harness, set }) {
             <span className="truncate text-xs text-muted-foreground">{MODE_HINTS[option.id] || option.id}</span>
           </span>
           {option.id === current.id && <Check className="size-3.5 shrink-0 text-primary"/>}
+        </button>)}
+      </div>
+    </PopoverContent>
+  </Popover>;
+}
+
+/** The permission mode this start runs in: the configured default, changeable for this one thread. */
+function PermissionPill({ choice, set }) {
+  const [open, setOpen] = useState(false);
+  if (!choice) return null;
+  const label = "Permission: " + choice.label + (choice.fixed ? " (OpenShell)" : "");
+  if (choice.fixed) return <span title={label} aria-label={label} data-permission-pick={choice.current}
+    className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground"><ShieldCheck aria-hidden className="size-3.5 shrink-0"/><span className="truncate">{choice.label}</span></span>;
+  return <Popover open={open} onOpenChange={setOpen}>
+    <Pill open={open} label={label} data-permission-pick={choice.current}>
+      <ShieldCheck aria-hidden className="size-3.5 shrink-0"/>
+      <span className="truncate font-medium text-foreground">{choice.label}</span>
+    </Pill>
+    <PopoverContent className="w-72">
+      <MenuLabel>Permission · this thread</MenuLabel>
+      <div role="listbox" aria-label="Permission mode">
+        {choice.modes.map(mode => <button type="button" role="option" aria-selected={mode === choice.current} key={mode}
+          onClick={() => { set(mode); setOpen(false); }}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate">{mode}</span>
+            <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
+          </span>
+          {mode === choice.current && <Check className="size-3.5 shrink-0 text-primary"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -172,7 +202,7 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * The new-agent dialogue, shaped like Cursor's composer: the prompt first, then one pill row (mode, model, place) with
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
-export function NewAgentComposer({ project, agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, disabled, start, close, open, threads = [], thread = "", setThread = () => {} }) {
+export function NewAgentComposer({ project, agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {} }) {
   const [choice, setChoice] = useState(() => initialChoice({ startable, models, setting: startDefault }));
   const [codeMode, setCodeMode] = useState(codeModeDefault !== false);
   const [mode, setMode] = useState(() => modeChoice("agent", choice.harness));
@@ -207,6 +237,9 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
   }, [startable, models, startDefault, choice.harness]);
   // A harness change keeps the mode when it still supports it, else takes its first.
   useEffect(() => { setMode(current => modeChoice(current, choice.harness)); }, [choice.harness]);
+  // A permission pick belongs to one harness's modes, so a harness change returns to the configured default.
+  const [permissionPick, setPermissionPick] = useState("");
+  useEffect(() => { setPermissionPick(""); }, [choice.harness]);
   // A place can vanish when the project's snapshot changes (a sandbox stopped, a worktree no longer possible).
   useEffect(() => { setEnv(current => envChoice(envPicked.current ? current : "", envOptions(places), startPlace)); }, [places.join(","), startPlace]);
   useEffect(() => { setPick(EMPTY_PICK); }, [env]);
@@ -214,6 +247,8 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
   // A start in a thread runs in that thread's worktree, so place and code mode drop out (web/server/ui.ts start).
   const inThread = Boolean(thread) && threads.some(item => item.id === thread);
   const canSend = !busy && Boolean(draft.trim()) && Boolean(choice.harness) && (inThread || env !== "existing" || Boolean(pick.worktreePath));
+  const codeOn = !inThread && codeModeField(choice.harness, codeMode, mode, place).codeMode === true;
+  const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
   const failure = result && result.status !== "started" ? [result.status, result.detail].filter(Boolean).join(" · ") : "";
 
   async function submit() {
@@ -224,7 +259,7 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
     try {
       // A new worktree always names its base, so the toolbar's "from main" is what git uses.
       const where = envPayload(env, env === "worktree" ? { ...pick, base: pick.base || current || "HEAD" } : pick);
-      const payload = { harness: choice.harness, prompt, startMode: mode, ...(inThread ? { thread } : where), ...(choice.model ? { model: choice.model } : {}), ...(inThread ? {} : codeModeField(choice.harness, codeMode, mode, place)) };
+      const payload = { harness: choice.harness, prompt, startMode: mode, ...(inThread ? { thread } : where), ...(choice.model ? { model: choice.model } : {}), ...(inThread ? {} : codeModeField(choice.harness, codeMode, mode, place)), ...(permission?.send || {}) };
       const next = await start(payload);
       setResult(next);
       if (next?.status === "started") setDraft("");
@@ -261,6 +296,7 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
             <ModePill mode={mode} harness={choice.harness} set={setMode}/>
             <ModelPill choice={choice} startable={startable} models={models} set={item => { picked.current = true; setChoice(item); }}/>
             {!inThread && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
+            <PermissionPill choice={permission} set={setPermissionPick}/>
             <Button type="button" size="icon" aria-label="Start session" disabled={!canSend} onClick={submit}
               className="ml-auto size-8 shrink-0 rounded-md"><ArrowUp/></Button>
           </div>
@@ -270,6 +306,6 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
     {failure && <p role="status" data-new-session-status="failed" className="px-2 pt-1.5 text-xs text-destructive">{failure}</p>}
     {result?.status === "started" && <p role="status" data-new-session-status="started" className="px-2 pt-1.5 text-xs text-muted-foreground">
-      {[result.detail, result.warning].filter(Boolean).join(" · ")}{result.session && !joined ? " · waiting for " + result.session.split("#")[1] + " to report" : ""}</p>}
+      {[result.detail, result.permissionMode && "permission " + result.permissionMode, result.warning].filter(Boolean).join(" · ")}{result.session && !joined ? " · waiting for " + result.session.split("#")[1] + " to report" : ""}</p>}
   </section>;
 }
