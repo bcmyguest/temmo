@@ -39,6 +39,26 @@ function readRun(cfg: Cfg, id: string): Json | undefined {
   try { return runStatus(cfg, id); } catch { return undefined; }
 }
 
+/** Statuses whose owner is a team run's session; once that run settles nobody works the task. */
+const ORPHANABLE = ["building", "blocked"];
+
+/**
+ * Puts each building or blocked task whose run is done or failed back as decided, so the next factory lane can claim it;
+ * the note names the old run so the lane picks up its PR branch. Returns one log line per task released.
+ */
+export async function releaseOrphans(cfg: Cfg, tasks: Json, by = "factory-tick"): Promise<string[]> {
+  const out: string[] = [];
+  for (const task of tasks.list()) {
+    if (!ORPHANABLE.includes(task.status) || typeof task.run !== "string" || !task.run) continue;
+    const run = readRun(cfg, task.run);
+    if (run?.status !== "done" && run?.status !== "failed") continue;
+    const text = `released: run ${task.run} is ${run.status} while this task was ${task.status} under ${task.owner ?? "no owner"}; claim it and continue from that run's team/${task.run} branch and PR`;
+    await tasks.update(task.id, { status: "decided", progress: { by, text } });
+    out.push(`released: ${task.id} (run ${task.run} ${run.status}, was ${task.status})`);
+  }
+  return out;
+}
+
 /** The lines to log. `root` is the host checkout the sweep runs gh and git in. */
 export async function factoryTick({ cfg, root, runner, env = process.env, run, tasks = openTasks(cfg.project, env) }: {
   cfg: Cfg; root: string; runner: Json; env?: NodeJS.ProcessEnv; run?: LandRun; tasks?: Json;
@@ -48,9 +68,11 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   if (!existsSync(join(root, mission))) return [`skipped: no mission file ${mission}; write the product vision there or set "mission" in ${factoryConfig(root)}`];
   // Under the operator's address the sweep's notice reads as a system message, never as the operator's words.
   const notify = async (address: string, text: string) => { await sendMessage(cfg, address, text, cfg.peer === "operator" ? { system: true } : {}); };
+  const released = await releaseOrphans(cfg, tasks);
   const lines = (await mergeSweep({ cwd: root, tasks, runOf: (id) => readRun(cfg, id), notify, ...(run ? { run } : {}) }))
     .filter((item) => item.action !== "skipped")
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
+  lines.unshift(...released);
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns }));
   return lines;
 }

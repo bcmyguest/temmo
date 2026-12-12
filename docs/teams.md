@@ -195,7 +195,7 @@ The PM, lanes and reviewers run in OpenShell by default, so their `task_list`, `
 
 ### Merge policy
 
-Agents never merge ([ADR 0004](adr/0004-factory-merge-policy-from-main.md)). A scheduled host tick, `node runner/factory-tick.mjs` (`lib/factory-tick.ts`), runs the merge sweep (`lib/merge-sweep.ts`) and then starts the factory run unless one is unsettled. The sweep re-evaluates every open `team/*` PR into `main` from scratch on each tick, so each push is checked again:
+Agents never merge ([ADR 0004](adr/0004-factory-merge-policy-from-main.md)). A scheduled host tick, `node runner/factory-tick.mjs` (`lib/factory-tick.ts`), first puts back as `decided` every building or blocked task whose run is done or failed (`releaseOrphans`), so a lane can claim it and continue from that run's `team/<run id>` PR; then it runs the merge sweep (`lib/merge-sweep.ts`) and starts the factory run unless one is unsettled. The sweep re-evaluates every open `team/*` PR into `main` from scratch on each tick, so each push is checked again:
 
 1. A task's progress must record `approved <head sha>`, written by the reviewer of the run named by the PR's `team/<run id>` branch (an address in the run file's `reviewer` instances, or one a failover replaced). The sweep ignores approvals, findings and resolutions written by any other session, so an engineer cannot approve its own PR. A ready PR whose head has no approval (a push after review) goes back to draft.
 2. No review finding at or above `blockSeverity` may be open. The reviewer records `finding <severity> <id>: <text>`; only the finding's author clears it with `resolved <id>`, so the engineer cannot clear the gate.
