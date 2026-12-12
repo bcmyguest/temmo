@@ -116,17 +116,15 @@ async function gh(run: LandRun, cwd: string, argv: string[]): Promise<string> {
 export function checkOutcome(check: Json): string {
   if ("status" in check) {
     if (check.status !== "COMPLETED") return "pending";
-    // A job its `if:` skipped ran nothing, as GitHub treats it: tla-tie skips its push run on every PR head.
-    if (check.conclusion === "SKIPPED" || check.conclusion === "NEUTRAL") return "skipped";
     return check.conclusion === "SUCCESS" ? "success" : "failure";
   }
   if (check.state === "SUCCESS") return "success";
   return check.state === "PENDING" || check.state === "EXPECTED" ? "pending" : "failure";
 }
 
-/** success only when every check that ran succeeded; none when the PR reports no checks or only skipped ones. */
+/** success only when every check succeeded; none when the PR reports no checks. */
 export function checkState(rollup: Json[] = []): string {
-  const outcomes = rollup.map(checkOutcome).filter((outcome) => outcome !== "skipped");
+  const outcomes = rollup.map(checkOutcome);
   if (!outcomes.length) return "none";
   if (outcomes.includes("failure")) return "failure";
   return outcomes.includes("pending") ? "pending" : "success";

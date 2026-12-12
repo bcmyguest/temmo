@@ -42,13 +42,6 @@ test("an approved low-risk PR on a green head merges by rebase on that head, and
   assert.equal(f.updates[0][1].status, "done");
 });
 
-test("a green head whose push run of a pull_request-only job was skipped merges and does not bounce", async () => {
-  const skipped = { __typename: "CheckRun", name: "tla-tie", status: "COMPLETED", conclusion: "SKIPPED" };
-  const f = fakes({ prs: [pr(7, "a", { statusCheckRollup: [...green, skipped] })], files: { 7: [modified("lib/foo.ts")] }, tasks: [approved("foo", "a")] });
-  assert.deepEqual(await actions(f), ["merged"]);
-  assert.ok(!f.updates.some(([, patch]) => patch.status === "building"));
-});
-
 test("shadow mode logs would merge, would ask and would withdraw and writes nothing; disabled does nothing", async () => {
   const f = fakes({ policy: shadow, prs: [pr(7, "a"), pr(8, "b"), pr(9, "c", { isDraft: false })], files: { 7: [modified("lib/foo.ts")], 8: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "a"), approved("bar", "b")] });
   assert.deepEqual(await actions(f), ["would merge", "would ask", "would withdraw"]);
