@@ -41,9 +41,10 @@ borrows Propose–Probe–Compose later, using builder sessions as probes on rea
    citing its observation (an operator correction, a failed command and its fix, a retry loop, an
    abandoned approach). Harness² evidence rule: no observation, no lesson; thin evidence writes nothing.
    *Built (2026-12-01).*
-2. **Library.** `<stateDir>/<project>/harness-lessons/<harness>/` holds `EXPERIENCE.md` (prose lessons,
-   each with its evidence line) and `lessons.json` (machine-readable, capped, deduped, dated). Per-harness
-   because each harness's editable surface differs (AGENTS.md vs skills vs hooks). *Built (2026-12-01).*
+2. **Library.** `<stateDir>/<project>/harness-lessons/` holds one library per project: `EXPERIENCE.md` (prose lessons,
+   each with its evidence line) and `lessons.json` (machine-readable, capped, deduped, dated). Each lesson is tagged
+   with the harnesses it applies to (`harnesses`, or `all`), since each harness's editable surface differs (AGENTS.md
+   vs skills vs hooks). *Built (2026-12-01); shared, with tags, in v2 step 5 (2026-12-12).*
 3. **Injection (start).** Every start gets a short digest of lessons for its harness, marked as learned lessons
    and capped, injected as system context through the hook's `SessionStart` (system reminder on Claude,
    developer context on Codex and Cursor, session instructions on OpenCode, system prompt on pi).
@@ -139,9 +140,13 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   the configured one.
   `defaults.json` `reflect: false` or `TEMMO_REFLECT=off` stops the sweep; `reflectEveryMinutes` sets
   the interval.
-- **Library.** `storeLessons` dedupes case-and-whitespace-folded repeats, caps at 40 per harness
+- **Library.** `storeLessons` dedupes case-and-whitespace-folded repeats, caps the project's one library at 40
   (least recently seen dropped), and rewrites `EXPERIENCE.md` from `lessons.json` on every write, in Harness²'s field
-  layout: the cue as the heading, then lesson, evidence, confidence. Entries stored before cues existed
+  layout: the cue as the heading, then lesson, evidence, confidence. A stored lesson carries `harnesses` tags: the
+  harness that observed it, added again when another harness sees the same lesson. The per-harness libraries of
+  earlier versions fold into the shared one on first access (`foldHarnessLibraries`): each entry is tagged with its
+  harness and merged by key (evidence, `also`, `seen` and `promoted` kept), and the old file is renamed
+  `lessons.json.folded`, so a second run changes nothing. Entries stored before cues existed
   read as "Any session".
 - **Reinforcement.** The brief lists the harness's library (up to 20 entries, most-reinforced first). When a
   session shows a listed contrast again, the reflector answers `{"reinforces": n, "evidence": "..."}` instead of
@@ -173,7 +178,8 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   evidence, and a link to the task that proposes folding it into the harness. Tests:
   `test/reflect.test.mjs`, `test/lessons.test.mjs`, `test/harness2-library.test.mjs`,
   `test/runner-lessons-note.test.mjs`, `test/lessons-hook.test.mjs`, `test/lesson-promote.test.mjs`,
-  `test/lessons-view.test.mjs`, `test/lessons-sheet-ui.test.mjs`.
+  `test/lessons-view.test.mjs`, `test/lessons-sheet-ui.test.mjs`, `test/lessons-shared-library.test.mjs` (the fold,
+  its second run, tag filtering and the cap).
 
 ## Editable surface (c1, c3, c4, c6, c7)
 

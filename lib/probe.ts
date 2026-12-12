@@ -11,7 +11,7 @@
  */
 import { autoDefaults } from "./config.ts";
 import { normalizeSurfacePath, readSurfaceFile, writeSurfaceFile, logSurfaceEdit, readSurfaceLog } from "./harness-surface.ts";
-import { lessonKey, lessonsDir, readLessons, type Lesson } from "./lessons.ts";
+import { appliesTo, lessonKey, lessonsDir, readLessons, type Lesson } from "./lessons.ts";
 import { askReflect, reflectModel, type ExecFn } from "./reflect.ts";
 
 const falsy = (value: unknown) => /^(0|false|off|no)$/i.test(String(value ?? "").trim());
@@ -250,7 +250,7 @@ export async function probeCli({ cfg, words, out, err, env = process.env, now = 
       return 2;
     }
     const key = lessonKey(fromLesson);
-    const stored = readLessons(lessonsDir(cfg.stateDir, cfg.project, harness)).find((l) => lessonKey(l.lesson) === key);
+    const stored = readLessons(lessonsDir(cfg.stateDir, cfg.project)).find((l) => lessonKey(l.lesson) === key && appliesTo(l, harness));
     if (!stored) {
       err.write(`temmo: probe: no stored lesson matches "${fromLesson}"\n`);
       return 2;
