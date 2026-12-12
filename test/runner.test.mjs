@@ -43,6 +43,8 @@ function setup(fake) {
     PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), TEMMO_URL: fake.url,
     TEMMO_PROJECT: "demo", TEMMO_PEER: "runner", TEMMO_PEERS: "codex,claude,operator,runner",
     TEMMO_STATE_DIR: path.join(home, "state"), TEMMO_TIMEOUT_MS: "2000",
+    // The default engine is dbos: a runner spawned from this setup must not reach a live Postgres.
+    TEMMO_WORKFLOW_ENGINE: "sqlite",
   };
   const cfg = loadConfig(env, { cwd: root });
   assert.equal(cfg.enabled, true, cfg.reason);

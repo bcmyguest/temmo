@@ -257,6 +257,7 @@ test("a runner whose socket bind fails starts no schedule, leaves no lock, and e
     TEMMO_RUNNER_DB: path.join(dir, "state", "runner.db"),
     TEMMO_RUNNER_SOCKET: socket,
     TEMMO_SCHEDULES: schedules,
+    TEMMO_WORKFLOW_ENGINE: "sqlite",
   };
   const result = await new Promise((resolve) => {
     execFile(process.execPath, [path.join(REPO, "runner", "main.mjs")], { env, timeout: 20_000 }, (error, stdout, stderr) => {

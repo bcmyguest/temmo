@@ -71,6 +71,7 @@ Warnings never block a merge; the reviewer decides. A new switch is `TRUE` in it
 | StoreLock | `StoreLock.tla` | `OwnerWriteExclusive` | `lib/store.ts` |
 | SpawnCap | `SpawnCap.tla` | `DeferRelease` | `runner/runner.ts`, `lib/spawn.ts` |
 | Threads | owed | | `lib/threads.ts` |
+| WorkflowEngine | owed | | `runner/main.mjs`, `lib/workflows.ts` |
 | BusCursor | `BusCursor.tla` | `SeenDedupe`, `StopAtReserved`, `ReadUnderLock`, `ReserveChecksSeen`, `ReserveChecksLive` | `lib/messaging.ts`, `lib/bus.ts`, `lib/bus-postgres.ts` |
 | AwaitReply | owed | | `lib/agents.ts` |
 | WakeClose | `WakeClose.tla` | `WokenSend`, `CloseDirect`, `ChildWake` | `runner/runner.ts` |

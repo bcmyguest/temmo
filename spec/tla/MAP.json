@@ -42,6 +42,12 @@
       "owed": "peek then claim in awaitReply; two lost-reply bugs found by review"
     },
     {
+      "name": "WorkflowEngine",
+      "spec": null,
+      "files": ["runner/main.mjs", "lib/workflows.ts"],
+      "owed": "the engine a runner opens (dbos default, sqlite opt-in) and the DBOS recovery and version guard; no spec yet"
+    },
+    {
       "name": "WakeClose",
       "spec": "spec/tla/WakeClose.tla",
       "files": ["runner/runner.ts"],

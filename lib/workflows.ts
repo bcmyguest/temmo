@@ -1,6 +1,6 @@
 /**
- * Workflow engine switch: `workflowEngine: "sqlite"` (default) keeps the hand-rolled durable log;
- * `"dbos"` runs the same interface on DBOS Transact TS over Postgres. Callers (runner, schedules,
+ * Workflow engine switch: `"dbos"` (default) runs the workflows on DBOS Transact TS over Postgres; `"sqlite"` keeps
+ * the hand-rolled durable log. The engine is TEMMO_WORKFLOW_ENGINE, else defaults.json `workflowEngine`, else dbos. Callers (runner, schedules,
  * delivery, pattern runs) use one interface; methods that were sync become async, which the
  * call sites await. DBOS equivalents verified against the 5.7.0 d.ts and docs.dbos.dev:
  * startWorkflow→startWorkflow(workflowID), step→runStep, send/recv→send(idempotencyKey)/recv,
@@ -15,6 +15,7 @@ import { runWithTopContext } from "@dbos-inc/dbos-sdk/internal/context";
 import pg from "pg";
 import { openDurable } from "./durable.ts";
 import { PG_CONNECT_TIMEOUT_MS } from "./postgres.ts";
+import { autoDefaults } from "./config.ts";
 
 /** The DBOS applicationVersion: bump it whenever a workflow's recorded op sequence changes (test/dbos-step-sequences.test.mjs). */
 export const DBOS_APP_VERSION = "ai-collab-1";
@@ -57,12 +58,24 @@ export interface Workflows {
   close(): Promise<void>;
 }
 
-/** Opens the engine named by `engine`: "sqlite" (default) or "dbos". */
+export const WORKFLOW_ENGINES = ["dbos", "sqlite"] as const;
+export type WorkflowEngine = (typeof WORKFLOW_ENGINES)[number];
+
+/** The engine a runner opens: TEMMO_WORKFLOW_ENGINE, else defaults.json `workflowEngine`, else "dbos". */
+export function resolveWorkflowEngine(env: NodeJS.ProcessEnv = process.env, defaults: Json | null = autoDefaults(env)): WorkflowEngine {
+  const engine = String(env.TEMMO_WORKFLOW_ENGINE || defaults?.workflowEngine || "dbos");
+  if (!(WORKFLOW_ENGINES as readonly string[]).includes(engine)) throw new Error(`workflow engine ${engine} is unknown; use dbos or sqlite`);
+  return engine as WorkflowEngine;
+}
+
+/** Opens the engine named by `engine`, else the one resolveWorkflowEngine picks: "dbos" or "sqlite". */
 export async function openWorkflows(opts: { engine?: string; file?: string } & DbosOpts): Promise<Workflows> {
-  if ((opts.engine || "sqlite") === "sqlite") {
+  const engine = opts.engine || resolveWorkflowEngine();
+  if (engine === "sqlite") {
     if (!opts.file) throw new Error("openWorkflows: the sqlite engine needs a file");
     return adaptSqlite(openDurable(opts.file, { now: opts.now }));
   }
+  if (engine !== "dbos") throw new Error(`workflow engine ${engine} is unknown; use dbos or sqlite`);
   return await openDbosEngine(opts);
 }
 

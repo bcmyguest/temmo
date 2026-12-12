@@ -16,7 +16,7 @@ The November 22, 2026 rollout enabled Claude and Codex. Cursor and OpenCode stil
 |---|---|---|
 | Process | A separate `temmo-runner` systemd user unit (`deploy/temmo-runner.service`) | operator |
 | Language | ESM JS with JSDoc and a `.d.ts` contract. TypeScript is allowed; adapters in `.ts` must use erasable syntax only, so Node runs them without a build step. Rust is a long-term option. | operator |
-| Execution | Durable workflows: a SQLite workflow/step log shaped like DBOS (see [Durable execution](#durable-execution)); since 2026-11-25 also DBOS Transact on Postgres with `"workflowEngine": "dbos"` | operator; this page picks the implementation |
+| Execution | Durable workflows: a SQLite workflow/step log shaped like DBOS (see [Durable execution](#durable-execution)); since 2026-11-25 also DBOS Transact on Postgres, the default since 2026-12-12 (`"workflowEngine": "dbos"`) | operator; this page picks the implementation |
 | Codex | Its own `codex app-server` child per runner, launched with `-c thread_unload_delay_secs=0` | review |
 | Claude | Agent SDK `query()` with an `AsyncIterable` prompt; the adapter picks the session UUID and passes it as `options.sessionId` (sdk.d.ts L2273) | research |
 | OpenCode | The registered OpenCode service (`~/.local/state/opencode/service.json`), HTTP plus SSE; permission replies are always `once` | research, review |
@@ -62,7 +62,7 @@ The operator asked for DBOS-style durable execution: workflows and steps are che
 
 **Pick: the minimal layer.** DBOS would add a Postgres server to a single-user machine to run a single-process runner with a few concurrent sessions. The minimal layer keeps DBOS's names (`startWorkflow`, `step`, `recv`, `send`, `recover`), so if Postgres ever arrives, porting means swapping `runner/durable.mjs` for DBOS and wrapping the session workflow with `DBOS.registerWorkflow`. Costs: we own the layer's correctness (covered by `test/runner-durable.test.mjs`), and it has no queues, scheduler or workflow UI.
 
-Since then Postgres arrived for the bus store, and `lib/workflows.ts` runs the same interface on DBOS Transact (`@dbos-inc/dbos-sdk` pinned to 5.7.0) when `defaults.json` sets `"workflowEngine": "dbos"`. The SQLite log, now `lib/durable.ts`, stays the code default. See [DBOS workflow engine](configuration.md#dbos-workflow-engine).
+Since then Postgres arrived for the bus store, and `lib/workflows.ts` runs the same interface on DBOS Transact (`@dbos-inc/dbos-sdk` pinned to 5.7.0) by default, or when `defaults.json` or `TEMMO_WORKFLOW_ENGINE` names `dbos`. The SQLite log, now `lib/durable.ts`, stays available with `"workflowEngine": "sqlite"`. See [DBOS workflow engine](configuration.md#dbos-workflow-engine).
 
 ### Log schema (`runner.db`)
 

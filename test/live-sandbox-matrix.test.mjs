@@ -91,6 +91,7 @@ async function runCase(launch, harness) {
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`,
     ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}),
     TEMMO_RUNNER_SOCKET: socket,
+    TEMMO_WORKFLOW_ENGINE: "sqlite",
     TEMMO_RUNNER_HARNESSES: launch === "scheduled" ? "none" : harness,
     TMPDIR: tmpdir(),
   };
