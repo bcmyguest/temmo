@@ -6,7 +6,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { cn } from "@/lib/utils";
 import { canStop, isLive, sessionState } from "@/lib/session-state";
 import { runState, subagentModel } from "@/lib/activity-rows";
-import { agentDetail } from "@/lib/agent-detail";
+import { sessionRowDetail } from "@/lib/agent-detail";
 import { shortName, type Agent } from "@/lib/thread-groups";
 import { listens, threadRole } from "../../lib/thread-listening";
 import { HarnessMark } from "./agent-mark";
@@ -88,14 +88,14 @@ function EndedSessions({ count, current, children }: { count: number; current: b
   </li>;
 }
 
-/** One session: live dot, harness mark, name, its state, "model · where", then its subagent runs and children. */
+/** One session: live dot, harness mark, name, its state, "role · harness:model · where", then its subagent runs and children. */
 function SessionItem({ agent, name, selected, now, open, listen, stop, children }: {
   agent: Agent; name: string; selected: Selected; now: number; open: OpenSession; listen?: Listen; stop?: (session: string) => void; children?: React.ReactNode;
 }) {
   const state = sessionState(agent, now);
   const live = sessionLive(agent, now);
   const current = selected.level === "session" && selected.session === agent.id;
-  const detail = agentDetail(agent);
+  const detail = sessionRowDetail(agent);
   const runs = openRuns(agent);
   const finished = (agent.finishedSubagents || []) as Run[];
   const kids = Array.isArray(children) ? children.filter(Boolean) : [];

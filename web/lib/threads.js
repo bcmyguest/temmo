@@ -14,6 +14,11 @@ export function threadStatus(stored, sessions, now, listed = sessions.length) {
   return status === "active" && listed > 0 && !live ? "settled" : status;
 }
 
+/** The threads the composer's Start in picker offers: open operator threads; team threads belong to their run. */
+export function startInThreads(threads) {
+  return (threads || []).filter(thread => thread.status !== "archived" && !thread.team);
+}
+
 /** Each listed thread with its session cards and shown status; archived threads stay out unless one of them waits. */
 export function threadRows(threads, agents, now) {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
