@@ -1801,7 +1801,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     const split = member.indexOf(":");
     const target: Json = { harness: split < 0 ? member : member.slice(0, split), model: split < 0 ? "" : member.slice(split + 1) };
-    const blocked = switchBlocker(s.record, address);
+    // The flag is the session's, set below before any await; the record only says whether a turn is in flight.
+    const blocked = switchBlocker({ status: s.record.status, switchingPattern: s.switchingPattern }, address);
     if (blocked) fail(409, blocked);
     s.switchingPattern = true;
     let result: Json;

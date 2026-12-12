@@ -565,7 +565,7 @@ export async function cancelRun(cfg: Cfg, id: string, reason: string, env: Env =
 
 async function runnerPattern(env: Env, path: string, input: Json): Promise<Json> {
   const { status, body }: Json = await runnerRequest("POST", path, input, { socket: runnerSocket(env), timeoutMs: 0 });
-  if (status >= 400 || !body) throw new Error(body?.error ?? "Pattern runner request failed");
+  if (status >= 400 || !body) throw Object.assign(new Error(body?.error ?? "Pattern runner request failed"), { status });
   return body;
 }
 

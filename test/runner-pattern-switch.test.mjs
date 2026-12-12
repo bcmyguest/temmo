@@ -50,7 +50,7 @@ async function withRunner(fn) {
     runner = instance.runner;
     await runner.boot();
     control = await listenControl(runner, runnerSocket(ctx.env));
-    await fn({ ctx, runner, claude });
+    await fn({ ctx, runner, claude, fake });
   } finally {
     await control?.close();
     await runner?.stop();
@@ -89,5 +89,44 @@ test("the runner refuses a switch to an unknown model or for a session that hold
     await assert.rejects(runner.switchPattern({ project: ctx.cfg.project, id: started.id, address: member, to: "claude:not-a-model" }), (error) => error.status === 400 && /unknown model "not-a-model" for claude/.test(error.message));
     await assert.rejects(runner.switchPattern({ project: ctx.cfg.project, id: started.id, address: "claude#0000000000000000", to: "claude:sonnet" }), (error) => error.status === 409);
     assert.equal(runStatus(ctx.cfg, started.id).instances.pm[0], member);
+  });
+});
+
+test("the runner refuses a switch while the member's turn is in flight, and moves it once the turn ends", async () => {
+  await withRunner(async ({ ctx, runner, claude, fake }) => {
+    const started = await startRun(ctx.cfg, "duo", "Plan the week", ctx.env);
+    const failed = await until(() => { const r = runStatus(ctx.cfg, started.id); return r.failovers?.length ? r : null; }, "failover");
+    const member = failed.instances.pm[0];
+    await until(() => listOwned(ctx.cfg).find((item) => item.address === member && item.status === "idle"), "member idle");
+    // "hang" keeps the fake harness's turn open until it is interrupted.
+    await runner.send(member, { text: "hang on this turn", steer: false });
+    await until(() => JSON.stringify(fake.state.publishes).includes("hang on this turn") && runner.get(member).status === "running", "the turn started");
+    await assert.rejects(runner.switchPattern({ project: ctx.cfg.project, id: started.id, address: member, to: "claude:sonnet" }), (error) => error.status === 409 && /mid-turn/.test(error.message));
+    assert.equal(runStatus(ctx.cfg, started.id).instances.pm[0], member);
+    await runner.interrupt(member);
+    await until(() => runner.get(member).status === "idle", "the turn ended");
+    const moved = await runner.switchPattern({ project: ctx.cfg.project, id: started.id, address: member, to: "claude:sonnet" });
+    assert.equal(moved.status, "replaced");
+    assert.notEqual(runStatus(ctx.cfg, started.id).instances.pm[0], member);
+    assert.ok(claude.calls.some((call) => call.op === "open" && call.options.model === "sonnet"));
+  });
+});
+
+test("two switches of one member at once: the second is refused and the role moves once", async () => {
+  await withRunner(async ({ ctx, runner }) => {
+    const started = await startRun(ctx.cfg, "duo", "Plan the week", ctx.env);
+    const failed = await until(() => { const r = runStatus(ctx.cfg, started.id); return r.failovers?.length ? r : null; }, "failover");
+    const member = failed.instances.pm[0];
+    await until(() => listOwned(ctx.cfg).find((item) => item.address === member && item.status === "idle"), "member idle");
+    const attempts = await Promise.allSettled([
+      runner.switchPattern({ project: ctx.cfg.project, id: started.id, address: member, to: "claude:sonnet" }),
+      runner.switchPattern({ project: ctx.cfg.project, id: started.id, address: member, to: "claude:opus" }),
+    ]);
+    const refused = attempts.filter((item) => item.status === "rejected");
+    assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
+    assert.equal(refused.length, 1);
+    assert.equal(refused[0].reason.status, 409);
+    const run = runStatus(ctx.cfg, started.id);
+    assert.equal(run.failovers.filter((item) => item.reason === "operator").length, 1);
   });
 });
