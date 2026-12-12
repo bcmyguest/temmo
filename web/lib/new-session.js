@@ -93,6 +93,11 @@ export function flatModels(groups) {
   return groups.flatMap(group => group.models.map(model => ({ harness: group.harness, model })));
 }
 
+/** Scrolls the menu's list so its selected row shows, at the nearest edge; a missing list or row does nothing. */
+export function revealSelected(list) {
+  list?.querySelector?.('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+}
+
 /** The row a keyboard move lands on, wrapping past either end; 0 for an empty list. */
 export function moveActive(active, delta, length) {
   if (length <= 0) return 0;
