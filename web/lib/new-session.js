@@ -73,6 +73,21 @@ export function modelGroups({ startable = [], models = {}, query = "", limit = 3
   return groups;
 }
 
+/**
+ * The groups with the preferred picks first: a harness moves up to the place of its earliest pick, and its picked models
+ * lead its rows in pick order. Picks the groups do not list are ignored, and the rest keep the order they came in.
+ */
+export function rankGroups(groups = [], prefer = []) {
+  const listed = item => groups.some(group => group.harness === item?.harness && group.models.includes(item?.model));
+  const picks = prefer.filter((item, i) => listed(item) && prefer.findIndex(other => other.harness === item.harness && other.model === item.model) === i);
+  const harnessRank = harness => { const at = picks.findIndex(item => item.harness === harness); return at < 0 ? Infinity : at; };
+  const ordered = groups.map((group, index) => ({ group, index })).sort((a, b) => harnessRank(a.group.harness) - harnessRank(b.group.harness) || a.index - b.index);
+  return ordered.map(({ group }) => {
+    const first = picks.filter(item => item.harness === group.harness).map(item => item.model);
+    return { ...group, models: [...first, ...group.models.filter(model => !first.includes(model))] };
+  });
+}
+
 /** The groups flattened in menu order, for keyboard selection. */
 export function flatModels(groups) {
   return groups.flatMap(group => group.models.map(model => ({ harness: group.harness, model })));

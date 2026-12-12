@@ -6,7 +6,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo } from "./logos";
 import { cn } from "@/lib/utils";
-import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice } from "@/lib/new-session";
+import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, rankGroups } from "@/lib/new-session";
+import { recentModels, rememberModel } from "@/lib/model-memory";
 import { RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
@@ -131,14 +132,22 @@ function ThreadPill({ threads, thread, set }) {
   </Popover>;
 }
 
-function ModelPill({ choice, startable, models, set }) {
+/** The browser's storage for remembered model picks; null where there is none (server render, blocked storage). */
+function modelStore() {
+  try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
+}
+
+function ModelPill({ choice, startable, models, prefer = [], set }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const listRef = useRef(null);
   // A fresh open starts from the whole list, like Cursor's model menu.
   useEffect(() => { if (!open) { setQuery(""); setActive(0); } }, [open]);
   useEffect(() => { setActive(0); }, [query]);
-  const groups = useMemo(() => modelGroups({ startable, models, query }), [startable, models, query]);
+  // Opening scrolls the current model into view, so a long list starts on the pick.
+  useEffect(() => { if (open) listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [open]);
+  const groups = useMemo(() => rankGroups(modelGroups({ startable, models, query }), prefer), [startable, models, query, prefer]);
   const listed = useMemo(() => flatModels(groups), [groups]);
   // Where each harness's run starts in the flat list, so a row knows its keyboard index without a search.
   const offsets = useMemo(() => groups.map((_, i) => groups.slice(0, i).reduce((at, group) => at + group.models.length, 0)), [groups]);
@@ -165,7 +174,7 @@ function ModelPill({ choice, startable, models, set }) {
           aria-label="Search models" placeholder="Search models" role="combobox" aria-expanded="true" aria-controls="model-list"
           className="h-8 w-full rounded-lg bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground"/>
       </div>
-      <div id="model-list" role="listbox" aria-label="Models" className="max-h-72 overflow-y-auto p-1">
+      <div id="model-list" ref={listRef} role="listbox" aria-label="Models" className="max-h-72 overflow-y-auto p-1">
         {listed.length === 0 ? <p className="px-2 py-6 text-center text-xs text-muted-foreground">
           {loading ? "Models are still loading." : "No model matches."}</p>
           : groups.map((group, groupIndex) => <div key={group.harness} role="group" aria-label={group.label}>
@@ -218,6 +227,10 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
   const [draft, setDraft] = useState("");
   // A picked model or harness outranks the configured default when the model lists arrive later.
   const picked = useRef(false);
+  // The models this project's operator picked lately, then the configured default, lead the model menu.
+  const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
+  const defaultPick = initialChoice({ startable, models, setting: startDefault });
+  const prefer = useMemo(() => [...recent, defaultPick], [recent, defaultPick.harness, defaultPick.model]);
   const busy = disabled || posting;
   const coarse = useCoarsePointer();
   // The session's chat opens once its status arrives, as the old panel did; a failed start keeps the panel.
@@ -294,7 +307,7 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
             className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-base shadow-none field-sizing-content focus-visible:ring-0 md:text-base dark:bg-transparent"/>
           <div className="flex items-center gap-1 px-0.5 pt-1">
             <ModePill mode={mode} harness={choice.harness} set={setMode}/>
-            <ModelPill choice={choice} startable={startable} models={models} set={item => { picked.current = true; setChoice(item); }}/>
+            <ModelPill choice={choice} startable={startable} models={models} prefer={prefer} set={item => { picked.current = true; setChoice(item); rememberModel(modelStore(), project, item); setRecent(recentModels(modelStore(), project)); }}/>
             {!inThread && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
             <PermissionPill choice={permission} set={setPermissionPick}/>
             <Button type="button" size="icon" aria-label="Start session" disabled={!canSend} onClick={submit}
