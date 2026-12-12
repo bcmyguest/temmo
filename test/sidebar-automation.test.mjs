@@ -26,7 +26,7 @@ test("operator threads stay in My threads groups and each run is one Automation 
   const ids = Object.fromEntries(Object.entries(mine).map(([id, rows]) => [id, rows.map(row => row.id)]));
   assert.deepEqual(ids, { waiting: ["th_mine_waiting"], pinned: [], working: [], active: ["th_mine_active"], settled: ["th_mine_settled"], snoozed: [], archived: [] });
   assert.deepEqual(automation.map(run => run.id), ["mxrunaaaaaaaaa", "mxrunbbbbbbbbb"], "the run that waits on the operator comes first");
-  assert.deepEqual(automation.map(run => run.name), ["feature", "factory"]);
+  assert.deepEqual(automation.map(run => run.name), ["feature", "Build the factory lane"], "a thread title names the run before the pattern");
   assert.deepEqual(automation.map(run => run.state), ["running", "running"]);
   assert.deepEqual(automation[0].agents.map(agent => agent.id), ["claude#00000000000000a1", "claude#00000000000000a2"], "expanding the row lists its members");
 });
@@ -58,4 +58,24 @@ test("an archived run thread leaves Automation unless a member waits", () => {
   assert.deepEqual(sidebarSections(archived, [], NOW, [], []).automation, []);
   const waiting = [{ ...archived[0], sessions: ["claude#0000000000000002"] }];
   assert.deepEqual(sidebarSections(waiting, agents, NOW, [], []).automation.map(run => run.id), ["mxrunoldoldold"]);
+});
+
+test("two runs of one pattern are named by their task, with the pattern as secondary text", () => {
+  const twins = [
+    { id: "th_twin_a", title: "run mxtwinaaaaaaaaa", patternRun: "mxtwinaaaaaaaaa", sessions: ["claude#00000000000000a1"], updatedAt: NOW - 5 },
+    { id: "th_twin_b", title: "run mxtwinbbbbbbbbb", patternRun: "mxtwinbbbbbbbbb", sessions: ["claude#00000000000000b9"], updatedAt: NOW - 6 },
+  ];
+  const twinRuns = [
+    { id: "mxtwinaaaaaaaaa", pattern: "feature", status: "running", task: "Split the sidebar\nthe detail line" },
+    { id: "mxtwinbbbbbbbbb", pattern: "feature", status: "running", task: "Title team threads" },
+  ];
+  const { automation } = sidebarSections(twins, agents, NOW, [], twinRuns);
+  assert.deepEqual(automation.map(run => run.name), ["Split the sidebar", "Title team threads"]);
+  assert.deepEqual(automation.map(run => run.pattern), ["feature", "feature"]);
+});
+
+test("a run thread title that is not the placeholder wins over the run task", () => {
+  const titled = [{ id: "th_t", title: "Operator names this", patternRun: "mxtitledtitled", sessions: ["claude#00000000000000a1"], updatedAt: NOW }];
+  const { automation } = sidebarSections(titled, agents, NOW, [], [{ id: "mxtitledtitled", pattern: "feature", status: "running", task: "Some task" }]);
+  assert.equal(automation[0].name, "Operator names this");
 });
