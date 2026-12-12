@@ -56,6 +56,7 @@ import { HarnessLessons } from "./lessons";
 import { ConcurrencyLimits } from "./concurrency";
 import { shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
+import { ListeningAgents } from "./project-listening";
 import { Composer, modelsOf, useModels } from "./chat-composer";
 
 const PULL_THRESHOLD_PX = 70;
@@ -579,6 +580,7 @@ export function Console({ account }) {
         </div>}
         {level === "session" && selected.session && <Button variant={panel ? "secondary" : "ghost"} size="icon" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
           title="Diff, PR, activity, tasks and raw" onClick={() => setPanel(panel ? "activity" : wide ? "diff" : "subagents")}><PanelRight/></Button>}
+        {level === "project" && project && ready && <ListeningAgents agents={data.agents || []} open={openAddress}/>}
         {level === "project" && project && <Button variant="ghost" size="icon" aria-label={"Clear the " + project + " chat"} title="Clear chat"
           disabled={!ready || working} onClick={() => clearChat("")}><Eraser/></Button>}
         {level === "project" && project && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
@@ -666,7 +668,7 @@ export function Console({ account }) {
                 if (entry.activity) return entry.activity.type === "completion"
                   ? <CompletionRow row={{ ...entry.activity, seat: seatOf(data.agents, entry.activity.agent) }} when={at => ago(at, now)} open={openAddress}/>
                   : <ActivityRow row={entry.activity} when={at => ago(at, now)} now={now} goRun={goRun} openSession={openAddress}/>;
-                return <ChatMessage message={entry.message} operator={data.operator} me={account.user?.login} now={now} open={openAddress} disabled={!ready || working} taskLinks={taskLinks}
+                return <ChatMessage message={entry.message} operator={data.operator} me={account.user?.login} now={now} open={openAddress} disabled={!ready || working} taskLinks={taskLinks} agents={data.agents || []}
                   detail={agentDetail(data.agents.find(agent => agent.id === entry.message.from))} name={shortName(data.agents.find(agent => agent.id === entry.message.from))}
                   act={payload => action("approve", payload, "Sent")} answer={(id, body) => action("reply", { question: id, body }, "Reply sent")}
                   skip={payload => action("skip", payload, "Skipped")} setMode={changeMode}
