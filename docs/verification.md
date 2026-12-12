@@ -54,7 +54,7 @@ BusCursor's switches guard code with no bug found so far. Each set FALSE gives a
 
 `spec/tla/MAP.json` lists entries. Each names code files (globs) and either a spec with its switches or, for a concurrency hotspot with no spec yet, `owed`: what the spec should cover. `trace` names a test that checks runner logs against the spec (see [Trace validation](#trace-validation)); only SpawnCap has one so far. An entry with `trace: null` is linked to its code, not checked against it; trace tests come one spec at a time.
 
-[Danger](https://danger.systems/js/) runs `dangerfile.ts`, which uses the rules in `tools/tla-tie.mjs`. The `tla-tie` CI job runs `danger ci` on each pull request and comments the result on the PR; a prek pre-push hook runs `npm run tla-tie` (`danger local --base origin/main`). The dangerfile reads commit subjects from git (`base..head`), because `danger local` lists `base...head`, which takes in main's own commits when the branch is behind.
+[Danger](https://danger.systems/js/) runs `dangerfile.ts`, which uses the rules in `tools/tla-tie.mjs`. The `tla-tie` CI job runs `danger ci` on each pull request and comments the result on the PR; a prek pre-push hook runs `npm run tla-tie` (`danger local --base origin/main`). The dangerfile reads commit subjects from git (`base..head`), because `danger local` lists `base...head`, which takes in main's own commits when the branch is behind. When a base or head commit is missing from the CI checkout, the subjects fall back to the commits danger reports for the PR, and only a broken `MAP.json` fails the job; review warnings stay warnings.
 
 | Change | Result |
 |---|---|
