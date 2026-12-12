@@ -50,6 +50,33 @@ The wait ends with no decision when `TEMMO_APPROVAL_S` (540 s) passes, when the 
 
 A Claude auto-mode denial shows no dialog, so `PermissionRequest` never fires and no card appears. The `PermissionDenied` hook posts `auto mode blocked <session>: <tool> <command or path> (<reason>)` to the channel in AFK mode `on` or `quiet`, and returns `{}`; it cannot reverse the denial ([hooks reference](https://code.claude.com/docs/en/hooks#permissiondenied-decision-control)). Claude's SessionStart context (`lib/blocked.ts`) tells the session to write the blocked change as a patch with one command that applies it, then ask the operator with `ask_question` (`important=true`) and wait, instead of ending its turn.
 
+### Live test: signed approval in auto mode (Claude)
+
+Question: on one host Claude Code session in auto mode, does a phone approval sent through the existing signed-approval `PreToolUse` allow let a blocked `Edit` to an existing test file go through? The test changes no runner or hook code. It only runs the path that is already built: `request_approval` puts the exact call on a card, the operator taps **Allow**, the UI signs the record, and the `--read-gate` hook verifies it and prints the allow ([Signed approvals](security.md#signed-approvals)).
+
+The gate's Claude output on a verified record is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"temmo signed approval <requestId>: allowed once for this exact input."}}`. A refusal prints `{}`, so the normal permission flow decides.
+
+Host steps, run by the operator, one command per line:
+
+```sh
+claude --version
+temmo afk on
+claude --permission-mode auto
+```
+
+In that session the agent then: (1) makes the `Edit` to an existing test file, which auto mode blocks (the `PermissionDenied` hook posts `auto mode blocked` to the channel); (2) calls `request_approval` with the tool `Edit` and the exact input; (3) the operator taps **Allow** on the card; (4) the agent retries the identical `Edit`. The operator can check the same record from a shell with `temmo approval verify --token <token> --session <session> --tool Edit --input-file <file>`, which burns nothing.
+
+Results. Filled in from the operator's report; every row stays `pending` until then.
+
+| Field | Result |
+|---|---|
+| Claude Code version | pending |
+| Hook JSON output (the gate's stdout) | pending |
+| Auto-mode result (the blocked `Edit` went through, or was refused) | pending |
+| Field or output auto mode rejected, if refused | pending |
+
+If auto mode refuses the verified allow, the rejected field or output goes in the last row, and option B (verified answers as real user turns, a runner change) is the follow-up on the task. The result then stays here as the reason it was needed.
+
 ### View-only cards (AFK off)
 
 An answer from the UI cannot reach a terminal prompt that is already showing, so in mode `off` the card only mirrors it. The Claude Code or Codex `PermissionRequest` hook publishes the approval fields, cleaned and size-capped as in mode `on`, as a view-only card with `mode: "terminal"` (priority 2, no web push), records the card in the session's `.terminal.json` state file, and returns `{}` at once; the publish is capped at 1.5 s. The UI shows the question and options without answer buttons, labelled "Answer in the terminal", and `POST /api/approve` answers 409. A separate kind keeps readers that answer `approval` envelopes from offering buttons that nothing reads.
