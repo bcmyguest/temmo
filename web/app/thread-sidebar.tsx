@@ -29,6 +29,8 @@ type Data = {
   decisions?: unknown[]; mode?: string; hosted?: boolean; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
   // The one attention count (open approvals and unanswered questions), the same on the switcher, Home and Needs you.
   attention?: number;
+  // This project's count: the Needs you header and the tab badge show it.
+  projectAttention?: number;
 };
 export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
@@ -194,7 +196,6 @@ function ThreadItem({ row, all, selected, now, navigate, project, listen, disabl
         className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-sidebar-accent/60")}>
       <span className="flex min-w-0 items-center gap-2">
         {waiting && <span role="img" aria-label="Needs you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
-        {row.failed && <span data-failed title={"Failed: " + row.failed} className="flex shrink-0 items-center gap-1 text-xs text-destructive"><CircleAlert aria-hidden className="size-3"/>Failed</span>}
         <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>
           {working || (row.updatedAt ? elapsed(now - row.updatedAt) : "")}
@@ -206,6 +207,7 @@ function ThreadItem({ row, all, selected, now, navigate, project, listen, disabl
         {!row.branch && !row.place && <span className="flex-1"/>}
         <PrBadges prs={row.prs}/>
       </span>}
+      {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
       {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot online/>{busy} working</span>}
       </button>
       {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled}/>}
@@ -417,7 +419,7 @@ export function ThreadSidebar(props: SidebarProps) {
           {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
       </ul> : <>
-        {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} count={id === "waiting" ? props.data.attention : undefined}>
+        {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} count={id === "waiting" ? (props.data.projectAttention ?? 0) : undefined}>
           {groups[id].map(row => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
             act={props.threadAction} rename={setRenaming} stop={props.stop}/>)}
         </Group>)}

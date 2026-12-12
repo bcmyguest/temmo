@@ -1097,13 +1097,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return new Set(list.filter((agent: Json) => waitingOn(pending.get(agent.id), Date.now()) || asking.has(agent.id)).map((agent: Json) => agent.id));
   }
 
-  // The attention count of a project's placed sessions (lib/attention.ts): open approvals and unanswered questions, a crashed run left out.
-  // Every surface shows this one number, sent with the snapshot.
+  // The attention count of a project's placed sessions (web/lib/attention.js): open approvals, unanswered questions and
+  // unanswered task questions, a crashed run left out. The sidebar, Home and the tab badge show this number, sent with the snapshot.
   function attentionOf(project: Json, list: Json) {
     const pending = pendingBySender(project, list);
     const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
     const now = Date.now();
-    return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now);
+    const taskQuestions = projectTaskQuestions(project, listRuns(project.cfg), list).map((item: Json) => ({ by: item.from, owner: item.taskRow?.owner }));
+    return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now, taskQuestions);
   }
 
   // Sessions that still have a place to run: an offline one whose worktree was deleted is left out of cards and counts.
@@ -1637,6 +1638,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
       // Waiting counts per project, present only when above 0; a failed project has no sessions to count.
       attention: attentionTotal,
+      projectAttention: attentionByProject.get(project) ?? 0,
       projects: shown.map(item => {
         const count = attentionByProject.get(item) ?? 0;
         return { id: item.cfg.project, peers: item.cfg.peers, ...(isProjectPaused(item.cfg) ? { paused: true } : {}), ...(factories.has(item.cfg.project) ? { factory: factoryOn(item.cfg, env) } : {}), ...(count ? { waiting: count } : {}) };
