@@ -18,7 +18,7 @@ function roleIn(run: Json, address: string): string {
   return "";
 }
 
-/** The task a run builds: the one its task field names, else an unfinished task that records the run, else any that does. */
+/** The task a run builds: the one whose id equals the run's task field (that field holds the free-text brief, so it matches only when the brief is a task id), else an unfinished task that records the run, else any that does. */
 function taskOf(run: Json, id: string, tasks: Json[]): Json {
   const named = run && tasks.find((task) => task?.id === run.task);
   if (named) return named;

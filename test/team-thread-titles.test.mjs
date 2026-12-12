@@ -21,7 +21,7 @@ test("a team thread takes the title of the task its run builds, not the brief's 
   assert.equal(teamThreadTitle(thread, { runs: [run], tasks: [{ id: "other", title: "Other", run: "elsewhere" }, task] }), task.title);
 });
 
-test("the run's own task id wins over another task that names the run", () => {
+test("a task whose id equals the run's task field wins over another task that names the run", () => {
   const named = { ...run, task: "exact-task" };
   const tasks = [task, { id: "exact-task", title: "The exact task", run: "elsewhere" }];
   assert.equal(teamThreadTitle(thread, { runs: [named], tasks }), "The exact task");
