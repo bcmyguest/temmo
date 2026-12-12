@@ -259,7 +259,7 @@ function parseGateJson(stdout: unknown): Json | undefined {
 }
 
 /** The hold a high-risk merge gets: blocks the task reviewed at headSha on the Merge/Hold ask and records the head in its progress. */
-export function mergeHold(tasks: { update: (id: string, patch: Json) => Promise<unknown> }, taskId: string, headSha: string, number: number): (question: string) => Promise<void> {
+export function mergeHold(tasks: { update: (id: string, patch: Json) => Promise<Json> }, taskId: string, headSha: string, number: number): (question: string) => Promise<void> {
   return async (question: string) => {
     await tasks.update(taskId, {
       status: "blocked",
@@ -267,6 +267,21 @@ export function mergeHold(tasks: { update: (id: string, patch: Json) => Promise<
       progress: { by: "land", text: `merge held #${number} at ${headSha}: waits for the operator` },
     });
   };
+}
+
+/**
+ * Where the operator stands on PR number's high-risk ask at headSha, read from its task: null when land has not held it
+ * at this head (no ask, another PR, or the latest hold was for another head), else "waiting", "hold" or "merge".
+ * Like merge-sweep, only the task store's answer counts, and only for the ask that the hold at this head put there.
+ */
+export function heldAnswer(task: Json, number: number, headSha: string): "waiting" | "hold" | "merge" | null {
+  const prefix = `merge held #${number} at `;
+  const held = [...(task.progress ?? [])].reverse().find((entry: Json) => String(entry.text ?? "").startsWith(prefix));
+  const question = task.question;
+  if (!held || !String(held.text).startsWith(`${prefix}${headSha}:`)) return null;
+  if (!question || question.by !== "land" || !String(question.text ?? "").startsWith(`Merge #${number}? `) || question.at > held.at) return null;
+  const answer = question.answer?.text;
+  return answer === "Merge" ? "merge" : answer ? "hold" : "waiting";
 }
 
 export type MergeOptions = RunScope & {
