@@ -19,8 +19,11 @@ export function startDefaultDraft({ startable = [], models = {}, setting = {} })
  * the model (or has not loaded yet), else the first startable harness with its first listed model. The harness is
  * carried by this choice, so the picker needs no @tag typed into the prompt.
  */
-export function initialChoice({ startable = [], models = {}, setting = {} }) {
+export function initialChoice({ startable = [], models = {}, setting = {}, recent = [] }) {
   const first = harness => modelsOf(models, harness)[0] || "";
+  // The project's last pick opens the dialogue while its harness can start here and still lists the model.
+  const last = recent[0];
+  if (last && startable.includes(last.harness) && modelsOf(models, last.harness).includes(last.model)) return { harness: last.harness, model: last.model };
   const harness = typeof setting?.harness === "string" ? setting.harness : "";
   const model = typeof setting?.model === "string" ? setting.model : "";
   if (startable.includes(harness)) {

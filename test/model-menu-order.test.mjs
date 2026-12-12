@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { modelGroups, rankGroups } from "../web/lib/new-session.js";
+import { modelGroups, rankGroups, revealSelected } from "../web/lib/new-session.js";
 import { RECENT_MODELS_MAX, recentModels, rememberModel } from "../web/lib/model-memory.js";
 
 const MODELS = {
@@ -65,4 +65,55 @@ test("an unreadable or empty choice is ignored, and storage errors do not throw"
   assert.doesNotThrow(() => rememberModel(broken, "alpha", { harness: "claude", model: "opus-5-5" }));
   assert.deepEqual(recentModels(null, "alpha"), []);
   assert.doesNotThrow(() => rememberModel(null, "alpha", { harness: "claude", model: "opus-5-5" }));
+});
+
+import { initialChoice } from "../web/lib/start-default.js";
+
+test("the composer opens on the project's last pick when its harness can start and lists the model", () => {
+  const startable = ["claude", "codex"];
+  const setting = { harness: "claude", model: "opus-5-5" };
+  const recent = [{ harness: "codex", model: "gpt-5-codex" }];
+  assert.deepEqual(initialChoice({ startable, models: MODELS, setting, recent }), { harness: "codex", model: "gpt-5-codex" });
+});
+
+test("only the most recent pick is the opening choice; the configured default is the fallback", () => {
+  const startable = ["claude", "codex"];
+  const setting = { harness: "claude", model: "opus-5-5" };
+  const recent = [{ harness: "codex", model: "gone" }, { harness: "claude", model: "sonnet-5" }];
+  assert.deepEqual(initialChoice({ startable, models: MODELS, setting, recent }), { harness: "claude", model: "opus-5-5" }, "a stale recent[0] does not fall through to recent[1]");
+  assert.deepEqual(initialChoice({ startable, models: MODELS, setting, recent: [] }), { harness: "claude", model: "opus-5-5" });
+  assert.deepEqual(initialChoice({ startable: ["claude"], models: MODELS, setting, recent: [{ harness: "codex", model: "gpt-5-codex" }] }), { harness: "claude", model: "opus-5-5" }, "a harness that cannot start here is not opened");
+});
+
+test("a recent pick waits for its model list, so an unloaded harness keeps the default until it loads", () => {
+  const setting = { harness: "claude", model: "opus-5-5" };
+  const recent = [{ harness: "codex", model: "gpt-5-codex" }];
+  assert.deepEqual(initialChoice({ startable: ["claude", "codex"], models: { claude: MODELS.claude }, setting, recent }), { harness: "claude", model: "opus-5-5" });
+});
+
+
+function fakeList(rows) {
+  return {
+    rows,
+    querySelector(selector) {
+      if (selector !== '[aria-selected="true"]') return null;
+      return rows.find(row => row.selected) || null;
+    },
+  };
+}
+
+test("opening the menu scrolls the selected model into view, nearest edge only", () => {
+  const calls = [];
+  const rows = [
+    { name: "opus-5-5", selected: false, scrollIntoView: options => calls.push(["opus-5-5", options]) },
+    { name: "gpt-5-codex", selected: true, scrollIntoView: options => calls.push(["gpt-5-codex", options]) },
+  ];
+  revealSelected(fakeList(rows));
+  assert.deepEqual(calls, [["gpt-5-codex", { block: "nearest" }]]);
+});
+
+test("a menu with no selected row, no list, or a row without scrollIntoView does nothing and does not throw", () => {
+  assert.doesNotThrow(() => revealSelected(fakeList([{ name: "a", selected: false }])));
+  assert.doesNotThrow(() => revealSelected(null));
+  assert.doesNotThrow(() => revealSelected(fakeList([{ name: "a", selected: true }])));
 });

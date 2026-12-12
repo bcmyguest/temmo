@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo } from "./logos";
 import { cn } from "@/lib/utils";
-import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, rankGroups } from "@/lib/new-session";
+import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, rankGroups, revealSelected } from "@/lib/new-session";
 import { recentModels, rememberModel } from "@/lib/model-memory";
 import { RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
@@ -146,7 +146,7 @@ function ModelPill({ choice, startable, models, prefer = [], set }) {
   useEffect(() => { if (!open) { setQuery(""); setActive(0); } }, [open]);
   useEffect(() => { setActive(0); }, [query]);
   // Opening scrolls the current model into view, so a long list starts on the pick.
-  useEffect(() => { if (open) listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [open]);
+  useEffect(() => { if (open) revealSelected(listRef.current); }, [open]);
   const groups = useMemo(() => rankGroups(modelGroups({ startable, models, query }), prefer), [startable, models, query, prefer]);
   const listed = useMemo(() => flatModels(groups), [groups]);
   // Where each harness's run starts in the flat list, so a row knows its keyboard index without a search.
@@ -212,7 +212,9 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
 export function NewAgentComposer({ project, agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {} }) {
-  const [choice, setChoice] = useState(() => initialChoice({ startable, models, setting: startDefault }));
+  // The models this project's operator picked lately, newest first; the last one opens the dialogue.
+  const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
+  const [choice, setChoice] = useState(() => initialChoice({ startable, models, setting: startDefault, recent }));
   const [codeMode, setCodeMode] = useState(codeModeDefault !== false);
   const [mode, setMode] = useState(() => modeChoice("agent", choice.harness));
   const places = harnessPlaces(offered, choice.harness, sandboxHarnesses);
@@ -227,8 +229,7 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
   const [draft, setDraft] = useState("");
   // A picked model or harness outranks the configured default when the model lists arrive later.
   const picked = useRef(false);
-  // The models this project's operator picked lately, then the configured default, lead the model menu.
-  const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
+  // The recent picks, then the configured default, lead the model menu.
   const defaultPick = initialChoice({ startable, models, setting: startDefault });
   const prefer = useMemo(() => [...recent, defaultPick], [recent, defaultPick.harness, defaultPick.model]);
   const busy = disabled || posting;
@@ -245,9 +246,9 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
     // A pick outranks the default, but only while the project can still start it (a peer removed, a CLI gone).
     if (picked.current && startable.includes(choice.harness)) return;
     picked.current = false;
-    const next = initialChoice({ startable, models, setting: startDefault });
+    const next = initialChoice({ startable, models, setting: startDefault, recent });
     setChoice(current => (current.harness === next.harness && current.model === next.model ? current : next));
-  }, [startable, models, startDefault, choice.harness]);
+  }, [startable, models, startDefault, recent, choice.harness]);
   // A harness change keeps the mode when it still supports it, else takes its first.
   useEffect(() => { setMode(current => modeChoice(current, choice.harness)); }, [choice.harness]);
   // A permission pick belongs to one harness's modes, so a harness change returns to the configured default.
