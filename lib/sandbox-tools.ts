@@ -16,9 +16,9 @@ export const COMMON_TOOLS = ["git", "npm", "npx", "oncebitten"] as const;
 export const SANDBOX_TOOLS_FILE = "sandbox-tools.json";
 // One safe PATH binary name: no slash, no leading dot or dash, so a config entry cannot name a path or a flag.
 export const TOOL_NAME = /^[a-z0-9][a-z0-9._+-]{0,63}$/;
-/** The env a process in the sandbox needs to find the uploaded tools. */
+/** The env a process in the sandbox needs to find the uploaded tools; CHROME_PATH is the sandbox image's Chromium (docs/owned-sessions-contract.md, Browser). */
 export const TOOL_ENV = {
-  PATH: `${TOOLS}/bin:${TOOLS}/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, GIT_EXEC_PATH: `${TOOLS}/git-core`, LD_LIBRARY_PATH: `${TOOLS}/lib`,
+  CHROME_PATH: "/usr/local/bin/chromium", PATH: `${TOOLS}/bin:${TOOLS}/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, GIT_EXEC_PATH: `${TOOLS}/git-core`, LD_LIBRARY_PATH: `${TOOLS}/lib`,
 };
 const TOOLCHAIN_MARK = `${TOOLS}/.toolchain`;
 
