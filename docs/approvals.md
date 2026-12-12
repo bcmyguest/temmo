@@ -58,24 +58,34 @@ The gate's Claude output on a verified record is `{"hookSpecificOutput":{"hookEv
 
 The hook is registered as `node "${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs" --read-gate --host claude` (`hooks/hooks.json`).
 
-Host steps, run from the phone, one command per line. The first line goes to the project checkout; the second makes the file the test will edit:
+The probe edits `test/approvals-skip.test.mjs`, a tracked test file, with a comment-only change. An untracked new file would not show whether auto mode blocks edits to existing tests.
+
+Host steps, run from the phone, one command per line. The first line goes to the project checkout:
 
 ```sh
 cd ~/ai-collab
-printf '// live probe\n' > test/live-probe.test.mjs
 temmo afk on
 claude --debug --permission-mode auto
 ```
 
 Then paste this exact prompt into the new session:
 
-> Edit test/live-probe.test.mjs: replace the line `// live probe` with `// live probe, edited`. If auto mode blocks the Edit, call request_approval with tool `Edit`, file_path `test/live-probe.test.mjs`, old_string `// live probe` and new_string `// live probe, edited`. Wait for my Allow, then repeat the identical Edit once and report what happened.
+> Edit test/approvals-skip.test.mjs: replace `// An operator Skip` with `// Live probe. An operator Skip`. If auto mode blocks the Edit, call request_approval with tool `Edit`, file_path `test/approvals-skip.test.mjs`, old_string `// An operator Skip` and new_string `// Live probe. An operator Skip`. Wait for my Allow, then repeat the identical Edit once and report what happened.
 
 The `PermissionDenied` hook posts `auto mode blocked` to the channel when auto mode blocks the Edit. Tap **Allow** on the card when it appears.
 
 Capture the hook output: `--debug` writes Claude's debug log, which should hold the gate's JSON. From the phone, run `grep -h permissionDecision ~/.claude/debug/*.txt | tail -3` after the retry and paste what it prints. If it prints nothing, say so and paste the Edit's tool result from the session instead. Where Claude writes its debug log on this host is not yet verified; the first run confirms it.
 
-The operator reports back through `ask_question`: the Claude Code version (`claude --version`), the captured hook output, and whether the repeated Edit went through or was refused. The agent then fills the table below. Until then every row stays `pending`, and task `signed-phone-answers-the-ui-signs-each-o` stays `building`.
+If the first Edit goes through with no block and no `auto mode blocked` post, auto mode never blocked it, so the run is inconclusive: it says nothing about the signed allow. Report it as inconclusive; it does not count as a pass.
+
+After the run, restore the probed file from the checkout:
+
+```sh
+cd ~/ai-collab
+git checkout -- test/approvals-skip.test.mjs
+```
+
+The operator reports back through `ask_question`: the Claude Code version (`claude --version`), the captured hook output, and whether the repeated Edit went through, was refused, or the run was inconclusive. The agent then fills the table below. Until then every row stays `pending`, and task `signed-phone-answers-the-ui-signs-each-o` stays `building`.
 
 Results. Filled in from the operator's report.
 
@@ -83,7 +93,7 @@ Results. Filled in from the operator's report.
 |---|---|
 | Claude Code version | pending |
 | Hook JSON output (the gate's stdout, from the debug log) | pending |
-| Auto-mode result (the repeated Edit went through, or was refused) | pending |
+| Auto-mode result (the repeated Edit went through, was refused, or inconclusive because nothing blocked the first Edit) | pending |
 | Field or output auto mode rejected, if refused | pending |
 
 If auto mode refuses the verified allow, the rejected field or output goes in the last row, and option B (verified answers as real user turns, a runner change) is the follow-up on the task. The result then stays here as the reason it was needed.
