@@ -9,6 +9,18 @@ const FIX_SUBJECT = /^fix(\([^)]*\))?!?:/;
 const matches = (file, entry) => entry.files.some((glob) => path.matchesGlob(file, glob));
 const specFiles = (entry) => [entry.spec, entry.spec.replace(/\.tla$/, ".cfg")];
 
+/**
+ * Subjects of the commits in base..head. A commit missing from the CI checkout makes git fail, so the fallback (the
+ * subjects danger reports for the PR) stands in and the job goes on; this never throws.
+ */
+export function commitSubjects({ base, head, log, fallback = [] }) {
+  try {
+    return log(`${base}..${head}`).split("\n").filter(Boolean);
+  } catch {
+    return fallback;
+  }
+}
+
 /** Problems with the map itself; read(file) returns a file's text at head or null. */
 export function checkMap(map, read) {
   const problems = [];
