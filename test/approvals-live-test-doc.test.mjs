@@ -18,6 +18,12 @@ test("approvals.md holds the signed-approval live test section with its host ste
   assert.match(section, /"permissionDecision":"allow"|permissionDecision: "allow"/);
   assert.match(section, /Claude Code version/);
   assert.match(section, /auto-mode result/i);
+  assert.match(section, /~\/ai-collab/, "missing the folder to run in");
+  assert.match(section, /test\/live-probe\.test\.mjs/, "missing the test file to edit");
+  assert.match(section, /Edit test\/live-probe\.test\.mjs/, "missing the exact prompt to paste");
+  assert.match(section, /request_approval/);
+  assert.match(section, /--debug/, "missing how to capture the hook output");
+  assert.match(section, /ask_question/, "missing the operator hand-off");
   assert.match(section, /option B/);
   // The operator's host steps are one command per line inside a shell code block.
   const block = section.match(/```sh\n([\s\S]*?)```/);
