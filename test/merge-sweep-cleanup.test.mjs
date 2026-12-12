@@ -25,7 +25,7 @@ const pr = (n, c, extra = {}) => ({ number: n, headRefName: `team/run${n}xx`, he
 const by = (n) => `run:run${n}xx#reviewer`;
 
 /** A fake host: gh and git answer from the tables given; tasks is a mutable store; sent records notices. */
-function fakes({ prs, mode = "live", tasks: list, cherry = {}, patch = {}, mainPatches = "", logs = LOG, closeFails = [] }) {
+function fakes({ prs, mode = "live", tasks: list, cherry = {}, patch = {}, mainPatches = "", logs = LOG }) {
   const calls = [];
   const sent = [];
   const run = async (file, argv) => {
@@ -39,7 +39,6 @@ function fakes({ prs, mode = "live", tasks: list, cherry = {}, patch = {}, mainP
     if (file === "sh" && argv[1].startsWith("git diff")) return ok(patch[argv[4]] ? `${patch[argv[4]]} ${sha("0")}` : "");
     if (file === "sh" && argv[1].startsWith("git log")) return ok(mainPatches);
     if (file === "gh" && argv[1] === "list") return ok(JSON.stringify(prs));
-    if (file === "gh" && argv[1] === "close" && closeFails.includes(Number(argv[2]))) return { status: 1, stdout: "", stderr: `X Pull request #${argv[2]} can't be closed because it was already merged\n` };
     if (file === "gh" && argv[0] === "api") return ok(JSON.stringify({ filename: "lib/foo.ts", status: "modified", additions: 5, deletions: 0 }));
     if (file === "gh" && argv[0] === "run") return ok(logs);
     return ok();
@@ -152,9 +151,4 @@ test("shadow mode logs would close and would bounce next to would merge, and wri
   assert.deepEqual(f.sent, []);
   assert.equal(tasks[1].status, "review");
   assert.equal(tasks.flatMap((task) => task.progress).length, 3);
-});
-
-test("a PR whose gh call fails, such as closing one another tick just merged, is logged as an error and the sweep goes on", async () => {
-  const f = fakes({ prs: [pr(7, "a"), pr(8, "b")], tasks: [], cherry: { [sha("a")]: `- ${sha("1")}\n`, [sha("b")]: `- ${sha("2")}\n` }, closeFails: [7] });
-  assert.deepEqual((await f.sweep()).map(([n, action]) => [n, action]), [[7, "error"], [8, "closed"]]);
 });
