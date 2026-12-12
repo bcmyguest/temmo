@@ -12,11 +12,14 @@ export function openItems(pending, now) {
 
 /**
  * The attention count: each open pending item (approval or question) on a placed session that did not crash counts once;
- * a session the operator is asked about with no pending item still counts once.
+ * a session the operator is asked about with no pending item still counts once. taskQuestions are unanswered task
+ * questions ({by, owner}); each counts once when its asker or its owner is a live session, as needsYou does.
  */
-export function attentionCount(agents = [], now) {
-  return agents.reduce((total, agent) => {
-    if (agent.gone || isCrashed(agent)) return total;
+export function attentionCount(agents = [], now, taskQuestions = []) {
+  const live = new Set(agents.filter(agent => !agent.gone && !isCrashed(agent)).map(agent => agent.id));
+  const sessions = agents.reduce((total, agent) => {
+    if (!live.has(agent.id)) return total;
     return total + (openItems(agent.pending, now) || (agent.waiting === true ? 1 : 0));
   }, 0);
+  return sessions + taskQuestions.filter(question => live.has(question.by) || live.has(question.owner)).length;
 }
