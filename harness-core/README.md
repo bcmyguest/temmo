@@ -70,7 +70,7 @@ waiting (after `--once` or at `--timeout`); 2 a usage or gh error.
 ```
 harness risk <pr> [--json]                    the floor and the rules that set it, from .harness/risk.yaml
 harness review <pr> --level <low|medium|high> --reason <text> --author <model> --reviewer <model> [--dry-run]
-harness gate <pr> [--json]                    whether the PR may merge on its own
+harness gate <pr> [--sha <head>] [--json]      whether the PR may merge on its own; --sha refuses a head that moved
 ```
 
 `.harness/risk.yaml` is a small YAML subset (`key: value`, indented `key:` blocks, `- item` lists) so the
@@ -88,7 +88,7 @@ a raise must give `--reason`, and a lower level is refused. It posts the verdict
 `harness gate` decides from the PR's facts and that status: exit 0 when the reviewed level is at or above the
 floor, CI has passed and the recorded verify matches the head, and the level is low or medium; exit 10 for high
 (the operator decides); exit 20 while CI is pending or failed, the verify does not match, or no review status
-exists at the head. It does not merge. Wiring `gate` into `temmo land` is a separate step.
+exists at the head. It does not merge. `mergePr` in `lib/land.ts` runs `gate --sha <head>` before its merge call; `--sha` answers exit 20 when the PR head is no longer that sha.
 
 Exit codes: `risk` and `review` exit 0 on success, 1 when the verdict is refused, 2 on a usage or gh error;
 `gate` exits 0, 10 or 20 as above, 2 on a usage or gh error.
