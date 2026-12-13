@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,7 +8,13 @@ import {
 } from "../lib/lessons.ts";
 
 const env = { TEMMO_LESSONS: "on" };
-const stateDir = () => mkdtempSync(join(tmpdir(), "shared-lessons-"));
+const dirs = [];
+const stateDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "shared-lessons-"));
+  dirs.push(dir);
+  return dir;
+};
+after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
 const words = (lessons) => lessons.map((l) => l.lesson).sort();
 
 test("the per-harness libraries fold into one shared library, tagged by harness, and a second run changes nothing", () => {
