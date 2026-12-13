@@ -120,7 +120,7 @@ export const OPS: Op[] = [
   },
   {
     name: "request_approval",
-    description: "When auto mode or a permission rule blocks a tool call the operator may approve, ask their phone to allow that exact call. Pass the blocked tool's name and its exact input object. On approved, retry the identical call at once: a PreToolUse hook verifies the operator's signed approval and allows that call once within 10 minutes. Any change to the input needs a new approval.",
+    description: "When auto mode or a permission rule blocks a tool call the operator may approve, ask their phone to allow that exact call. Pass the blocked tool's name and its exact input object. On approved, retry the identical call at once: a PreToolUse hook verifies the operator's signed approval and allows that call once within 10 minutes. Any change to the input needs a new approval. In AFK mode AUTO (scope all) it returns status auto at once and nothing is approved: proceed without the call.",
     inputSchema: {
       type: "object", required: ["tool", "input", "reason"], additionalProperties: false,
       properties: {
@@ -144,7 +144,7 @@ export const OPS: Op[] = [
   },
   {
     name: "wait_for_answer",
-    description: "Wait for the operator to answer or skip a question already sent. Returns pending if the deadline passes first.",
+    description: "Wait for the operator to answer or skip a question already sent. Returns pending if the deadline passes first. In AFK mode AUTO it may return status auto at once: choose your recommended option and proceed.",
     inputSchema: {
       type: "object", required: ["id"], additionalProperties: false,
       properties: { id: { type: "string", pattern: "^[a-f0-9]{12}$" }, wait_seconds: WAIT },

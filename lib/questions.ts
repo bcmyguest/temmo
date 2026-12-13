@@ -10,7 +10,7 @@ import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { sendReceipts } from "./receipts.ts";
 import { statePath, withLock, writeState } from "./state.ts";
-import { RISK_KINDS, autoAnswers, currentMode, storedMode } from "./mode.ts";
+import { RISK_KINDS, autoAnswers, currentMode, storedMode, type Mode } from "./mode.ts";
 
 export { choiceLabels, parseChoice, parsePhoneReply, skippedQuestionId } from "./operator.ts";
 
@@ -29,7 +29,8 @@ export const AUTO_ANSWER = "The operator is in auto mode: choose your recommende
 type Json = any;
 
 export type ChoiceOption = { label: string; description?: string };
-export type OpenQuestion = { id: string; important: boolean; askedAt: number; questions?: ChoiceQuestion[] };
+// agent and kind: an agent's own question and its risk kind, which decide whether AFK auto mode answers it later.
+export type OpenQuestion = { id: string; important: boolean; askedAt: number; questions?: ChoiceQuestion[]; agent?: true; kind?: string };
 export type ParsedQuestion = { sender: string; body: string; id: string; text: string };
 export type Answer = { id: string; skipped: true } | { id: string; skipped?: false; answer: string; messageId: string; verified?: true };
 export type AskOptions = {
@@ -93,7 +94,10 @@ export function openQuestions(cfg: Cfg): OpenQuestion[] {
     const list = JSON.parse(readFileSync(questionsFile(cfg), "utf8")).open;
     return Array.isArray(list)
       ? list.filter((q: Json) => QUESTION_ID.test(q?.id) && Number.isFinite(q.askedAt))
-        .map(({ id, important, askedAt, questions }: Json): OpenQuestion => ({ id, important: important === true, askedAt, ...(Array.isArray(questions) ? { questions } : {}) }))
+        .map(({ id, important, askedAt, questions, agent, kind }: Json): OpenQuestion => ({
+          id, important: important === true, askedAt, ...(Array.isArray(questions) ? { questions } : {}),
+          ...(agent === true ? { agent: true } : {}), ...(RISK_KINDS.includes(kind) ? { kind } : {}),
+        }))
       : [];
   } catch {
     return [];
@@ -224,7 +228,8 @@ export async function askQuestion(cfg: Cfg, question: unknown, options: AskOptio
   const askedAt = options.now ?? Date.now();
   // The wait request and the open list are what make the Stop hook hold the session; a silent miss strands the question.
   await recordOrThrow("the wait request", () => requestWait(cfg, askedAt, id));
-  await recordOrThrow("the open question", () => updateQuestions(cfg, (open) => [...open, { id, important, askedAt, ...(questions ? { questions } : {}) }]));
+  const origin = options.agent === true ? { agent: true as const, ...(options.kind ? { kind: options.kind } : {}) } : {};
+  await recordOrThrow("the open question", () => updateQuestions(cfg, (open) => [...open, { id, important, askedAt, ...(questions ? { questions } : {}), ...origin }]));
   try {
     return await waitForAnswer(cfg, id, { ...options, questions });
   } catch (error) {
@@ -235,13 +240,32 @@ export async function askQuestion(cfg: Cfg, question: unknown, options: AskOptio
 
 // The channel's low-priority record of an auto-answered question: no push, no wake; the phone's Recent progress lists it.
 async function recordAutoAnswer(cfg: Cfg, question: string, choices: ChoiceOption[] | null): Promise<void> {
-  const listed = choices ? `\nOptions: ${choices.map((c) => c.label).join(" | ")}` : "";
-  await sendMessage(cfg, "all", `Question: ${question}${listed}\nauto: agent's choice`, { priority: "fyi", progress: true }).catch(() => {});
+  await recordAutoQuestions(cfg, [{ question, options: choices ?? undefined }]);
+}
+
+/** Records questions auto mode answered (ask_question, AskUserQuestion, an open question) as one fyi progress message. */
+export async function recordAutoQuestions(cfg: Cfg, questions: Array<{ question: string; options?: Array<{ label: string }> }>): Promise<void> {
+  const lines = questions.map((q) => `Question: ${q.question}${q.options?.length ? `\nOptions: ${q.options.map((c) => c.label).join(" | ")}` : ""}`);
+  await sendMessage(cfg, "all", `${lines.join("\n")}\nauto: agent's choice`, { priority: "fyi", progress: true }).catch(() => {});
+}
+
+/**
+ * Closes this session's open agent questions that AFK auto mode now answers itself (asked before the mode changed),
+ * records them on the channel, and returns their ids; [] outside auto mode.
+ */
+export async function closeAutoAnswered(cfg: Cfg, mode: Mode | null | undefined, only?: string): Promise<string[]> {
+  if (mode?.mode !== "auto") return [];
+  const due = openQuestions(cfg).filter((q) => q.agent && (only === undefined || q.id === only) && autoAnswers(mode, { options: Boolean(q.questions), kind: q.kind }));
+  for (const q of due) await closeQuestion(cfg, q.id).catch(() => {});
+  if (due.length) await recordAutoQuestions(cfg, due.map((q) => q.questions?.[0] ?? { question: `id ${q.id}` }));
+  return due.map((q) => q.id);
 }
 
 export async function waitForAnswer(cfg: Cfg, id: unknown, { seconds = 25, signal, intervalMs = 4000, questions: known }: { seconds?: number; signal?: AbortSignal; intervalMs?: number; questions?: ChoiceQuestion[] } = {}): Promise<AnswerResult> {
   if (typeof id !== "string" || !QUESTION_ID.test(id)) throw new Error("Invalid question ID");
   assertWaitSeconds(seconds);
+  // A question asked before AFK auto mode began gets the auto answer instead of a wait.
+  if (!known && (await closeAutoAnswered(cfg, await currentMode(cfg).catch(() => storedMode(cfg)), id)).length) return { id, status: "auto", answer: AUTO_ANSWER };
   const questions = known ?? openQuestions(cfg).find((q) => q.id === id)?.questions;
   const outcome = await waitForOperatorReply({
     cfg, topic: broadcastTopic(cfg.project), id, deadline: Date.now() + seconds * 1000, signal, mode: "poll",

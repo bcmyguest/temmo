@@ -12,6 +12,8 @@ import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { approvalEnd, waitForOperatorReply } from "./operator.ts";
 import { sendReceipts } from "./receipts.ts";
+import { autoDecline } from "./approvals.ts";
+import { currentMode, storedMode, type Mode } from "./mode.ts";
 import { approvalsDir, savePendingApproval, trustedApprovalKeys, verifyApproval } from "./signed-approval.ts";
 
 export const SIGNED_TOOL_MAX = 128;
@@ -25,8 +27,10 @@ const DENY = /^deny$/i;
 
 type Send = typeof publish;
 type Stream = typeof streamEvents;
-export type SignedRequest = { tool: string; input: Record<string, unknown>; reason?: string; seconds?: number; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; env?: NodeJS.ProcessEnv };
-export type SignedResult = { status: "approved"; id: string; expiresAt: number; note: string } | { status: "denied" | "timeout" | "skipped" | "cancelled" | "afk-off"; id: string };
+type ModeRead = (cfg: Cfg) => Promise<Mode>;
+export type SignedRequest = { tool: string; input: Record<string, unknown>; reason?: string; seconds?: number; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; env?: NodeJS.ProcessEnv; mode?: ModeRead };
+export type SignedResult = { status: "approved"; id: string; expiresAt: number; note: string } | { status: "denied" | "timeout" | "skipped" | "cancelled" | "afk-off"; id: string }
+  | { status: "auto"; id: string; note: string };
 
 /** The one-line card summary the UI shows for a signed-approval request: reason and the input, both from the card. */
 export function signedSummary(reason: unknown, input: unknown): string {
@@ -35,7 +39,7 @@ export function signedSummary(reason: unknown, input: unknown): string {
 }
 
 /** Posts the card, waits for a verified, correctly signed Allow or a verified Deny, and closes the card. */
-export async function requestSignedApproval(cfg: Cfg, { tool, input, reason = "", seconds = SIGNED_WAIT_DEFAULT_S, signal, now = Date.now, stream = streamEvents, send = publish, env = process.env }: SignedRequest): Promise<SignedResult> {
+export async function requestSignedApproval(cfg: Cfg, { tool, input, reason = "", seconds = SIGNED_WAIT_DEFAULT_S, signal, now = Date.now, stream = streamEvents, send = publish, env = process.env, mode = (c) => currentMode(c).catch(() => storedMode(c)) }: SignedRequest): Promise<SignedResult> {
   if (!cfg.session) throw new Error("request_approval needs this session's label");
   if (typeof tool !== "string" || !tool || tool.length > SIGNED_TOOL_MAX) throw new Error("tool must be the blocked tool's name");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("input must be the blocked call's exact input object");
@@ -43,6 +47,9 @@ export async function requestSignedApproval(cfg: Cfg, { tool, input, reason = ""
   const t0 = now();
   const deadline = t0 + Math.max(1, Math.min(Number(seconds) || SIGNED_WAIT_DEFAULT_S, SIGNED_WAIT_MAX_S)) * 1000;
   const summary = signedSummary(reason, input);
+  // AFK auto mode, scope all: no card goes out and nothing is signed; the call stays blocked.
+  const declined = await autoDecline(cfg, await mode(cfg), { tool, summary });
+  if (declined) return { status: "auto", id, note: declined };
   const message = fitApprovalEnvelope("approval", {
     from: cfg.peer, session: cfg.session, harness: "claude", id, tool, summary, reason: text(reason, REASON_MAX),
     signed: { input }, expiresAt: deadline, ts: new Date(t0).toISOString(),

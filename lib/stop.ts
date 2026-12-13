@@ -18,7 +18,7 @@ import { readInbox, streamWaiter, waitUntil } from "./messaging.ts";
 import { VERIFIED_SOURCE, VERIFIED_TAG, cleanBody, formatInbox } from "./format.ts";
 import { storedMode, waitsAtStop } from "./mode.ts";
 import { watchQueue } from "./transcript.ts";
-import { clearWait, closeQuestion, findAnswers, openQuestions, waitRequestedAt, type Answer, type OpenQuestion } from "./questions.ts";
+import { AUTO_ANSWER, clearWait, closeAutoAnswered, closeQuestion, findAnswers, openQuestions, waitRequestedAt, type Answer, type OpenQuestion } from "./questions.ts";
 import { statePath, withLock, writeState } from "./state.ts";
 import { isRunning, processStart } from "./process.ts";
 
@@ -175,6 +175,10 @@ function holdText(cfg: Cfg, questions: OpenQuestion[], mode: string): string {
     + "If it is still pending, end your turn with no other action: the Stop hook keeps waiting. Do not ask the question again.";
 }
 
+function autoAnswerText(ids: string[]): string {
+  return `[temmo] AFK mode is AUTO: your question id=${ids.join(", ")} gets no operator answer. ${AUTO_ANSWER}`;
+}
+
 function afkWaitText(mode: string, remainingMs: number): string {
   return `[temmo] AFK mode is ${mode.toUpperCase()} and no operator message has arrived. End your turn now with no other action; `
     + `the Stop hook keeps waiting up to ${Math.ceil(remainingMs / 60000)} more min.`;
@@ -256,7 +260,11 @@ async function decide(cfg: Cfg, {
   const first = await checkMessages();
   if (first) return first;
 
-  const { mode } = storedMode(cfg);
+  const stored = storedMode(cfg);
+  const { mode } = stored;
+  // Questions asked before AFK auto mode began no longer wait: the agent decides and goes on.
+  const autoClosed = await closeAutoAnswered(cfg, stored).catch((): string[] => []);
+  if (autoClosed.length) return proceed("answer", autoAnswerText(autoClosed));
   const asked = openQuestions(cfg).filter((q) => t0 - q.askedAt < cfg.importantMaxS * 1000);
   const important = mode === "off" ? [] : asked.filter((q) => q.important);
   // AFK waits only when the agent asked (ask_question or wait_for_operator); AFK holds until the operator turns it off.
