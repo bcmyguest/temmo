@@ -18,6 +18,8 @@ npm run build
 
 - **When** a change runs commands inside an OpenShell sandbox (`openshell sandbox exec`, or a staged toolchain's `git` or `node`), **then** run that code against a real OpenShell sandbox before merge, and set `GIT_EXEC_PATH` and `LD_LIBRARY_PATH` in the command, because the fake (`test/helpers/fake-openshell.mjs`) passes without them and the gap shows only on a real sandbox (cursor sessions, last 2026-12-04).
 
+The full `npm test` inside an OpenShell sandbox needs `libatomic1` and `git` in the image: tests start `node` and `git` with an env that drops `LD_LIBRARY_PATH` and `GIT_EXEC_PATH`, so the uploaded node cannot load and git cannot find `git-upload-pack` (223 failures, last 2026-12-13). Signal a process group with `signalGroup` (`lib/process.ts`): the sandbox refuses `kill(-pgid)` with EPERM.
+
 ## Publish build
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.
