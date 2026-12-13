@@ -239,6 +239,8 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
         let closed = false;
         return {
           name, workdir,
+          /** Runs a command in the sandbox (not in the workdir). */
+          exec: (command: string[]) => exec(name, command),
           /** Argv that runs the CLI with args in the session's workdir. */
           argv: (args: string[], vars: Record<string, string>) => execArgv({ openshell, sandbox: name, workdir, env: { ...vars, ...TOOL_ENV }, command: [...launch, ...args] }),
           syncBack: (sessionLog: Log, opts?: { commitsOnly?: boolean }) => syncBackWork({ openshell, env, exec, sandbox: name, cwd, log: sessionLog, landing, ...opts }),
