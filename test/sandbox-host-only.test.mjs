@@ -1,10 +1,10 @@
 // The host commits a sandbox clone lacks are listed with their subjects, and the refusal says how to fix them.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { hostOnlyCommits, lacksHostCommits } from "../lib/sandbox-claims.ts";
 
 const git = (cwd, ...args) => {
@@ -13,8 +13,12 @@ const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
+const repos = [];
+after(() => { for (const repo of repos) rmSync(repo, { recursive: true, force: true }); });
+
 function repoWithHostOnlyCommit() {
   const repo = mkdtempSync(join(tmpdir(), "host-only-"));
+  repos.push(repo);
   git(repo, "init", "-q", "-b", "feat/x");
   writeFileSync(join(repo, "a.txt"), "a");
   git(repo, "add", "a.txt");
