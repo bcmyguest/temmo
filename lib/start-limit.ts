@@ -54,16 +54,17 @@ interface LimitEndNoticeInput {
   harness: string;
   model: string;
   log: string;
+  now?: number;
 }
 
 /**
  * The system message for a tag-started session that ended on a limit with no reply, or null. tag is what the operator typed
  * ("@codex:gpt-6.2-sol"); the reset time is in the text only when the harness's error gave one.
  */
-export function limitEndNotice({ tag, harness, model, log }: LimitEndNoticeInput): string | null {
+export function limitEndNotice({ tag, harness, model, log, now = Date.now() }: LimitEndNoticeInput): string | null {
   const read = readStartLog(log);
   if (read.replied || !read.error) return null;
-  const limit = limitFromRunError(harness, read.error);
+  const limit = limitFromRunError(harness, read.error, {}, now);
   if (!limit) return null;
   return `${tag} ended without a reply: ${limitLine({ harness, model, windowName: limit.windowName, resetsAt: limit.resetsAt, wording: limit.wording })}.`;
 }

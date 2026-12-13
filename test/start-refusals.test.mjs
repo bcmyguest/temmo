@@ -23,6 +23,8 @@ const ALL = "temmo-demo--to--all";
 
 // The log a tag-started `codex exec --json` wrote on 2026-11-24 (reply text trimmed): it ended in 8 seconds on the usage limit.
 const LIMIT_TEXT = "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 1:14 PM.";
+// The clock the limit code reads: before 13:14 so "try again at 1:14 PM" stays a same-day reset, outside the 5-minute floor.
+const NOW = new Date(2026, 10, 24, 11, 34).getTime();
 const CODEX_LOG = [
   { type: "thread.started", thread_id: "01a20e68-b95f-7b32-b1df-76a5d95a9106" },
   { type: "item.completed", item: { id: "item_0", type: "error", message: "`--dangerously-bypass-hook-trust` is enabled." } },
@@ -120,7 +122,7 @@ test("a started tag session that ends on a Codex usage limit posts a limit syste
   writeFileSync(path.join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root, project: "demo", url: fake.url, peers: "claude,codex" }]));
   // The real launcher runs this stand-in `codex exec`: the log of the 16:34 session, then exit 1 as the CLI did.
   installed("codex", `#!/usr/bin/env node\nconsole.log(${JSON.stringify(CODEX_LOG)});\nprocess.exit(1);\n`);
-  const ui = createUi({ cfg, env, models: async () => ({ codex: ["gpt-6.2-sol"] }) });
+  const ui = createUi({ cfg, env, models: async () => ({ codex: ["gpt-6.2-sol"] }), now: () => NOW });
   t.after(() => ui.close());
 
   const sent = await sender(ui)("all", "@codex:gpt-6.2-sol fix the outage");
@@ -133,7 +135,7 @@ test("a started tag session that ends on a Codex usage limit posts a limit syste
 });
 
 test("Codex's usage_limit_exceeded code and its 'try again at' time are read by the shared classifier", () => {
-  const now = new Date(2026, 10, 24, 11, 34).getTime();
+  const now = NOW;
   const at = (h, m, day = 24) => new Date(2026, 10, day, h, m).getTime();
   assert.equal(codexResetFrom(LIMIT_TEXT, now), at(13, 14));
   assert.equal(codexResetFrom("try again at 9:05 AM", now), at(9, 5, 25), "a clock time already past means tomorrow");
@@ -143,22 +145,22 @@ test("Codex's usage_limit_exceeded code and its 'try again at' time are read by 
 
   // The rollout file's snake_case code is a limit even when the text names no limit; the app-server's camelCase one still is.
   for (const codexErrorInfo of ["usage_limit_exceeded", "usageLimitExceeded"]) {
-    const found = classifyLimit("codex", { kind: "turn_error", message: "Something went wrong", codexErrorInfo });
+    const found = classifyLimit("codex", { kind: "turn_error", message: "Something went wrong", codexErrorInfo }, NOW);
     assert.equal(found?.harness, "codex", codexErrorInfo);
     assert.equal(found.wording, true);
   }
   assert.equal(classifyLimit("codex", { kind: "turn_error", message: "Something went wrong", codexErrorInfo: "other" }), null);
-  const fromRunError = limitFromRunError("codex", LIMIT_TEXT, { codexErrorInfo: "usage_limit_exceeded" });
+  const fromRunError = limitFromRunError("codex", LIMIT_TEXT, { codexErrorInfo: "usage_limit_exceeded" }, NOW);
   assert.equal(resetClock(fromRunError.resetsAt), "13:14");
 });
 
 test("a session log is a limit end only when it has a limit error and no reply", () => {
-  const notice = limitEndNotice({ tag: "@codex:gpt-6.2-sol", harness: "codex", model: "gpt-6.2-sol", log: CODEX_LOG });
+  const notice = limitEndNotice({ tag: "@codex:gpt-6.2-sol", harness: "codex", model: "gpt-6.2-sol", log: CODEX_LOG, now: NOW });
   assert.match(notice, /^@codex:gpt-6\.2-sol ended without a reply: Limit reached · codex:gpt-6\.2-sol · resets 13:14\.$/);
 
   const answered = `${JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "On it." } })}\n${CODEX_LOG}`;
   assert.equal(readStartLog(answered).replied, true);
-  assert.equal(limitEndNotice({ tag: "@codex", harness: "codex", log: answered }), null, "a reply came first");
+  assert.equal(limitEndNotice({ tag: "@codex", harness: "codex", log: answered, now: NOW }), null, "a reply came first");
   assert.equal(limitEndNotice({ tag: "@codex", harness: "codex", log: JSON.stringify({ type: "turn.completed" }) }), null);
   assert.equal(limitEndNotice({ tag: "@codex", harness: "codex", log: "" }), null);
 
