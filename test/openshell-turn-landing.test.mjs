@@ -141,3 +141,19 @@ test("a turn that cannot copy back says why once and the session carries on", as
   assert.equal(notices().length, 1, "one note for the same reason");
   assert.equal(runner.get(session).status, "idle");
 });
+
+test("a sandbox clone that lacks host commits names each one with its subject and the fix", async (t) => {
+  const { fake, cfg, runner } = await lab(t);
+  const { session } = await runner.start({ project: "demo", harness: "claude", prompt: "commit one.txt", place: "openshell", system: false });
+  const worktree = readOwned(cfg, session.split("#")[1]).cwd;
+  await until(() => existsSync(path.join(worktree, "one.txt")), "the first commit");
+  await idle(runner, session);
+  git(worktree, "commit", "--quiet", "--allow-empty", "-m", "host work a");
+  git(worktree, "commit", "--quiet", "--allow-empty", "-m", "host work b");
+  const [b, a] = git(worktree, "log", "--format=%H", "-2").split("\n");
+  await runner.send(session, { text: "commit two.txt" });
+  const note = await until(() => fake.state.publishes.find((p) => p.message.includes("not copied to the host worktree yet")), "the note");
+  assert.ok(note.message.includes(`lacks host commit ${b.slice(0, 12)} host work b; lacks host commit ${a.slice(0, 12)} host work a.`), note.message);
+  assert.match(note.message, /Fix: rebase the sandbox onto origin\/main, or have the operator push the commit/);
+  assert.equal(note.message.includes("add one.txt"), false, "the commit the sandbox has is not listed");
+});

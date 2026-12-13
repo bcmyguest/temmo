@@ -27,6 +27,8 @@ export type ClaimLedger = {
 
 const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
+// How many of the host's newest commits request_pr checks against the sandbox clone when it lacks the host's HEAD.
+const HOST_ONLY_SCAN = 50;
 
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
@@ -49,6 +51,26 @@ async function followRewrite(cwd: string, to: string, env: Env): Promise<string>
   if (unpushed && merged !== (await git(cwd, ["rev-parse", `${to}^{tree}`], env)).trim()) return "";
   await git(cwd, ["reset", "--quiet", "--keep", to], env);
   return from;
+}
+
+/** The host commits the sandbox head `to` lacks, newest first, as [sha, subject]. */
+export async function hostOnlyCommits(cwd: string, to: string, env: Env): Promise<[string, string][]> {
+  return shaSubjects(await git(cwd, ["log", "--format=%H%x09%s", "HEAD", "--not", to], env).catch(() => ""));
+}
+
+/** `git log --format=%H%x09%s` output as [sha, subject] pairs. */
+function shaSubjects(out: string): [string, string][] {
+  return out.split("\n").filter(Boolean).map((line) => {
+    const [sha, ...subject] = line.split("\t");
+    return [sha, subject.join("\t")];
+  });
+}
+
+/** The refusal when the sandbox clone lacks host commits: each sha with its subject, and how to fix it. */
+export function lacksHostCommits(commits: [string, string][]): string {
+  const listed = commits.slice(0, 10).map(([sha, subject]) => `lacks host commit ${sha.slice(0, 12)} ${subject}`).join("; ");
+  const more = commits.length > 10 ? ` (and ${commits.length - 10} more)` : "";
+  return `${listed}${more}. Fix: rebase the sandbox onto origin/main, or have the operator push the commit`;
 }
 
 /**
@@ -108,11 +130,13 @@ async function landClone({ openshell, env, sandbox, cwd, log, label, trailer }: 
         log(`${label}: followed a rewritten branch on ${cwd}: ${old.slice(0, 12)} -> ${to.slice(0, 12)} from the sandbox`);
         return true;
       }
+      const lacking = await hostOnlyCommits(cwd, to, env);
+      const reason = lacking.length ? lacksHostCommits(lacking) : (error as Error).message;
       const tree = (await git(back, ["rev-parse", "HEAD^{tree}"], env)).trim();
       const copy = join(kept, `${basename(cwd)}-${head.slice(0, 12)}-${tree.slice(0, 12)}`);
       const again = existsSync(copy);
       if (!again) { renameSync(incoming, copy); keep = true; }
-      log(`${label}: ${again ? "still " : ""}could not fast-forward ${cwd}; the sandbox work is kept in ${join(copy, basename(cwd))}: ${(error as Error).message}`);
+      log(`${label}: ${again ? "still " : ""}could not fast-forward ${cwd}; the sandbox work is kept in ${join(copy, basename(cwd))}: ${reason}`);
       return false;
     }
     return true;
@@ -293,12 +317,25 @@ export function landCommits(a: LandArgs): Promise<number> {
 type LandArgs = { openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing };
 const landsInFlight = new Map<string, Promise<void>>();
 
+/** The host's newest commits (up to HOST_ONLY_SCAN) that the sandbox clone lacks: those before the first one it has. */
+async function sandboxLacks(a: LandArgs, repo: string, sandboxGit: string): Promise<[string, string][]> {
+  const commits = shaSubjects(await git(a.cwd, ["log", "--format=%H%x09%s", "-n", String(HOST_ONLY_SCAN), "HEAD"], a.env).catch(() => ""));
+  if (!commits.length) return [];
+  const found = await a.exec(a.sandbox, ["sh", "-c", 'g="$1"; r="$2"; shift 2; for s; do "$g" -C "$r" cat-file -e "$s^{commit}" 2>/dev/null && { echo "$s"; exit 0; }; done', "sh", sandboxGit, repo, ...commits.map(([sha]) => sha)]).catch(() => null);
+  if (!found || found.code !== 0) return [];
+  const first = commits.findIndex(([sha]) => sha === found.stdout.trim());
+  return first < 0 ? commits : commits.slice(0, first);
+}
+
 async function landCommitsNow(a: LandArgs): Promise<number> {
   const base = (await git(a.cwd, ["rev-parse", "HEAD"], a.env)).trim();
   const repo = `${WORK}/${basename(a.cwd)}`;
   const sandboxGit = `${TOOLS}/bin/git`;
   const counted = await a.exec(a.sandbox, [sandboxGit, "-C", repo, "rev-list", "--count", `${base}..HEAD`]);
-  if (counted.code !== 0) throw new Error(`the sandbox clone does not have the host's ${base.slice(0, 8)}: ${counted.stderr.trim() || `exit ${counted.code}`}`);
+  if (counted.code !== 0) {
+    const lacking = await sandboxLacks(a, repo, sandboxGit);
+    throw new Error(`the sandbox clone does not have the host's ${base.slice(0, 8)}: ${lacking.length ? lacksHostCommits(lacking) : counted.stderr.trim() || `exit ${counted.code}`}`);
+  }
   const ahead = Number(counted.stdout.trim()) || 0;
   if (!ahead) return 0;
   // One sandbox serves every session of the project, so each worktree bundles into its own folder.
