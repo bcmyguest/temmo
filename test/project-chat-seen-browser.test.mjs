@@ -1,10 +1,14 @@
 // Project chat shows who is listening and who has seen each post, on desktop and phone (task project-chat-show-which-agents-are-liste).
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
+// Set TEMMO_SCREENSHOTS to a directory to keep the open seen-by list at both widths.
+const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
 
 test("project chat lists listening agents and opens each post's seen-by list", browserTest, async (t) => {
   const { broadcastTopic, receiptsTopic } = await import("../lib/config.ts");
@@ -21,7 +25,7 @@ test("project chat lists listening agents and opens each post's seen-by list", b
 
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   t.after(() => browser.close());
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -44,7 +48,10 @@ test("project chat lists listening agents and opens each post's seen-by list", b
     const list = page.getByRole("dialog", { name: "Seen by 1 agent" });
     await list.waitFor();
     assert.equal(await list.getByRole("button", { name: "Open " + reader }).count(), 1);
-    if (viewport.width === 390 && process.env.TEMMO_SCREENSHOT) await page.screenshot({ path: process.env.TEMMO_SCREENSHOT });
+    if (SHOTS) {
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, "project-chat-seen-" + viewport.width + ".png") });
+    }
     await list.getByRole("button", { name: "Open " + reader }).click();
     await page.waitForFunction(address => location.hash.includes(encodeURIComponent(address)), reader);
 
