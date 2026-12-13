@@ -2,7 +2,7 @@
 import { EventType } from "@ag-ui/core";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, eventProblem } from "../runner/contract.ts";
 import { createClaudeAdapter } from "../runner/adapters/claude.ts";
@@ -372,6 +372,28 @@ test("resume reattaches by native id and maps the record's mode", async () => {
   assert.equal(query.options.model, "opus");
   assert.equal(query.options.env.TEMMO_PARENT, `claude#${sessionLabel(record.nativeId)}`);
   await handle.close();
+});
+
+test("resume starts a fresh conversation under the same address when the host transcript is gone", async (t) => {
+  const home = tempDir(t, "claude-home-");
+  const record = { nativeId: "a666a570-15f0-4272-a43c-83596069ed86", address: "claude#keep", cwd: "/tmp/demo", permissionMode: "supervised", place: "folder" };
+  const missing = harness();
+  const fresh = await missing.adapter.resume(record, missing.ctx, { PATH: "/usr/bin", HOME: home });
+  const query = missing.sdk.queries[0];
+  assert.equal(query.options.resume, undefined);
+  assert.notEqual(query.options.sessionId, record.nativeId);
+  assert.equal(fresh.nativeId, query.options.sessionId);
+  assert.equal(query.options.env.TEMMO_PARENT, record.address);
+  assert.ok(missing.logs.some((line) => line.includes(`no transcript for ${record.nativeId}`)), missing.logs.join("\n"));
+  await fresh.close();
+
+  mkdirSync(join(home, ".claude", "projects", "-tmp-demo"), { recursive: true });
+  writeFileSync(join(home, ".claude", "projects", "-tmp-demo", `${record.nativeId}.jsonl`), "{}\n");
+  const present = harness();
+  const resumed = await present.adapter.resume(record, present.ctx, { PATH: "/usr/bin", HOME: home });
+  assert.equal(present.sdk.queries[0].options.resume, record.nativeId);
+  assert.equal(resumed.nativeId, record.nativeId);
+  await resumed.close();
 });
 
 test("a failed handshake rejects open with an actionable message and closes the query", async () => {
