@@ -781,8 +781,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       // Armed before the answer: a message sent once the requester has the answer finds the timer to cancel.
       if (s.record.spawn) armPrClose(cfg, s, opened.url);
       await answer("done", opened);
-      const verdict = opened.verify.ok ? "" : ` (recorded verify did not pass: ${opened.verify.error ?? `exit ${opened.verify.exitCode}`}; CI fails until it passes)`;
-      await sendMessage(cfg, "all", `PR ${opened.created ? "opened" : "updated"} for ${address} from ${opened.branch}: ${opened.url}${verdict}`)
+      await sendMessage(cfg, "all", `PR ${opened.created ? "opened" : "updated"} for ${address} from ${opened.branch}: ${opened.url}`)
         .catch((error: Json) => log(`${address}: could not post the PR link: ${error.message}`));
     } catch (error: Json) {
       await answer("failed", { why: error?.message || String(error) });

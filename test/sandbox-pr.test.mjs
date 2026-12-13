@@ -44,9 +44,8 @@ test("the protected names include a detached HEAD", () => {
 
 test("an open PR gets the note as its new body instead of a second PR", async () => {
   const { run, calls } = fakeHost({ branch: "feat/x", open: [{ url: PR_URL }] });
-  const { verify, ...opened } = await pushSessionPr({ cwd: "/nowhere", note: "npm test: 12 pass", run });
+  const opened = await pushSessionPr({ cwd: "/nowhere", note: "npm test: 12 pass", run });
   assert.deepEqual(opened, { url: PR_URL, created: false, branch: "feat/x" });
-  assert.equal(typeof verify.ok, "boolean");
   assert.deepEqual(calls.find((c) => c[1] === "push"), ["git", "push", "origin", "refs/heads/feat/x:refs/heads/feat/x"]);
   assert.deepEqual(calls.find((c) => c[1] === "pr" && c[2] === "edit"), ["gh", "pr", "edit", PR_URL, "--body", "npm test: 12 pass"]);
   assert.equal(calls.some((c) => c[2] === "create"), false);

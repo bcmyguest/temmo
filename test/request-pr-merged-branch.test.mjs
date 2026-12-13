@@ -88,9 +88,7 @@ test("request_pr still opens a PR for a branch with new commits and no merged PR
   sh(work, "add", "b.txt");
   sh(work, "commit", "--quiet", "-m", "add b");
   const { run } = fakeHost({ prs: [{ url: "https://github.com/acme/demo/pull/100", state: "CLOSED" }] });
-  const { verify, ...opened } = await pushSessionPr({ cwd: work, note: "proof", run });
-  assert.deepEqual(opened, { url: PR_URL, created: true, branch: "feat/x" });
-  assert.equal(typeof verify.ok, "boolean");
+  assert.deepEqual(await pushSessionPr({ cwd: work, note: "proof", run }), { url: PR_URL, created: true, branch: "feat/x" });
 });
 
 const spawnChild = (parent) => ({ project: "demo", harness: "claude", prompt: "commit one.txt", place: "folder", managed: true, parent, spawn: true, system: false });

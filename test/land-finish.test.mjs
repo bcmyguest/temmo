@@ -39,9 +39,8 @@ function store(t) {
 
 test("finish opens a draft PR with the proof in its body when origin is GitHub and gh is signed in", async (t) => {
   const run = repo();
-  const { verify, ...result } = await finishBranch("feat/widget", { run, cwd: "/work", proof: PROOF, tasks: store(t) });
+  const result = await finishBranch("feat/widget", { run, cwd: "/work", proof: PROOF, tasks: store(t) });
   assert.deepEqual(result, { landing: "pr", url: "https://github.com/o/r/pull/12", created: true });
-  assert.equal(typeof verify.ok, "boolean");
   assert.deepEqual(pushes(run).map((c) => c.argv), [["push", "origin", "refs/heads/feat/widget:refs/heads/feat/widget"]]);
   const argv = created(run)[0].argv;
   assert.deepEqual(argv.slice(0, 8), ["pr", "create", "--draft", "--base", "main", "--head", "feat/widget", "--title"]);
@@ -53,9 +52,8 @@ test("finish opens a draft PR with the proof in its body when origin is GitHub a
 
 test("finish reuses the branch's open PR", async (t) => {
   const run = repo({ open: JSON.stringify([{ url: "https://github.com/o/r/pull/4" }]) });
-  const { verify, ...result } = await finishBranch("feat/widget", { run, cwd: "/work", proof: PROOF, tasks: store(t) });
-  assert.deepEqual(result, { landing: "pr", url: "https://github.com/o/r/pull/4", created: false });
-  assert.equal(typeof verify.ok, "boolean");
+  assert.deepEqual(await finishBranch("feat/widget", { run, cwd: "/work", proof: PROOF, tasks: store(t) }),
+    { landing: "pr", url: "https://github.com/o/r/pull/4", created: false });
   assert.equal(created(run).length, 0);
 });
 

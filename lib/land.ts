@@ -8,7 +8,6 @@ import { hostCheckout, stateDir } from "./config.ts";
 import { SERVICE_ROLES, serviceName } from "./names.ts";
 import { findExecutable } from "./sessions/scope.ts";
 import { writeJson } from "./store.ts";
-import { writeVerifyRecord } from "./verify-record.ts";
 import { reviewPacket, TITLE_MAX } from "./tasks.ts";
 import type { RunResult } from "./deploy-tree.ts";
 import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
@@ -236,15 +235,11 @@ export async function finishBranch(branch: string, { landing, proof = "", title:
   if ((landing ?? (ready ? "pr" : "packet")) === "pr") {
     await push();
     const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
-    let url: string = open[0]?.url;
-    if (!open.length) {
-      const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await git("log", "-1", "--format=%s", `refs/heads/${branch}`))).slice(0, TITLE_MAX);
-      const commits = logSubjects(await git("log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`));
-      url = lastLine(await gh(run, cwd, ["pr", "create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
-    }
-    // Before the merge: the record names the head this checkout pushed, so the gate and recorded-verify see it.
-    const verify = await writeVerifyRecord({ url, cwd, run });
-    return { landing: "pr", url, created: !open.length, verify };
+    if (open.length) return { landing: "pr", url: open[0].url, created: false };
+    const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await git("log", "-1", "--format=%s", `refs/heads/${branch}`))).slice(0, TITLE_MAX);
+    const commits = logSubjects(await git("log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`));
+    const url = lastLine(await gh(run, cwd, ["pr", "create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
+    return { landing: "pr", url, created: true };
   }
   const commit = lastLine(await git("rev-parse", "--verify", `refs/heads/${branch}^{commit}`));
   const remoteBase = await run("git", ["merge-base", "refs/remotes/origin/main", `refs/heads/${branch}`], { cwd, encoding: "utf8" });

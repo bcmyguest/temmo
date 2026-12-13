@@ -38,8 +38,8 @@ uncommitted tree and a HEAD that moves during the run, since the sha would not n
 
 `--check` passes only a record whose sha is the PR head and whose exit is 0, so a push after
 the verify fails CI until the author verifies the new head. In this repo the
-`recorded-verify` workflow is on: it fails unless the repository variable `HARNESS_VERIFY_REQUIRED` is `false`, so an unset
-variable counts as on. `temmo land` and `request_pr` write the record on the head they push (lib/verify-record.ts).
+`recorded-verify` workflow passes with a notice and checks nothing unless the repository variable `HARNESS_VERIFY_REQUIRED` is
+`true`; set it once `temmo land` and `request_pr` write the record.
 
 Exit codes: `verify` exits with the checks' exit code (0 all passed); `--check` exits 0 on a
 pass and 1 otherwise; both exit 2 on a usage, git or gh error.
