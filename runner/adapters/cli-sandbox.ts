@@ -23,7 +23,7 @@ import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
 import { NODE_IN, uploadApp } from "../../lib/sandbox-app.ts";
 
-export { stageToolchain, TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
+export { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- session records and SDK spawn options are JSON
 type Json = any;
