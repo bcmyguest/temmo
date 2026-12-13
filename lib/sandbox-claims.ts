@@ -1,7 +1,7 @@
 // The claim ledger and the landing the runner's OpenShell session adapters share: one sandbox per harness and project,
 // landed on the host worktree and deleted when its last claim drops. The landing half moved out of runner/adapters/cursor.mjs.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -30,11 +30,25 @@ const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed s
 
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
-// Runs git with a fixed argv; throws with its stderr on a non-zero exit.
+// Runs git with a fixed argv; throws with its stderr on one line, minus git's hint: advice, on a non-zero exit.
 async function git(cwd: string, args: string[], env: Env): Promise<string> {
   const out = await runTool("git", ["-C", cwd, ...args], { env, timeoutMs: GIT_TIMEOUT_MS });
-  if (out.code !== 0) throw new Error(`git ${args[0]} failed: ${(out.stderr || "").trim() || `exit ${out.code}`}`);
+  const why = (out.stderr || "").split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("hint:")).join("; ");
+  if (out.code !== 0) throw new Error(`git ${args[0]} failed: ${why || `exit ${out.code}`}`);
   return out.stdout;
+}
+
+/** Moves a clean, diverged host branch to `to` when each host commit `to` lacks is on origin or in `to`'s tree; returns the old HEAD, else "". */
+async function followRewrite(cwd: string, to: string, env: Env): Promise<string> {
+  const from = (await git(cwd, ["rev-parse", "HEAD"], env)).trim();
+  if ((await runTool("git", ["-C", cwd, "merge-base", "--is-ancestor", from, to], { env, timeoutMs: GIT_TIMEOUT_MS })).code !== 1) return "";
+  if ((await git(cwd, ["status", "--porcelain"], env)).trim()) return "";
+  const unpushed = Number((await git(cwd, ["rev-list", "--count", from, "--not", to, "--remotes=origin"], env)).trim());
+  // A three-way merge of the host into `to` that leaves `to`'s tree as it is: the host has nothing `to` lacks.
+  const merged = unpushed ? (await git(cwd, ["merge-tree", "--write-tree", to, from], env).catch(() => "")).split("\n")[0] : "";
+  if (unpushed && merged !== (await git(cwd, ["rev-parse", `${to}^{tree}`], env)).trim()) return "";
+  await git(cwd, ["reset", "--quiet", "--keep", to], env);
+  return from;
 }
 
 /**
@@ -63,8 +77,9 @@ export async function uploadClone({ openshell, env, sandbox, cwd, remote }: {
 }
 
 // Lands a sandbox clone's work on the host work tree the way builders do: loose changes become one commit, then the
-// host fast-forwards to it. A branch that moved on the host keeps the download and says where it is: under the state
-// dir, not tmp, because the sandbox (and its copy) goes when the last claim drops and a reboot clears tmp.
+// host fast-forwards to it, or follows a rewritten branch (followRewrite). A branch that moved on the host keeps the download and
+// says where it is: under the state dir, not tmp, because the sandbox (and its copy) goes when the last claim drops and a
+// reboot clears tmp. One copy per host HEAD and sandbox tree, so a landing that fails every run keeps one.
 async function landClone({ openshell, env, sandbox, cwd, log, label, trailer }: {
   openshell: string; env: Env; sandbox: string; cwd: string; log: Log; label: string; trailer: string;
 }): Promise<boolean> {
@@ -78,16 +93,26 @@ async function landClone({ openshell, env, sandbox, cwd, log, label, trailer }: 
     if (!existsSync(join(back, ".git"))) throw new Error("the downloaded workspace has no git repository");
     await commitUncommitted({ git: (repo, args) => git(repo, args, env), repo: back, message: LOOSE_WORK_COMMIT, trailer });
     // A count that fails (the host HEAD is not in the clone) is unknown, not zero: the ff-only merge below decides.
-    const counted = await git(back, ["rev-list", "--count", "HEAD", "--not", (await git(cwd, ["rev-parse", "HEAD"], env)).trim()], env).catch(() => "");
+    const head = (await git(cwd, ["rev-parse", "HEAD"], env)).trim();
+    const counted = await git(back, ["rev-list", "--count", "HEAD", "--not", head], env).catch(() => "");
     const ahead = counted.trim() === "" ? -1 : Number(counted.trim()) || 0;
     if (!ahead) return true;
     await git(cwd, ["fetch", "--quiet", back, "HEAD"], env);
+    const to = (await git(cwd, ["rev-parse", "FETCH_HEAD"], env)).trim();
     try {
-      await git(cwd, ["merge", "--quiet", "--ff-only", "FETCH_HEAD"], env);
+      await git(cwd, ["merge", "--quiet", "--ff-only", to], env);
       log(`${label}: landed ${ahead > 0 ? `${ahead} commit(s)` : "the work"} from the sandbox on ${cwd}`);
     } catch (error) {
-      keep = true;
-      log(`${label}: could not fast-forward ${cwd}; the sandbox work is kept in ${back}: ${(error as Error).message}`);
+      const old = await followRewrite(cwd, to, env).catch(() => "");
+      if (old) {
+        log(`${label}: followed a rewritten branch on ${cwd}: ${old.slice(0, 12)} -> ${to.slice(0, 12)} from the sandbox`);
+        return true;
+      }
+      const tree = (await git(back, ["rev-parse", "HEAD^{tree}"], env)).trim();
+      const copy = join(kept, `${basename(cwd)}-${head.slice(0, 12)}-${tree.slice(0, 12)}`);
+      const again = existsSync(copy);
+      if (!again) { renameSync(incoming, copy); keep = true; }
+      log(`${label}: ${again ? "still " : ""}could not fast-forward ${cwd}; the sandbox work is kept in ${join(copy, basename(cwd))}: ${(error as Error).message}`);
       return false;
     }
     return true;
@@ -285,7 +310,15 @@ async function landCommitsNow(a: LandArgs): Promise<number> {
   try {
     await downloadTree({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, remote, local: incoming });
     await git(a.cwd, ["fetch", "--quiet", join(incoming, "land.bundle"), "HEAD"], a.env);
-    await git(a.cwd, ["merge", "--quiet", "--ff-only", "FETCH_HEAD"], a.env);
+    const to = (await git(a.cwd, ["rev-parse", "FETCH_HEAD"], a.env)).trim();
+    try {
+      await git(a.cwd, ["merge", "--quiet", "--ff-only", to], a.env);
+    } catch (error) {
+      const old = await followRewrite(a.cwd, to, a.env).catch(() => "");
+      if (!old) throw error;
+      a.log(`${a.landing.label}: followed a rewritten branch on ${a.cwd}: ${old.slice(0, 12)} -> ${to.slice(0, 12)} from the sandbox`);
+      return ahead;
+    }
     a.log(`${a.landing.label}: landed ${ahead} commit(s) from the sandbox on ${a.cwd}`);
     return ahead;
   } finally {
