@@ -9,7 +9,7 @@ import { MISSION_FILE, withMission } from "../lib/mission.ts";
 import { refreshPmWorkspace } from "../lib/pm-workspace.ts";
 import { withReview } from "../lib/pm-review.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../lib/project-pause.ts";
-import { harnessOfCommand, projectOfFolder, sessionOfCommand } from "../lib/schedule-session.ts";
+import { harnessOfCommand, JOURNAL_PREFIX, projectOfFolder, sessionOfCommand } from "../lib/schedule-session.ts";
 import { childEnv } from "../lib/sessions/launch.ts";
 import { SYSTEM_PROMPT_ENV } from "../lib/machine-prompt.ts";
 import { ROLE_ENV } from "../lib/cursor-trace.ts";
@@ -238,6 +238,7 @@ export function tickFn(entry: ScheduleEntry, { env = process.env, log = () => {}
     if (result.cut) log(`${entry.name}: ${result.cut}`);
     else {
       const lines = String(result.tail || "").split("\n").map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) if (line.startsWith(JOURNAL_PREFIX)) log(`${entry.name}: ${line.slice(JOURNAL_PREFIX.length)}`);
       const notStarted = !result.ok && result.exitCode === null && !result.signal && !result.timedOut;
       // A failed command's reason is its first error line, else its last output line.
       const errorLine = lines.find((l) => /^\w*(Error|Exception)\b|\berror:/i.test(l)) ?? lines.at(-1) ?? "";
