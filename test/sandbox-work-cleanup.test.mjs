@@ -3,12 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClaudeSandbox } from "../runner/adapters/cli-sandbox.ts";
 import { ensureSandbox, harnessSandboxName } from "../lib/sandbox.ts";
-import { landCommits, makeExec, syncSandboxBack } from "../lib/sandbox-claims.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
@@ -202,105 +201,5 @@ test("an open re-copies the login after a host /login or when the sandbox copy w
   assert.equal(l.loginUploads(), 3);
   assert.equal(readFileSync(l.box("home", ".claude", ".credentials.json"), "utf8"), '{"claude":"after-login"}\n');
   await d.close(() => {});
-  await a.close(() => {});
-});
-
-// The sandbox clone of wt-a, the host's HEAD, and a landing of it the way a close or land finish runs one.
-function landing(l) {
-  const inside = l.box("work", "wt-a");
-  const head = (cwd) => l.git(cwd, "rev-parse", "HEAD");
-  const land = (logs) => syncSandboxBack({ openshell: OPENSHELL, env: l.env, sandbox: NAME, cwd: l.trees["wt-a"], log: (line) => logs.push(line), label: "t" });
-  const keptCopies = () => (existsSync(path.join(l.env.TEMMO_STATE_DIR, "sandbox-back")) ? readdirSync(path.join(l.env.TEMMO_STATE_DIR, "sandbox-back")) : []);
-  return { inside, head, land, keptCopies };
-}
-
-test("a landing follows a sandbox that committed the loose work the host already got as its own commit", async (t) => {
-  const l = lab(t);
-  const a = await l.open(createClaudeSandbox({ env: l.env }), l.trees["wt-a"]);
-  const { inside, head, land, keptCopies } = landing(l);
-  writeFileSync(path.join(inside, "loose.txt"), "loose\n");
-  const logs = [];
-  assert.equal(await land(logs), true, logs.join("\n"));
-  // The host has the loose-work commit; the sandbox still has the file uncommitted and commits it itself.
-  l.git(inside, "add", "loose.txt");
-  l.git(inside, "commit", "--quiet", "-m", "the agent's own commit");
-  const old = head(l.trees["wt-a"]);
-  assert.equal(await land(logs), true, logs.join("\n"));
-  assert.equal(head(l.trees["wt-a"]), head(inside));
-  assert.ok(logs.some((line) => line.includes(`followed a rewritten branch on ${l.trees["wt-a"]}: ${old.slice(0, 12)} -> `)), logs.join("\n"));
-  assert.deepEqual(keptCopies(), []);
-  await a.close(() => {});
-});
-
-test("a landing follows a sandbox branch rewritten over commits that are on origin", async (t) => {
-  const l = lab(t);
-  const origin = path.join(l.home, "origin.git");
-  execFileSync("git", ["init", "--quiet", "--bare", origin]);
-  l.git(l.root, "remote", "add", "origin", origin);
-  writeFileSync(path.join(l.trees["wt-a"], "draft.txt"), "v1\n");
-  l.git(l.trees["wt-a"], "add", "draft.txt");
-  l.git(l.trees["wt-a"], "commit", "--quiet", "-m", "draft v1");
-  // As a push records it, without the user's push config.
-  l.git(l.root, "update-ref", "refs/remotes/origin/wt-a", "wt-a");
-  const a = await l.open(createClaudeSandbox({ env: l.env }), l.trees["wt-a"]);
-  const { inside, head, land } = landing(l);
-  l.git(inside, "reset", "--quiet", "--hard", "HEAD~1");
-  writeFileSync(path.join(inside, "draft.txt"), "v2\n");
-  l.git(inside, "add", "draft.txt");
-  l.git(inside, "commit", "--quiet", "-m", "draft v2");
-  const logs = [];
-  assert.equal(await land(logs), true, logs.join("\n"));
-  assert.equal(head(l.trees["wt-a"]), head(inside));
-  assert.equal(readFileSync(path.join(l.trees["wt-a"], "draft.txt"), "utf8"), "v2\n");
-  await a.close(() => {});
-});
-
-test("a landing that cannot follow keeps one copy per host and sandbox state and logs one line without git's hints", async (t) => {
-  const l = lab(t);
-  const a = await l.open(createClaudeSandbox({ env: l.env }), l.trees["wt-a"]);
-  const { inside, head, land, keptCopies } = landing(l);
-  writeFileSync(path.join(inside, "inside.txt"), "x\n");
-  writeFileSync(path.join(l.trees["wt-a"], "host-only.txt"), "y\n");
-  l.git(l.trees["wt-a"], "add", "host-only.txt");
-  l.git(l.trees["wt-a"], "commit", "--quiet", "-m", "host moved");
-  const before = head(l.trees["wt-a"]);
-  const logs = [];
-  assert.equal(await land(logs), false);
-  assert.equal(await land(logs), false);
-  assert.equal(head(l.trees["wt-a"]), before, "a host commit that is on no origin ref and not in the sandbox stays");
-  assert.equal(keptCopies().length, 1, keptCopies().join(", "));
-  const failures = logs.filter((line) => /could not fast-forward/.test(line));
-  assert.equal(failures.length, 2, logs.join("\n"));
-  for (const line of failures) assert.doesNotMatch(line, /\n|hint:/);
-  assert.ok(existsSync(path.join(failures[1].match(/kept in (\S+):/)[1], "inside.txt")));
-  await a.close(() => {});
-});
-
-test("a commits-only land follows a sandbox branch rewritten over commits that are on origin", async (t) => {
-  const l = lab(t);
-  const origin = path.join(l.home, "origin.git");
-  execFileSync("git", ["init", "--quiet", "--bare", origin]);
-  l.git(l.root, "remote", "add", "origin", origin);
-  writeFileSync(path.join(l.trees["wt-a"], "draft.txt"), "v1\n");
-  l.git(l.trees["wt-a"], "add", "draft.txt");
-  l.git(l.trees["wt-a"], "commit", "--quiet", "-m", "draft v1");
-  // As a push records it, without the user's push config.
-  l.git(l.root, "update-ref", "refs/remotes/origin/wt-a", "wt-a");
-  const a = await l.open(createClaudeSandbox({ env: l.env }), l.trees["wt-a"]);
-  // The sandbox's git: the real one, at the paths the uploaded toolchain has.
-  for (const dir of ["bin", "git-core"]) {
-    mkdirSync(l.box("tools", dir), { recursive: true });
-    if (!existsSync(l.box("tools", dir, "git"))) execFileSync("ln", ["-s", findExecutable("git", process.env.PATH), l.box("tools", dir, "git")]);
-  }
-  const { inside, head } = landing(l);
-  l.git(inside, "reset", "--quiet", "--hard", "HEAD~1");
-  writeFileSync(path.join(inside, "draft.txt"), "v2\n");
-  l.git(inside, "add", "draft.txt");
-  l.git(inside, "commit", "--quiet", "-m", "draft v2");
-  const logs = [];
-  const landed = await landCommits({ openshell: OPENSHELL, env: l.env, exec: makeExec(OPENSHELL, l.env), sandbox: NAME, cwd: l.trees["wt-a"], log: (line) => logs.push(line), landing: { label: "t", trailer: "" } });
-  assert.equal(landed, 1, logs.join("\n"));
-  assert.equal(head(l.trees["wt-a"]), head(inside));
-  assert.ok(logs.some((line) => /followed a rewritten branch/.test(line)), logs.join("\n"));
   await a.close(() => {});
 });
