@@ -30,7 +30,7 @@ A sandbox clone has no remote (`uploadClone` drops it), so an agent inside one c
 
 ## Phone approvals
 
-In AFK mode `on` or `quiet`, a permission prompt becomes a card in the UI and a high-priority notification on the phone. In mode `off` the hook returns at once with no decision, so the terminal prompt shows as usual; on Claude Code and Codex it first publishes a [view-only card](#view-only-cards-afk-off).
+In AFK mode `on`, `quiet` or `auto`, a permission prompt becomes a card in the UI and a high-priority notification on the phone; `auto` answers questions (`AskUserQuestion` included) itself and, in scope `all`, refuses permission prompts with no card ([AFK auto](afk.md)). In mode `off` the hook returns at once with no decision, so the terminal prompt shows as usual; on Claude Code and Codex it first publishes a [view-only card](#view-only-cards-afk-off).
 
 | Harness | Hook | Phone answer | No answer |
 |---|---|---|---|
