@@ -4,12 +4,13 @@ import { parseWireEnvelope } from "./agui.ts";
 import { fitApprovalEnvelope } from "./approval-card.ts";
 import { MESSAGE_MAX_BYTES, SESSION_LABEL, broadcastTopic, isValidName } from "./config.ts";
 import { assertWaitSeconds, choiceLabels, matchReply, waitForOperatorReply, type ChoiceQuestion, type Match, type PollFn } from "./operator.ts";
-import { pollCached, publish, type Cfg } from "./messaging.ts";
+import { pollCached, publish, sendMessage, type Cfg } from "./messaging.ts";
 import { VERIFIED_SOURCE, VERIFIED_TAG } from "./format.ts";
 import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { sendReceipts } from "./receipts.ts";
 import { statePath, withLock, writeState } from "./state.ts";
+import { RISK_KINDS, autoAnswers, currentMode, storedMode } from "./mode.ts";
 
 export { choiceLabels, parseChoice, parsePhoneReply, skippedQuestionId } from "./operator.ts";
 
@@ -21,6 +22,8 @@ const CHOICE_MAX = 6;
 const CHOICE_QUESTION_MAX = 500;
 const LABEL_MAX = 100;
 const DESCRIPTION_MAX = 300;
+// What an agent's question answered by AFK auto mode returns.
+export const AUTO_ANSWER = "The operator is in auto mode: choose your recommended option and proceed. Record your choice and why in your task progress.";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the questions file and wire envelopes are JSON read back field by field
 type Json = any;
@@ -32,6 +35,8 @@ export type Answer = { id: string; skipped: true } | { id: string; skipped?: fal
 export type AskOptions = {
   seconds?: number; important?: boolean; multiSelect?: boolean; choices?: unknown; harness?: string; now?: number;
   signal?: AbortSignal; intervalMs?: number;
+  // An agent's own question (the ask_question tool), which AFK auto mode may answer; kind marks it risky.
+  agent?: boolean; kind?: string;
 };
 export type AnswerResult = { id: string; status: string; answer?: string; selected?: string[]; source?: string; verified?: true; note?: string };
 
@@ -195,6 +200,12 @@ export async function askQuestion(cfg: Cfg, question: unknown, options: AskOptio
   const important = options.important === true;
   const multiSelect = options.multiSelect === true;
   const choices = validateChoices(question, options.choices, multiSelect);
+  if (options.kind !== undefined && !RISK_KINDS.includes(options.kind)) throw new Error(`kind must be one of ${RISK_KINDS.join(", ")}`);
+  // A fresh read: a runner-owned session runs no hooks that would record a mode change.
+  if (options.agent === true && autoAnswers(await currentMode(cfg).catch(() => storedMode(cfg)), { options: choices !== null, kind: options.kind })) {
+    await recordAutoAnswer(cfg, question.trim(), choices);
+    return { id, status: "auto", answer: AUTO_ANSWER };
+  }
   const title = `${important ? "Important question" : "Question"} from ${sender}`;
   let questions: Array<ChoiceQuestion & { header: string }> | undefined, message: string | null;
   if (choices) {
@@ -220,6 +231,12 @@ export async function askQuestion(cfg: Cfg, question: unknown, options: AskOptio
     if (options.signal?.aborted) throw error;
     return { id, status: "pending", note: "The question was published, but reading answers failed. Call wait_for_answer to retry." };
   }
+}
+
+// The channel's low-priority record of an auto-answered question: no push, no wake; the phone's Recent progress lists it.
+async function recordAutoAnswer(cfg: Cfg, question: string, choices: ChoiceOption[] | null): Promise<void> {
+  const listed = choices ? `\nOptions: ${choices.map((c) => c.label).join(" | ")}` : "";
+  await sendMessage(cfg, "all", `Question: ${question}${listed}\nauto: agent's choice`, { priority: "fyi", progress: true }).catch(() => {});
 }
 
 export async function waitForAnswer(cfg: Cfg, id: unknown, { seconds = 25, signal, intervalMs = 4000, questions: known }: { seconds?: number; signal?: AbortSignal; intervalMs?: number; questions?: ChoiceQuestion[] } = {}): Promise<AnswerResult> {

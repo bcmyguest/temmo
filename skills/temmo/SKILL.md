@@ -1,6 +1,6 @@
 ---
 name: temmo
-description: Send a short message to another coding-agent peer, read new peer messages, list peers, answer the human operator, or set the operator AFK mode over the private temmo channel. Use only when the user asks to message, notify, check on, or read from another agent peer, when a temmo hook delivers an operator message, or when the user asks for `afk on|off|quiet` (in Codex, `$temmo afk on`).
+description: Send a short message to another coding-agent peer, read new peer messages, list peers, answer the human operator, or set the operator AFK mode over the private temmo channel. Use only when the user asks to message, notify, check on, or read from another agent peer, when a temmo hook delivers an operator message, or when the user asks for `afk on|off|quiet|auto` (in Codex, `$temmo afk on`).
 ---
 
 # temmo
@@ -13,7 +13,7 @@ Run the CLI from the plugin: `scripts/temmo` (use its full path if it is not on 
 - `temmo history [--limit N]`: the last N (default 30, max 100) project-channel messages, oldest first; read-only, marks nothing read.
 - `temmo activity <peer#session> [--limit N] [--follow]`: that session's last N (default 20, max 200) steps (prompt, text, tool calls and results), oldest first; `--follow` keeps printing new ones. Use it to watch an agent you started.
 - `temmo sessions`: this project's sessions on this machine: address, harness, online, last active, parent, cwd, resume command (MCP: `list_sessions`).
-- `temmo afk on|off|quiet`: set the operator AFK mode for every project in `projects.json`. No argument shows the mode. Run it only when the user asks.
+- `temmo afk on|off|quiet` or `temmo afk auto [risky|all|choices]`: set the operator AFK mode for every project in `projects.json`. No argument shows the mode. Run it only when the user asks.
 
 ## Messaging other agents (MCP)
 
@@ -82,8 +82,9 @@ The hook announces the current mode at session start and whenever it changes.
 | `off` (default) | none | as needed | deliver waiting messages, then stop |
 | `on` | one line per milestone: `send_to_all` with `progress: true` | `ask_question`; `important: true` when blocked | after `ask_question` or `wait_for_operator`, wait up to 10 min for operator messages; otherwise stop at once. Hold an important question until answered |
 | `quiet` | none (dropped) | blocking questions only, `important: true` | hold an important question until answered |
+| `auto` | as `on` | do not ask about routine steps; `ask_question` inside the scope returns `status: "auto"`: choose your recommended option, proceed, and record the choice and why in your task progress. Set `kind` (`paid`, `destructive`, `merge`, `scope`) honestly on risky questions: under scope `risky` they still go to the phone | as `on` for questions that reached the phone; `wait_for_operator` returns at once |
 
-In mode `on` or `quiet`, a permission prompt (and Claude's `AskUserQuestion`) is sent to the operator's phone first; without an answer in 9 minutes the normal terminal prompt takes over. Any client that can write the channel topic can approve, the same trust as answers.
+In mode `on`, `quiet` or `auto`, a permission prompt (and Claude's `AskUserQuestion`) is sent to the operator's phone first; without an answer in 9 minutes the normal terminal prompt takes over. Any client that can write the channel topic can approve, the same trust as answers.
 
 To wait for the operator's next instruction in mode `on`, call the MCP `wait_for_operator` tool, then end your turn. When the Stop hook says a question is still unanswered, call `wait_for_answer` once, then end your turn; the hook keeps waiting.
 

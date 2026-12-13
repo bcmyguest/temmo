@@ -6,7 +6,7 @@ import { ALLOW_HOST_AGENT_ENV, hostAgentRefusal } from "../agent-guard.ts";
 import { claudePermissionSetting, listProjects, sessionLabel, startPlaceSetting } from "../config.ts";
 import { REQUIRE_RUN_CODE_ENV, resolveCodeMode } from "../code-mode.ts";
 import { SYSTEM_PROMPT_ENV } from "../machine-prompt.ts";
-import { recordedMode, WAKE_ENV } from "../mode.ts";
+import { isAway, recordedMode, WAKE_ENV } from "../mode.ts";
 import { isOwnEnvKey } from "../names.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../project-pause.ts";
 import { runnerSocket } from "../runner-request.ts";
@@ -55,7 +55,7 @@ export function startCommand(harness: string, root: string, prompt: string, { wo
 /**
  * The --permission-mode a start of this harness passes: a named setting (a team's or an instance's) replaces the
  * configured one. Claude only; {flag: undefined} passes nothing, {error} refuses the start. "auto-afk" is default while
- * AFK is on or quiet. bypassPermissions runs only in OpenShell (sandboxed) or with TEMMO_ALLOW_HOST_AGENT=1.
+ * AFK is on, quiet or auto. bypassPermissions runs only in OpenShell (sandboxed) or with TEMMO_ALLOW_HOST_AGENT=1.
  */
 export function claudePermissionFor(harness: string, cfg: SessionCfg, env: NodeJS.ProcessEnv = process.env, { sandboxed = false, setting: named }: { sandboxed?: boolean; setting?: string } = {}) {
   if (harness !== "claude") return {};
@@ -63,7 +63,7 @@ export function claudePermissionFor(harness: string, cfg: SessionCfg, env: NodeJ
   const configured = named === undefined ? claudePermissionSetting(env) : undefined;
   if (configured?.error) return { error: configured.error };
   const mode = named ?? configured?.mode ?? "auto";
-  const afk = ["on", "quiet"].includes(recordedMode(cfg)?.mode as string);
+  const afk = isAway(recordedMode(cfg)?.mode);
   const flag = claudePermissionFlag(mode, afk);
   const refusal = bypassRefusal(flag, { sandboxed }, env);
   if (refusal) return { flag: undefined, error: refusal };
