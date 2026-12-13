@@ -105,7 +105,7 @@ export type UiOptions = {
   // Codex, Cursor and OpenCode agent starts go to the runner; the served UI turns it on.
   runnerStarts?: boolean; models?: typeof listModels; push?: Push | null;
   auth?: Auth | null; runner?: typeof runnerClient; hasDraft?: typeof terminalHasDraft; hosted?: boolean; landingCheckout?: string;
-  runMergeReview?: typeof mergeReview; land?: typeof hostLand; prFlow?: typeof hostPrFlow; now?: () => number;
+  runMergeReview?: typeof mergeReview; land?: typeof hostLand; prFlow?: typeof hostPrFlow;
   /** The thread store client per project; tests and the UI fixture pass an in-memory one. */
   threadClient?: (cfg: Json) => Json;
 };
@@ -589,7 +589,7 @@ function permissionView(project: string, env: NodeJS.ProcessEnv) {
   return { project, key: PERMISSION_DEFAULT_KEY, order: PERMISSION_ORDER, global: set.global, value: set.project, problems: set.problems, harnesses };
 }
 
-export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf }: UiOptions) {
+export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, threadClient: threadClientOf }: UiOptions) {
   if (!configs.length) throw new Error("No temmo project is configured");
   for (const item of configs) if (!item.enabled) throw new Error(item.reason);
   if (allowedOrigin && (!allowedOrigin.startsWith("https://") || new URL(allowedOrigin).origin !== allowedOrigin)) {
@@ -891,7 +891,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (inThread) await report.project.threads?.claim((result as Json).session, { thread: inThread, prompt: checked.text });
     if (watching) {
       void exited.then(log => {
-        const notice = limitEndNotice({ tag: report.tag, harness: options.harness, model: options.model, log, now: now() });
+        const notice = limitEndNotice({ tag: report.tag, harness: options.harness, model: options.model, log });
         return notice ? postSystem(report.project, report.target, notice, true) : undefined;
       });
     }

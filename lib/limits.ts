@@ -119,16 +119,16 @@ export function codexResetFrom(message: unknown, now = Date.now()): number | nul
   return Number.isFinite(at.getTime()) ? resetMs(at.getTime(), now) : null;
 }
 
-function classifyCodex(event: Event, now = Date.now()): Limit | null {
+function classifyCodex(event: Event): Limit | null {
   if (event?.kind !== "turn_error") return null;
   const message = event.message ?? "";
   // UNVERIFIED: the codexErrorInfo code, from Codex's app-server protocol (not in node_modules or docs/).
   // The rollout file records the same code in snake_case (codex_error_info: "usage_limit_exceeded"), measured 2026-11-24.
   if (event.codexErrorInfo === CODEX_LIMIT_INFO || event.codexErrorInfo === CODEX_LIMIT_INFO_ROLLOUT) {
-    return limit("codex", { window: windowFromText(message), resetsAt: codexResetFrom(message, now), wording: true, verified: false, source: "UNVERIFIED codexErrorInfo usageLimitExceeded" });
+    return limit("codex", { window: windowFromText(message), resetsAt: codexResetFrom(message), wording: true, verified: false, source: "UNVERIFIED codexErrorInfo usageLimitExceeded" });
   }
   return LIMIT_TEXT.test(message)
-    ? limit("codex", { window: windowFromText(message), resetsAt: codexResetFrom(message, now), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED turn error text" })
+    ? limit("codex", { window: windowFromText(message), resetsAt: codexResetFrom(message), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED turn error text" })
     : null;
 }
 
@@ -170,10 +170,10 @@ function classifyCursor(event: Event): Limit | null {
 }
 
 /** The limit an event reports, {harness, window, windowName, resetsAt (ms|null), wording, verified, source}, or null. */
-export function classifyLimit(harness: string, event: Event, now = Date.now()): Limit | null {
+export function classifyLimit(harness: string, event: Event): Limit | null {
   switch (harness) {
     case "claude": return classifyClaude(event);
-    case "codex": return classifyCodex(event, now);
+    case "codex": return classifyCodex(event);
     case "opencode": return classifyOpenCode(event);
     case "cursor": return classifyCursor(event);
     default: return null;
@@ -181,14 +181,14 @@ export function classifyLimit(harness: string, event: Event, now = Date.now()): 
 }
 
 /** The limit a runner RUN_ERROR reports: its message, and for Codex its metadata codexErrorInfo; the kind follows the adapter's error source. */
-export function limitFromRunError(harness: string, message: string, metadata: Event = {}, now = Date.now()): Limit | null {
+export function limitFromRunError(harness: string, message: string, metadata: Event = {}): Limit | null {
   const kind = harness === "claude" ? "result_error" : harness === "codex" ? "turn_error" : "run_error";
   // An adapter that saw an HTTP status (OpenCode's provider error) or an ACP error code (Cursor) forwards it here.
   const status = Number.isInteger(metadata.status) && metadata.status > 0 ? metadata.status : undefined;
   return classifyLimit(harness, {
     kind, text: message, message, codexErrorInfo: metadata.codexErrorInfo,
     ...(status ? { status } : {}), ...(metadata.code !== undefined ? { code: metadata.code } : {}),
-  }, now);
+  });
 }
 
 /**
