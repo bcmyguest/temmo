@@ -59,11 +59,46 @@ test("a start reads its harness's lessons and the all-harness ones, never anothe
   assert.deepEqual(words(byHarness.all), ["shared lesson"], "a lesson for every harness is grouped under all");
 });
 
-test("the shared library keeps the cap across every harness", () => {
+test("the cap applies per harness tag: each harness keeps its newest LESSONS_CAP, so across two harnesses more than the cap is kept", () => {
   const sd = stateDir();
   const root = projectLessonsDir(sd, "proj");
   const many = Array.from({ length: LESSONS_CAP + 5 }, (_, i) => ({ cue: "a situation", lesson: `lesson number ${i}`, evidence: "seen" }));
-  storeLessons(root, "claude", many.slice(0, LESSONS_CAP));
-  storeLessons(root, "codex", many.slice(LESSONS_CAP));
-  assert.equal(readLessons(root).length, LESSONS_CAP);
+  storeLessons(root, "claude", many);
+  storeLessons(root, "codex", [{ cue: "a codex situation", lesson: "one codex lesson", evidence: "e" }]);
+  const kept = readLessons(root);
+  assert.equal(readProjectLessons(sd, "proj").claude.length, LESSONS_CAP);
+  assert.equal(kept.length, LESSONS_CAP + 1);
+});
+
+test("the migration keeps every harness's lessons up to the cap each: 40 claude and 40 codex all survive", () => {
+  const sd = stateDir();
+  const root = projectLessonsDir(sd, "proj");
+  for (const harness of ["claude", "codex"]) {
+    mkdirSync(join(root, harness), { recursive: true });
+    const list = Array.from({ length: LESSONS_CAP }, (_, i) => ({ cue: "a situation", lesson: `${harness} lesson ${i}`, evidence: "e", at: 1_000 + i }));
+    writeFileSync(join(root, harness, "lessons.json"), JSON.stringify(list));
+  }
+  assert.equal(migrateHarnessLibraries(root), 2 * LESSONS_CAP);
+  assert.equal(readLessons(root).length, 2 * LESSONS_CAP, "no migrated lesson is dropped");
+  assert.equal(readProjectLessons(sd, "proj").codex.length, LESSONS_CAP);
+});
+
+test("a repeat from another harness merges its stats and keeps a promoted task", () => {
+  const sd = stateDir();
+  const root = projectLessonsDir(sd, "proj");
+  mkdirSync(join(root, "claude"), { recursive: true });
+  mkdirSync(join(root, "codex"), { recursive: true });
+  writeFileSync(join(root, "claude", "lessons.json"), JSON.stringify([
+    { cue: "a situation", lesson: "shared wording", evidence: "first", at: 1_000, seen: 2, lastAt: 5_000, also: ["a"], promoted: "task-9" },
+  ]));
+  writeFileSync(join(root, "codex", "lessons.json"), JSON.stringify([
+    { cue: "a situation", lesson: "Shared wording", evidence: "second", at: 2_000, seen: 3, lastAt: 9_000, also: ["b", "c"] },
+  ]));
+  migrateHarnessLibraries(root);
+  const [only] = readLessons(root);
+  assert.equal(only.seen, 5);
+  assert.equal(only.lastAt, 9_000);
+  assert.deepEqual(only.also, ["b", "c"]);
+  assert.equal(only.promoted, "task-9");
+  assert.deepEqual(only.harnesses, ["claude", "codex"]);
 });

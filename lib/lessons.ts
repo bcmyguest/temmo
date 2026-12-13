@@ -43,12 +43,23 @@ export function lessonsFor(lessons: Lesson[], harness: string): Lesson[] {
 /** A lesson's tags; one stored before tags existed is for every harness. */
 export const tagsOf = (l: Lesson): string[] => l.harnesses ?? [ALL_HARNESSES];
 
+/** Folds a repeat's stats into the stored copy: counts add, the newest time and evidence win, a promoted task is kept. */
+function mergeLesson(into: Lesson, from: Lesson): void {
+  into.seen = (into.seen ?? 1) + (from.seen ?? 1);
+  into.lastAt = Math.max(lastSeen(into), lastSeen(from));
+  into.also = [...(into.also ?? []), ...(from.also ?? [])].slice(-ALSO_MAX);
+  into.promoted = into.promoted ?? from.promoted;
+}
+
 /** Adds tags to a stored lesson; "all" absorbs the rest. */
 function mergeTags(lesson: Lesson, tags: string[]): void {
   lesson.harnesses = normalizeTags([...tagsOf(lesson), ...tags]);
 }
 
-/** Entries kept per harness; oldest drop first when the cap is passed. */
+/**
+ * Entries kept per harness tag: a lesson stays while it is among the newest LESSONS_CAP of any tag it carries,
+ * so the migration of several harnesses' libraries keeps each harness's own entries.
+ */
 export const LESSONS_CAP = 40;
 /** Length caps so one verbose reflection cannot crowd out the library. */
 export const LESSON_MAX = 400;
@@ -106,9 +117,22 @@ function reinforce(lesson: Lesson, evidence: string, at: number): void {
   lesson.also = [...(lesson.also ?? []), evidence].slice(-ALSO_MAX);
 }
 
+/** Per tag, the least recently seen beyond LESSONS_CAP drop; a lesson is kept if any of its tags keeps it. */
+function keepLessons(lessons: Lesson[]): Lesson[] {
+  const keep = new Set<Lesson>();
+  for (const tag of new Set(lessons.flatMap(tagsOf))) {
+    [...lessons].reverse()
+      .filter((l) => tagsOf(l).includes(tag))
+      .sort((a, b) => lastSeen(b) - lastSeen(a))
+      .slice(0, LESSONS_CAP)
+      .forEach((l) => keep.add(l));
+  }
+  return lessons.filter((l) => keep.has(l)).sort((a, b) => a.at - b.at);
+}
+
 // The cap drops the least recently seen, so a lesson sessions keep showing stays however old it is.
 function writeLibrary(dir: string, lessons: Lesson[]): Lesson[] {
-  const kept = [...lessons].sort((a, b) => lastSeen(a) - lastSeen(b)).slice(-LESSONS_CAP).sort((a, b) => a.at - b.at);
+  const kept = keepLessons(lessons);
   writeState(join(dir, "lessons.json"), kept);
   writeFileAtomic(join(dir, "EXPERIENCE.md"), renderExperience("this project", kept));
   return kept;
@@ -155,7 +179,7 @@ export function migrateHarnessLibraries(root: string): number {
     for (const old of readLessonFile(join(root, harness))) {
       const key = dedupeKey(old.lesson);
       const known = byKey.get(key);
-      if (known) { mergeTags(known, [harness]); continue; }
+      if (known) { mergeLesson(known, old); mergeTags(known, [harness]); continue; }
       const lesson = { ...old, harnesses: [harness] };
       byKey.set(key, lesson);
       current.push(lesson);
@@ -167,7 +191,10 @@ export function migrateHarnessLibraries(root: string): number {
   return folded;
 }
 
-/** The project's shared library, oldest first; [] when nothing is stored. Folds old per-harness files in first. */
+/**
+ * The project's shared library, oldest first; [] when nothing is stored. The first read after the upgrade runs the
+ * one-time migration (migrateHarnessLibraries), so that read may write the shared files.
+ */
 export function readLessons(dir: string): Lesson[] {
   migrateHarnessLibraries(dir);
   return readLessonFile(dir);
@@ -275,7 +302,7 @@ export function lessonsNote(stateDir: string, project: string, harness: string, 
   if (!stateDir || !project || !isValidName(harness) || !lessonsAtStart(env)) return "";
   // An entry with no cue predates Harness²'s experience fields and cannot say when it applies, so it stays in the library but out of the prompt.
   const lessons = rankLessons(lessonsFor(readLessons(projectLessonsDir(stateDir, project)), harness).filter((l) => l.cue));
-  const open = `<${NOTE_TAG}>\nLessons from past ${harness} sessions on this project. Advisory: use one only where its situation matches yours.`;
+  const open = `<${NOTE_TAG}>\nLessons from past sessions on this project that apply to ${harness}. Advisory: use one only where its situation matches yours.`;
   const close = `</${NOTE_TAG}>`;
   const lines: string[] = [];
   let used = open.length + close.length + 2;
