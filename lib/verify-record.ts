@@ -6,7 +6,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseRecord } from "../harness-core/verify.mjs";
 import type { LandRun } from "./land.ts";
 
 const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", import.meta.url));
@@ -24,6 +23,9 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
   const head = await run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).catch(() => null);
   const sha = head?.status === 0 ? head.stdout.trim() : "";
   if (!sha) return { ok: false, error: `no HEAD to verify in ${cwd}` };
+  // Loaded here, not at import: an app copy without harness-core/ (an older sandbox upload) gets a failed record, not a broken landing module.
+  const core = await import("../harness-core/verify.mjs").catch(() => null);
+  if (!core) return { ok: false, sha, error: "harness-core is missing from this copy" };
   const dir = mkdtempSync(join(tmpdir(), "temmo-verify-"));
   try {
     const bodyFile = join(dir, "body.md");
@@ -32,7 +34,7 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     writeFileSync(bodyFile, String(JSON.parse(view.stdout).body ?? ""));
     // harness verify --body-file upserts the record into the file; it exits non-zero on a failing check, after recording it.
     const verified = await run(process.execPath, [HARNESS_BIN, "verify", "--body-file", bodyFile], { cwd, encoding: "utf8" }).catch((error: Error) => ({ status: 1, stdout: "", stderr: error.message }));
-    const record = parseRecord(readFileSync(bodyFile, "utf8"));
+    const record = core.parseRecord(readFileSync(bodyFile, "utf8"));
     if (record?.sha !== sha) {
       return { ok: false, sha, error: `harness verify recorded nothing at ${sha}: ${lastLine(verified.stderr || verified.stdout) || `exit ${verified.status}`}` };
     }
