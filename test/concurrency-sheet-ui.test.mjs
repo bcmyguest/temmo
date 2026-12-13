@@ -32,9 +32,9 @@ test("defaults show as defaults, with no not-applied note", () => {
   assert.match(html, /<dt[^>]*>Factory runs at once<\/dt>.*?>1<.*?Default/s);
   assert.match(html, /Team runs at once, per project.*?No limit/s);
   assert.match(html, /Feature lanes per factory run.*?>3</s);
-  assert.match(html, /None set; each team&#x27;s own fallbacks apply/);
+  assert.doesNotMatch(html, /Fallback models, in order/);
   assert.match(html, /4 live, 2 levels deep/);
-  assert.match(html, /Edit <code>concurrency<\/code> and <code>fallbacks<\/code> in \/home\/op\/.config\/temmo\/defaults.json/);
+  assert.match(html, /Edit <code>concurrency<\/code> in \/home\/op\/.config\/temmo\/defaults.json\. Fallback models are on the Settings page/);
   assert.doesNotMatch(html, /Not applied yet/);
   assert.match(render({ status: "ready", view: { ...VIEW, exists: false } }), /No defaults.json yet/);
 });
@@ -44,7 +44,7 @@ test("a set limit shows as set, with no not-applied note: the runner applies eve
   assert.match(html, /Set in defaults.json/);
   assert.doesNotMatch(html, /Not applied yet/);
   assert.match(html, /<li>claude:claude-opus-5-5: 2<\/li>/);
-  assert.match(html, /<ol[^>]*><li>claude:claude-haiku-5-5<\/li><\/ol>/);
+  assert.doesNotMatch(html, /claude:claude-haiku-5-5/, 'the fallbacks row is gone from the limits form');
 });
 
 test("problems in defaults.json are listed", () => {

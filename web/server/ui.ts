@@ -85,7 +85,7 @@ import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, writeConcurrency } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
 import { A2UI_ACTIVITY, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
@@ -2833,6 +2833,25 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET: the fallbacks list from defaults.json, in order, for the Settings page. PUT {fallbacks}: replaces only that key, with
+  // the checks of the other operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write.
+  async function fallbacks(request: Request) {
+    try {
+      caller(request);
+      if (request.method === "GET") return json(200, fallbacksView(env));
+      if (request.method !== "PUT") reject(405, "Method not allowed");
+      if (hosted) reject(403, "Editing defaults.json is unavailable in hosted mode");
+      assertSameOrigin(request, allowedOrigin);
+      if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+      const { fallbacks: value } = await payload(request);
+      const written = writeFallbacks(value, env);
+      return json(200, { ...fallbacksView(env), backup: written.backup });
+    } catch (err: Json) {
+      if (err instanceof ConcurrencyWriteError) return json(err.status, { error: err.message, problems: err.problems });
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET: the concurrency limits from defaults.json (lib/concurrency.ts) and the starts waiting in the runner's start queue
   // (null when the runner does not answer). PUT {concurrency}: replaces only that key, with the checks of the other
   // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write.
@@ -2913,6 +2932,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     lessons,
     concurrency,
     permissionDefault: permissionDefaultApi,
+    fallbacks,
     startQueue,
     reviewDiff,
     threadDiff,

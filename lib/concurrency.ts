@@ -104,7 +104,6 @@ export function concurrencyView(env: NodeJS.ProcessEnv = process.env) {
     exists: defaults !== null,
     limits: value,
     set,
-    fallbacks: configuredFallbacks(env),
     spawn: { children: SPAWN_MAX_CHILDREN, depth: SPAWN_MAX_DEPTH },
     problems: [...problems, ...fallbackProblems(defaults?.fallbacks)],
   };
@@ -144,10 +143,9 @@ function backup(file: string, now: number): string {
  * lands through a temp file and a rename under the file's lock. A missing defaults.json is created and needs no backup;
  * one that is not a JSON object is refused, since rewriting it would drop whatever it holds.
  */
-export function writeConcurrency(raw: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): ConcurrencyWrite {
-  const { value, set, problems } = parseConcurrency(raw);
-  if (raw === undefined || raw === null || problems.length) throw new ConcurrencyWriteError(400, problems.length ? "defaults.json was not changed: " + problems.join("; ") : "concurrency must be an object", problems);
-  const concurrency = Object.fromEntries(set.map((key) => [key, value[key]])) as Partial<Concurrency>;
+/** Replaces one key of defaults.json, leaving every other key as it was; see writeConcurrency. */
+type KeyWrite = { file: string; backup: string | null };
+function replaceKey(key: "concurrency" | "fallbacks", value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite {
   const file = path.join(configDir(env), "defaults.json");
   const locked = withLockSync(file, () => {
     let text: string | null = null;
@@ -160,9 +158,50 @@ export function writeConcurrency(raw: unknown, env: NodeJS.ProcessEnv = process.
       current = parsed as Record<string, unknown>;
     }
     const saved = text === null ? null : backup(file, now);
-    writeFileAtomic(file, JSON.stringify({ ...current, concurrency }, null, 2) + "\n");
+    writeFileAtomic(file, JSON.stringify({ ...current, [key]: value }, null, 2) + "\n");
     return saved;
   });
   if (!locked.locked) throw new ConcurrencyWriteError(409, `${file} is busy; retry`);
-  return { file, backup: locked.value, concurrency };
+  return { file, backup: locked.value };
+}
+
+/**
+ * Replaces the "concurrency" key of defaults.json with raw, leaving every other key as it was. raw must parse with no
+ * problem; only the fields it sets are written. The old file is copied to <file>.bak-<unix seconds> first, and the new one
+ * lands through a temp file and a rename under the file's lock. A missing defaults.json is created and needs no backup;
+ * one that is not a JSON object is refused, since rewriting it would drop whatever it holds.
+ */
+export function writeConcurrency(raw: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): ConcurrencyWrite {
+  const { value, set, problems } = parseConcurrency(raw);
+  if (raw === undefined || raw === null || problems.length) throw new ConcurrencyWriteError(400, problems.length ? "defaults.json was not changed: " + problems.join("; ") : "concurrency must be an object", problems);
+  const concurrency = Object.fromEntries(set.map((key) => [key, value[key]])) as Partial<Concurrency>;
+  const { file, backup: saved } = replaceKey("concurrency", concurrency, env, now);
+  return { file, backup: saved, concurrency };
+}
+
+/** What writeFallbacks did: the file, its backup (null when it created the file), and the list now under "fallbacks". */
+export type FallbacksWrite = { file: string; backup: string | null; fallbacks: string[] };
+
+/**
+ * Replaces the "fallbacks" key of defaults.json with raw, a list of harness or harness:model labels in the order they are
+ * tried. Anything else is refused with each bad entry named, and the file is left as it was. Each label is checked for shape
+ * only (a known harness, and a model that is well formed as lib/harness.ts reads it), not that the model exists.
+ */
+export function writeFallbacks(raw: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): FallbacksWrite {
+  const problems = Array.isArray(raw) ? fallbackProblems(raw) : ["fallbacks must be a list of harness or harness:model"];
+  if (problems.length) throw new ConcurrencyWriteError(400, "defaults.json was not changed: " + problems.join("; "), problems);
+  const fallbacks = (raw as unknown[]).map(String);
+  const { file, backup: saved } = replaceKey("fallbacks", fallbacks, env, now);
+  return { file, backup: saved, fallbacks };
+}
+
+/** The Settings page's view of the fallbacks: the file, the list in order, and any entry in defaults.json that is not one. */
+export function fallbacksView(env: NodeJS.ProcessEnv = process.env) {
+  const defaults = autoDefaults(env);
+  return {
+    file: path.join(configDir(env), "defaults.json"),
+    exists: defaults !== null,
+    fallbacks: configuredFallbacks(env),
+    problems: fallbackProblems(defaults?.fallbacks),
+  };
 }
