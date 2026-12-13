@@ -2,7 +2,7 @@
 // included. A real failure reaches the requesting agent once; green is a progress note; the watch stops on 0 and 10.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ciWatchStep, watchPrCi } from "../lib/pr-ci.ts";
+import { ciWatchStep, restartPrCiWatch, stopPrCiWatches, watchPrCi } from "../lib/pr-ci.ts";
 
 const SHA = "dddddddddddddddddddddddddddddddddddddddd";
 const link = (run) => `https://github.com/o/r/actions/runs/${run}/job/1`;
@@ -73,4 +73,42 @@ test("a refused wake is not marked sent: the next look delivers it", async () =>
   const second = await ciWatchStep({ pr: "7", gh, ledger: first.ledger, deliver });
   assert.equal(second.done, true);
   assert.equal(sent.length, 1, "the author hears the failure once, on the retry");
+});
+
+test("two requests on one PR wake the author once for the same head", async () => {
+  const gh = fakeGh({ checks: [{ name: "test", bucket: "fail", link: link(9) }], runs: [{ databaseId: 9, workflowName: "ci", conclusion: "failure", attempt: 1 }], log: "x" });
+  const { got, deliver } = recorder();
+  const reg = new Map();
+  restartPrCiWatch(reg, "7", { deliver, intervalMs: 5, maxTicks: 50, gh });
+  restartPrCiWatch(reg, "7", { deliver, intervalMs: 5, maxTicks: 50, gh }); // an update request while the first watch is still pending
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  restartPrCiWatch(reg, "7", { deliver, intervalMs: 5, maxTicks: 50, gh }); // a third request after the author was woken for this head
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  stopPrCiWatches(reg);
+  assert.equal(got.wake.length, 1, "one wake for one head, however many requests");
+  assert.equal(reg.size, 0);
+});
+
+test("a new head after a wake is watched afresh and may wake the author again", async () => {
+  const gh1 = fakeGh({ checks: [{ name: "test", bucket: "fail", link: link(9) }], runs: [{ databaseId: 9, workflowName: "ci", conclusion: "failure", attempt: 1 }], log: "x" });
+  const gh2base = fakeGh({ checks: [{ name: "test", bucket: "fail", link: link(19) }], runs: [{ databaseId: 19, workflowName: "ci", conclusion: "failure", attempt: 1 }], log: "y" });
+  const gh2 = (args) => (args[0] === "pr" && args[1] === "view" ? { status: 0, stdout: JSON.stringify({ headRefOid: "e".repeat(40) }), stderr: "" } : gh2base(args));
+  const { got, deliver } = recorder();
+  const reg = new Map();
+  restartPrCiWatch(reg, "7", { deliver, intervalMs: 5, maxTicks: 50, gh: gh1 });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  restartPrCiWatch(reg, "7", { deliver, intervalMs: 5, maxTicks: 50, gh: gh2 });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  stopPrCiWatches(reg);
+  assert.equal(got.wake.length, 2);
+});
+
+test("stopAll ends a pending watch, so a shutdown sends nothing", async () => {
+  const gh = fakeGh({ checks: [{ name: "test", bucket: "fail", link: link(9) }], runs: [{ databaseId: 9, workflowName: "ci", conclusion: "failure", attempt: 1 }], log: "x" });
+  const { got, deliver } = recorder();
+  const reg = new Map();
+  restartPrCiWatch(reg, "7", { deliver, intervalMs: 5, maxTicks: 50, gh });
+  stopPrCiWatches(reg);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(got.wake.length, 0);
 });

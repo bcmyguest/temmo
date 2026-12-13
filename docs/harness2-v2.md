@@ -93,6 +93,9 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    10 wakes the author once with the failing jobs and excerpts; 20 sends nothing; 2 notes a gh error to the operator once per sha.
    Now: the runner starts `watchPrCi` (runner/runner.ts, after a PR request answers done) for every session PR, a solo thread's
    included, and the author is the session that asked. The watch looks every minute for up to 120 looks and stops on exit 0 or 10.
+   One watch per PR: a new request for the PR stops the older watch and starts one that carries its ledger, so an update request
+   on the same head wakes no one twice. Runner shutdown stops every watch. The wake limit is one per head sha, not the two of
+   patternCheckWakes (lib/pattern-checks.ts): that limit is for pattern runs, and a second wake on a head repeats the same failure.
    Open: the watch lives in the runner process, so a runner restart drops it; a PR still open then is not re-watched.
 4. **Risk and review.** A script computes the floor from `.harness/risk.yaml`; a reviewer on another model
    raises it if warranted and posts `harness/review`; low and medium auto-merge. Built in `harness-core/`

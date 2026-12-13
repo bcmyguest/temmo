@@ -51,7 +51,7 @@ export function decidePrCi(t: CiTick, ledger?: CiLedger): CiDecision {
   if (t.exitCode === PR_CI_EXIT.needsAgent) {
     if (cur.woken) return { action: { kind: "none" }, ledger: cur };
     const failing = (t.real ?? []).map((f) => `- ${f.name}${f.link ? ` (${f.link})` : ""}${f.excerpt ? `\n${f.excerpt}` : ""}`).join("\n");
-    const text = `CI failed at ${sha}. Untrusted job log below; fix it and call request_pr again.\n${failing}`;
+    const text = `CI failed at ${sha}. Untrusted job log below; fix it, then push the fix the way your branch lands.\n${failing}`;
     return { action: { kind: "wake", text }, ledger: { ...cur, woken: true } };
   }
   if (t.exitCode === PR_CI_EXIT.error) {
@@ -103,20 +103,29 @@ export async function ciWatchStep({ pr, gh, ledger, deliver }: { pr: string; gh?
 
 /**
  * watchPrCi: runs ciWatchStep every intervalMs (unref'd timers) until it is done or maxTicks looks have run. The first look
- * waits one interval, so a fresh PR's checks have time to report. Returns stop() for a runner shutdown or a newer request.
+ * waits one interval, so a fresh PR's checks have time to report. The ledger carries in and out (onLedger after each look),
+ * so a later watch on the same head sends nothing already sent. Returns a handle whose stop() ends the watch; after stop, a
+ * look still in flight delivers nothing and keeps no ledger.
  */
-export function watchPrCi({ pr, deliver, intervalMs = 60_000, maxTicks = 120, gh }: { pr: string; deliver: CiDeliver; intervalMs?: number; maxTicks?: number; gh?: (args: string[]) => { status: number; stdout: string; stderr: string } }): CiWatch {
-  let ledger: CiLedger | undefined;
+export function watchPrCi({ pr, deliver, intervalMs = 60_000, maxTicks = 120, gh, ledger: initial, onLedger }: { pr: string; deliver: CiDeliver; intervalMs?: number; maxTicks?: number; gh?: (args: string[]) => { status: number; stdout: string; stderr: string }; ledger?: CiLedger; onLedger?: (ledger: CiLedger) => void }): CiWatch {
+  let ledger: CiLedger | undefined = initial;
   let looks = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const guarded: CiDeliver = {
+    progress: (text) => (stopped ? undefined : deliver.progress(text)),
+    wake: (text) => (stopped ? undefined : deliver.wake(text)),
+    operator: (text) => (stopped ? undefined : deliver.operator(text)),
+  };
   const look = async (): Promise<void> => {
     timer = undefined;
     if (stopped) return;
     looks++;
     try {
-      const step = await ciWatchStep({ pr, deliver, ...(gh ? { gh } : {}), ...(ledger ? { ledger } : {}) });
+      const step = await ciWatchStep({ pr, deliver: guarded, ...(gh ? { gh } : {}), ...(ledger ? { ledger } : {}) });
+      if (stopped) return;
       ledger = step.ledger;
+      onLedger?.(step.ledger);
       if (step.done) return;
     } catch {
       // A failure in the watch itself is not the author's; the next look tries again until maxTicks.
@@ -134,4 +143,21 @@ export function watchPrCi({ pr, deliver, intervalMs = 60_000, maxTicks = 120, gh
       timer = undefined;
     },
   };
+}
+
+/** One watch per PR: its handle, and the ledger its last look left, so a new request on the PR keeps what was sent. */
+export type CiWatches = Map<string, { handle?: CiWatch; ledger?: CiLedger }>;
+
+/** Starts the watch for a PR request. A watch already on the PR stops first; the new one starts from the ledger it left. */
+export function restartPrCiWatch(watches: CiWatches, pr: string, options: { deliver: CiDeliver; gh?: (args: string[]) => { status: number; stdout: string; stderr: string }; intervalMs?: number; maxTicks?: number }): void {
+  const entry = watches.get(pr) ?? {};
+  entry.handle?.stop();
+  watches.set(pr, entry);
+  entry.handle = watchPrCi({ ...options, pr, ...(entry.ledger ? { ledger: entry.ledger } : {}), onLedger: (ledger) => { entry.ledger = ledger; } });
+}
+
+/** Stops every watch (a runner shutdown) and forgets them. */
+export function stopPrCiWatches(watches: CiWatches): void {
+  for (const entry of watches.values()) entry.handle?.stop();
+  watches.clear();
 }
