@@ -4,15 +4,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { concurrencyLimits } from "./concurrency.ts";
-import { checkStalls, STALL_MINUTES } from "./factory-stall.ts";
 import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
 import { mergeSweep } from "./merge-sweep.ts";
 import { sendMessage } from "./messaging.ts";
 import { listRuns, runStatus } from "./pattern-runs.ts";
 import { patternTick } from "./pattern-tick.ts";
-import { JOURNAL_PREFIX } from "./schedule-session.ts";
-import { listOwned } from "./sessions/registry.ts";
 import { openTasks } from "./tasks.ts";
 import type { LandRun } from "./land.ts";
 import type { Cfg } from "./messaging.ts";
@@ -35,14 +32,6 @@ export function missionPath(root: string): string {
   const mission = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).mission ?? DEFAULT_MISSION : DEFAULT_MISSION;
   if (typeof mission !== "string" || !mission || mission.startsWith("/") || mission.split("/").includes("..")) throw new Error(`${config} mission must be a repo-relative path`);
   return mission;
-}
-
-/** factory.json "stallMinutes", else STALL_MINUTES. Throws on a value that is not a positive number. */
-export function stallMinutes(root: string): number {
-  const file = join(root, factoryConfig(root));
-  const value = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).stallMinutes ?? STALL_MINUTES : STALL_MINUTES;
-  if (typeof value !== "number" || !(value > 0)) throw new Error(`${factoryConfig(root)} stallMinutes must be a positive number`);
-  return value;
 }
 
 /** A pattern run file, or undefined when it is missing or unreadable, so its PR has no trusted reviewer. */
@@ -70,15 +59,6 @@ export async function releaseOrphans(cfg: Cfg, tasks: Json, by = "factory-tick")
   return out;
 }
 
-/** The PM session of each running or suspended factory run. */
-export function factoryPms(cfg: Cfg): { run: Json; pm: string }[] {
-  return listRuns(cfg).flatMap((run: Json) => {
-    if (run.definition?.name !== "factory" || (run.status !== "running" && run.status !== "suspended")) return [];
-    const pm = run.instances?.pm?.[0] ?? run.sessions?.pm;
-    return typeof pm === "string" && pm ? [{ run, pm }] : [];
-  });
-}
-
 /**
  * Tells the PM of each running factory run which tasks were just released, since a release changes no message the PM
  * waits on and idle lanes would otherwise keep reporting nothing ready. Returns one log line per PM told or not reached.
@@ -86,7 +66,10 @@ export function factoryPms(cfg: Cfg): { run: Json; pm: string }[] {
 export async function wakeFactoryPm(cfg: Cfg, ids: string[], notify: (address: string, text: string) => Promise<void>): Promise<string[]> {
   if (!ids.length) return [];
   const out: string[] = [];
-  for (const { run, pm } of factoryPms(cfg)) {
+  for (const run of listRuns(cfg)) {
+    if (run.definition?.name !== "factory" || (run.status !== "running" && run.status !== "suspended")) continue;
+    const pm = run.instances?.pm?.[0] ?? run.sessions?.pm;
+    if (typeof pm !== "string" || !pm) continue;
     const text = `The factory tick put ${ids.length} task(s) back as decided because their runs ended: ${ids.join(", ")}. Each task's last note names the old team/<run> branch and PR to continue from. Assign them to lanes.`;
     try { await notify(pm, text); out.push(`woke: ${pm} (run ${run.id}) about ${ids.join(", ")}`); } catch (error) { out.push(`could not wake ${pm} (run ${run.id}): ${(error as Error).message}`); }
   }
@@ -108,9 +91,6 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
     .filter((item) => item.action !== "skipped")
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
-  // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
-  const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, thresholdMs: stallMinutes(root) * 60_000 });
-  lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns }));
   return lines;
 }
