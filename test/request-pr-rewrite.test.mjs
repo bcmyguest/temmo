@@ -42,8 +42,10 @@ test("a rejected head goes to <branch>-r1, supersedes the open PR, and nothing i
 
 test("request_pr through pushSessionPr names the new branch and the PR it supersedes", async () => {
   const { run } = fakeRun({ rejected: ["feat/x"], open: [{ head: "feat/x", url: OLD }] });
-  const opened = await pushSessionPr({ cwd: "/nowhere", note: "npm test: 12 pass", run });
+  const { verify, ...opened } = await pushSessionPr({ cwd: "/nowhere", note: "npm test: 12 pass", run });
   assert.deepEqual(opened, { url: NEW, created: true, branch: "feat/x-r1", previous: "feat/x", supersedes: OLD });
+  // pushSessionPr also returns the recorded verify (step 2); /nowhere has no HEAD to verify, so it is not ok here.
+  assert.equal(verify.ok, false);
 });
 
 test("the next free -r number is used when -r1 is taken", async () => {
