@@ -6,7 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gitRepo } from "./helpers/runner-ctx.mjs";
 import { loadConfig } from "../lib/config.ts";
-import { lessonsDir, storeLessons } from "../lib/lessons.ts";
+import { projectLessonsDir, storeLessons } from "../lib/lessons.ts";
 import { openDurable } from "../lib/durable.ts";
 import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
@@ -28,7 +28,7 @@ async function withRunner(t, extraEnv, run) {
     TEMMO_STATE_DIR: path.join(home, "state"), TEMMO_TIMEOUT_MS: "2000", ...extraEnv,
   };
   const cfg = loadConfig(env, { cwd: root });
-  storeLessons(lessonsDir(env.TEMMO_STATE_DIR, "demo", "codex"), "codex", [
+  storeLessons(projectLessonsDir(env.TEMMO_STATE_DIR, "demo"), "codex", [
     { cue: "running the Python tests", lesson: "use uv run pytest", evidence: "bare pytest was missing" },
   ]);
   const adapter = createFakeAdapter({ harness: "codex" });

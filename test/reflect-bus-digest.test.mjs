@@ -55,7 +55,7 @@ test("a sandboxed session with no host transcript is reflected from its bus acti
   assert.match(prompt, /tool error: shell FileNotFoundError/);
   assert.match(prompt, /assistant: Marked the realvuln tests as artifacts; CI passes\.$/);
   assert.doesNotMatch(prompt, /When x: y/, "the start's lesson note is not read back");
-  assert.deepEqual(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons", "opencode")).map((l) => l.lesson), ["mark them artifacts"]);
+  assert.deepEqual(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons")).map((l) => l.lesson), ["mark them artifacts"]);
 });
 
 test("an OpenCode reflector runs in the read-only plan agent", async (t) => {

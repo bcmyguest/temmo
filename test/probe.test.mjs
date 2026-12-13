@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { PROBE_DEBUG_ROUNDS, parseJudge, parsePropose, probeCli, probeEnabled, probeLesson } from "../lib/probe.ts";
 import { ensureSurface, logSurfaceEdit, readSurfaceFile, readSurfaceLog } from "../lib/harness-surface.ts";
-import { lessonsDir, storeLessons } from "../lib/lessons.ts";
+import { projectLessonsDir, storeLessons } from "../lib/lessons.ts";
 
 function tempRoot(t) {
   const root = mkdtempSync(join(tmpdir(), "probe-"));
@@ -117,7 +117,7 @@ function probedTasks(prompts) {
 test("--from-lesson builds instances from the cue, the evidence and the recurred verdicts", async (t) => {
   const root = tempRoot(t);
   const stateDir = tempState(t);
-  storeLessons(lessonsDir(stateDir, "proj", "claude"), "claude", [{
+  storeLessons(projectLessonsDir(stateDir, "proj"), "claude", [{
     cue: "a CI run fails while others pass",
     lesson: "read the failed job log before calling it a flake",
     evidence: "the session reran the whole suite and called it a flake",

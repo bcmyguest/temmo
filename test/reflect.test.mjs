@@ -148,7 +148,7 @@ test("reflectSession digests the transcript, asks the model once, and stores onl
   assert.equal(result.added, 1);
   assert.equal(asked.length, 1);
   assert.match(asked[0][1].join(" "), /fix the flaky test/);
-  const lessons = readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons", "claude"));
+  const lessons = readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons"));
   assert.equal(lessons.length, 1);
   assert.match(lessons[0].lesson, /uv run pytest/);
 });
@@ -160,7 +160,7 @@ test("reflectSession writes nothing when the transcript is missing or the model 
   claudeTranscript(env, CLAUDE_LINES);
   const thin = await reflectSession({ project: "proj", harness: "claude", nativeId: NATIVE, cwd: CWD, stateDir: env.TEMMO_STATE_DIR, env, run: async () => ({ code: 0, stdout: "[]", stderr: "" }) });
   assert.equal(thin.status, "no-lessons");
-  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons", "claude")).length, 0);
+  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons")).length, 0);
   const broken = await reflectSession({ project: "proj", harness: "claude", nativeId: NATIVE, cwd: CWD, stateDir: env.TEMMO_STATE_DIR, env, run: async () => ({ code: 1, stdout: "", stderr: "usage limit" }) });
   assert.equal(broken.status, "failed");
   assert.match(broken.detail, /usage limit/);
@@ -183,7 +183,7 @@ test("the sweep reflects ended sessions once, ignores live, recent-event and old
   const first = await reflectSweep({ env, now: () => now, run });
   assert.deepEqual(first, { reflected: 1, stored: 1, failed: 0 });
   assert.equal(calls, 1);
-  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons", "claude")).length, 1);
+  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons")).length, 1);
   const second = await reflectSweep({ env, now: () => now, run });
   assert.deepEqual(second, { reflected: 0, stored: 0, failed: 0 });
   assert.equal(calls, 1);

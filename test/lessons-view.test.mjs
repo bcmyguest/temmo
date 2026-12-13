@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadConfig } from "../lib/config.ts";
-import { lessonKey, lessonsDir, reinforceLessons, storeLessons } from "../lib/lessons.ts";
+import { lessonKey, projectLessonsDir, reinforceLessons, storeLessons } from "../lib/lessons.ts";
 import { createUi } from "../web/server/ui.ts";
 import { cueLabel, lastSeen, librarySummary, seenLabel } from "../web/lib/lessons-view.js";
 import { peerEnv } from "./helpers/env.mjs";
@@ -13,13 +13,13 @@ test("GET /api/lessons lists each harness's library, most-reinforced first, and 
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const cfg = loadConfig(peerEnv(fake, { peer: "alice" }));
-  const claude = lessonsDir(cfg.stateDir, cfg.project, "claude");
+  const claude = projectLessonsDir(cfg.stateDir, cfg.project);
   storeLessons(claude, "claude", [
     { cue: "pushing work", lesson: "Push the branch; a hook refuses main.", evidence: "push to main refused", at: 1_000 },
     { cue: "running tests", lesson: "Use uv run pytest.", evidence: "bare pytest missing", at: 2_000 },
   ]);
   reinforceLessons(claude, "claude", [{ key: lessonKey("Push the branch; a hook refuses main."), evidence: "refused again" }], { now: () => 3_000 });
-  storeLessons(lessonsDir(cfg.stateDir, cfg.project, "codex"), "codex", [{ cue: "editing", lesson: "Read the file first.", evidence: "stale edit", at: 1_500 }]);
+  storeLessons(projectLessonsDir(cfg.stateDir, cfg.project), "codex", [{ cue: "editing", lesson: "Read the file first.", evidence: "stale edit", at: 1_500 }]);
   const ui = createUi({ cfg });
   t.after(() => ui.close());
 
