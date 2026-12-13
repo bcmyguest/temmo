@@ -16,7 +16,7 @@ import { DETAIL_MAX, openTasks, TITLE_MAX } from "./tasks.ts";
 import { argv, cursorBinary, FALLBACK_MODEL, formatHarnessModel, isHarness, parseHarnessModel, type Harness } from "./harness.ts";
 import { claudeConfigDir } from "./claude-socket.ts";
 import {
-  cleanLesson, lessonKey, lessonsDir, markPromoted, rankLessons, readLessons, readProjectLessons, reinforceLessons, storeLessons, LESSONS_PER_SESSION, NOTE_TAG, type Lesson,
+  cleanLesson, lessonKey, lessonsFor, markPromoted, projectLessonsDir, rankLessons, readLessons, readProjectLessons, reinforceLessons, storeLessons, LESSONS_PER_SESSION, NOTE_TAG, type Lesson,
 } from "./lessons.ts";
 import { cleanName, listSessions } from "./sessions/registry.ts";
 import { childEnv } from "./sessions/launch.ts";
@@ -624,8 +624,8 @@ export async function reflectSession({ project, harness, nativeId = "", cwd = ""
   let { digest } = digestTranscript(harness, { nativeId, cwd, env });
   if (!digest && bus && address) digest = await activityDigest(bus, address).catch(() => "");
   if (!digest) return { status: "no-transcript", added: 0 };
-  const dir = lessonsDir(sd, project, harness);
-  const library = rankLessons(readLessons(dir).filter((l) => l.cue)).slice(0, LIBRARY_IN_BRIEF);
+  const dir = projectLessonsDir(sd, project);
+  const library = rankLessons(lessonsFor(readLessons(dir), harness).filter((l) => l.cue)).slice(0, LIBRARY_IN_BRIEF);
   const surface = root ? recentSurfaceEdits(root) : [];
   const failure = classifyEnding(digest, outcome);
   onFailureClass?.(failure);
@@ -780,7 +780,7 @@ export async function promoteLessons({ env = process.env, stateDir: sd, log = ()
           const tasks = openTasks(project, env);
           const { title, detail } = promotionTask(harness, lesson);
           const task = tasks.list().find((t: Json) => t.title === title) ?? await tasks.add({ title, detail, priority: "P2" }, now());
-          markPromoted(lessonsDir(sd, project, harness), harness, lessonKey(lesson.lesson), task.id);
+          markPromoted(projectLessonsDir(sd, project), lessonKey(lesson.lesson), task.id);
           promoted += 1;
           log(`reflect: ${project} ${harness} lesson proposed as task ${task.id}`);
         } catch (error: Json) {
