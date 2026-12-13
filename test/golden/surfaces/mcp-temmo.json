@@ -168,7 +168,7 @@
     },
     {
       "name": "request_pr",
-      "description": "Open this session's pull request. summary is required: what changed, why, the risk, and how it was verified. It is the first section of the PR body and is recorded as progress on your building task. note (the test proof and risk notes) follows it in the body. In a runner-owned session (an OpenShell sandbox) the runner copies your sandbox commits to your branch, pushes it (never main or master), opens or updates its PR with that body, and returns the URL. Elsewhere the phone shows a Create PR card; the operator's tap opens the PR on the host from the thread's branch and the URL is posted to the channel.",
+      "description": "Open this session's pull request. summary is required: what changed, why, the risk, and how it was verified. It is the first section of the PR body and is recorded as progress on your building task. note (the test proof and risk notes) follows it in the body. In a runner-owned session (an OpenShell sandbox) the runner copies your sandbox commits to your branch, pushes it (never main or master), opens or updates its PR with that body, and returns the URL. branch names another local branch of your clone instead, such as a factory lane's lane/<name>: in a session on a team/<run id> worktree the runner pushes it as team/<run id>--<slug> with its own PR, never force-pushed (a rewritten lane goes to team/<run id>--<slug>-r<n>). Elsewhere the phone shows a Create PR card; the operator's tap opens the PR on the host from the thread's branch and the URL is posted to the channel.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -192,6 +192,12 @@
             "type": "string",
             "maxLength": 500,
             "description": "Proof of testing and any risk notes; the PR body is summary, then note."
+          },
+          "branch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A local branch of your clone to land instead of your session's branch, e.g. lane/<name>; pushed as team/<run id>--<slug>. The reviewer approves that branch's exact head sha."
           },
           "wait_seconds": {
             "type": "integer",
