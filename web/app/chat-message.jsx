@@ -11,7 +11,6 @@ import { remarkPluginsFor } from "@/components/ui/markdown";
 import { cn } from "@/lib/utils";
 import { withMentions } from "@/lib/mentions";
 import { ChatImage } from "./chat-image";
-import { SeenBy } from "./project-listening";
 import { ApprovalCard, PrCard, QuestionCard } from "./cards";
 import { Quote } from "./quote";
 import { Avatar, ago, clock, short } from "./chat-shared";
@@ -49,7 +48,7 @@ export function QueueRow({ message, disabled, change }) {
   </li>;
 }
 
-export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks, agents = [] }) {
+export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks, seen }) {
   const bubble = useMemo(() => ({ plugins: remarkPluginsFor(taskLinks) }), [taskLinks]);
   const sender = message.from || message.sender || "ntfy";
   const outgoing = sender === operator;
@@ -89,7 +88,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
         {message.scope === "all" && <Badge variant="secondary" className="h-4 px-1.5 text-xs">to all</Badge>}
         {message.urgent && !message.cancelled && <span role="img" aria-label="Sent now" title="Sent now: delivered at the agent's next tool call" data-urgent className="text-primary"><Zap className="size-3.5"/></span>}
         {outgoing && (message.queueStatus ? <span>{message.queueStatus}</span> : <Ticks state={message.receipt}/>)}
-        <SeenBy readers={message.seenBy} agents={agents} open={open}/>
+        {seen}
       </div>
       {message.quote && <Quote quote={message.quote} label={short(message.quote.sender)}/>}
       {message.kind === "Approval" ? <ApprovalCard approval={message.approval} now={now} disabled={disabled} act={act} skip={skip} setMode={setMode} head={cardHead}/>
