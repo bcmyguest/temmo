@@ -1,6 +1,8 @@
 // Claude adapter: one Agent SDK query() per owned session (docs/owned-sessions-contract.md, "Adapter interface").
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { EventType } from "@ag-ui/core";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { sessionLabel } from "../../lib/config.ts";
@@ -12,6 +14,7 @@ import { CLAUDE_SUBAGENT_TOOLS } from "../../lib/subagent-guard.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, LIMIT, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
 import { tokensFromClaude } from "../../lib/turn-usage.ts";
 import { busMcpServer, codeMcpServer } from "../../lib/sandbox-app.ts";
+import { HOME_IN } from "../../lib/sandbox.ts";
 import { CLAUDE_LEAN_SETTINGS, CLAUDE_SESSION_TOOL_DENY } from "../../lib/builder/policy.ts";
 import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, withSelfNote } from "./cli-sandbox.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
@@ -26,6 +29,9 @@ export const OWNED_ENV = "TEMMO_OWNED";
 const ASK_QUESTION = "AskUserQuestion";
 const HANDSHAKE_MS = 60_000;
 const COMPACT_MS = 5 * 60_000;
+// Where a sandboxed CLI keeps transcripts: claudeSandboxEnv sets HOME to HOME_IN and passes no CLAUDE_CONFIG_DIR.
+const TRANSCRIPTS_IN = `${HOME_IN}/.claude/projects`;
+const FIND_TRANSCRIPT = 'test -d "$1" || exit 0; find "$1" -name "$2" -print -quit';
 
 /** A push-based async iterable: the SDK reads user messages from it, and end() closes it. */
 export function inputQueue() {
@@ -364,6 +370,26 @@ function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, lo
   };
 }
 
+/** Whether the CLI will find nativeId's transcript: in the box's home, else on the host; null when the check cannot tell. */
+export async function transcriptExists(nativeId: string, box: CliBox | null, childVars: Json): Promise<boolean | null> {
+  const file = `${nativeId}.jsonl`;
+  if (box) {
+    try {
+      const run = await box.exec(["sh", "-c", FIND_TRANSCRIPT, "sh", TRANSCRIPTS_IN, file]);
+      return run.code === 0 ? run.stdout.trim() !== "" : null;
+    } catch { return null; }
+  }
+  // The host CLI reads the config dir from the env the runner hands it; without one the place is unknown.
+  const config = childVars?.CLAUDE_CONFIG_DIR || (childVars?.HOME ? join(childVars.HOME, ".claude") : "");
+  if (!config) return null;
+  const projects = join(config, "projects");
+  try {
+    return (await readdir(projects)).some((dir) => existsSync(join(projects, dir, file)));
+  } catch (error: Json) {
+    return error?.code === "ENOENT" ? false : null;
+  }
+}
+
 /**
  * The Claude adapter with an injected query function (tests pass a fake; the default export uses the SDK).
  * handshakeMs bounds the CLI handshake at open and resume. `sandbox` runs place openshell sessions in the project's
@@ -392,6 +418,23 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
     }
   }
 
+  // Resumes the record's transcript, or starts a fresh conversation under the same address when fresh or the transcript is gone.
+  async function reopen(record: Json, ctx: SessionContext, childVars: Json, fresh: boolean) {
+    // A /permission value is the SDK mode for this resume; without one the runner's mode for the record stands.
+    const { settings: runnerSettings } = permissionSettings("claude", record.permissionMode, record.place);
+    const settings = record.claudePermission ? { permissionMode: record.claudePermission } : runnerSettings;
+    // A restored record holds its sandbox claim under its address; the transcript stays in the sandbox's home.
+    const boxed = record.place === "openshell" ? await openBox(record.project, record.cwd, childVars, ctx, record.address) : null;
+    if (!fresh && await transcriptExists(record.nativeId, boxed?.box ?? null, childVars) === false) {
+      ctx.log(`claude: no transcript for ${record.nativeId} (sandbox recreated or transcript deleted); starting a fresh conversation with the session pad`);
+      fresh = true;
+    }
+    const session = startSession({
+      query, ctx, nativeId: fresh ? randomUUID() : record.nativeId, address: record.address, cwd: boxed ? boxed.box.workdir : record.cwd, model: record.model, permission: settings, env: childVars, resume: !fresh, codeMode: record.codeMode, managed: record.managed === true, launch: boxed?.launch, lean: boxed?.lean, allowFullAccess: record.allowFullAccess === true,
+    });
+    return started(session, fresh ? "claude restart" : "claude resume", boxed, ctx, record.address);
+  }
+
   return {
     harness: "claude",
     capabilities: { steer: true, images: true, resume: "transcript", permissionModes: PERMISSION_MODES, ...(sandbox ? { places: ["folder", "worktree", "openshell"] } : {}) },
@@ -410,27 +453,9 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
       });
       return started(session, "claude session", boxed, ctx, `claude#${sessionLabel(nativeId)}`);
     },
-    async resume(record: Json, ctx: SessionContext, childVars: Json) {
-      // A /permission value is the SDK mode for this resume; without one the runner's mode for the record stands.
-      const { settings: runnerSettings } = permissionSettings("claude", record.permissionMode, record.place);
-      const settings = record.claudePermission ? { permissionMode: record.claudePermission } : runnerSettings;
-      // A restored record holds its sandbox claim under its address; the transcript stays in the sandbox's home.
-      const boxed = record.place === "openshell" ? await openBox(record.project, record.cwd, childVars, ctx, record.address) : null;
-      const session = startSession({
-        query, ctx, nativeId: record.nativeId, address: record.address, cwd: boxed ? boxed.box.workdir : record.cwd, model: record.model, permission: settings, env: childVars, resume: true, codeMode: record.codeMode, managed: record.managed === true, launch: boxed?.launch, lean: boxed?.lean, allowFullAccess: record.allowFullAccess === true,
-      });
-      return started(session, "claude resume", boxed, ctx, record.address);
-    },
+    resume: (record: Json, ctx: SessionContext, childVars: Json) => reopen(record, ctx, childVars, false),
     // A threshold restart's fresh conversation (roadmap stage 3, piece 5): a new native id, so the old transcript is not resumed.
-    async restart(record: Json, ctx: SessionContext, childVars: Json) {
-      const { settings: runnerSettings } = permissionSettings("claude", record.permissionMode, record.place);
-      const settings = record.claudePermission ? { permissionMode: record.claudePermission } : runnerSettings;
-      const boxed = record.place === "openshell" ? await openBox(record.project, record.cwd, childVars, ctx, record.address) : null;
-      const session = startSession({
-        query, ctx, nativeId: randomUUID(), address: record.address, cwd: boxed ? boxed.box.workdir : record.cwd, model: record.model, permission: settings, env: childVars, codeMode: record.codeMode, managed: record.managed === true, launch: boxed?.launch, lean: boxed?.lean, allowFullAccess: record.allowFullAccess === true,
-      });
-      return started(session, "claude restart", boxed, ctx, record.address);
-    },
+    restart: (record: Json, ctx: SessionContext, childVars: Json) => reopen(record, ctx, childVars, true),
     async listModels(childVars: Json) {
       return probe(query, { env: childEnv(childVars) }, (init: Json) => init.models.map((m: Json) => ({ id: m.value, label: m.displayName })));
     },

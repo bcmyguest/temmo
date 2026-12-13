@@ -586,8 +586,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       s.live = await (fresh ? adapter.restart : adapter.resume).call(adapter,
         { ...s.record, ...(claudePermission ? { claudePermission } : {}), allowFullAccess: hostFullAccessAllowed(s.record.place, env) },
         contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness, s.record.patternRole), staged);
-      // A fresh conversation lives under a new native id; the record keeps pointing at what the next resume must open.
-      if (fresh) { s.freshStart = false; if (s.live?.nativeId) s.record.nativeId = s.live.nativeId; }
+      if (fresh) s.freshStart = false;
+      // A fresh conversation (a restart, or a resume whose transcript is gone) lives under a new native id; the record keeps pointing at what the next resume must open.
+      if (s.live?.nativeId && s.live.nativeId !== s.record.nativeId) s.record.nativeId = s.live.nativeId;
       save(s);
       return s.live;
     })().finally(() => { s.resuming = null; });

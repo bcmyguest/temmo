@@ -59,7 +59,7 @@ test("prepareSandbox uploads the worktree and the CLI tree, and stages the auth 
     openshell: OPENSHELL, env: t.env, sandbox, cwd: t.root, home: t.home, cursorTree: t.version, log: (l) => ctxOf.log(l),
   });
   assert.equal(prepared.workdir, "/sandbox/work/repo");
-  assert.deepEqual(Object.keys(prepared.env).sort(), ["GIT_EXEC_PATH", "HOME", "LD_LIBRARY_PATH", "PATH", "XDG_CONFIG_HOME"]);
+  assert.deepEqual(Object.keys(prepared.env).sort(), ["CHROME_PATH", "GIT_EXEC_PATH", "HOME", "LD_LIBRARY_PATH", "PATH", "XDG_CONFIG_HOME"]);
 
   const box = sandboxDir(t, sandbox);
   assert.equal(readFileSync(path.join(box, "work", "repo", "host.txt"), "utf8"), "host\n", "the worktree is uploaded");
