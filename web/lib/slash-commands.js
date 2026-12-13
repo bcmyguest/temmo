@@ -15,7 +15,7 @@ export const COMMANDS = [
   { name: "permission", summary: "Permission mode for the next start or wake", args: "<mode>" },
   { name: "mode", summary: "Change a live session's permission mode", args: "<mode>" },
   { name: "team-permission", summary: "Permission mode for a team, after you confirm", args: "<team> <mode>" },
-  { name: "afk", summary: "AFK mode for every project", args: "<on|off|quiet>" },
+  { name: "afk", summary: "AFK mode for every project", args: "<on|off|quiet|auto>" },
 ];
 
 const supported = (reason) => ({ status: "supported", reason });
