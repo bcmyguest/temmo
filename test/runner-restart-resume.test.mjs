@@ -100,3 +100,71 @@ test("a wake whose resume opens a new native id records it, so the next resume o
   await until(() => adapter.calls.some((c) => c.op === "resume"), "wake resume");
   await until(() => readOwned(ctx.cfg, label)?.nativeId === "fresh-native", "the new native id on the record");
 });
+
+// A brief whose one rule line runs past the pad's 200-character cut, so only the full brief carries its tail.
+const LONG_BRIEF = `Responsibility: You are the PM. Always read the mission file's goals first, ${"then plan the work, ".repeat(12)}and keep the board current (tail-marker).`;
+
+// A codex fake whose resumes open fresh under a new native id, as the Claude adapter does when the transcript is gone.
+function losingAdapter() {
+  const adapter = createFakeAdapter({ harness: "codex" });
+  const resume = adapter.resume.bind(adapter);
+  let n = 0;
+  // The handle keeps the address's thread, as the Claude adapter's fresh start does; only its native id is new.
+  adapter.resume = async (record, context) => Object.assign(await resume(record, context), { nativeId: `fresh-native-${(n += 1)}` });
+  return adapter;
+}
+
+// The brief, then the pad (its cut brief line), then the turn's own text, in that order.
+function assertBriefPadThen(text, tail) {
+  const brief = text.indexOf(LONG_BRIEF);
+  const pad = text.indexOf("(brief) Responsibility: You are the PM.");
+  assert.ok(brief >= 0, `the full brief leads the fresh conversation:\n${text}`);
+  assert.ok(pad > brief, `the pad follows the brief:\n${text}`);
+  assert.ok(text.indexOf(tail) > pad, `the turn's text follows the pad:\n${text}`);
+}
+
+test("a wake whose transcript is gone opens the fresh conversation on the full brief and the pad, then the message", async (t) => {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const ctx = setup(t, fake);
+  const adapter = losingAdapter();
+  const { runner } = makeCtxRunner(ctx, [adapter], { watch: true });
+  await runner.boot();
+  t.after(() => runner.stop());
+  const { session, nativeId } = await runner.start({ project: "demo", harness: "codex", prompt: LONG_BRIEF, place: "folder" });
+  await until(() => runner.get(session).status === "idle", "idle");
+  await runner.close(session);
+  await until(() => runner.get(session).status === "ended", "ended");
+  const label = sessionLabel(nativeId);
+  const direct = JSON.stringify({ v: 1, kind: "msg", from: "operator", to: "codex", toSession: label, operatorThread: true, ts: new Date().toISOString(), body: "wake up" });
+  fake.inject(TO_CODEX, direct);
+  const sent = await until(() => {
+    const resumed = adapter.calls.findIndex((c) => c.op === "resume");
+    return resumed >= 0 && adapter.calls.slice(resumed).find((c) => c.op === "send");
+  }, "the fresh conversation's first send");
+  assertBriefPadThen(sent.text, "wake up");
+  assert.equal(readOwned(ctx.cfg, label).nativeId, "fresh-native-1");
+});
+
+test("input after a runner restart whose resume lost the transcript opens on the full brief and the pad, then the input", async (t) => {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const ctx = setup(t, fake);
+  const first = makeRunner(ctx, createFakeAdapter({ harness: "codex" }));
+  await first.boot();
+  const { session } = await first.start({ project: "demo", harness: "codex", prompt: LONG_BRIEF, place: "folder" });
+  await until(() => first.get(session).status === "idle", "idle");
+  await first.stop();
+  const adapter = losingAdapter();
+  const second = makeRunner(ctx, adapter);
+  t.after(() => second.stop());
+  await second.boot();
+  await second.send(session, { text: "next step please" });
+  const sent = await until(() => adapter.calls.find((c) => c.op === "send"), "the fresh conversation's first send");
+  assertBriefPadThen(sent.text, "next step please");
+  assert.equal(second.get(session).nativeId, "fresh-native-1");
+  await until(() => second.get(session).status === "idle", "idle again");
+  await second.send(session, { text: "and the one after" });
+  const later = await until(() => adapter.calls.filter((c) => c.op === "send")[1], "the second send");
+  assert.equal(later.text, "and the one after");
+});
