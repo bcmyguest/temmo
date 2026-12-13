@@ -4,7 +4,7 @@
  */
 import { readJson, writeJson } from "./store.ts";
 
-export { statePath, withLock, withLockSync } from "./store.ts";
+export { statePath, withLock } from "./store.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- state files are JSON written by older releases; readers narrow each field
 type Json = any;
