@@ -25,8 +25,7 @@ import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
-import { PR_BODY_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr, recordSessionProgress } from "../lib/sandbox-pr.ts";
-import { restartPrCiWatch, stopPrCiWatches, type CiWatches } from "../lib/pr-ci.ts";
+import { PR_BODY_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr } from "../lib/sandbox-pr.ts";
 import { formatInbox } from "../lib/format.ts";
 import { attachmentOf, cacheAttachmentsWithin, localizedAttachment } from "../lib/attachment-cache.ts";
 import { operatorVerified, streamEvents } from "../lib/messaging.ts";
@@ -237,8 +236,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Worktrees placeCwd created in this process, so only a new one runs its setup.
   const freshWorktrees = new Set<string>();
   let stopped = false;
-  // One CI watch per PR url (docs/harness2-v2.md step 3): a new request for the PR replaces the old watch, and stop() ends them all.
-  const ciWatches: CiWatches = new Map();
   // The deploy drain: while it holds, no new turn starts (lib/turn-hold.ts, docs/deploy-drain.md).
   const turnHold = createTurnHold();
   let lastPruneAt = -Infinity;
@@ -784,14 +781,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       // Armed before the answer: a message sent once the requester has the answer finds the timer to cancel.
       if (s.record.spawn) armPrClose(cfg, s, opened.url);
       await answer("done", opened);
-      // docs/harness2-v2.md step 3: the host watches this head's CI. A real failure wakes the author once; green is a progress note.
-      // Any PR request counts, a solo thread's as much as a team's, so the author is the session that asked.
-      restartPrCiWatch(ciWatches, opened.url, { deliver: {
-        progress: async (text: string) => { await recordSessionProgress(cfg, text).catch((error: Json) => log(`${address}: CI progress failed: ${error.message}`)); },
-        // A refused send throws back to the watch, which tries the same head again on its next look.
-        wake: async (text: string) => { await sendMessage(cfg, address, text).catch((error: Json) => { log(`${address}: CI wake refused: ${error.message}`); throw error; }); },
-        operator: async (text: string) => { await sendMessage(cfg, "all", text).catch((error: Json) => log(`${address}: CI operator note failed: ${error.message}`)); },
-      } });
       const verdict = opened.verify.ok ? "" : ` (recorded verify did not pass: ${opened.verify.error ?? `exit ${opened.verify.exitCode}`}; CI fails until it passes)`;
       await sendMessage(cfg, "all", `PR ${opened.created ? "opened" : "updated"} for ${address} from ${opened.branch}: ${opened.url}${verdict}`)
         .catch((error: Json) => log(`${address}: could not post the PR link: ${error.message}`));
@@ -2543,7 +2532,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     clearInterval(sweepTimer);
     sweepTimer = null;
     watchers.abort();
-    stopPrCiWatches(ciWatches);
     for (const s of sessions.values()) clearTimeout(s.prClose);
     await durable.close();
     for (const s of sessions.values()) {
