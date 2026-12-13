@@ -3,6 +3,9 @@ import { basename, isAbsolute, relative as relativePath, sep } from "node:path";
 import { sessionLabel } from "./config.ts";
 import { harnessOfBinary } from "./harness.ts";
 
+// A tick output line starting with this goes to the runner journal as "<schedule>: <rest>" (runner/schedules.ts).
+export const JOURNAL_PREFIX = "journal: ";
+
 // The flag that names the session to resume, per harness; Codex takes it as `codex exec resume <id>`.
 // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime harness name
 const RESUME_FLAGS: Record<string, string[]> = { cursor: ["--resume", "-r"], claude: ["--resume", "-r"], opencode: ["--session", "-s"] };
