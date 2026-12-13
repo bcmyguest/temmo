@@ -189,3 +189,9 @@ export async function pushSessionPr({ cwd, note = "", syncBack, run = execRun }:
   const verify = await writeVerifyRecord({ url: opened.url, cwd, run });
   return { ...opened, branch: opened.branch ?? branch, verify };
 }
+
+/** Records text as progress on the building task this session owns (the same store request_pr uses); no PR involved. */
+export async function recordSessionProgress(cfg: Cfg, text: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (onHost(env)) await recordOwnerProgress(cfg, text, env);
+  else await busTaskCall(cfg, "progress", { text, session: cfg.session });
+}
