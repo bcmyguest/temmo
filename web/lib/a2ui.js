@@ -23,7 +23,7 @@ const BLOCKING_PREFIX = /^IMPORTANT, the agent waits for this answer: /;
 // reading to claim the operator is present while AFK is on, or the reverse when the hook's own read failed.
 export function terminalHint(mode) {
   if (mode === "off") return IN_TERMINAL_HINT;
-  if (mode === "on" || mode === "quiet" || mode === "auto") return IN_TERMINAL_STALE;
+  if (mode === "on" || mode === "quiet") return IN_TERMINAL_STALE;
   return IN_TERMINAL_UNKNOWN;
 }
 const HEX12 = /^[a-f0-9]{12}$/;

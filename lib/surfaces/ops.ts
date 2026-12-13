@@ -11,7 +11,7 @@ import { PR_SUMMARY_MAX, requestPullRequest } from "../sandbox-pr.ts";
 import { SIGNED_TOOL_MAX, SIGNED_WAIT_DEFAULT_S, SIGNED_WAIT_MAX_S, requestSignedApproval } from "../approval-request.ts";
 import { requestFetchOrigin, waitForFetchOrigin, FETCH_REF_DEFAULT } from "../fetch-origin.ts";
 import { HISTORY_DEFAULT, HISTORY_MAX, PRIORITIES, RESPOND_STATES, channelHistory, replyToOperator, sendMessage } from "../messaging.ts";
-import { RISK_KINDS, currentMode, storedMode, waitsAtStop } from "../mode.ts";
+import { storedMode } from "../mode.ts";
 import { teamStart } from "../catalog/roster.ts";
 import { teamStatus } from "../catalog/teams.ts";
 import { listPatterns } from "../catalog/patterns.ts";
@@ -86,12 +86,9 @@ function noteFor(messages: object[]) {
 }
 
 async function waitForOperator(cfg: SurfaceConfig) {
-  // A fresh read: a runner-owned session runs no hooks that would record a mode change.
-  const { mode } = await currentMode(cfg).catch(() => storedMode(cfg));
-  // Auto mode wants the agent to decide: no wait is recorded, whatever its scope.
-  if (mode === "auto") return { waiting: false, status: "auto", note: "The operator is in auto mode: proceed on your own judgment and record your choice and why in your task progress." };
+  const { mode } = storedMode(cfg);
   // In AFK on this records the ask and the Stop hook waits; any other mode would drop the ask, so nothing is recorded.
-  if (!waitsAtStop(mode)) return { waiting: false, reason: `AFK mode is ${mode.toUpperCase()}: the Stop hook waits only in mode ON.` };
+  if (mode !== "on") return { waiting: false, reason: `AFK mode is ${mode.toUpperCase()}: the Stop hook waits only in mode ON.` };
   await requestWait(cfg);
   return { waiting: true, minutes: Math.round(cfg.afkWaitS / 60), note: "End your turn now; the Stop hook waits for the operator." };
 }
@@ -100,7 +97,7 @@ async function waitForOperator(cfg: SurfaceConfig) {
 export const OPS: Op[] = [
   {
     name: "ask_question",
-    description: "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped. In AFK mode AUTO it may return status auto at once: choose your recommended option and proceed.",
+    description: "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped.",
     inputSchema: {
       type: "object", required: ["question"], additionalProperties: false,
       properties: {
@@ -108,14 +105,13 @@ export const OPS: Op[] = [
         important: { type: "boolean", default: false, description: "True when you cannot continue without the answer. In AFK mode ON or QUIET, the Stop hook then holds the session until the answer arrives." },
         options: ASK_OPTIONS,
         multi_select: { type: "boolean", default: false, description: "With options: the operator may pick several labels." },
-        kind: { type: "string", enum: RISK_KINDS, description: "Set when the question is about paid spend, a destructive or irreversible action, pushing to main or merging, or a scope change. In AFK mode AUTO (scope risky) such a question still goes to the phone; others return status auto: choose yourself." },
       },
     },
     surfaces: ["mcp"],
     needsSession: true,
     handler: (args, { cfg, signal, host }) => askQuestion(cfg, passJs(args.question), passJs({
       seconds: args.wait_seconds, signal, important: args.important === true,
-      choices: args.options, multiSelect: args.multi_select === true, harness: host, agent: true, kind: args.kind,
+      choices: args.options, multiSelect: args.multi_select === true, harness: host,
     })),
   },
   {
@@ -136,7 +132,7 @@ export const OPS: Op[] = [
   },
   {
     name: "wait_for_operator",
-    description: "In AFK mode ON, ask the Stop hook to wait for the operator's next message after you end your turn (up to the configured AFK wait, 10 min by default). Call it, then end your turn. Without it (or ask_question), a Stop ends at once. In AFK mode AUTO it returns at once: proceed on your own judgment.",
+    description: "In AFK mode ON, ask the Stop hook to wait for the operator's next message after you end your turn (up to the configured AFK wait, 10 min by default). Call it, then end your turn. Without it (or ask_question), a Stop ends at once.",
     inputSchema: { type: "object", required: ["session"], additionalProperties: false, properties: { session: IDENTITY } },
     surfaces: ["mcp"],
     needsSession: true,

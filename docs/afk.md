@@ -1,48 +1,27 @@
 # AFK mode
 
-`/afk on|off|quiet|auto` tells every running agent in every project in `projects.json` whether the operator is at the terminal.
+`/afk on|off|quiet` tells every running agent in every project in `projects.json` whether the operator is at the terminal.
 
 | Mode | Progress | Questions | At Stop |
 |---|---|---|---|
 | `off` (default) | none | as needed | deliver waiting messages, then stop |
 | `on` (operator away) | one line per milestone via `send_to_all` with `progress: true` | phone via `ask_question`; `important: true` when blocked | after `ask_question` or `wait_for_operator` in that turn, wait up to `TEMMO_AFK_WAIT_S` (10 min) for operator messages or the answer; otherwise stop at once. Hold an important question until it is answered |
 | `quiet` | dropped: `send_to_all` refuses `progress: true` | blocking questions only, `important: true` | hold an important question until it is answered; no idle wait |
-| `auto [risky\|all\|choices]` (operator away, hands-off) | as `on` | agents decide routine steps; `ask_question` inside the scope returns `status: "auto"` at once (see [Auto mode](#auto-mode)); the rest go to the phone as in `on` | as `on` for questions that reached the phone; `wait_for_operator` returns at once and records no wait |
 
-In mode `on`, `quiet` or `auto`, permission prompts also go to the phone; see [Approvals](approvals.md#phone-approvals). In mode `off`, Claude Code and Codex prompts (`AskUserQuestion` included) show in the UI as view-only cards labelled "Answer in the terminal", while the terminal asks as usual; see [View-only cards](approvals.md#view-only-cards-afk-off).
+In mode `on` or `quiet`, permission prompts also go to the phone; see [Approvals](approvals.md#phone-approvals). In mode `off`, Claude Code and Codex prompts (`AskUserQuestion` included) show in the UI as view-only cards labelled "Answer in the terminal", while the terminal asks as usual; see [View-only cards](approvals.md#view-only-cards-afk-off).
 
-**Why `auto-afk` uses `default` permission mode.** Claude Code's `auto` mode lets a classifier deny risky tool calls outright, and the operator cannot approve a denial from the phone. In `default` mode the same call becomes a permission prompt, which temmo sends to the phone as an approval card ([Approvals](approvals.md#phone-approvals)). Claude sessions start in `auto` by default ([`claudePermissionMode`](configuration.md)); set `auto-afk` to start in `default` while AFK is `on`, `quiet` or `auto`, and `inherit` leaves the user's own mode.
-
-## Auto mode
-
-Auto mode keeps agents from blocking on the operator for routine questions. The scope decides which `ask_question` calls answer themselves:
-
-| Scope | Answered by the agent | Sent to the phone |
-|---|---|---|
-| `risky` (default) | every question without `kind` | a question with `kind`: `paid` (spend), `destructive` (irreversible), `merge` (push to main or merge), `scope` (scope change) |
-| `all` | every question | none |
-| `choices` | questions with `options` | free-text questions |
-
-An answered question returns `{"status": "auto", "answer": "The operator is in auto mode: choose your recommended option and proceed. Record your choice and why in your task progress."}` with no phone push, no open question and no Stop-hook wait, and no extra model call. The agent's own pick is the answer; the mode note tells it to post that choice and its reason to its task progress. The session also posts a record to the project chat as a `progress`, `fyi` message (no push, no wake), so the phone's Recent progress lists it for review:
-
-```text
-Question: Use pnpm or npm?
-Options: pnpm | npm
-auto: agent's choice
-```
-
-The agent sets `kind` itself; the auto mode note tells it to set it honestly. Only an agent's own `ask_question` answers itself: questions temmo asks for the operator (`/team-permission`) and permission prompts still go to the phone. The scope travels in the mode record (`"mode":"auto","scope":"risky"`); a missing or unknown scope reads as `risky`. `ask_question` and `wait_for_operator` read the mode from the bus on each call, so runner-owned sessions (factory PM and lanes included), whose hooks stand down, behave the same; their SessionStart hook still adds the auto mode note.
+**Why `auto-afk` uses `default` permission mode.** Claude Code's `auto` mode lets a classifier deny risky tool calls outright, and the operator cannot approve a denial from the phone. In `default` mode the same call becomes a permission prompt, which temmo sends to the phone as an approval card ([Approvals](approvals.md#phone-approvals)). Claude sessions start in `auto` by default ([`claudePermissionMode`](configuration.md)); set `auto-afk` to start in `default` while AFK is `on`, and `inherit` leaves the user's own mode.
 
 ## Entry points
 
 | Harness | Command | Mechanism |
 |---|---|---|
-| Shell | `scripts/temmo afk on\|off\|quiet`, `scripts/temmo afk auto [risky\|all\|choices]` (no argument: show the mode) | CLI |
+| Shell | `scripts/temmo afk on\|off\|quiet` (no argument: show the mode) | CLI |
 | Claude Code | `/afk on` (or `/temmo:afk on`) | Plugin command `commands/afk.md` ([plugin commands](https://code.claude.com/docs/en/plugins-reference#standard-layout)) |
 | Cursor | `/afk on` | Plugin command `commands/afk.md` ([commands format](https://cursor.com/docs/reference/plugins)) |
 | Codex | `$temmo afk on` | Codex plugins carry skills, MCP servers, apps, and hooks but no commands, so the `temmo` skill covers it ([build plugins](https://developers.openai.com/codex/plugins/build)) |
 | OpenCode 2 | ask the agent to set AFK on | the installer adds `skills/` to `opencode.json` `skills`, so the `temmo` skill covers it |
-| Phone UI | the **AFK** switch in the thread sidebar's footer (in auto it also lists the scopes and shows the current one, e.g. **AFK auto risky**), **Actions** › **/afk** in any chat (**auto** opens its scopes), or `/afk on\|off\|quiet` or `/afk auto [risky\|all\|choices]` typed in any chat | publishes to every project; see [Phone UI](phone-ui.md) |
+| Phone UI | the **AFK** switch in the thread sidebar's footer, or `/afk on\|off\|quiet` in any chat | publishes to every project; see [Phone UI](phone-ui.md) |
 
 ## How the mode travels
 

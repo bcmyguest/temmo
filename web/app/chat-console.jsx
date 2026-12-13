@@ -452,7 +452,7 @@ export function Console({ account }) {
     pause: () => action("project-pause", { paused: !paused }, paused ? "New work resumed" : "New work paused"),
     setFactory: (id, on) => action("factory", { project: id, on }, (on ? "Factory on in " : "Factory off in ") + id),
     controls: <>
-      <AfkToggle mode={data.mode || "off"} scope={data.afkScope} disabled={!ready || working} set={(mode, scope) => action("afk", { mode, ...(scope ? { scope } : {}) }, "AFK " + mode + (scope ? " " + scope : ""))}/>
+      <AfkToggle mode={data.mode || "off"} disabled={!ready || working} set={mode => action("afk", { mode }, "AFK " + mode)}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
       <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
         decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>

@@ -24,7 +24,7 @@ test("/afk in any chat sets every project's AFK mode, and refuses a mode it does
   t.after(() => ui.close());
   assert.deepEqual(await (await command(ui, "/afk quiet")).json(), { status: "succeeded", detail: "AFK quiet for 1 project." });
   assert.deepEqual(modes, [[1, "quiet"]]);
-  assert.deepEqual(await (await command(ui, "/afk later")).json(), { status: "failed", detail: "Use /afk on, /afk off, /afk quiet or /afk auto [risky|all|choices]." });
+  assert.deepEqual(await (await command(ui, "/afk later")).json(), { status: "failed", detail: "Use /afk on, /afk off or /afk quiet." });
   assert.equal(modes.length, 1);
 });
 

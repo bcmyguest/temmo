@@ -7,7 +7,7 @@ import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/pro
 import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
-import { AUTO_SCOPES, MODES, operatorPrompt, publishMode as publishModeAll } from "../../lib/mode.ts";
+import { operatorPrompt, publishMode as publishModeAll } from "../../lib/mode.ts";
 import { buildEvent, encodeEnvelope, envelopeToEvent, projectEvent, readWireRecord } from "../../lib/agui.ts";
 import { ACTIVITY_BATCH, STREAM_ERROR } from "../lib/ui-events.js";
 import { execFile } from "node:child_process";
@@ -125,6 +125,7 @@ const PARENT = /^[a-z0-9-]{1,24}#[a-f0-9]{16}$/;
 const THREAD_BASES = ["origin/HEAD", "main"];
 const STARTABLE_CACHE_MS = 60_000;
 const ANSWER_MAX_CHARS = 2000;
+const MODES = ["on", "off", "quiet"];
 const MAX_REQUEST_BYTES = 32768;
 const ONLINE_MS = 30 * 60_000;
 const KEEPALIVE_MS = 25_000;
@@ -169,19 +170,19 @@ const replyTitle = (cfg: Json, by?: string) => "Reply from " + cfg.peer + (by ? 
 const replyBy = (event: Json) => { const by = REPLY_TITLE.exec(event.title || "")?.[1]; return isGithubLogin(by) ? by : undefined; };
 
 // Operator AFK mode for every project's agents, by the signed-in user if any; throws when any project's publish fails.
-export async function publishMode(cfgs: Json, mode: Json, by: string | undefined, scope?: string) {
-  const failed = (await publishModeAll(cfgs, mode, { ...(by ? { by } : {}), ...(scope ? { scope } : {}) })).filter(r => !r.ok);
+export async function publishMode(cfgs: Json, mode: Json, by: string | undefined) {
+  const failed = (await publishModeAll(cfgs, mode, by ? { by } : {})).filter(r => !r.ok);
   if (failed.length) throw new Error(`Mode publish failed for ${failed.map(r => r.project).join(", ")}`);
 }
 
 // Latest operator mode envelope in the given events; none means off.
 function latestMode(events: Json) {
-  let latest = { mode: "off", at: 0, scope: undefined as string | undefined };
+  let latest = { mode: "off", at: 0 };
   for (const event of events) {
     const envelope = parseEnvelope(event.message);
     if (envelope?.kind !== "mode" || envelope.from !== "operator" || !MODES.includes(envelope.mode as string)) continue;
     const at = Number(envelope.ts) || event.time * 1000;
-    if (at >= latest.at) latest = { mode: envelope.mode as string, at, scope: envelope.mode !== "auto" ? undefined : AUTO_SCOPES.includes(envelope.scope as string) ? envelope.scope as string : "risky" };
+    if (at >= latest.at) latest = { mode: envelope.mode as string, at };
   }
   return latest;
 }
@@ -1623,7 +1624,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
     const waiting = waitingIds(project, placed(list));
-    const { mode, scope: afkScope } = latestMode([...projects.values()].flatMap(item => item.hub.events(item.topic)));
+    const mode = latestMode([...projects.values()].flatMap(item => item.hub.events(item.topic))).mode;
     // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
     const own = sessionCards(project, list, mode);
     const cardsById = new Map<string, Json>(own.map((card: Json) => [card.id, card]));
@@ -1645,7 +1646,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
     return {
-      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
+      project: project.cfg.project, operator: project.operator.peer, mode, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
@@ -2129,7 +2130,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
-      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
+      const { project: name, paused, target, body, queueAction, question, mode, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
       // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
       if (action === "pr-land") {
         const number = input.number;
@@ -2186,10 +2187,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(201, { status: opened.created ? "PR opened" : "PR exists", detail: opened.url, url: opened.url });
       }
       if (action === "afk") {
-        if (!MODES.includes(mode)) reject(400, "Mode must be on, off, quiet or auto");
-        if (afkScope !== undefined && (mode !== "auto" || !AUTO_SCOPES.includes(afkScope))) reject(400, "Scope must be " + AUTO_SCOPES.join(", ") + ", with mode auto");
-        await setMode([...projects.values()].map(item => item.cfg), mode, by, ...(afkScope ? [afkScope] : []));
-        return json(201, { status: "AFK " + mode + (afkScope ? " " + afkScope : ""), detail: "Sent to " + projects.size + (projects.size === 1 ? " project" : " projects") });
+        if (!MODES.includes(mode)) reject(400, "Mode must be on, off, or quiet");
+        await setMode([...projects.values()].map(item => item.cfg), mode, by);
+        return json(201, { status: "AFK " + mode, detail: "Sent to " + projects.size + (projects.size === 1 ? " project" : " projects") });
       }
       // Close hides a project from the sidebar and Home; Delete drops its registry entry only (repo, worktrees, message history stay).
       if (action === "close" || action === "reopen") {
@@ -2584,13 +2584,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (!parsed) reject(400, "Commands start with /name");
         // /afk is the sidebar switch typed in any chat: it sets every project's mode, not the session's.
         if (parsed.name === "afk") {
-          const [next = "", scope, ...rest] = String(parsed.args ?? "").trim().split(/\s+/);
-          if (!MODES.includes(next) || rest.length || (scope !== undefined && (next !== "auto" || !AUTO_SCOPES.includes(scope)))) {
-            return json(200, { status: "failed", detail: `Use /afk on, /afk off, /afk quiet or /afk auto [${AUTO_SCOPES.join("|")}].` });
-          }
-          await setMode([...projects.values()].map(item => item.cfg), next, by, ...(scope ? [scope] : []));
+          const next = String(parsed.args ?? "").trim();
+          if (!MODES.includes(next)) return json(200, { status: "failed", detail: "Use /afk on, /afk off or /afk quiet." });
+          await setMode([...projects.values()].map(item => item.cfg), next, by);
           broadcast();
-          return json(200, { status: "succeeded", detail: `AFK ${scope ? `${next} ${scope}` : next} for ${projects.size} ${projects.size === 1 ? "project" : "projects"}.` });
+          return json(200, { status: "succeeded", detail: `AFK ${next} for ${projects.size} ${projects.size === 1 ? "project" : "projects"}.` });
         }
         recipient(cfg, target, true);
         const listed = listSessions(cfg).find(item => item.id === target);

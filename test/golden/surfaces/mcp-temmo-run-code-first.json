@@ -15,7 +15,7 @@
   "tools": [
     {
       "name": "ask_question",
-      "description": "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped. In AFK mode AUTO it may return status auto at once: choose your recommended option and proceed.",
+      "description": "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -70,16 +70,6 @@
             "type": "boolean",
             "default": false,
             "description": "With options: the operator may pick several labels."
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "paid",
-              "destructive",
-              "merge",
-              "scope"
-            ],
-            "description": "Set when the question is about paid spend, a destructive or irreversible action, pushing to main or merging, or a scope change. In AFK mode AUTO (scope risky) such a question still goes to the phone; others return status auto: choose yourself."
           }
         }
       }
@@ -127,7 +117,7 @@
     },
     {
       "name": "wait_for_operator",
-      "description": "In AFK mode ON, ask the Stop hook to wait for the operator's next message after you end your turn (up to the configured AFK wait, 10 min by default). Call it, then end your turn. Without it (or ask_question), a Stop ends at once. In AFK mode AUTO it returns at once: proceed on your own judgment.",
+      "description": "In AFK mode ON, ask the Stop hook to wait for the operator's next message after you end your turn (up to the configured AFK wait, 10 min by default). Call it, then end your turn. Without it (or ask_question), a Stop ends at once.",
       "inputSchema": {
         "type": "object",
         "required": [

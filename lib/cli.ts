@@ -11,7 +11,7 @@ import { ACTIVITY_DEFAULT, ACTIVITY_MAX, formatActivity, sessionActivity } from 
 const ACTIVITY_FOLLOW_MS = 2000;
 import { formatHistory, formatInbox, formatMessageLine } from "./format.ts";
 import { readInbox } from "./messaging.ts";
-import { AUTO_SCOPES, DEFAULT_AUTO_SCOPE, MODES, currentModeKnown, operatorConfigs, publishMode, storedMode } from "./mode.ts";
+import { MODES, currentModeKnown, operatorConfigs, publishMode, storedMode } from "./mode.ts";
 import { agentDirectory, listSessions, readOwned, sessionDirectory, setIdentity } from "./sessions/registry.ts";
 import { respond, sendAndAwait, waitForIdle, waitForMessages, waitForReply } from "./agents.ts";
 import { interruptSession } from "./sessions/control.ts";
@@ -78,9 +78,6 @@ export const USAGE = `usage: temmo <command>
                               run a command and report it as active work for this session
   sessions                    sessions on this machine: address, harness, online, last active, parent, cwd, resume command
   afk [on|off|quiet|park]     set or show AFK mode, or park the terminal until Space switches it off
-  afk auto [risky|all|choices]
-                              AFK auto: agents answer their own questions (default risky: all but paid, destructive,
-                              merge and scope questions; all: every one; choices: only questions with options)
   team list                   list teams for this project (global teams.json merged; project overrides)
   team create <name> <member>...
                               create or replace a project team (members are harness or harness:model)
@@ -245,15 +242,11 @@ async function afk([mode, ...extra]: string[], { env, out, err, now, input }: St
   }
   if (mode === undefined) {
     // A mode this machine has never read is unknown; printing OFF here would claim the operator is at the terminal.
-    for (const cfg of cfgs) {
-      const m = await currentModeKnown(cfg);
-      out.write(`${cfg.project}\t${m ? [m.mode, m.scope].filter(Boolean).join(" ") : "unknown"}\n`);
-    }
+    for (const cfg of cfgs) out.write(`${cfg.project}\t${(await currentModeKnown(cfg))?.mode ?? "unknown"}\n`);
     return 0;
   }
-  const scope = mode === "auto" ? extra.shift() : undefined;
-  if (extra.length || (!MODES.includes(mode) && mode !== "park") || (scope !== undefined && !AUTO_SCOPES.includes(scope))) {
-    err.write(`temmo: usage: afk ${MODES.join("|")}|park, or afk auto [${AUTO_SCOPES.join("|")}]\n`);
+  if (extra.length || (!MODES.includes(mode) && mode !== "park")) {
+    err.write(`temmo: usage: afk ${MODES.join("|")}|park\n`);
     return 1;
   }
   if (mode === "park") {
@@ -265,10 +258,9 @@ async function afk([mode, ...extra]: string[], { env, out, err, now, input }: St
     if (!await waitForLocalKey(input)) return 130;
     mode = "off";
   }
-  const results = await publishMode(cfgs, mode, { ...(now ? { now: now() } : {}), ...(scope ? { scope } : {}) });
-  const shown = mode === "auto" ? `auto ${scope ?? DEFAULT_AUTO_SCOPE}` : mode;
-  for (const r of results) out.write(r.ok ? `afk ${shown}: ${r.project}\n` : "");
-  for (const r of results) if (!r.ok) err.write(`temmo: afk ${shown}: ${r.project}: ${r.error}\n`);
+  const results = await publishMode(cfgs, mode, now ? { now: now() } : {});
+  for (const r of results) out.write(r.ok ? `afk ${mode}: ${r.project}\n` : "");
+  for (const r of results) if (!r.ok) err.write(`temmo: afk ${mode}: ${r.project}: ${r.error}\n`);
   return results.every((r) => r.ok) ? 0 : 1;
 }
 

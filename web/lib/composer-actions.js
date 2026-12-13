@@ -7,13 +7,6 @@ export const AFK_VALUES = [
   { value: "on", summary: "Approvals and questions come to the phone" },
   { value: "quiet", summary: "AFK on, without progress posts" },
   { value: "off", summary: "The terminal prompts answer" },
-  { value: "auto", summary: "Agents choose for themselves; pick which questions" },
-];
-// /afk auto's scopes (lib/mode.ts AUTO_SCOPES), risky first as the default.
-export const AUTO_SCOPE_VALUES = [
-  { value: "risky", summary: "Agents choose; paid, destructive, merge and scope questions still come to the phone" },
-  { value: "all", summary: "Agents choose every answer; no question comes to the phone" },
-  { value: "choices", summary: "Agents choose on questions with options; free-text questions come to the phone" },
 ];
 
 // Values for the argument after prefix, nested for each argument still to pick; the last level carries the full command text.
@@ -35,9 +28,7 @@ export function composerActions(harness, data = {}) {
     const entry = { name: known.name, summary: known.summary, ...(known.args ? { args: known.args } : {}), status: support.status, reason: support.reason };
     if (support.status === "unsupported") return entry;
     if (!known.args) return { ...entry, command: "/" + known.name };
-    if (known.name === "afk") return { ...entry, values: AFK_VALUES.map(value => value.value === "auto"
-      ? { ...value, values: AUTO_SCOPE_VALUES.map(scope => ({ ...scope, command: "/afk auto " + scope.value })) }
-      : { ...value, command: "/afk " + value.value }) };
+    if (known.name === "afk") return { ...entry, values: AFK_VALUES.map(value => ({ ...value, command: "/afk " + value.value })) };
     // /mode lists what the approval card's mode menu lists: the runner modes the harness and the session's place allow.
     // The entry carries the session's live mode so the menu can show it; the matching value is tagged current.
     if (known.name === "mode") {
