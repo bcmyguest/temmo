@@ -82,8 +82,9 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
 2. **Recorded verify.** (Built 2026-12-05) `harness verify` runs the prek `manual` stage and writes output and HEAD sha into the
    PR body; a CI job fails when the recorded sha differs from the head. Core: `harness-core/verify.mjs`;
    the declared checks are the `manual` hooks in `.pre-commit-config.yaml`; CI: `.github/workflows/recorded-verify.yml`,
-   a passing no-op until the repo variable `HARNESS_VERIFY_REQUIRED` is `true`. Open: land and `request_pr` do not write the
-   record yet (sandboxes have no gh); turn the variable on in the PR that wires them.
+   on unless the repo variable `HARNESS_VERIFY_REQUIRED` is `false` (an unset variable counts as on). Now: `request_pr` and
+   `temmo land` write the record on the head they push (lib/verify-record.ts; the runner runs it, since sandboxes have no gh),
+   and a failing verify is recorded as failing and reported to the author. Each push replaces the record.
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on
    the head commit passed; its run's `attempt` records the one rerun, so the script keeps no state. Exits 0 all passed,
