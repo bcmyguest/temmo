@@ -47,6 +47,8 @@ One flag should win. See the operator question in section 6.
 |---|---|---|---|
 | Red CI | forge or `mergePr` (`checkState`, `lib/land.ts:126`) | merge refused, PR stays open | fix on the same branch; the head changes, so approval must be given again |
 | Push rejected | `requestLand` and `finishBranch` (`lib/land.ts`) | throws `git push <branch> failed: <git's reason>`; the runner answers `failed` with `why` | `fetch_origin`, rebase onto `origin/main`, retry `request_pr` |
+| Push rejected on `request_pr` (origin's branch has commits the sandbox head lacks) | `requestLand` with `newBranchOnRewrite` (`lib/sandbox-pr.ts`) | pushes the head to `<branch>-r<n>` (first free n from 1 to 9, never forced) and opens its PR; the answer carries `branch`, `previous` and `supersedes` (the old open PR), and the note says the old branch was not force-updated | nothing to do; close the superseded PR once the new one is reviewed |
+| Sandbox clone lacks host commits | `landCommits` (`request_pr` and turn ends) and `landClone` (`lib/sandbox-claims.ts`) | the copy-back refuses; the error (the `request_pr` answer's `why`) names each `lacks host commit <sha> <subject>` with the fix | rebase the sandbox onto `origin/main`, or have the operator push the commit |
 | Stale base | the PR shows conflicts or is behind `main` | merge refused until rebased | `fetch_origin`, rebase, push; approval on the old head does not carry over |
 | Head moved after approval | `mergePr` (`moved after you looked`) and the sweep's `--match-head-commit` | refused | re-review the new head |
 | No approval on this head | forge `verdict` (`lib/forge.ts`, once F6 wires it) and the sweep | refused; the forge makes no call | ask the reviewer for an approval on the new head |

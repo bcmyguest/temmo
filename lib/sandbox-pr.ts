@@ -28,8 +28,8 @@ export const PR_WAIT_SECONDS = 180;
 export const SANDBOX_GIT_NOTE = "\n\n[temmo] This sandbox has no git remote: commit your work; use fetch_origin to rebase on origin/main; call request_pr with your test proof to push your branch and open its PR.";
 
 export type PrRequestReason = "accepted" | "done" | "failed" | "not-owned";
-export type PrRequestResult = { id: string; status: "done" | "failed" | "pending" | "card"; url?: string; created?: boolean; branch?: string; why?: string };
-type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string };
+export type PrRequestResult = { id: string; status: "done" | "failed" | "pending" | "card"; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string };
+type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string };
 
 /** Publish the request and return its id; the runner owning the session answers with pr-request-end. */
 export async function publishPrRequest(cfg: Cfg, note: string): Promise<string> {
@@ -60,6 +60,8 @@ async function nextAnswer(cfg: Cfg, id: string, cursor: { at: string }, until: n
         ...(typeof e.created === "boolean" ? { created: e.created } : {}),
         ...(typeof e.branch === "string" ? { branch: e.branch } : {}),
         ...(typeof e.why === "string" ? { why: e.why } : {}),
+        ...(typeof e.previous === "string" ? { previous: e.previous } : {}),
+        ...(typeof e.supersedes === "string" ? { supersedes: e.supersedes } : {}),
       };
       if (accept(answer)) return answer;
     }
@@ -123,6 +125,7 @@ export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; no
   const result = await requestSessionPr(cfg, prBody(summary, args.note), {
     harness, owned, signal, ...(ackSeconds !== undefined ? { ackSeconds } : {}), ...(typeof args.seconds === "number" ? { seconds: args.seconds } : {}),
   });
+  if (result.previous && result.branch) notes.push(`pushed to ${result.branch}: ${result.previous} has commits this branch lacks, so it was not force-updated${result.supersedes ? `; ${result.url} supersedes ${result.supersedes}` : ""}`);
   return notes.length ? { ...result, notes } : result;
 }
 
@@ -166,17 +169,17 @@ export function prStatePhrase(state: PrState): string {
  */
 export async function pushSessionPr({ cwd, note = "", syncBack, run = execRun }: {
   cwd: string; note?: string; syncBack?: () => Promise<void>; run?: LandRun;
-}): Promise<{ url: string; created: boolean; branch: string }> {
+}): Promise<{ url: string; created: boolean; branch: string; previous?: string; supersedes?: string }> {
   const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
   const branch = head.status === 0 ? head.stdout.trim() : "";
   if (!pushableBranch(branch)) throw new LandRefused(`refusing to push ${branch || "a worktree with no branch"}: ${PROTECTED_BRANCHES.has(branch) ? "the operator lands it" : "not a branch name request_pr pushes"}`);
   if (syncBack) await syncBack();
   await refuseLanded(branch, { run, cwd });
   const body = String(note).trim().slice(0, PR_BODY_MAX);
-  const opened = await requestLand(branch, { run, cwd, ...(body ? { description: body } : {}) });
+  const opened = await requestLand(branch, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
   if (!opened.created && body) {
     const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
     if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
   }
-  return { ...opened, branch };
+  return { ...opened, branch: opened.branch ?? branch };
 }
