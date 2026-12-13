@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { autoDefaults } from "./config.ts";
+import { signalGroup } from "./process.ts";
 import { readJson, writeFileAtomic } from "./store.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- request, decision and result files are JSON any same-user process can write
@@ -353,7 +354,7 @@ function follow(stateDir: string, request: RunRequest, by: string, onUpdate: Upd
     writeResult(stateDir, request.project, request.id, current);
     onUpdate();
   };
-  const kill = (signal: NodeJS.Signals) => { try { if (pid) process.kill(-pid, signal); } catch { /* the group already exited */ } };
+  const kill = (signal: NodeJS.Signals) => { if (pid) signalGroup(pid, signal); };
   const finish = (exitCode: number | null, signal: NodeJS.Signals | null, error: string | undefined) => {
     if (finished) return;
     finished = true;
