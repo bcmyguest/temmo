@@ -1,7 +1,6 @@
 // The sidebar's thread groups, each row's harness marks, working time and short session names.
 import { sessionState } from "./session-state.js";
 import { threadStatus } from "./threads.js";
-import { isCrashed } from "./attention.js";
 
 export type Agent = {
   id: string; peer?: string; name?: string; identityName?: string; generatedName?: boolean; gone?: boolean;
@@ -13,7 +12,7 @@ export type Thread = {
   leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
   place?: string; titleSource?: string | null; patternRun?: string | null;
 };
-export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string };
+export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[] };
 export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };
 // A pattern run as the snapshot lists it (the last 20 runs); team and factory runs are pattern runs too.
 export type PatternRun = { id: string; pattern?: string; status?: string; task?: string };
@@ -36,13 +35,14 @@ const NAME_CHARS = 40;
 
 /**
  * True when a session waits on the operator: an open question or approval card (usage limits included), a run request the
- * server marks waiting (agent.waiting), an AFK hold, or an
- * unanswered task question it asked or owns. A crashed run (offline with a reason) is Failed, not waiting.
+ * server marks waiting (agent.waiting), an AFK hold, an
+ * unanswered task question it asked or owns, or a runner-held harness marked offline with a reason (exited or stalled),
+ * which only the operator's restart brings back.
  */
 export function needsYou(agent: Agent, tasks: OperatorTask[], now: number): boolean {
-  if (isCrashed(agent)) return false;
   const state = sessionState(agent, now);
   if (state === "waiting" || state === "afk" || agent.waiting === true) return true;
+  if (!agent.online && typeof agent.offlineReason === "string" && agent.offlineReason) return true;
   if ((agent.pending as { expiresAt?: number }[] | undefined)?.some(item => !(item.expiresAt && item.expiresAt < now))) return true;
   return tasks.some(task => task.question && !task.question.answer && (task.question.by === agent.id || task.owner === agent.id));
 }
@@ -56,9 +56,7 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
     const status = threadStatus(thread.status, sessions, now, (thread.sessions || []).length) as string;
     const shown = sessions.some(agent => !agent.gone && needsYou(agent, tasks, now)) ? "waiting" : status;
     const harnesses = [...new Set((thread.sessions || []).map(id => byId.get(id)?.peer || id.split("#")[0]).filter(Boolean))];
-    // A crashed run is Failed with its reason, never Needs you.
-    const failed = sessions.find(agent => isCrashed(agent))?.offlineReason as string | undefined;
-    const row = { ...thread, shown, agents: sessions, harnesses, ...(failed ? { failed } : {}) };
+    const row = { ...thread, shown, agents: sessions, harnesses };
     const group: GroupId = shown === "waiting" || shown === "archived" || shown === "snoozed" ? shown : thread.pinned ? "pinned"
       : (GROUPS.some(([id]) => id === shown) ? shown : "active") as GroupId;
     groups[group].push(row);
