@@ -364,6 +364,71 @@ export async function failoverRole(cfg: Cfg, id: string, address: string, reason
   return { status: "failed", detail: failed.error };
 }
 
+/** The takeover line of a rebrief: the session keeps its role, its conversation did not survive. */
+export const REBRIEF_LINE = "The runner re-sends this role brief because your conversation was lost (the session restarted without its transcript). You still hold this role. Read your pad, the worktree and git log first; continue the work rather than restart it.";
+
+type Deliver = (address: string, text: string) => Promise<{ status?: string } | void>;
+export type RebriefResult = { id: string; role: string; sessions: Array<{ address: string; instance: number; status: string; detail?: string }> };
+
+/** The run, role and 0-based instance a session holds in a running or suspended run, or undefined. */
+export function findRoleSession(runs: Run[] | null | undefined, address: string): { id: string; role: string; index: number; runner: boolean } | undefined {
+  for (const run of runs ?? []) {
+    if ((run?.status !== "running" && run?.status !== "suspended") || !run.definition?.roles) continue;
+    for (const role of run.definition.roles) {
+      if (role.pattern) continue;
+      for (let index = 0; index < countOf(role); index += 1) {
+        if (addressOf(run, role.id, index) === address) return { id: run.id, role: role.id, index, runner: Boolean(run.runner) };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Delivery through the runner's session input, the path a handoff brief takes (runner `notify`); a runner error throws. */
+export const runnerDelivery = (client: { send: (address: string, text: string) => Promise<Json> }): Deliver => async (address, text) => {
+  const { status, body } = await client.send(address, text);
+  if (status >= 400) throw new Error(body?.error ?? `runner answered ${status}`);
+  return body;
+};
+
+/** POST /v1/sessions/<harness>/<label>/send on the runner's control socket. */
+const socketSend = (env: Env) => (address: string, text: string) => {
+  const [harness, label] = address.split("#");
+  return runnerRequest("POST", `/v1/sessions/${encodeURIComponent(harness)}/${encodeURIComponent(label ?? "")}/send`, { text }, { socket: runnerSocket(env) });
+};
+
+/**
+ * Re-sends a role's brief, with REBRIEF_LINE, to each session the run holds for that role (or only `instance`, 1-based).
+ * A runner run delivers through the runner (`deliver`, default its control socket); any other run as its handoffs do.
+ * Writes nothing to the run: the active role, live instances and handoff log stay as they are.
+ */
+export async function rebriefRole(cfg: Cfg, id: string, roleId: string, instance?: number, { env = process.env, deliver }: { env?: Env; deliver?: Deliver } = {}): Promise<RebriefResult> {
+  const run = readRunFile(runFile(cfg, id), id);
+  if (run.status !== "running" && run.status !== "suspended") throw new Error(`run ${id} is ${run.status}`);
+  const role = run.definition.roles.find((item: Role) => item.id === roleId);
+  if (!role) throw new Error(`run ${id} has no role "${roleId}"; roles: ${run.definition.roles.map((item: Role) => item.id).join(", ")}`);
+  if (role.pattern) throw new Error(`role "${roleId}" is a call node; its child run has no brief to re-send`);
+  const count = countOf(role);
+  if (instance !== undefined && (!Number.isInteger(instance) || instance < 1 || instance > count)) throw new Error(`role "${roleId}" has ${count} instance(s); give 1 to ${count}`);
+  const indexes = instance === undefined ? [...Array(count).keys()] : [instance - 1];
+  const targets = indexes.map((index) => ({ index, address: addressOf(run, roleId, index) })).filter((item) => item.address);
+  if (!targets.length) throw new Error(`role "${roleId}" of run ${id} has no session`);
+  const send: Deliver = deliver ?? (run.runner
+    ? runnerDelivery({ send: socketSend(env) })
+    : async (address, text) => { await sendMessage(cfg, address, text, cfg.peer === "operator" ? { system: true } : {}); });
+  const sessions: RebriefResult["sessions"] = [];
+  for (const { index, address } of targets) {
+    const brief = checkBrief(roleBrief(run, role, lastArrival(run, roleId, index), index, REBRIEF_LINE));
+    try {
+      const reply = await send(address, brief);
+      sessions.push({ address, instance: index + 1, status: reply?.status ?? "sent" });
+    } catch (error) {
+      sessions.push({ address, instance: index + 1, status: "failed", detail: (error as Error).message });
+    }
+  }
+  return { id, role: roleId, sessions };
+}
+
 /** Fails a running run with `reason` and tells its roles; a settled run is left as it is. */
 export async function settleRun(cfg: Cfg, id: string, reason: string): Promise<Run> {
   return failRun(cfg, id, reason);

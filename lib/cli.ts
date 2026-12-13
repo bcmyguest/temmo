@@ -100,6 +100,8 @@ export const USAGE = `usage: temmo <command>
   pattern status <run-id>     show a run's active role and handoff log
   pattern advance <run-id> "<event>" ["note"]
                               take the active role's handoff named by event, and message or start the next role
+  pattern rebrief <run-id> <role> [instance]
+                              re-send a role's brief to its session(s) after a lost conversation; changes no run state
   pattern cancel <run-id> "<reason>"
                               operator only: fail a run, cancel its workflow and child runs, and close its sessions
   task list [status]          list project tasks by priority: id, status, priority, owner, run, title
