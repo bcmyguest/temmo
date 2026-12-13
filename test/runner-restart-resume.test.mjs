@@ -2,8 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { parseWireEnvelope } from "../lib/agui.ts";
-import { sessionLabel } from "../lib/config.ts";
-import { readOwned } from "../lib/sessions/registry.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { gitRepo, makeRunner as makeCtxRunner, setup as setupCtx, until } from "./helpers/runner-ctx.mjs";
@@ -77,26 +75,4 @@ test("a restart before the harness accepts a spawned child's prompt sends the pr
   const text = adapter.calls.find((c) => c.op === "send").text;
   assert.match(text, /^The runner restarted during your last turn/);
   assert.match(text, /in case it never arrived:\nstall before accepting/);
-});
-
-test("a wake whose resume opens a new native id records it, so the next resume opens that conversation", async (t) => {
-  const fake = await startFakeNtfy();
-  t.after(() => fake.close());
-  const ctx = setup(t, fake);
-  const adapter = createFakeAdapter({ harness: "codex" });
-  const resume = adapter.resume.bind(adapter);
-  // A resume whose transcript is gone starts fresh under a new native id (the Claude adapter's fallback).
-  adapter.resume = (record, context) => resume({ ...record, nativeId: "fresh-native" }, context);
-  const { runner } = makeCtxRunner(ctx, [adapter], { watch: true });
-  await runner.boot();
-  t.after(() => runner.stop());
-  const { session, nativeId } = await runner.start({ project: "demo", harness: "codex", prompt: "turn one", place: "folder" });
-  await until(() => runner.get(session).status === "idle", "idle");
-  await runner.close(session);
-  await until(() => runner.get(session).status === "ended", "ended");
-  const label = sessionLabel(nativeId);
-  const direct = JSON.stringify({ v: 1, kind: "msg", from: "operator", to: "codex", toSession: label, operatorThread: true, ts: new Date().toISOString(), body: "wake up" });
-  fake.inject(TO_CODEX, direct);
-  await until(() => adapter.calls.some((c) => c.op === "resume"), "wake resume");
-  await until(() => readOwned(ctx.cfg, label)?.nativeId === "fresh-native", "the new native id on the record");
 });

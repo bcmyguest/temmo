@@ -192,8 +192,6 @@ test("a restored Claude record resumes in the kept sandbox without a new upload,
   assert.ok(sandboxes(t).some((s) => s.name === CLAUDE_BOX), "shutdown keeps the sandbox");
 
   const record = { address: "claude#abc", project: "demo", cwd: t.root, place: "openshell", status: "idle", nativeId: "n1", permissionMode: "full-access" };
-  mkdirSync(box(t, CLAUDE_BOX, "home", ".claude", "projects", "-sandbox-work-repo"), { recursive: true });
-  writeFileSync(box(t, CLAUDE_BOX, "home", ".claude", "projects", "-sandbox-work-repo", "n1.jsonl"), "{}\n");
   const fake = fakeClaudeQuery();
   const resumedAdapter = createClaudeAdapter({ query: fake.query, sandbox: createClaudeSandbox({ env: t.env }) });
   resumedAdapter.restore(record);
@@ -204,27 +202,6 @@ test("a restored Claude record resumes in the kept sandbox without a new upload,
   await handle.close();
   assert.equal(readFileSync(path.join(t.root, "made-inside.txt"), "utf8"), "kept\n");
   assert.deepEqual(sandboxes(t), []);
-});
-
-test("a restored Claude record whose sandbox lost the transcript starts fresh under its address instead of resuming", async () => {
-  const t = lab();
-  const before = createClaudeAdapter({ query: fakeClaudeQuery().query, sandbox: createClaudeSandbox({ env: t.env }) });
-  await before.open(claudeOptions(t), ctx());
-  await before.shutdown();
-
-  const record = { address: "claude#abc", project: "demo", cwd: t.root, place: "openshell", status: "idle", nativeId: "a666a570-15f0-4272-a43c-83596069ed86", permissionMode: "full-access" };
-  const fake = fakeClaudeQuery();
-  const c = ctx();
-  const adapter = createClaudeAdapter({ query: fake.query, sandbox: createClaudeSandbox({ env: t.env }) });
-  adapter.restore(record);
-  const handle = await adapter.resume(record, c, t.env);
-  const { options } = fake.queries[0];
-  assert.equal(options.resume, undefined);
-  assert.notEqual(options.sessionId, record.nativeId);
-  assert.equal(handle.nativeId, options.sessionId);
-  assert.equal(options.env.TEMMO_PARENT, record.address);
-  assert.ok(c.logs.some((line) => line.includes(`no transcript for ${record.nativeId}`)), c.logs.join("\n"));
-  await handle.close();
 });
 
 test("a plain Codex OpenShell start runs the uploaded app-server in the sandbox and lands its work on close", async () => {
