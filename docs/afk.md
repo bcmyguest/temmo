@@ -31,15 +31,7 @@ Options: pnpm | npm
 auto: agent's choice
 ```
 
-The agent sets `kind` itself; the auto mode note tells it to set it honestly. Questions temmo asks for the operator (`/team-permission`) still go to the phone. Every other way an agent questions the operator follows the mode, each with the same `fyi` record and no push:
-
-| Path | Auto mode (any scope) | Scope `all` only |
-|---|---|---|
-| Native questions: Claude `AskUserQuestion` (PreToolUse and PermissionRequest hooks), runner-owned question cards (Claude, Cursor `AskQuestion`) | denied with the auto answer as the reason; they carry no `kind`, so every scope answers them | |
-| `wait_for_answer`, Stop hook | an agent question asked before auto mode began, that the scope answers, closes and returns the auto answer instead of waiting | |
-| Permission prompts (Claude and Codex PermissionRequest hooks, runner-owned tool approvals) and `request_approval` | still go to the phone | refused with no card: nothing is ever allowed on the operator's behalf |
-
-The scope travels in the mode record (`"mode":"auto","scope":"risky"`); a missing or unknown scope reads as `risky`. `ask_question`, `wait_for_operator`, `wait_for_answer`, `request_approval`, the approval hooks and the runner read the mode from the bus on each call, so runner-owned sessions (factory PM and lanes included), whose hooks stand down, behave the same. An owned session's SessionStart hook adds the auto mode note, and its UserPromptSubmit hook adds it on the first turn after the mode changes (and says once when auto mode ends).
+The agent sets `kind` itself; the auto mode note tells it to set it honestly. Only an agent's own `ask_question` answers itself: questions temmo asks for the operator (`/team-permission`) and permission prompts still go to the phone. The scope travels in the mode record (`"mode":"auto","scope":"risky"`); a missing or unknown scope reads as `risky`. `ask_question` and `wait_for_operator` read the mode from the bus on each call, so runner-owned sessions (factory PM and lanes included), whose hooks stand down, behave the same; their SessionStart hook still adds the auto mode note.
 
 ## Entry points
 

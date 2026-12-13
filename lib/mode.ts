@@ -71,11 +71,6 @@ export function autoAnswers(m: Mode | null | undefined, { options = false, kind 
   }
 }
 
-/** Whether auto mode refuses a permission prompt itself, without the phone: scope all only, and never by allowing it. */
-export function autoRefusesApprovals(m: Mode | null | undefined): boolean {
-  return m?.mode === "auto" && (m.scope ?? DEFAULT_AUTO_SCOPE) === "all";
-}
-
 /** Latest mode in a list of bus events (oldest first); a tie goes to the later event. */
 export function latestMode(events: Array<{ message: string }>, start: Mode | null = null): Mode | null {
   let best = start;
@@ -219,7 +214,7 @@ export function operatorConfigs(env: NodeJS.ProcessEnv = process.env): Cfg[] {
 // What ask_question does under each auto scope, for the mode note.
 const AUTO_SCOPE_NOTES = {
   risky: "ask_question answers itself unless you set kind; a question with kind goes to the operator's phone.",
-  all: "ask_question answers itself for every question and permission prompts are refused; nothing reaches the operator's phone.",
+  all: "ask_question answers itself for every question; nothing reaches the operator's phone.",
   choices: "ask_question with options answers itself; a free-text question goes to the operator's phone.",
 } satisfies Record<string, string>;
 
@@ -244,7 +239,6 @@ export function modeNote(mode: string, { session = "", afkWaitS = 600, scope = D
         + `${AUTO_SCOPE_NOTES[scope as keyof typeof AUTO_SCOPE_NOTES] ?? AUTO_SCOPE_NOTES.risky} `
         + `On every ask_question about paid spend, a destructive or irreversible action, pushing to main or merging, or a scope change, set kind honestly (${RISK_KINDS.join(", ")}). `
         + "An auto-answered question returns status auto at once: choose your recommended option, proceed, and record the choice and why in your task progress. "
-        + "AskUserQuestion is answered the same way, so put a question with a kind to ask_question instead. "
         + `${NATIVE_QUESTION_NOTE} `
         + `wait_for_operator returns at once; proceed on your own judgment. A question that reaches the phone makes the Stop hook wait up to ${minutes} min.`;
     case "quiet":
@@ -275,28 +269,6 @@ export async function takeModeNote(cfg: Cfg, { force = false }: { force?: boolea
     state.modeNotedTs = m.ts;
     writeState(file, state);
     return modeNote(m.mode, { session: cfg.session, afkWaitS: cfg.afkWaitS, scope: m.scope });
-  }).catch(() => ({ locked: false as const }));
-  return r.locked ? r.value : "";
-}
-
-/**
- * The auto mode note for a runner-owned session, whose hooks stand down: once per mode change (or always, with force),
- * at SessionStart and on each new turn, so a session started before the change learns of it. Leaving auto says so once.
- */
-export async function takeOwnedModeNote(cfg: Cfg, { force = false }: { force?: boolean } = {}): Promise<string> {
-  if (!cfg.enabled || !cfg.session) return "";
-  const m = await currentMode(cfg).catch(() => storedMode(cfg));
-  const file = statePath(cfg);
-  const r = await withLock<string>(file, async () => {
-    const state = readState(file);
-    if (!force && (state.modeNotedTs ?? 0) === m.ts) return "";
-    const wasAuto = state.modeNotedAuto === true;
-    state.modeNotedTs = m.ts;
-    if (m.mode === "auto") state.modeNotedAuto = true;
-    else delete state.modeNotedAuto;
-    writeState(file, state);
-    if (m.mode === "auto") return modeNote("auto", { session: cfg.session, afkWaitS: cfg.afkWaitS, scope: m.scope });
-    return wasAuto ? `[temmo] Operator AFK mode is ${m.mode.toUpperCase()}, no longer AUTO: questions and permission prompts reach the operator again.` : "";
   }).catch(() => ({ locked: false as const }));
   return r.locked ? r.value : "";
 }

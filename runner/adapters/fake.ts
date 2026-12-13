@@ -1,4 +1,4 @@
-// Scripted in-process adapter for tests: "approve: <cmd>" asks for approval, "ask: <question>" asks a choice question, "hang" runs until interrupted, else it echoes;
+// Scripted in-process adapter for tests: "approve: <cmd>" asks for approval, "hang" runs until interrupted, else it echoes;
 // handle.crash() stands in for the harness process exiting.
 import { randomUUID } from "node:crypto";
 import { EventType } from "@ag-ui/core";
@@ -27,17 +27,8 @@ export function createFakeAdapter({ harness = "codex", capabilities = {}, openEr
       });
       await new Promise((resolve) => setImmediate(resolve));
       const approve = /approve: (.+)/.exec(input.text);
-      const ask = /\bask: (.+)/.exec(input.text);
       let outcome: "success" | "cancelled" = "success";
-      if (ask) {
-        running.interruptId = `i-${runId}`;
-        const questions = [{ question: ask[1], header: "", multiSelect: false, options: [{ label: "Yes" }, { label: "No" }] }];
-        ctx.emit({
-          type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
-          value: { interruptId: running.interruptId, reason: "question", toolCallId: `c-${runId}`, toolCallName: "AskUserQuestion", summary: ask[1], questions },
-        });
-        if ((await settled).interrupted) outcome = "cancelled";
-      } else if (approve) {
+      if (approve) {
         const toolCallId = `c-${runId}`;
         ctx.emit({ type: EventType.TOOL_CALL_CHUNK, toolCallId, toolCallName: "Bash", delta: JSON.stringify({ command: approve[1] }, null, 2) });
         running.interruptId = `i-${runId}`;

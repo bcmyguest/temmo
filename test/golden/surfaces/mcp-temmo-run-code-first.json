@@ -86,7 +86,7 @@
     },
     {
       "name": "request_approval",
-      "description": "When auto mode or a permission rule blocks a tool call the operator may approve, ask their phone to allow that exact call. Pass the blocked tool's name and its exact input object. On approved, retry the identical call at once: a PreToolUse hook verifies the operator's signed approval and allows that call once within 10 minutes. Any change to the input needs a new approval. In AFK mode AUTO (scope all) it returns status auto at once and nothing is approved: proceed without the call.",
+      "description": "When auto mode or a permission rule blocks a tool call the operator may approve, ask their phone to allow that exact call. Pass the blocked tool's name and its exact input object. On approved, retry the identical call at once: a PreToolUse hook verifies the operator's signed approval and allows that call once within 10 minutes. Any change to the input needs a new approval.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -145,7 +145,7 @@
     },
     {
       "name": "wait_for_answer",
-      "description": "Wait for the operator to answer or skip a question already sent. Returns pending if the deadline passes first. In AFK mode AUTO it may return status auto at once: choose your recommended option and proceed.",
+      "description": "Wait for the operator to answer or skip a question already sent. Returns pending if the deadline passes first.",
       "inputSchema": {
         "type": "object",
         "required": [

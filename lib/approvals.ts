@@ -8,18 +8,16 @@
  * stamped operator-verified (lib/operator-token.ts) decides, so another bus client's reply grants nothing.
  * The temmo.approval-end event closes both card types.
  * No answer, AFK turned off by the operator, an operator Skip, the hook being killed, or any failure returns no decision,
- * so the harness shows its own terminal prompt. Nothing here ever allows on its own; AFK auto mode alone denies, with
- * no card: a question (the agent then picks its own option) in every scope, a permission prompt in scope all.
+ * so the harness shows its own terminal prompt. Nothing here ever allows or denies on its own.
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { broadcastTopic } from "./config.ts";
 import { cleanQuestions, fitApprovalEnvelope, text, type CleanQuestion } from "./approval-card.ts";
-import { publish, sendMessage, streamEvents, type Cfg } from "./messaging.ts";
+import { publish, streamEvents, type Cfg } from "./messaging.ts";
 import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
-import { autoAnswers, autoRefusesApprovals, currentModeKnown, storedMode } from "./mode.ts";
-import { AUTO_ANSWER, recordAutoQuestions } from "./questions.ts";
+import { currentModeKnown, storedMode } from "./mode.ts";
 import { approvalEnd, parseChoice, waitForOperatorReply } from "./operator.ts";
 import { sendReceipts } from "./receipts.ts";
 import { statePath, withLock, writeState } from "./state.ts";
@@ -45,9 +43,6 @@ const ALLOW = /^(allow|approve|yes|y|ok|allow\s+signed:\S+)$/i;
 const DENY = /^(deny|reject|no|n)$/i;
 const END_TIMEOUT_MS = 1500;
 const DENY_MESSAGE = "The operator denied this from the Temmo phone UI.";
-// What a permission prompt refused by AFK auto mode (scope all) tells the agent.
-export const AUTO_APPROVAL_DENIED = "The operator is in auto mode (scope all) and reviews no permission prompts, so this call is not allowed. "
-  + "Proceed without it or choose another way, and record your choice and why in your task progress.";
 // Claude modes an allowed PermissionRequest may switch a terminal session to (updatedPermissions setMode).
 export const CLAUDE_SWITCH_MODES = new Set(["default", "acceptEdits", "auto", "bypassPermissions"]);
 
@@ -60,8 +55,7 @@ type Stream = typeof streamEvents;
 export type ApprovalRequest = { tool: string; summary: string; input: Json; questions?: CleanQuestion[] };
 // scope "session" allows the same tool kind for the rest of an owned session; "once" (or none) allows this call.
 // switchTo: the Claude mode an allow also switches the session to.
-// message: the deny reason the agent reads, when it is not the operator's.
-export type Decision = { behavior: "allow" | "deny"; answers?: Record<string, string>; scope?: "once" | "session"; switchTo?: string; message?: string };
+export type Decision = { behavior: "allow" | "deny"; answers?: Record<string, string>; scope?: "once" | "session"; switchTo?: string };
 type HookDecision = { behavior: string; message?: string; updatedInput?: Json; updatedPermissions?: Json[] };
 type TerminalCard = { id: string; tool: string; summary: string; expiresAt: number };
 export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead };
@@ -130,10 +124,10 @@ export function approvalOutput(host: string | undefined, decision: Decision | nu
     if (!decision) return { permission: "ask" };
     return decision.behavior === "allow"
       ? { permission: "allow", user_message: "Allowed from the Temmo phone UI.", agent_message: "The operator allowed this from their phone." }
-      : { permission: "deny", user_message: decision.message ? "Denied by Temmo AFK auto mode." : "Denied from the Temmo phone UI.", agent_message: decision.message ?? DENY_MESSAGE };
+      : { permission: "deny", user_message: "Denied from the Temmo phone UI.", agent_message: DENY_MESSAGE };
   }
   if (!decision) return {};
-  let body: HookDecision = decision.behavior === "allow" ? { behavior: "allow" } : { behavior: "deny", message: decision.message ?? DENY_MESSAGE };
+  let body: HookDecision = decision.behavior === "allow" ? { behavior: "allow" } : { behavior: "deny", message: DENY_MESSAGE };
   // Claude's AskUserQuestion takes the answers in updatedInput, next to the original questions.
   if (host === "claude" && decision.answers) body = { behavior: "allow", updatedInput: { ...(req as ApprovalRequest).input, answers: decision.answers } };
   // Claude applies a setMode update to the running session, the one way a terminal session's mode changes from outside.
@@ -227,21 +221,6 @@ function askedByPreTool(cfg: Cfg, toolUseId: unknown): boolean {
 }
 
 /**
- * What AFK auto mode tells the agent in place of the phone, recording it as fyi progress, or "" when the request goes to
- * the phone: a question gets the auto answer in every scope (it has no risk kind), a permission prompt is refused in scope all.
- */
-export async function autoDecline(cfg: Cfg, mode: Mode | null | undefined, req: { tool: string; summary: string; questions?: Array<{ question: string; options?: Array<{ label: string }> }> }): Promise<string> {
-  if (req.questions?.length) {
-    if (!autoAnswers(mode, { options: true })) return "";
-    await recordAutoQuestions(cfg, req.questions);
-    return AUTO_ANSWER;
-  }
-  if (!autoRefusesApprovals(mode)) return "";
-  await sendMessage(cfg, "all", `Approval: ${req.tool}: ${req.summary}\nauto: refused`, { priority: "fyi", progress: true }).catch(() => {});
-  return AUTO_APPROVAL_DENIED;
-}
-
-/**
  * Posts the request as a card and waits for the phone reply, then posts its end envelope.
  * Returns {decision} when the phone answered, null when no card went out or nobody answered.
  */
@@ -294,8 +273,6 @@ export async function decideApproval(cfg: Cfg, {
     await publishTerminalCard(cfg, host as string, req, { now, send }).catch(() => {});
     return none;
   }
-  const declined = await autoDecline(cfg, base, req);
-  if (declined) return approvalOutput(host, { behavior: "deny", message: declined }, req);
   const switchTo = host === "claude" && !req.questions ? switchTarget(input.permission_mode, saved(cfg)) : "";
   // A session in Claude's auto mode keeps its own prompts; only a pending /permission switch goes to the phone.
   if (host === "claude" && input.permission_mode === "auto" && !switchTo) return none;
@@ -322,9 +299,6 @@ export async function decideQuestion(cfg: Cfg, {
     await publishTerminalCard(cfg, host, req, { now, send }).catch(() => {});
     return {};
   }
-  // AFK auto mode: the agent picks its own option; the reason reaches it as the tool's result.
-  const declined = await autoDecline(cfg, base, req);
-  if (declined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: declined } };
   const outcome = await phoneRound(cfg, host, req, { now, stream, send, signal, baseTs: base?.ts ?? 0 });
   if (!outcome) return {};
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...input.tool_input, answers: outcome.decision.answers } } };

@@ -20,9 +20,7 @@ import { statePath } from "../lib/state.ts";
 import { autoDefaults, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting } from "../lib/config.ts";
 import { RESERVE_MS, ATTACHMENT_BUDGET_MS, claimInbox, markDelivered, mentionsAgent, parseEnvelope, publish, releaseOwned, reserveOwned, reservedMessage, sendMessage } from "../lib/messaging.ts";
 import { parsePhoneReply, parseQuestionText } from "../lib/questions.ts";
-import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
-import { cleanQuestions } from "../lib/approval-card.ts";
-import { currentMode, storedMode } from "../lib/mode.ts";
+import { replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { PR_BODY_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr } from "../lib/sandbox-pr.ts";
@@ -499,14 +497,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const timer = setTimeout(() => respond(r.address, id, { decision: "deny" }).catch((error: Json) => log(`approval timeout failed: ${error.message}`)), approvalMs);
       timer.unref();
       s.timers.set(id, timer);
-      enqueuePublish(s, async () => {
-        // AFK auto mode answers a question (or, in scope all, refuses a permission prompt) with no card.
-        const mode = await currentMode(s.cfg).catch(() => storedMode(s.cfg));
-        const questions = request.reason === "question" ? cleanQuestions(request.questions) ?? [{ question: card.summary }] : undefined;
-        const declined = await autoDecline(s.cfg, mode, { tool: card.tool, summary: card.summary, questions }).catch(() => "");
-        if (declined) return autoDeny(s, id, declined);
-        await publishApproval(s.cfg, r.harness, { ...card, questions: request.questions }, approvalMs).catch((error: Json) => log(`approval publish failed: ${error.message}`));
-      });
+      enqueuePublish(s, () => publishApproval(s.cfg, r.harness, { ...card, questions: request.questions }, approvalMs).catch((error: Json) => log(`approval publish failed: ${error.message}`)));
       return;
     }
     if (e.type === EventType.CUSTOM && isEvent(e.name, APPROVAL_RESOLVED)) {
@@ -522,18 +513,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const system = e.type === EventType.RUN_STARTED && s.systemPrompt === true;
     if (e.type === EventType.RUN_STARTED) delete s.systemPrompt;
     enqueuePublish(s, () => publishEvent(s.cfg, r.harness, e, { system }));
-  }
-
-  // Settles a card AFK auto mode declined before it was published, so no approval-end goes out either.
-  async function autoDeny(s: Json, id: string, message: string) {
-    const card = s.pending.get(id);
-    if (!card || !s.record.approvals.some((a: Json) => a.id === id)) return;
-    s.record.approvals = s.record.approvals.filter((a: Json) => a.id !== id);
-    s.pending.delete(id);
-    clearTimeout(s.timers.get(id));
-    s.timers.delete(id);
-    save(s);
-    await s.live?.respond(card.interruptId, { behavior: "deny", message }).catch((error: Json) => log(`auto deny failed: ${error.message}`));
   }
 
   function closeApproval(s: Json, id: Json, reason: Json) {
