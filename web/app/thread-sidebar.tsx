@@ -12,7 +12,8 @@ import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicat
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { isLive, sessionState } from "@/lib/session-state";
-import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, threadGroups, threadSession, unthreaded, workingTime, type Agent, type GroupId, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, threadSession, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, workingCount, type ListenSession, type OpenSession } from "./thread-sessions";
 import { Dot, ago } from "./chat-shared";
@@ -26,7 +27,7 @@ type Selected = { level: string; project?: string; session?: string; tab?: strin
 type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
   project?: string; projects: Project[]; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
-  decisions?: unknown[]; mode?: string; hosted?: boolean; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
+  decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
 };
 export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
@@ -237,13 +238,13 @@ function Group({ id, label, rows, children }: { id: GroupId | "sessions" | "inac
   const open = toggled ?? (!COLLAPSED.includes(id as GroupId) && id !== "inactive" && !(id === "settled" && rows > SETTLED_OPEN));
   if (!rows) return null;
   return <section aria-label={label} data-group={id}>
-    <h2>
+    <h3>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:py-2">
         <ChevronRight aria-hidden className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
         <span className={cn(id === "waiting" && "text-primary")}>{label}</span><span className="tabular-nums">{rows}</span>
       </button>
-    </h2>
+    </h3>
     {open && <ul className="flex flex-col">{children}</ul>}
   </section>;
 }
@@ -372,7 +373,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const all = home ? [] : data.agents || [];
   const agents = all.filter(agent => !agent.gone);
   const threads = home ? [] : data.threads || [];
-  const groups = threadGroups(threads, all, now, data.tasks?.tasks || []);
+  const { mine: groups, automation } = sidebarSections(threads, all, now, data.tasks?.tasks || [], data.runs || []);
   const loose = unthreaded(agents, threads);
   const live = loose.filter(agent => isLive(agent, now) || agent.online);
   const idle = loose.filter(agent => !(isLive(agent, now) || agent.online));
@@ -414,6 +415,8 @@ export function ThreadSidebar(props: SidebarProps) {
           {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
       </ul> : <>
+        <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
+        <h2 id="sidebar-mine" className="px-2 pt-1 text-xs font-medium text-foreground">My threads</h2>
         {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length}>
           {groups[id].map(row => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
             act={props.threadAction} rename={setRenaming} stop={props.stop}/>)}
@@ -421,6 +424,9 @@ export function ThreadSidebar(props: SidebarProps) {
         <Group id="sessions" label={threads.length ? "Sessions outside threads" : "Sessions"} rows={live.length}>{live.map(sessionRow)}</Group>
         <Group id="inactive" label="Inactive sessions" rows={idle.length}>{idle.map(sessionRow)}</Group>
         {threads.length + loose.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No threads yet. Start one with New thread.</p>}
+        </section>
+        <AutomationRuns runs={automation} all={all} selected={selected} now={now} stop={props.stop}
+          open={(session, run) => navigate({ project: current, level: "session", harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) })}/>
       </>}
     </nav>
     <footer className="flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]">

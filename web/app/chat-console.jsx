@@ -18,6 +18,7 @@ import { NewAgentComposer } from "./new-session";
 import { PatternsPage } from "./patterns-page";
 import { LandReviews } from "./land-reviews";
 import { DeployedBanner, Land } from "./land-panel";
+import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
 import { TaskBoard, TaskQuestionCard } from "./tasks";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
@@ -593,7 +594,7 @@ export function Console({ account }) {
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>
         </div>}
         {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []}
-          startDefault={data.startDefault} codeModeDefault={data.codeModeDefault !== false} agents={data.agents} models={models} disabled={!ready} start={startSession} close={closeComposer}
+          startDefault={data.startDefault} codeModeDefault={data.codeModeDefault !== false} permissionDefaults={data.permissionDefaults} agents={data.agents} models={models} disabled={!ready} start={startSession} close={closeComposer}
           threads={openThreads} thread={startThread} setThread={setStartThread} open={openAddress}/>}
         {level === "session" && selected.subagent && <div data-subagent-chat={selected.subagent} className="mx-auto mt-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-sm">
           <Button size="sm" variant="outline" className="shrink-0" aria-label={"Back to " + (sessionName || "session") + " chat"} onClick={leaveRun}><CornerLeftUp/>Back</Button>
@@ -641,6 +642,7 @@ export function Console({ account }) {
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {overview && <Land/>}
+            {overview && <PrFlow/>}
             {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
             {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}

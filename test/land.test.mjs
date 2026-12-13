@@ -38,7 +38,9 @@ test("checkState is success only when every check succeeded", () => {
   assert.equal(checkState([CHECK("SUCCESS"), CHECK("SUCCESS")]), "success");
   assert.equal(checkState([CHECK("SUCCESS"), CHECK("FAILURE")]), "failure");
   assert.equal(checkState([CHECK("SUCCESS"), CHECK("", "IN_PROGRESS")]), "pending");
-  assert.equal(checkState([CHECK("SKIPPED")]), "failure");
+  assert.equal(checkState([CHECK("SKIPPED")]), "none");
+  assert.equal(checkState([CHECK("SUCCESS"), CHECK("SKIPPED"), CHECK("NEUTRAL")]), "success");
+  assert.equal(checkState([CHECK("FAILURE"), CHECK("SKIPPED")]), "failure");
   assert.equal(checkState([{ __typename: "StatusContext", state: "SUCCESS" }]), "success");
   assert.equal(checkState([{ __typename: "StatusContext", state: "PENDING" }]), "pending");
 });
