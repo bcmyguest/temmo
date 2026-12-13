@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { projectLessonsDir, lessonsNote, NOTE_MAX_CHARS, NOTE_TAG, storeLessons } from "../lib/lessons.ts";
+import { lessonsDir, lessonsNote, NOTE_MAX_CHARS, NOTE_TAG, storeLessons } from "../lib/lessons.ts";
 import { cursorTranscriptFile, digestClaudeText, digestCursorText, parseReflectReply, reflectSession } from "../lib/reflect.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
@@ -26,7 +26,7 @@ test("a reply keeps cue, lesson, evidence and confidence, and prose with bracket
 });
 
 test("EXPERIENCE.md uses the cue as the heading and lists the fields", (t) => {
-  const dir = projectLessonsDir(tempDir(t, "harness2-exp-"), "proj");
+  const dir = lessonsDir(tempDir(t, "harness2-exp-"), "proj", "claude");
   storeLessons(dir, "claude", [{ cue: "pushing work", lesson: "push the branch, never main", evidence: "push to main was refused", confidence: "high" }], { now: () => 1000 });
   const text = readFileSync(join(dir, "EXPERIENCE.md"), "utf8");
   assert.match(text, /## pushing work\n\n- \*\*lesson\*\*: push the branch, never main\n- \*\*evidence\*\*: push to main was refused\n- \*\*confidence\*\*: high/);
@@ -38,7 +38,7 @@ test("the start note lists the newest lessons by cue, capped and tagged, and is 
   assert.equal(lessonsNote(sd, "proj", "claude", env), "");
   const many = [];
   for (let i = 0; i < 30; i++) many.push({ cue: `when situation ${i} comes up`, lesson: `do thing ${i} ${"x".repeat(120)}`, evidence: `seen ${i}`, at: 1000 + i });
-  storeLessons(projectLessonsDir(sd, "proj"), "claude", many);
+  storeLessons(lessonsDir(sd, "proj", "claude"), "claude", many);
   const note = lessonsNote(sd, "proj", "claude", env);
   assert.ok(note.startsWith(`\n\n<${NOTE_TAG}>`) && note.endsWith(`</${NOTE_TAG}>`));
   assert.ok(note.length <= NOTE_MAX_CHARS + 2);

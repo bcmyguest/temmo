@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { LESSONS_CAP, lessonKey, projectLessonsDir, lessonsNote, readLessons, reinforceLessons, storeLessons } from "../lib/lessons.ts";
+import { LESSONS_CAP, lessonKey, lessonsDir, lessonsNote, readLessons, reinforceLessons, storeLessons } from "../lib/lessons.ts";
 import { buildReflectPrompt, parseReflectReply, reflectSession } from "../lib/reflect.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
@@ -22,7 +22,7 @@ function claudeEnv(t) {
 }
 
 test("a repeat of a stored lesson reinforces it: seen count, newest evidence, EXPERIENCE.md line", (t) => {
-  const dir = projectLessonsDir(tempDir(t, "reinforce-"), "proj");
+  const dir = lessonsDir(tempDir(t, "reinforce-"), "proj", "claude");
   storeLessons(dir, "claude", [{ cue: "running tests", lesson: "Use uv run pytest.", evidence: "bare pytest missing" }], { now: () => 1000 });
   assert.deepEqual(storeLessons(dir, "claude", [{ cue: "tests", lesson: "use UV run pytest", evidence: "pytest not found again" }], { now: () => 5000 }), { added: 0, total: 1 });
   assert.deepEqual(reinforceLessons(dir, "claude", [{ key: lessonKey("Use uv run pytest."), evidence: "third session" }, { key: "gone", evidence: "x" }], { now: () => 9000 }), { reinforced: 1 });
@@ -33,7 +33,7 @@ test("a repeat of a stored lesson reinforces it: seen count, newest evidence, EX
 
 test("the cap keeps a lesson sessions keep showing, and the start note ranks it first", (t) => {
   const sd = tempDir(t, "reinforce-");
-  const dir = projectLessonsDir(sd, "proj");
+  const dir = lessonsDir(sd, "proj", "claude");
   storeLessons(dir, "claude", [{ cue: "pushing", lesson: "push the branch, never main", evidence: "push refused" }], { now: () => 1 });
   const many = Array.from({ length: LESSONS_CAP }, (_, i) => ({ cue: `situation ${i}`, lesson: `lesson ${i}`, evidence: `seen ${i}`, at: 100 + i }));
   storeLessons(dir, "claude", many.slice(0, 10));
@@ -49,7 +49,7 @@ test("the cap keeps a lesson sessions keep showing, and the start note ranks it 
 test("the brief lists the library and the reply's reinforcements reach the stored lesson", async (t) => {
   const env = claudeEnv(t);
   const sd = env.TEMMO_STATE_DIR;
-  const dir = projectLessonsDir(sd, "proj");
+  const dir = lessonsDir(sd, "proj", "claude");
   storeLessons(dir, "claude", [
     { cue: "pushing work", lesson: "push the branch, never main", evidence: "push refused", at: 10 },
     { cue: "running python tests", lesson: "use uv run pytest", evidence: "bare pytest missing", at: 20 },

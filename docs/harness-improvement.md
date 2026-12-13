@@ -41,11 +41,9 @@ borrows Propose–Probe–Compose later, using builder sessions as probes on rea
    citing its observation (an operator correction, a failed command and its fix, a retry loop, an
    abandoned approach). Harness² evidence rule: no observation, no lesson; thin evidence writes nothing.
    *Built (2026-12-01).*
-2. **Library.** `<stateDir>/<project>/harness-lessons/` holds one shared `lessons.json` (machine-readable, capped,
-   deduped, dated) and `EXPERIENCE.md` (prose lessons, each with its evidence line and harness tags). Each lesson
-   carries harness tags: the harnesses it was learned on or applies to, or `all`, so one lesson can serve several
-   harnesses while each harness's editable surface (AGENTS.md vs skills vs hooks) still decides where it goes.
-   *Built (2026-12-01); shared with harness tags (step 5).*
+2. **Library.** `<stateDir>/<project>/harness-lessons/<harness>/` holds `EXPERIENCE.md` (prose lessons,
+   each with its evidence line) and `lessons.json` (machine-readable, capped, deduped, dated). Per-harness
+   because each harness's editable surface differs (AGENTS.md vs skills vs hooks). *Built (2026-12-01).*
 3. **Injection (start).** Every start gets a short digest of lessons for its harness, marked as learned lessons
    and capped, injected as system context through the hook's `SessionStart` (system reminder on Claude,
    developer context on Codex and Cursor, session instructions on OpenCode, system prompt on pi).
@@ -141,7 +139,7 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   the configured one.
   `defaults.json` `reflect: false` or `TEMMO_REFLECT=off` stops the sweep; `reflectEveryMinutes` sets
   the interval.
-- **Library.** `storeLessons` dedupes case-and-whitespace-folded repeats (a repeat from another harness adds its tag), caps at 40 per project
+- **Library.** `storeLessons` dedupes case-and-whitespace-folded repeats, caps at 40 per harness
   (least recently seen dropped), and rewrites `EXPERIENCE.md` from `lessons.json` on every write, in Harness²'s field
   layout: the cue as the heading, then lesson, evidence, confidence. Entries stored before cues existed
   read as "Any session".

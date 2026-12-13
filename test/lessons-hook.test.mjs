@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
 import { loadConfig, sessionLabel } from "../lib/config.ts";
-import { projectLessonsDir, NOTE_TAG, storeLessons } from "../lib/lessons.ts";
+import { lessonsDir, NOTE_TAG, storeLessons } from "../lib/lessons.ts";
 import { writeOwned } from "../lib/sessions/registry.ts";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
@@ -35,7 +35,7 @@ async function setup(t, extra = {}) {
   // A node built outside the default loader path needs LD_LIBRARY_PATH in the hook child's minimal env.
   const env = peerEnv(fake, { peer: "operator", ...(process.env.LD_LIBRARY_PATH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH } : {}), ...extra });
   for (const harness of ["claude", "codex", "opencode", "pi"]) {
-    storeLessons(projectLessonsDir(env.TEMMO_STATE_DIR, "demo"), harness, [
+    storeLessons(lessonsDir(env.TEMMO_STATE_DIR, "demo", harness), harness, [
       { cue: "running the Python tests", lesson: "use uv run pytest", evidence: "bare pytest was missing" },
     ]);
   }
