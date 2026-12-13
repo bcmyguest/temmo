@@ -297,22 +297,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const fresh = await padFreshness(pad, run).catch(() => "");
     return fresh ? `${fresh}\n\n${text}` : text;
   }
-  // A resume that lost its conversation re-sends the original brief with the notes its first prompt carried, from the
-  // session workflow's durable input (the pad keeps only cut rule lines); "" for a session no start workflow briefed.
-  async function originalBrief(s: Json): Promise<string> {
-    const r = s.record;
-    const start = await durable.status(r.workflowId).catch(() => null);
-    const input = start?.name === "session" ? start.input : null;
-    if (typeof input?.prompt !== "string") return "";
-    const self = r.spawn ? spawnSelfNote(r.address) : r.builder ? "" : ownedSelfNote(r.address);
-    const boxed = r.place === "openshell";
-    return input.prompt + self + (boxed ? input.lessons ?? "" : "") + (boxed && !r.builder ? SANDBOX_GIT_NOTE : "");
-  }
-  // The text a turn sends: after a lost conversation, the brief and the pad lead the turn's own text (once per conversation).
-  async function freshBrief(s: Json, text: string, pad?: string): Promise<string> {
-    if (!s.lostConversation) return text;
-    return [await originalBrief(s), pad ?? await sessionPad(s), text].filter(Boolean).join("\n\n");
-  }
   // The restart-resume prompt with the session's pad appended, when it has one.
   const resumePrompt = async (s: Json) => [RESTART_RESUME_PROMPT, await sessionPad(s)].filter(Boolean).join("\n\n");
 
@@ -604,11 +588,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness, s.record.patternRole), staged);
       if (fresh) s.freshStart = false;
       // A fresh conversation (a restart, or a resume whose transcript is gone) lives under a new native id; the record keeps pointing at what the next resume must open.
-      if (s.live?.nativeId && s.live.nativeId !== s.record.nativeId) {
-        s.record.nativeId = s.live.nativeId;
-        // A resume that opened fresh lost the conversation: its first turn must carry the brief again (freshBrief).
-        if (!fresh) s.lostConversation = true;
-      }
+      if (s.live?.nativeId && s.live.nativeId !== s.record.nativeId) s.record.nativeId = s.live.nativeId;
       save(s);
       return s.live;
     })().finally(() => { s.resuming = null; });
@@ -1026,8 +1006,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           save(s);
           const { system, ...message } = turn;
           s.systemPrompt = system;
-          const { runId } = await handle.send({ ...message, text: await freshBrief(s, message.text) });
-          delete s.lostConversation;
+          const { runId } = await handle.send(message);
           publishReceipts(s.cfg, turn.messageIds);
           return { runId };
         } catch (error: Json) {
@@ -1205,9 +1184,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               s.record.status = "running";
               s.lastActivityAt = now();
               save(s);
-              // A lost conversation takes the brief and the pad ahead of the inbox, in place of the pad-led text.
-              const { runId } = await handle.send({ text: s.lostConversation ? await freshBrief(s, inbox, pad) : text, messageIds });
-              delete s.lostConversation;
+              const { runId } = await handle.send({ text, messageIds });
               await markDelivered(scfg, messageIds);
               publishReceipts(cfg, messageIds);
               return { runId, ...(attempt > 1 ? { attempts: attempt } : {}) };
