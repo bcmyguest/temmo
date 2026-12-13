@@ -33,7 +33,7 @@ export const DEFAULT_MODE: Readonly<Mode> = Object.freeze({ mode: "off", ts: 0 }
 const HISTORY = "12h"; // policy window: a mode older than this no longer describes the operator
 // The mode this machine last read for the project, beside its sessions, so a session with no record of its own knows it.
 const PROJECT_MODE_FILE = "operator-mode.json";
-export { MACHINE_PREFIXES, WAKE_ENV, WAKE_PROMPT, machinePrompt, operatorPrompt } from "./machine-prompt.ts";
+export { WAKE_ENV, WAKE_PROMPT, machinePrompt, operatorPrompt } from "./machine-prompt.ts";
 
 type ModeReadOptions = { poll?: (cfg: Cfg, topic: string, since: string) => Promise<Array<{ message: string }>> };
 
