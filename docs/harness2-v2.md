@@ -111,7 +111,7 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    enable to the head the gate read, but a later push is not re-gated by the forge path, so auto-merge already
    enabled on a PR is the one gap. Not yet built: the status is not yet a required branch-protection check (the
    operator's call).
-5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it.
+5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it. Built: one `lessons.json` per project at `<stateDir>/<project>/harness-lessons/`, each lesson tagged with its harnesses (or `all`); a start injects its harness's and `all` lessons; `migrated.json` marks the one-time fold of the old per-harness files, which a second run leaves alone.
 
 ## Flow
 
