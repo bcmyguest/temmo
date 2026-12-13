@@ -3,7 +3,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { signalGroup } from "./process.ts";
 
 export const SETUP_FILE = join(".cursor", "worktrees.json");
 // The runner's start answers within the UI's 70 s client timeout, and the harness open shares that budget.
@@ -67,7 +66,7 @@ function runStep(argv: string[], { cwd, env, timeoutMs }: { cwd: string; env: No
     child.stderr.on("data", keep);
     const timer = setTimeout(() => {
       timedOut = true;
-      signalGroup(child.pid as number, "SIGKILL");
+      try { process.kill(-(child.pid as number), "SIGKILL"); } catch { /* already gone */ }
     }, timeoutMs);
     const finish = (code: number | null, extra = "") => {
       clearTimeout(timer);

@@ -701,9 +701,7 @@ for (const line of [
 test("a harness found only in a home bin directory is not retried: the chain moves on", async () => {
   const l = lab({ TEMMO_OPENCODE_BIN: AGENT, FAKE_SANDBOX_OPENCODE_BIN: AGENT });
   // The test PATH has no claude: the binary below sits in ~/.local/bin, which childPath searches and the staging lookup does not.
-  // The builder still needs git: keep the directory that holds it, which in an OpenShell sandbox is the uploaded toolchain.
-  const gitDir = (process.env.PATH || "").split(":").find((dir) => dir && existsSync(path.join(dir, "git")));
-  const systemPath = [...new Set([gitDir, "/usr/local/bin", "/usr/bin", "/bin"].filter(Boolean))].filter((dir) => !existsSync(path.join(dir, "claude"))).join(":");
+  const systemPath = ["/usr/local/bin", "/usr/bin", "/bin"].filter((dir) => !existsSync(path.join(dir, "claude"))).join(":");
   symlinkSync(process.execPath, path.join(l.home, "bin", "node"));
   l.env.PATH = `${path.join(l.home, "bin")}:${systemPath}`;
   l.env.TEMMO_RUNNER_SOCKET = path.join(l.home, "missing.sock");

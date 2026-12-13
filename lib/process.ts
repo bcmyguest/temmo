@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync } from "node:fs";
 import { basename } from "node:path";
 
 export interface HarnessProcess {
@@ -74,28 +74,4 @@ export function processStart(pid: number): string | null {
 
 export function isRunning(proc: { pid?: unknown; start?: unknown } | null | undefined): boolean {
   return Boolean(proc && Number.isInteger(proc.pid) && stat(proc.pid as number)?.start === proc.start);
-}
-
-/**
- * Sends sig to every process in group pgid. OpenShell sandboxes refuse group signals with EPERM, so it then signals
- * each member found in /proc. Throws nothing: a group or member that already exited is skipped.
- */
-export function signalGroup(pgid: number, sig: NodeJS.Signals): void {
-  try {
-    process.kill(-pgid, sig);
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EPERM") return;
-  }
-  let entries: string[];
-  try { entries = readdirSync("/proc"); } catch { return; }
-  for (const entry of entries) {
-    if (!/^\d+$/.test(entry)) continue;
-    let text: string;
-    try { text = readFileSync(`/proc/${entry}/stat`, "utf8"); } catch { continue; } // it exited mid-scan
-    // The pgid is the third field after comm, and comm may hold spaces and parentheses.
-    if (text.slice(text.lastIndexOf(")") + 2).split(" ")[2] === String(pgid)) {
-      try { process.kill(Number(entry), sig); } catch { /* it exited mid-kill */ }
-    }
-  }
 }

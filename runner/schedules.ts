@@ -1,6 +1,6 @@
 // Scheduled commands: schedules.json entries become durable scheduled workflows that run one command per tick.
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,6 @@ import { childEnv } from "../lib/sessions/launch.ts";
 import { SYSTEM_PROMPT_ENV } from "../lib/machine-prompt.ts";
 import { ROLE_ENV } from "../lib/cursor-trace.ts";
 import { scopeLaunch } from "../lib/sessions/scope.ts";
-import { signalGroup } from "../lib/process.ts";
 import { agentHarness, hostAgentRefusal } from "../lib/agent-guard.ts";
 
 export const DEFAULT_TIMEOUT_SEC = 900;
@@ -149,7 +148,25 @@ export function runCommand(command: string[], { cwd, env = process.env, timeoutM
 
     const keep = (chunk: Buffer | string) => { tail = (tail + chunk).slice(-TAIL_CHARS); };
     const killGroup = (sig: NodeJS.Signals) => {
-      if (child.pid !== undefined) signalGroup(child.pid, sig);
+      const { pid } = child;
+      if (pid === undefined) return;
+      try {
+        process.kill(-pid, sig);
+      } catch (error) {
+        // OpenShell sandboxes refuse group signals with EPERM; signal each member found in /proc instead.
+        if ((error as NodeJS.ErrnoException).code !== "EPERM") return;
+        let entries: string[];
+        try { entries = readdirSync("/proc"); } catch { return; }
+        for (const entry of entries) {
+          if (!/^\d+$/.test(entry)) continue;
+          let stat: string;
+          try { stat = readFileSync(`/proc/${entry}/stat`, "utf8"); } catch { continue; } // it exited mid-scan
+          // The pgid is the third field after comm, and comm may hold spaces and parentheses.
+          if (stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2] === String(pid)) {
+            try { process.kill(Number(entry), sig); } catch { /* it exited mid-kill */ }
+          }
+        }
+      }
     };
     const finish = () => {
       if (settled) return;
