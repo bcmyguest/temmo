@@ -9,7 +9,7 @@ import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
 import { mergeSweep } from "./merge-sweep.ts";
 import { sendMessage } from "./messaging.ts";
-import { findRoleSession, listRuns, rebriefRole, runnerDelivery, runStatus } from "./pattern-runs.ts";
+import { listRuns, runStatus } from "./pattern-runs.ts";
 import { patternTick } from "./pattern-tick.ts";
 import { JOURNAL_PREFIX } from "./schedule-session.ts";
 import { listOwned } from "./sessions/registry.ts";
@@ -93,20 +93,6 @@ export async function wakeFactoryPm(cfg: Cfg, ids: string[], notify: (address: s
   return out;
 }
 
-/**
- * Re-sends the role brief to a session that holds a role of a running or suspended pattern run, so a session that woke
- * into a lost conversation regains its role; a runner run's brief goes through the runner's session input. Resolves a
- * log line, or "" when the session holds no role.
- */
-export async function rebriefSession(cfg: Cfg, address: string, runner: Json, env: NodeJS.ProcessEnv): Promise<string> {
-  const found = findRoleSession(listRuns(cfg), address);
-  if (!found) return "";
-  const result = await rebriefRole(cfg, found.id, found.role, found.index + 1, { env, ...(found.runner ? { deliver: runnerDelivery(runner) } : {}) });
-  const failed = result.sessions.find((item) => item.status === "failed");
-  if (failed) throw new Error(failed.detail ?? "delivery failed");
-  return `rebriefed ${address} as ${found.role} of run ${found.id}`;
-}
-
 /** The lines to log. `root` is the host checkout the sweep runs gh and git in. */
 export async function factoryTick({ cfg, root, runner, env = process.env, run, tasks = openTasks(cfg.project, env) }: {
   cfg: Cfg; root: string; runner: Json; env?: NodeJS.ProcessEnv; run?: LandRun; tasks?: Json;
@@ -123,7 +109,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
-  const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
+  const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns }));
   return lines;

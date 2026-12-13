@@ -1,5 +1,4 @@
 // Factory stall watchdog: wakes an idle owner of a stalled building/review task once, then tells the PM once per episode.
-// A pattern role session it wakes or tells gets its role brief re-sent first, so a session that lost its conversation regains its role.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "./store.ts";
@@ -19,14 +18,10 @@ function readEpisodes(file: string): Record<string, Episode> {
   try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
 }
 
-/**
- * One line per action; `owned` are owned session records, and new task progress ends a stall episode. `rebrief` re-sends
- * a pattern role session its brief and resolves a log line, or "" for a session that holds no role; it runs before the
- * episode's one wake or one PM notice, so at most once per address per episode.
- */
-export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thresholdMs, now = Date.now() }: {
+/** One line per action; `owned` are owned session records, and new task progress ends a stall episode. */
+export async function checkStalls({ cfg, tasks, owned, pms, notify, thresholdMs, now = Date.now() }: {
   cfg: { stateDir: string; project: string }; tasks: Json; owned: Json[]; pms: string[];
-  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; now?: number;
+  notify: (address: string, text: string) => Promise<void>; thresholdMs: number; now?: number;
 }): Promise<string[]> {
   const file = stallFile(cfg);
   const before = readEpisodes(file);
@@ -34,15 +29,6 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
   const records = new Map(owned.map((record) => [record.address, record]));
   const out: string[] = [];
   const escalate: { task: Json; text: string }[] = [];
-  const rebriefed = new Set<string>();
-  const regain = async (address: string) => {
-    if (!rebrief || rebriefed.has(address)) return;
-    rebriefed.add(address);
-    try {
-      const line = await rebrief(address);
-      if (line) out.push(`stall: ${line}`);
-    } catch (error) { out.push(`stall: could not rebrief ${address}: ${(error as Error).message}`); }
-  };
   for (const task of tasks.list()) {
     if (!STALLABLE.includes(task.status) || typeof task.owner !== "string" || !task.owner) continue;
     // The watchdog's own lines are not progress, so a wake never resets its episode.
@@ -58,7 +44,6 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
     const minutes = Math.round(idleMs / 60_000);
     if (!gone && episode.wokeAt === undefined) {
       const text = `Task ${task.id} ("${task.title}") is ${task.status} under you, but it has had no progress and you no turn for ${minutes} min. Continue it from your pad and the task's progress, or record on the task what blocks it.`;
-      await regain(task.owner);
       try { await notify(task.owner, text); } catch (error) { out.push(`stall: could not wake ${task.owner} for ${task.id}: ${(error as Error).message}`); continue; }
       episode.wokeAt = now;
       await tasks.update(task.id, { progress: { by: STALL_BY, text: `stall: woke ${task.owner} after ${minutes} min idle` } });
@@ -72,7 +57,6 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
     const text = `Stalled tasks, owner idle and no progress for at least ${Math.round(thresholdMs / 60_000)} min: ${escalate.map((item) => item.text).join("; ")}. Decide each: reassign, release or block it.`;
     let told = false;
     for (const pm of pms) {
-      await regain(pm);
       try { await notify(pm, text); told = true; out.push(`stall: told PM ${pm} about ${ids}`); } catch (error) { out.push(`stall: could not tell PM ${pm} about ${ids}: ${(error as Error).message}`); }
     }
     if (!pms.length) out.push(`stall: no factory PM to tell about ${ids}`);

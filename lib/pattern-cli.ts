@@ -1,8 +1,8 @@
-/** `temmo pattern ...`: list, show, create, delete, start, runs, status, advance, rebrief, cancel. */
+/** `temmo pattern ...`: list, show, create, delete, start, runs, status, advance, cancel. */
 import { readFileSync } from "node:fs";
 import { listModels } from "./models.ts";
 import { createPattern, deletePattern, getPattern, listPatterns } from "./catalog/patterns.ts";
-import { advanceRun, cancelRun, listRuns, rebriefRole, runStatus, startRun } from "./pattern-runs.ts";
+import { advanceRun, cancelRun, listRuns, runStatus, startRun } from "./pattern-runs.ts";
 import { passJs } from "./surfaces/types.ts";
 import type { Cfg } from "./messaging.ts";
 
@@ -18,7 +18,6 @@ const USAGE = {
   runs: "usage: pattern runs",
   status: "usage: pattern status <run-id>",
   advance: "usage: pattern advance <run-id> \"<event>\" [\"note\"]",
-  rebrief: "usage: pattern rebrief <run-id> <role> [instance]",
   cancel: "usage: pattern cancel <run-id> \"<reason>\"",
 };
 
@@ -102,13 +101,6 @@ export async function pattern([sub, ...rest]: string[], { env, cfg, out, err, io
       const result = await advanceRun(cfg, id, event, { note: words.join(" "), caller, env });
       out.write(`${result.id}\t${result.status}\t${result.active}\t${result.detail || ""}\n`);
       return result.status === "failed" ? 1 : 0;
-    }
-    if (sub === "rebrief") {
-      const [id, role, instance, ...extra] = rest;
-      if (!id || !role || extra.length || (instance !== undefined && !/^[1-9]\d*$/.test(instance))) return fail("rebrief");
-      const result = await rebriefRole(cfg, id, role, instance === undefined ? undefined : Number(instance), { env });
-      for (const item of result.sessions) out.write(`${result.id}\t${result.role}\t${item.instance}\t${item.address}\t${item.status}${item.detail ? `\t${item.detail}` : ""}\n`);
-      return result.sessions.some((item) => item.status === "failed") ? 1 : 0;
     }
     if (sub === "cancel") {
       const [id, ...words] = rest;
