@@ -12,7 +12,7 @@ import { sendReceipts } from "./receipts.ts";
 import { statePath, withLock, writeState } from "./state.ts";
 import { RISK_KINDS, autoAnswers, currentMode, storedMode, type Mode } from "./mode.ts";
 
-export { choiceLabels, parseChoice, parsePhoneReply, skippedQuestionId } from "./operator.ts";
+export { choiceLabels, parseChoice, parsePhoneReply } from "./operator.ts";
 
 const QUESTION_ID = /^[a-f0-9]{12}$/;
 const MAX_QUESTION_BYTES = 2000;
