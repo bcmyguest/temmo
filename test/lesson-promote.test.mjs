@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { lessonKey, lessonsDir, readLessons, reinforceLessons, storeLessons } from "../lib/lessons.ts";
+import { lessonKey, projectLessonsDir, readLessons, reinforceLessons, storeLessons } from "../lib/lessons.ts";
 import { PROMOTE_AT, promoteLessons, reflectCli, reflectSweep } from "../lib/reflect.ts";
 import { openTasks } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
@@ -17,7 +17,7 @@ function fakeEnv(t, defaults = {}) {
 }
 
 function libraryWith(env, seenTimes) {
-  const dir = lessonsDir(env.TEMMO_STATE_DIR, "proj", "claude");
+  const dir = projectLessonsDir(env.TEMMO_STATE_DIR, "proj");
   storeLessons(dir, "claude", [
     { cue: "pushing work", lesson: "Push the branch; a hook refuses main.", evidence: "push to main refused", at: 1_000 },
     { cue: "running python tests", lesson: "Use uv run pytest.", evidence: "bare pytest missing", at: 2_000 },

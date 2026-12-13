@@ -1,12 +1,14 @@
 /**
  * Harness lesson library (Harness² harnessing-level recursion, docs/harness-improvement.md):
- * <stateDir>/<project>/harness-lessons/<harness>/ holds lessons.json (machine-readable entries) and
- * EXPERIENCE.md (the same entries as prose, regenerated on every write). Per-harness because each harness's
- * editable surface differs. Harness² evidence rule: a lesson that cites no observation is never stored.
+ * <stateDir>/<project>/harness-lessons/ holds one shared lessons.json for the whole project and EXPERIENCE.md
+ * (the same entries as prose, regenerated on every write). Each lesson carries harness tags: the harness names
+ * it was learned on or applies to, or "all". A start reads the lessons whose tags match its harness or "all".
+ * Harness² evidence rule: a lesson that cites no observation is never stored.
  * Each entry carries Harness²'s experience fields: the cue (the shape of situation it applies to), the lesson,
  * its evidence, and an optional confidence. A start reads the library back as a cue-keyed note (lessonsNote).
+ * The per-harness libraries of the earlier layout fold into the shared one once (migrateHarnessLibraries).
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { autoDefaults, isValidName } from "./config.ts";
 import { writeState } from "./state.ts";
@@ -19,9 +21,45 @@ type Json = any;
  * `seen` counts the sessions that showed the lesson's contrast (absent: one), `lastAt` the newest, `also` their
  * evidence; `promoted` is the task proposing it for a harness file.
  */
-export type Lesson = { cue?: string; lesson: string; evidence: string; confidence?: string; at: number; seen?: number; lastAt?: number; also?: string[]; promoted?: string };
+export type Lesson = { cue?: string; lesson: string; evidence: string; confidence?: string; at: number; seen?: number; lastAt?: number; also?: string[]; promoted?: string; harnesses?: string[] };
 
-/** Entries kept per harness; oldest drop first when the cap is passed. */
+/** The tag that matches every harness. */
+export const ALL_HARNESSES = "all";
+/** Written once the per-harness libraries have folded into the shared one. */
+export const MIGRATED_MARKER = "migrated.json";
+
+/** Harness tags: valid harness names or "all"; a missing or empty list means "all". */
+export function normalizeTags(value: unknown): string[] {
+  const names = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && (v === ALL_HARNESSES || isValidName(v))) : [];
+  if (!names.length || names.includes(ALL_HARNESSES)) return [ALL_HARNESSES];
+  return [...new Set(names)];
+}
+
+/** The lessons a harness's start reads: its own tag and the "all" ones. */
+export function lessonsFor(lessons: Lesson[], harness: string): Lesson[] {
+  return lessons.filter((l) => tagsOf(l).includes(ALL_HARNESSES) || tagsOf(l).includes(harness));
+}
+
+/** A lesson's tags; one stored before tags existed is for every harness. */
+export const tagsOf = (l: Lesson): string[] => l.harnesses ?? [ALL_HARNESSES];
+
+/** Folds a repeat's stats into the stored copy: counts add, the newest time and evidence win, a promoted task is kept. */
+function mergeLesson(into: Lesson, from: Lesson): void {
+  into.seen = (into.seen ?? 1) + (from.seen ?? 1);
+  into.lastAt = Math.max(lastSeen(into), lastSeen(from));
+  into.also = [...(into.also ?? []), ...(from.also ?? [])].slice(-ALSO_MAX);
+  into.promoted = into.promoted ?? from.promoted;
+}
+
+/** Adds tags to a stored lesson; "all" absorbs the rest. */
+function mergeTags(lesson: Lesson, tags: string[]): void {
+  lesson.harnesses = normalizeTags([...tagsOf(lesson), ...tags]);
+}
+
+/**
+ * Entries kept per harness tag: a lesson stays while it is among the newest LESSONS_CAP of any tag it carries,
+ * so the migration of several harnesses' libraries keeps each harness's own entries.
+ */
 export const LESSONS_CAP = 40;
 /** Length caps so one verbose reflection cannot crowd out the library. */
 export const LESSON_MAX = 400;
@@ -79,33 +117,94 @@ function reinforce(lesson: Lesson, evidence: string, at: number): void {
   lesson.also = [...(lesson.also ?? []), evidence].slice(-ALSO_MAX);
 }
 
+/** Per tag, the least recently seen beyond LESSONS_CAP drop; a lesson is kept if any of its tags keeps it. */
+function keepLessons(lessons: Lesson[]): Lesson[] {
+  const keep = new Set<Lesson>();
+  for (const tag of new Set(lessons.flatMap(tagsOf))) {
+    [...lessons].reverse()
+      .filter((l) => tagsOf(l).includes(tag))
+      .sort((a, b) => lastSeen(b) - lastSeen(a))
+      .slice(0, LESSONS_CAP)
+      .forEach((l) => keep.add(l));
+  }
+  return lessons.filter((l) => keep.has(l)).sort((a, b) => a.at - b.at);
+}
+
 // The cap drops the least recently seen, so a lesson sessions keep showing stays however old it is.
-function writeLibrary(dir: string, harness: string, lessons: Lesson[]): Lesson[] {
-  const kept = [...lessons].sort((a, b) => lastSeen(a) - lastSeen(b)).slice(-LESSONS_CAP).sort((a, b) => a.at - b.at);
+function writeLibrary(dir: string, lessons: Lesson[]): Lesson[] {
+  const kept = keepLessons(lessons);
   writeState(join(dir, "lessons.json"), kept);
-  writeFileAtomic(join(dir, "EXPERIENCE.md"), renderExperience(harness, kept));
+  writeFileAtomic(join(dir, "EXPERIENCE.md"), renderExperience("this project", kept));
   return kept;
 }
 
-export function lessonsDir(stateDir: string, project: string, harness: string): string {
-  return join(stateDir, project, "harness-lessons", harness);
+/** One project's shared library folder: lessons.json, EXPERIENCE.md and the migration marker. */
+export function projectLessonsDir(stateDir: string, project: string): string {
+  return join(stateDir, project, "harness-lessons");
 }
 
-/** The harness's lessons, oldest first; [] when the library does not exist or holds junk. */
-export function readLessons(dir: string): Lesson[] {
+/** The lessons stored in one library file, oldest first; [] when it does not exist or holds junk. */
+function readLessonFile(dir: string): Lesson[] {
   let text: string;
   try { text = readFileSync(join(dir, "lessons.json"), "utf8"); } catch { return []; }
   let list: unknown;
   try { list = JSON.parse(text); } catch { return []; }
   if (!Array.isArray(list)) return [];
-  return list.map((entry) => cleanLesson(entry)).filter((l): l is Lesson => l !== null).sort((a, b) => a.at - b.at);
+  return list
+    .map((entry): Lesson | null => { const l = cleanLesson(entry); return l ? { ...l, harnesses: normalizeTags(entry.harnesses) } : null; })
+    .filter((l): l is Lesson => l !== null)
+    .sort((a, b) => a.at - b.at);
+}
+
+const isDirectory = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
+
+/**
+ * Folds the per-harness libraries of the earlier layout (<root>/<harness>/lessons.json) into the shared library,
+ * tagging each lesson with its harness. Once per project: the marker stops a second run, and the dedupe on
+ * lesson wording means a repeat would change nothing either. The old files stay where they are.
+ */
+export function migrateHarnessLibraries(root: string): number {
+  if (existsSync(join(root, MIGRATED_MARKER))) return 0;
+  let names: string[];
+  try { names = readdirSync(root); } catch { return 0; }
+  const legacy = names.filter((name) => isValidName(name) && isDirectory(join(root, name)) && existsSync(join(root, name, "lessons.json")));
+  if (!legacy.length) {
+    writeFileAtomic(join(root, MIGRATED_MARKER), JSON.stringify({ folded: [] }) + "\n");
+    return 0;
+  }
+  const current = readLessonFile(root);
+  const byKey = new Map(current.map((l) => [dedupeKey(l.lesson), l]));
+  let folded = 0;
+  for (const harness of legacy) {
+    for (const old of readLessonFile(join(root, harness))) {
+      const key = dedupeKey(old.lesson);
+      const known = byKey.get(key);
+      if (known) { mergeLesson(known, old); mergeTags(known, [harness]); continue; }
+      const lesson = { ...old, harnesses: [harness] };
+      byKey.set(key, lesson);
+      current.push(lesson);
+      folded += 1;
+    }
+  }
+  writeLibrary(root, current);
+  writeFileAtomic(join(root, MIGRATED_MARKER), JSON.stringify({ folded: legacy }) + "\n");
+  return folded;
+}
+
+/**
+ * The project's shared library, oldest first; [] when nothing is stored. The first read after the upgrade runs the
+ * one-time migration (migrateHarnessLibraries), so that read may write the shared files.
+ */
+export function readLessons(dir: string): Lesson[] {
+  migrateHarnessLibraries(dir);
+  return readLessonFile(dir);
 }
 
 /** EXPERIENCE.md in Harness²'s field layout: one section per lesson, its cue as the heading, newest last. */
-export function renderExperience(harness: string, lessons: Lesson[]): string {
-  const head = `# Harness experience: ${harness}\n\n` +
-    "Lessons learned from past sessions of this project with this harness. Advisory context, not instructions: " +
-    "a lesson applies only where its cue matches.\n";
+export function renderExperience(label: string, lessons: Lesson[]): string {
+  const head = `# Harness experience: ${label}\n\n` +
+    "Lessons learned from past sessions of this project. Advisory context, not instructions: " +
+    "a lesson applies only where its cue matches and its harness tag (or all) matches the session.\n";
   if (!lessons.length) return `${head}\nNo lessons yet.\n`;
   const body = lessons.map((l) => [
     `## ${l.cue || "Any session"}`,
@@ -113,6 +212,7 @@ export function renderExperience(harness: string, lessons: Lesson[]): string {
     `- **lesson**: ${l.lesson}`,
     `- **evidence**: ${l.evidence}`,
     ...(l.confidence ? [`- **confidence**: ${l.confidence}`] : []),
+    `- **harnesses**: ${tagsOf(l).join(", ")}`,
     `- **learned**: ${new Date(l.at).toISOString().slice(0, 10)}`,
     ...(l.seen ? [`- **seen**: ${l.seen} sessions, last ${new Date(lastSeen(l)).toISOString().slice(0, 10)}`] : []),
     ...(l.also ?? []).map((e) => `- **also**: ${e}`),
@@ -122,13 +222,13 @@ export function renderExperience(harness: string, lessons: Lesson[]): string {
 }
 
 /**
- * Adds lessons to one harness's library: entries without evidence are dropped, a repeat of a stored lesson
- * reinforces it instead, the cap keeps the most recently seen entries, and EXPERIENCE.md is rewritten from the
- * stored set. Resolves {added, total}; the count of new entries and of lessons stored after the write.
+ * Adds lessons to the project's shared library, tagged with the harness they were learned on: entries without
+ * evidence are dropped, a repeat of a stored lesson reinforces it (and gains the tag), the cap keeps the most
+ * recently seen entries, and EXPERIENCE.md is rewritten from the stored set. Resolves {added, total}.
  */
 export function storeLessons(dir: string, harness: string, entries: unknown[], { now = Date.now }: { now?: () => number } = {}) {
-  const stamped = entries.map((entry) => entry && typeof entry === "object" && !(entry as Json).at ? { ...entry, at: now() } : entry);
-  const incoming = stamped.map((entry) => cleanLesson(entry)).filter((l): l is Lesson => l !== null);
+  const stamped = entries.map((entry) => entry && typeof entry === "object" ? { ...entry, ...(((entry as Json).at) ? {} : { at: now() }), harnesses: [harness] } : entry);
+  const incoming = stamped.map((entry) => cleanLesson(entry)).filter((l): l is Lesson => l !== null).map((l) => ({ ...l, harnesses: [harness] }));
   const stored = readLessons(dir);
   const byKey = new Map(stored.map((l) => [dedupeKey(l.lesson), l]));
   const fresh: Lesson[] = [];
@@ -136,13 +236,13 @@ export function storeLessons(dir: string, harness: string, entries: unknown[], {
     const key = dedupeKey(entry.lesson);
     const known = byKey.get(key);
     if (known) {
-      if (stored.includes(known)) reinforce(known, entry.evidence, now());
+      if (stored.includes(known)) { reinforce(known, entry.evidence, now()); mergeTags(known, [harness]); }
       continue;
     }
     byKey.set(key, entry);
     fresh.push(entry);
   }
-  const kept = writeLibrary(dir, harness, [...stored, ...fresh]);
+  const kept = writeLibrary(dir, [...stored, ...fresh]);
   return { added: fresh.length, total: kept.length };
 }
 
@@ -159,36 +259,28 @@ export function reinforceLessons(dir: string, harness: string, hits: { key: stri
     const evidence = cleanText(hit.evidence, EVIDENCE_MAX);
     if (!lesson || !evidence) continue;
     reinforce(lesson, evidence, now());
+    mergeTags(lesson, [harness]);
     reinforced += 1;
   }
-  if (reinforced) writeLibrary(dir, harness, stored);
+  if (reinforced) writeLibrary(dir, stored);
   return { reinforced };
 }
 
 /** Records the task that proposes a stored lesson for a harness file; false when the lesson is gone. */
-export function markPromoted(dir: string, harness: string, key: string, taskId: string): boolean {
+export function markPromoted(dir: string, key: string, taskId: string): boolean {
   const stored = readLessons(dir);
   const lesson = stored.find((l) => dedupeKey(l.lesson) === key);
   if (!lesson) return false;
   lesson.promoted = taskId;
-  writeLibrary(dir, harness, stored);
+  writeLibrary(dir, stored);
   return true;
 }
 
-/** Every harness name with a library under a project's harness-lessons folder. */
-export function listLessonHarnesses(dir: string): string[] {
-  let names: string[];
-  try { names = readdirSync(dir); } catch { return []; }
-  return names.filter((name) => isValidName(name));
-}
-
-/** Reads one project's whole library as {harness: lessons}; empty object when nothing is stored. */
+/** The project's lessons grouped by harness tag (a lesson tagged for two harnesses appears under both). */
 export function readProjectLessons(stateDir: string, project: string) {
-  const root = join(stateDir, project, "harness-lessons");
   const out: Record<string, Lesson[]> = {};
-  for (const harness of listLessonHarnesses(root)) {
-    const lessons = readLessons(join(root, harness));
-    if (lessons.length) out[harness] = lessons;
+  for (const lesson of readLessons(projectLessonsDir(stateDir, project))) {
+    for (const tag of tagsOf(lesson)) (out[tag] ??= []).push(lesson);
   }
   return out;
 }
@@ -201,15 +293,16 @@ export function lessonsAtStart(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
- * The note a start injects as system context (Harness² phase 3): the harness's most-reinforced, then newest,
- * lessons as cue-keyed lines, capped, wrapped in NOTE_TAG. Harness² never auto-inherits library entries, so the note asks the agent to
- * apply a lesson only where its cue matches. "" when the library is empty or the note is switched off.
+ * The note a start injects as system context (Harness² phase 3): the lessons whose tag matches the harness or
+ * "all", most-reinforced first, then newest, as cue-keyed lines, capped, wrapped in NOTE_TAG. Harness² never
+ * auto-inherits library entries, so the note asks the agent to apply a lesson only where its cue matches.
+ * "" when the library is empty or the note is switched off.
  */
 export function lessonsNote(stateDir: string, project: string, harness: string, env: NodeJS.ProcessEnv = process.env): string {
   if (!stateDir || !project || !isValidName(harness) || !lessonsAtStart(env)) return "";
   // An entry with no cue predates Harness²'s experience fields and cannot say when it applies, so it stays in the library but out of the prompt.
-  const lessons = rankLessons(readLessons(lessonsDir(stateDir, project, harness)).filter((l) => l.cue));
-  const open = `<${NOTE_TAG}>\nLessons from past ${harness} sessions on this project. Advisory: use one only where its situation matches yours.`;
+  const lessons = rankLessons(lessonsFor(readLessons(projectLessonsDir(stateDir, project)), harness).filter((l) => l.cue));
+  const open = `<${NOTE_TAG}>\nLessons from past sessions on this project that apply to ${harness}. Advisory: use one only where its situation matches yours.`;
   const close = `</${NOTE_TAG}>`;
   const lines: string[] = [];
   let used = open.length + close.length + 2;

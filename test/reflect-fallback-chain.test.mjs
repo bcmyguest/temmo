@@ -41,7 +41,7 @@ test("Cursor out of usage retries on the first read-only fallback, skipping harn
   assert.equal(result.status, "stored");
   assert.deepEqual(asked, [["cursor-agent", true], ["opencode", true]]);
   assert.match(result.detail, /^cursor:auto failed \(cursor-agent exited 1: ActionRequiredError.*\); answered by opencode:opencode\/deepseek-v4\.1-flash-free$/);
-  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons", "claude")).length, 1);
+  assert.equal(readLessons(join(env.TEMMO_STATE_DIR, "proj", "harness-lessons")).length, 1);
 });
 
 test("a local reflectModel still falls back to Cursor first; a chain without a read-only harness gives none", (t) => {

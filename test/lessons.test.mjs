@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cleanLesson, lessonsDir, readLessons, renderExperience, storeLessons, LESSONS_CAP } from "../lib/lessons.ts";
+import { cleanLesson, projectLessonsDir, readLessons, renderExperience, storeLessons, LESSONS_CAP } from "../lib/lessons.ts";
 
 function tempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), "lessons-"));
@@ -22,7 +22,7 @@ test("a lesson without an observation is dropped; stored lessons are trimmed and
 });
 
 test("storeLessons dedupes folded repeats, caps at the newest entries, and rewrites EXPERIENCE.md", (t) => {
-  const dir = lessonsDir(tempDir(t), "proj", "claude");
+  const dir = projectLessonsDir(tempDir(t), "proj");
   const first = storeLessons(dir, "claude", [
     { lesson: "Run uv run pytest, not bare pytest.", evidence: "bare pytest failed: module not found" },
     { lesson: "no evidence here", evidence: "" },
@@ -37,7 +37,7 @@ test("storeLessons dedupes folded repeats, caps at the newest entries, and rewri
   assert.equal(lessons.length, 2);
   assert.equal(lessons[0].lesson, "Run uv run pytest, not bare pytest.");
   const experience = readFileSync(join(dir, "EXPERIENCE.md"), "utf8");
-  assert.match(experience, /Harness experience: claude/);
+  assert.match(experience, /Harness experience: this project/);
   assert.match(experience, /\*\*evidence\*\*: push to main was refused/);
   assert.ok(!experience.includes("no evidence here"));
 
