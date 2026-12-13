@@ -12,6 +12,7 @@ import { requestPr } from "./pr-card.ts";
 import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
+import { writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
 
 /** Branches request_pr never pushes: the operator lands them. */
 export const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD"]);
@@ -28,8 +29,8 @@ export const PR_WAIT_SECONDS = 180;
 export const SANDBOX_GIT_NOTE = "\n\n[temmo] This sandbox has no git remote: commit your work; use fetch_origin to rebase on origin/main; call request_pr with your test proof to push your branch and open its PR.";
 
 export type PrRequestReason = "accepted" | "done" | "failed" | "not-owned";
-export type PrRequestResult = { id: string; status: "done" | "failed" | "pending" | "card"; url?: string; created?: boolean; branch?: string; why?: string };
-type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string };
+export type PrRequestResult = { id: string; status: "done" | "failed" | "pending" | "card"; url?: string; created?: boolean; branch?: string; why?: string; verify?: VerifyRecord };
+type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string; verify?: VerifyRecord };
 
 /** Publish the request and return its id; the runner owning the session answers with pr-request-end. */
 export async function publishPrRequest(cfg: Cfg, note: string): Promise<string> {
@@ -60,6 +61,7 @@ async function nextAnswer(cfg: Cfg, id: string, cursor: { at: string }, until: n
         ...(typeof e.created === "boolean" ? { created: e.created } : {}),
         ...(typeof e.branch === "string" ? { branch: e.branch } : {}),
         ...(typeof e.why === "string" ? { why: e.why } : {}),
+        ...(e.verify && typeof e.verify === "object" ? { verify: e.verify as VerifyRecord } : {}),
       };
       if (accept(answer)) return answer;
     }
@@ -123,6 +125,8 @@ export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; no
   const result = await requestSessionPr(cfg, prBody(summary, args.note), {
     harness, owned, signal, ...(ackSeconds !== undefined ? { ackSeconds } : {}), ...(typeof args.seconds === "number" ? { seconds: args.seconds } : {}),
   });
+  // A failing recorded verify stays on the PR for CI to fail; the author hears why here, not from a hidden record.
+  if (result.verify && !result.verify.ok) notes.push(`recorded verify did not pass (${result.verify.error ?? `exit ${result.verify.exitCode}`}): CI fails on the PR until a passing verify is recorded at its head; fix it and call request_pr again`);
   return notes.length ? { ...result, notes } : result;
 }
 
@@ -166,7 +170,7 @@ export function prStatePhrase(state: PrState): string {
  */
 export async function pushSessionPr({ cwd, note = "", syncBack, run = execRun }: {
   cwd: string; note?: string; syncBack?: () => Promise<void>; run?: LandRun;
-}): Promise<{ url: string; created: boolean; branch: string }> {
+}): Promise<{ url: string; created: boolean; branch: string; verify: VerifyRecord }> {
   const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
   const branch = head.status === 0 ? head.stdout.trim() : "";
   if (!pushableBranch(branch)) throw new LandRefused(`refusing to push ${branch || "a worktree with no branch"}: ${PROTECTED_BRANCHES.has(branch) ? "the operator lands it" : "not a branch name request_pr pushes"}`);
@@ -178,5 +182,7 @@ export async function pushSessionPr({ cwd, note = "", syncBack, run = execRun }:
     const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
     if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
   }
-  return { ...opened, branch };
+  // After the body edit above, which would otherwise drop the record: the record names the head this push made.
+  const verify = await writeVerifyRecord({ url: opened.url, cwd, run });
+  return { ...opened, branch, verify };
 }
