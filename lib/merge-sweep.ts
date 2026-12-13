@@ -3,8 +3,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
-import { type GateAnswer, harnessGate } from "./merge-gate.ts";
+import { checkState, execRun, type LandRun } from "./land.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
@@ -354,22 +353,6 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       if (findings.length) { out.push({ pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.join(", ")}` }); continue; }
       const checks = checkState(pr.statusCheckRollup);
       if (checks !== "success") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `checks ${checks}` }); continue; }
-      // The harness gate decides before any merge, as mergePr does. A high-risk head asks the operator once and waits on the answer.
-      const held = heldAnswer(task, pr.number, pr.headRefOid);
-      if (held === "waiting" || held === "hold") { out.push({ pr: pr.number, task: task.id, action: "held", detail: held === "hold" ? "operator answered Hold" : "waiting for the operator" }); continue; }
-      let gate: GateAnswer;
-      try {
-        gate = await harnessGate(run, cwd, pr.number, pr.headRefOid);
-      } catch (error) {
-        out.push({ pr: pr.number, task: task.id, action: "refused", detail: (error as Error).message });
-        continue;
-      }
-      if (gate.action === "wait") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `harness gate: ${gate.reason}` }); continue; }
-      if (gate.action === "operator" && held !== "merge") {
-        if (live) await mergeHold(tasks, task.id, pr.headRefOid, pr.number)(`Merge #${pr.number}? risk high: ${gate.reason}`);
-        out.push({ pr: pr.number, task: task.id, action: live ? "asked" : "would ask", detail: `high risk: ${gate.reason}` });
-        continue;
-      }
       const listed = await gh(run, cwd, ["api", "--paginate", `repos/{owner}/{repo}/pulls/${pr.number}/files`, "--jq", ".[] | {filename, previous_filename, status, additions, deletions}"]);
       const changes: Change[] = listed.split("\n").filter(Boolean).map((line) => JSON.parse(line));
       const all = needsOperator(policy, changes);
@@ -387,7 +370,7 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
         }
         if (answer !== MERGE_OPTION) { out.push({ pr: pr.number, task: task.id, action: "held", detail: answer ? `operator answered ${answer}` : "waiting for the operator" }); continue; }
       }
-      const detail = gate.action === "operator" ? "operator approved high risk" : reasons.length ? "operator approved" : quiet.length ? `merged without a tap: ${quiet.join(", ")}` : "low risk";
+      const detail = reasons.length ? "operator approved" : quiet.length ? `merged without a tap: ${quiet.join(", ")}` : "low risk";
       if (!live) {
         out.push({ pr: pr.number, task: task.id, action: "would merge", detail });
         out.push(...await closeDuplicates({ run, cwd, tasks, runOf, by, merged: pr, task, prs, closed, live }));

@@ -92,17 +92,12 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
 4. **Risk and review.** A script computes the floor from `.harness/risk.yaml`; a reviewer on another model
    raises it if warranted and posts `harness/review`; low and medium auto-merge. Built in `harness-core/`
    (`harness risk`, `harness review`, `harness gate`; see its README): the floor, the raise-only verdict, the
-   reviewer-model check, the status and the merge decision. Three merge paths run the same gate,
-   through `lib/merge-gate.ts`, before their merge call: `mergePr` in `lib/land.ts` (after the checks test, before
-   `gh pr merge --rebase`), the merge sweep in `lib/merge-sweep.ts` (after its checks test, before
-   `gh pr merge --rebase`) and the forge provider in `lib/forge.ts` (before `gh pr merge --auto --rebase`).
-   On each: low and medium merge; high is held for the operator, so no merge happens and the task is blocked on a
-   Merge/Hold ask, asked once per head (`mergePr` gets the `hold` callback; the sweep and the phone's approve-and-land
-   write the same ask); an operator's Merge answer at that head passes it; a head that moved, a wait or a gate error
-   refuses, failing closed. The forge path gates once, when it enables auto-merge. `--match-head-commit` pins that
-   enable to the head the gate read, but a later push is not re-gated by the forge path, so auto-merge already
-   enabled on a PR is the one gap. Not yet built: the status is not yet a required branch-protection check (the
-   operator's call).
+   reviewer-model check, the status and the merge decision. `mergePr` in `lib/land.ts` runs
+   `harness gate <pr> --sha <head>` after the checks test and before `gh pr merge`: low and medium merge, high
+   is held for the operator (the `hold` callback gets the ask, and an operator's Merge answer passes
+   `operatorMerge` for that head), and a head that moved, a wait or a gate error refuses. Not yet built: the
+   status is not yet a required branch-protection check (the operator's call), and the factory merge sweep
+   (`lib/merge-sweep.ts`) still runs its own `gh pr merge`, so it does not pass through the gate.
 5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it.
 
 ## Flow

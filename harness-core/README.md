@@ -88,7 +88,7 @@ a raise must give `--reason`, and a lower level is refused. It posts the verdict
 `harness gate` decides from the PR's facts and that status: exit 0 when the reviewed level is at or above the
 floor, CI has passed and the recorded verify matches the head, and the level is low or medium; exit 10 for high
 (the operator decides); exit 20 while CI is pending or failed, the verify does not match, or no review status
-exists at the head. It does not merge. Three merge paths run `gate --sha <head>` before their merge call: `mergePr` (`lib/land.ts`), the merge sweep (`lib/merge-sweep.ts`) and the forge provider (`lib/forge.ts`), all through `lib/merge-gate.ts`; `--sha` answers exit 20 when the PR head is no longer that sha.
+exists at the head. It does not merge. `mergePr` in `lib/land.ts` runs `gate --sha <head>` before its merge call; `--sha` answers exit 20 when the PR head is no longer that sha.
 
 Exit codes: `risk` and `review` exit 0 on success, 1 when the verdict is refused, 2 on a usage or gh error;
 `gate` exits 0, 10 or 20 as above, 2 on a usage or gh error.

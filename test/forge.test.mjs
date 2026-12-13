@@ -12,8 +12,6 @@ const pr = (over = {}) => ({ number: 9, headSha: sha, approved: true, risk: "low
 function recorder(stdout = "https://github.com/o/r/pull/9", status = 0, stderr = "") {
   const calls = [];
   const run = async (file, argv) => {
-    // The harness gate runs before --auto; this fake answers it "merge" and it is not a forge call.
-    if (file === process.execPath) return { status: 0, stdout: JSON.stringify({ action: "merge", level: "low", reason: "ok" }), stderr: "" };
     calls.push([file, ...argv]);
     return { status, stdout, stderr };
   };

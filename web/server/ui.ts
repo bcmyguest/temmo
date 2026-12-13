@@ -1885,13 +1885,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return null;
   };
 
-  // The high-risk ask a PR at headSha gets: the hold that blocks its reviewed task, and the operator's answer to that ask.
-  const mergeGateAt = (number: number, headSha: string) => {
-    const linked = taskReviewedAt(headSha);
-    const answered = linked ? heldAnswer(linked.task, number, headSha) : null;
-    return { operatorMerge: answered === "merge", hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
-  };
-
   // GET /api/pr-flow: the open PRs into main with their linked task, approval, CI and the forge gate, and whether the flag is on.
   async function prFlowApi(request: Request) {
     try {
@@ -2144,7 +2137,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
         let outcome: Json;
         try {
-          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha));
+          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env);
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
@@ -2158,8 +2151,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
         // A high-risk PR blocks its reviewed task on the Merge/Hold ask once per head; only the task's Merge answer to
         // the ask held at this head merges it. The request body carries no answer.
+        const linked = taskReviewedAt(headSha);
+        const answered = linked ? heldAnswer(linked.task, number, headSha) : null;
+        const hold = linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined;
         try {
-          await land.merge(number, headSha, mergeGateAt(number, headSha));
+          await land.merge(number, headSha, { operatorMerge: answered === "merge", hold });
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }

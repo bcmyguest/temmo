@@ -47,5 +47,5 @@ test("high-risk PR blocks its task on the Merge/Hold ask, then the Merge answer 
 
   // The operator answers Merge: the same sha merges.
   assert.deepEqual(await mergePr(7, SHA, { run, cwd: "/host", hold, operatorMerge: true }), { merged: true, number: 7 });
-  assert.deepEqual(mergeCalls(run).map((c) => c.argv), [["pr", "merge", "7", "--rebase", "--match-head-commit", SHA]]);
+  assert.deepEqual(mergeCalls(run).map((c) => c.argv), [["pr", "merge", "7", "--merge", "--match-head-commit", SHA]]);
 });

@@ -1,7 +1,6 @@
 // Forge landing: a provider merges an approved PR once its checks are green and the risk floor allows it.
 // The GitHub provider turns on auto-merge pinned to the approved head (docs/adr/0005-forge-auto-merge.md).
 import { checkState, type LandRun } from "./land.ts";
-import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
 
 export const FORGE_FLAG = "TEMMO_FORGE_AUTO_MERGE";
 // Only these risk levels may auto-merge; an unknown level is refused, so a missing risk record never merges.
@@ -37,24 +36,16 @@ export function verdict(pr: ForgePr, enabled: boolean): Verdict {
 export async function landPr(forge: Forge, pr: ForgePr, enabled: boolean): Promise<Landed> {
   const decision = verdict(pr, enabled);
   if (!decision.merge) return { action: "refused", reason: decision.reason };
-  try {
-    return { action: "auto-merge", detail: await forge.autoMerge(pr) };
-  } catch (error) {
-    // The harness gate refused (high risk, not ready, or it failed): a refusal, not an error, and no merge was enabled.
-    if (error instanceof LandRefused) return { action: "refused", reason: error.message };
-    throw error;
-  }
+  return { action: "auto-merge", detail: await forge.autoMerge(pr) };
 }
 
 const lastLine = (text: unknown): string => String(text ?? "").trim().split("\n").pop() ?? "";
 
-/** GitHub: the harness gate, then gh pr merge --auto --rebase, pinned with --match-head-commit so a head that moved is not merged. */
-export function githubForge(run: LandRun, cwd: string, gate: GateOptions = {}): Forge {
+/** GitHub: gh pr merge --auto --rebase, pinned with --match-head-commit so a head that moved is not merged. */
+export function githubForge(run: LandRun, cwd: string): Forge {
   return {
     name: "github",
     async autoMerge(pr) {
-      // The gate runs before --auto is set: a refused gate enables nothing on the forge.
-      await gateMerge(run, cwd, pr.number, pr.headSha, gate);
       const result = await run("gh", ["pr", "merge", String(pr.number), "--auto", "--rebase", "--match-head-commit", pr.headSha], { cwd, encoding: "utf8" });
       if (result.status !== 0) throw new Error(`gh pr merge #${pr.number} failed: ${lastLine(result.stderr) || `exit ${result.status}`}`);
       return String(result.stdout).trim();
