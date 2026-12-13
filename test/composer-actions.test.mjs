@@ -42,6 +42,6 @@ test("/model lists the composer's models; Cursor supports only model, team-permi
   assert.deepEqual(cursor.filter(entry => entry.status !== "unsupported").map(entry => entry.name), ["model", "team-permission", "afk"]);
 });
 
-test("/afk offers on, quiet and off as full commands", () => {
-  assert.deepEqual(byName(composerActions("claude"), "afk").values.map(value => value.command), ["/afk on", "/afk quiet", "/afk off"]);
+test("/afk offers on, quiet and off as full commands, and auto as a submenu of scopes", () => {
+  assert.deepEqual(byName(composerActions("claude"), "afk").values.map(value => value.command ?? value.values.map(scope => scope.command)), ["/afk on", "/afk quiet", "/afk off", ["/afk auto risky", "/afk auto all", "/afk auto choices"]]);
 });
