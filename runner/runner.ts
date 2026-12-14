@@ -92,6 +92,8 @@ export const PR_IDLE_CLOSE_MS = 10 * 60_000;
 const PR_CLOSE_RECHECK_MS = 60_000;
 export const START_GAP_MS = 10_000;
 export const CLOSE_WAIT_MS = 10_000;
+// How long a handoff waits for origin/main to reach the run's sandbox clone before it goes on without it.
+export const CLONE_FETCH_MS = 120_000;
 export const MANUAL_RUN_GAP_MS = 10_000;
 export const WAKE = "wake";
 // How often the runner looks for direct messages to live sessions that have no delivery workflow yet.
@@ -1924,6 +1926,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         }
       },
       enterNext: async (runId, left) => {
+        await refreshRunClones(runId);
         const activated = await activatePatternTargets(cfg, runId, left.targets, left.arrival, { env, start: launch, notify });
         return { reply: { ...left.reply, ...activated, handoff: left.reply?.handoff } };
       },
@@ -1935,6 +1938,32 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   durable.register("pattern", patternWorkflow);
+
+  /**
+   * Brings origin/main into each sandbox clone of a pattern run before a handoff wakes its next roles. The clone has no
+   * remote, so without this every role reads the main it started on and takes merged work for work still waiting.
+   * Best effort: a failed or slow fetch is logged and the handoff goes on.
+   */
+  async function refreshRunClones(runId: string) {
+    const clones = new Set<string>();
+    for (const s of sessions.values()) {
+      if (s.record.patternRun !== runId || s.record.status === "ended" || !s.live?.fetchOrigin || s.fetching || clones.has(s.record.cwd)) continue;
+      clones.add(s.record.cwd);
+      s.fetching = true;
+      const fetched = Promise.resolve().then(() => s.live.fetchOrigin("main")).finally(() => { s.fetching = false; });
+      const timer = new AbortController();
+      try {
+        // The abort in finally settles the timer quietly once the fetch won.
+        const late = delay(CLONE_FETCH_MS, null, { signal: timer.signal }).then(() => { throw new Error(`no answer in ${CLONE_FETCH_MS / 1000} s`); }, () => undefined);
+        await Promise.race([fetched, late]);
+      } catch (error: Json) {
+        log(`pattern ${runId}: could not bring origin/main into ${s.record.address}'s clone: ${error?.message ?? error}`);
+      } finally {
+        timer.abort();
+      }
+      fetched.catch(() => undefined);
+    }
+  }
 
   async function waitForPattern(id: Json, submit: Json) {
     const request = randomUUID();
