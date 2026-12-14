@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { checkRecord, parseRecord } from "../harness-core/verify.mjs";
 import { execRun, finishBranch } from "../lib/land.ts";
 import { pushSessionPr } from "../lib/sandbox-pr.ts";
-import { HERMETIC_LINE, rerecordStaleVerifies, verifyAt, writeVerifyRecord } from "../lib/verify-record.ts";
+import { HERMETIC_LINE, rerecordStaleVerifies, verifyAt, verifyEnv, writeVerifyRecord } from "../lib/verify-record.ts";
 import { createFileBackend } from "../lib/tasks.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -305,5 +305,32 @@ test("after deploy, a team PR whose record failed in the old env is re-recorded 
   assert.deepEqual(fetched, ["+refs/pull/1/head:refs/temmo/verify/1"]);
   assert.deepEqual(lines, [`re-recorded verify on #1 at ${sha.slice(0, 12)}: passed`]);
   assert.equal(checkRecord(host.state.body, sha).ok, true);
+  assert.ok(host.state.body.includes(HERMETIC_LINE));
+});
+
+test("the scratch HOME keeps mise shims working: its dirs stay under the real HOME and the runner's node goes first", () => {
+  const env = verifyEnv("/scratch", { HOME: "/home/op", PATH: "/home/op/.local/share/mise/shims:/usr/bin", MISE_SECRET: "x" });
+  assert.equal(env.HOME, "/scratch");
+  assert.equal(env.MISE_DATA_DIR, "/home/op/.local/share/mise");
+  assert.equal(env.MISE_CONFIG_DIR, "/home/op/.config/mise");
+  assert.equal(env.MISE_STATE_DIR, "/home/op/.local/state/mise");
+  assert.equal(env.MISE_CACHE_DIR, "/home/op/.cache/mise");
+  assert.equal(env.PATH, `${dirname(process.execPath)}:/home/op/.local/share/mise/shims:/usr/bin`);
+  assert.equal(env.MISE_SECRET, undefined);
+});
+
+test("a failing record from the v1 hermetic env, which broke mise shims, is re-recorded too", async (t) => {
+  const { work, head } = repo(t);
+  const sha = head();
+  const v1 = "- env: hermetic (scratch HOME and config, no operator git config, Postgres tests skipped)";
+  const body = `<!-- harness-verify:start -->\n- sha: \`${sha}\`\n- exit: 1\n- command: \`prek\`\n${v1}\n<!-- harness-verify:end -->`;
+  const host = fakeHost({ body });
+  const run = async (file, argv, options = {}) => {
+    if (file === "gh" && argv[1] === "list") return ok(JSON.stringify([{ number: 9, url: PR_URL, headRefName: "team/r--a", headRefOid: sha, body }]));
+    if (file === "git" && argv[0] === "fetch") return ok();
+    return host.run(file, argv, options);
+  };
+  const lines = await withChecks("echo checks-pass", () => rerecordStaleVerifies({ cwd: work, run }));
+  assert.deepEqual(lines, [`re-recorded verify on #9 at ${sha.slice(0, 12)}: passed`]);
   assert.ok(host.state.body.includes(HERMETIC_LINE));
 });
