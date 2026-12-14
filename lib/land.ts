@@ -126,9 +126,26 @@ export function checkOutcome(check: Json): string {
   return check.state === "PENDING" || check.state === "EXPECTED" ? "pending" : "failure";
 }
 
+// gh lists every run of a check, a rerun and a run an edit started included. The latest run per workflow and name is the
+// check's state: an older failure that a later run passed does not count.
+const startedMs = (check: Json): number => Date.parse(String(check.startedAt ?? check.completedAt ?? check.createdAt ?? "")) || 0;
+export function latestChecks(rollup: Json[] = []): Json[] {
+  const latest = new Map<string, Json>();
+  // A check gh gave no name is one run with no rerun to compare: it is kept as it is.
+  const unnamed: Json[] = [];
+  for (const check of rollup) {
+    const name = check.name ?? check.context;
+    if (name === undefined) { unnamed.push(check); continue; }
+    const key = JSON.stringify([check.workflowName ?? "", name]);
+    const prior = latest.get(key);
+    if (!prior || startedMs(check) >= startedMs(prior)) latest.set(key, check);
+  }
+  return [...latest.values(), ...unnamed];
+}
+
 /** success only when every check that ran succeeded; none when the PR reports no checks or only skipped ones. */
 export function checkState(rollup: Json[] = []): string {
-  const outcomes = rollup.map(checkOutcome).filter((outcome) => outcome !== "skipped");
+  const outcomes = latestChecks(rollup).map(checkOutcome).filter((outcome) => outcome !== "skipped");
   if (!outcomes.length) return "none";
   if (outcomes.includes("failure")) return "failure";
   return outcomes.includes("pending") ? "pending" : "success";

@@ -1,7 +1,7 @@
 // A pattern run whose PR (team/<run id>) has failing checks wakes the run's live role with the failure: job, failing
 // step, a log tail and the link. Bounded per PR head SHA; a new set of failing jobs on that head (a rerun) wakes again.
 import { autoDefaults } from "./config.ts";
-import { checkOutcome, type LandRun } from "./land.ts";
+import { checkOutcome, latestChecks, type LandRun } from "./land.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- run files, owned records and gh JSON
 type Json = any;
@@ -24,7 +24,7 @@ export function patternCheckWakes(env: NodeJS.ProcessEnv = process.env): number 
 
 /** The failed checks of a gh statusCheckRollup, by the same reading the merge sweep uses. */
 export function failingChecks(rollup: Json[] = []): FailingCheck[] {
-  return rollup.filter((check) => checkOutcome(check) === "failure").map((check) => {
+  return latestChecks(rollup).filter((check) => checkOutcome(check) === "failure").map((check) => {
     const url = String(check.detailsUrl ?? check.targetUrl ?? "") || undefined;
     const job = url ? JOB_URL.exec(url)?.[1] : undefined;
     return { name: String(check.name ?? check.context ?? "check"), ...(check.workflowName ? { workflow: String(check.workflowName) } : {}), ...(url ? { url } : {}), ...(job ? { job } : {}) };

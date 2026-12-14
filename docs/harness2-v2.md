@@ -84,7 +84,7 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    the declared checks are the `manual` hooks in `.pre-commit-config.yaml`; CI: `.github/workflows/recorded-verify.yml`,
    on unless the repo variable `HARNESS_VERIFY_REQUIRED` is `false` (an unset variable counts as on). Now: `request_pr` and
    `temmo land` write the record on the head they push (lib/verify-record.ts; the runner runs it, since sandboxes have no gh),
-   and a failing verify is recorded as failing and reported to the author. Each push replaces the record.
+   and a failing verify is recorded as failing and reported to the author. Each push replaces the record. The merge sweep and the pattern checks read the latest run of each check, so the run a PR edit starts replaces an earlier failure on the same head.
    Why an unchanged main failed (2026-12-14, PR #326 recorded ok:false): `npm test` ran `test/config.test.mjs` against the
    machine's real `projects.json`, whose url for this checkout replaced the default. The test now gives `loadConfig` its own HOME,
    and `test/config-projects-home.test.mjs` pins that a projects file under HOME is what sets the url. Lint and typecheck were not
