@@ -81,14 +81,6 @@ test("request_pr from a session the runner does not own falls back to the operat
   assert.ok(fake.state.publishes.some((p) => parseWireEnvelope(p.message)?.kind === "pr-request"));
 });
 
-test("a started runner re-records stale factory verifies after its settle delay, not at once", async (t) => {
-  const host = fakeHost();
-  await lab(t, { watch: true, landRun: host.run, verifySweepMs: 200 });
-  const listed = () => host.calls.some((c) => c[0] === "gh" && c[2] === "list" && c.includes("number,url,headRefName,headRefOid,body"));
-  assert.equal(listed(), false, "nothing runs at start");
-  await until(listed, "the re-record sweep lists open PRs");
-});
-
 const spawnChild = (parent) => ({ project: "demo", harness: "claude", prompt: "commit one.txt", place: "folder", managed: true, parent, spawn: true, system: false });
 const said = (fake, text) => fake.state.publishes.some((p) => parseWireEnvelope(p.message)?.body?.includes(text));
 

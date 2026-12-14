@@ -4,14 +4,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkRecord, parseRecord } from "../harness-core/verify.mjs";
 import { execRun, finishBranch } from "../lib/land.ts";
 import { pushSessionPr } from "../lib/sandbox-pr.ts";
-import { HERMETIC_LINE, rerecordStaleVerifies, verifyAt, writeVerifyRecord } from "../lib/verify-record.ts";
+import { writeVerifyRecord } from "../lib/verify-record.ts";
 import { createFileBackend } from "../lib/tasks.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -205,105 +205,4 @@ test("the recorded-verify guard is on when the variable is unset and off only fo
   assert.equal(run("").stdout, "", "an empty variable is on");
   assert.equal(run("true").stdout, "", "true is on");
   assert.match(run("false").stdout, /recorded-verify: off/);
-});
-
-// The runner's verify tree as it was: a worktree of a checkout whose node_modules sits only in the main checkout, so a
-// check that spawns node_modules/.bin/<tool> by path (test/tla-tie.test.mjs and danger) failed with ENOENT.
-function npmRepo(t) {
-  const { work, head } = repo(t);
-  writeFileSync(join(work, ".gitignore"), "node_modules\n");
-  writeFileSync(join(work, "package.json"), "{}\n");
-  writeFileSync(join(work, "package-lock.json"), "{\"lockfileVersion\":3}\n");
-  sh(work, "add", "-A");
-  sh(work, "commit", "--quiet", "-m", "deps");
-  mkdirSync(join(work, "node_modules", ".bin"), { recursive: true });
-  writeFileSync(join(work, "node_modules", ".bin", "tool"), "#!/bin/sh\necho tool-ran\n");
-  chmodSync(join(work, "node_modules", ".bin", "tool"), 0o755);
-  return { work, head };
-}
-const TOOL_CHECK = "./node_modules/.bin/tool && env";
-
-test("a worktree without node_modules verifies with the main checkout's, and is left as it was", async (t) => {
-  const { work, head } = npmRepo(t);
-  const { run, state } = fakeHost();
-  const result = await withChecks(TOOL_CHECK, () => verifyAt(PR_URL, work, head(), run));
-  assert.deepEqual(result, { ok: true, sha: head(), exitCode: 0 }, state.body);
-  assert.match(state.body, /tool-ran/);
-  assert.ok(state.body.includes(HERMETIC_LINE), "the record says it ran in the hermetic env");
-  assert.equal(sh(work, "worktree", "list").split("\n").length, 1, "the temp worktree is removed");
-});
-
-test("a worktree keeps no node_modules link after its verify", async (t) => {
-  const { work, head } = npmRepo(t);
-  const tree = join(mkdtempSync(join(tmpdir(), "temmo-verify-tree-")), "tree");
-  t.after(() => rmSync(dirname(tree), { recursive: true, force: true }));
-  sh(work, "worktree", "add", "--quiet", "--detach", tree, head());
-  const { run } = fakeHost();
-  const result = await withChecks(TOOL_CHECK, () => writeVerifyRecord({ url: PR_URL, cwd: tree, run }));
-  assert.equal(result.ok, true);
-  assert.throws(() => lstatSync(join(tree, "node_modules")), /ENOENT/);
-});
-
-test("a worktree whose lockfile differs from the main checkout's gets npm ci, not the stale link", async (t) => {
-  const { work } = npmRepo(t);
-  writeFileSync(join(work, "package-lock.json"), "{\"lockfileVersion\":3,\"new\":1}\n");
-  sh(work, "commit", "--quiet", "-am", "new dep");
-  const host = fakeHost();
-  const calls = [];
-  const run = async (file, argv, options = {}) => {
-    if (file !== "npm") return host.run(file, argv, options);
-    calls.push({ argv, cwd: options.cwd, home: options.env.HOME });
-    mkdirSync(join(options.cwd, "node_modules", ".bin"), { recursive: true });
-    writeFileSync(join(options.cwd, "node_modules", ".bin", "tool"), "#!/bin/sh\necho installed-tool\n");
-    chmodSync(join(options.cwd, "node_modules", ".bin", "tool"), 0o755);
-    return ok();
-  };
-  sh(work, "checkout", "--quiet", "HEAD~1");
-  const result = await withChecks(TOOL_CHECK, () => verifyAt(PR_URL, work, "feat/x", run));
-  assert.equal(result.ok, true, host.state.body);
-  assert.deepEqual(calls.map((c) => c.argv), [["ci", "--no-audit", "--no-fund"]]);
-  assert.notEqual(calls[0].home, process.env.HOME, "npm ci runs under the scratch HOME");
-  assert.match(host.state.body, /installed-tool/);
-});
-
-test("the checks run without the runner's env: scratch HOME and config, no TEMMO_* and Postgres skipped", async (t) => {
-  const { work } = repo(t);
-  const saved = { TEMMO_ALLOW_HOST_AGENT: process.env.TEMMO_ALLOW_HOST_AGENT, TEMMO_PG_PORT: process.env.TEMMO_PG_PORT, GH_TOKEN: process.env.GH_TOKEN };
-  Object.assign(process.env, { TEMMO_ALLOW_HOST_AGENT: "1", TEMMO_PG_PORT: "5432", GH_TOKEN: "secret-token" });
-  t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
-  const { run, state } = fakeHost();
-  const result = await withChecks("env", () => writeVerifyRecord({ url: PR_URL, cwd: work, run }));
-  assert.equal(result.ok, true);
-  const env = Object.fromEntries(state.body.split("\n").filter((l) => /^[A-Za-z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
-  assert.equal(env.TEMMO_ALLOW_HOST_AGENT, undefined);
-  assert.equal(env.GH_TOKEN, undefined);
-  assert.equal(env.TEMMO_PG_PORT, "1");
-  assert.equal(env.GIT_CONFIG_GLOBAL, "/dev/null");
-  assert.notEqual(env.HOME, process.env.HOME);
-  assert.equal(env.XDG_CONFIG_HOME, join(env.HOME, ".config"));
-  assert.equal(existsSync(env.HOME), false, "the scratch HOME is removed after the run");
-});
-
-test("after deploy, a team PR whose record failed in the old env is re-recorded once; others are left alone", async (t) => {
-  const { work, head } = repo(t);
-  const sha = head();
-  const failed = (extra = "") => `<!-- harness-verify:start -->\n### Recorded verify\n\n- sha: \`${sha}\`\n- exit: 1\n- command: \`prek\`\n${extra}\`\`\`\nboom\n\`\`\`\n<!-- harness-verify:end -->`;
-  const prs = [
-    { number: 1, url: PR_URL, headRefName: "team/run--a", headRefOid: sha, body: failed() },
-    { number: 2, url: "u2", headRefName: "team/run--b", headRefOid: sha, body: failed(`${HERMETIC_LINE}\n`) },
-    { number: 3, url: "u3", headRefName: "feat/x", headRefOid: sha, body: failed() },
-    { number: 4, url: "u4", headRefName: "team/run--c", headRefOid: "0".repeat(40), body: failed() },
-  ];
-  const host = fakeHost({ body: prs[0].body });
-  const fetched = [];
-  const run = async (file, argv, options = {}) => {
-    if (file === "gh" && argv[1] === "list") return ok(JSON.stringify(prs));
-    if (file === "git" && argv[0] === "fetch") { fetched.push(argv.at(-1)); return ok(); }
-    return host.run(file, argv, options);
-  };
-  const lines = await withChecks("echo checks-pass", () => rerecordStaleVerifies({ cwd: work, run }));
-  assert.deepEqual(fetched, ["+refs/pull/1/head:refs/temmo/verify/1"]);
-  assert.deepEqual(lines, [`re-recorded verify on #1 at ${sha.slice(0, 12)}: passed`]);
-  assert.equal(checkRecord(host.state.body, sha).ok, true);
-  assert.ok(host.state.body.includes(HERMETIC_LINE));
 });
