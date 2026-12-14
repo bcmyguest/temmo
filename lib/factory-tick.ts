@@ -3,14 +3,13 @@
 // Off until the project's factory switch (lib/factory-switch.ts) or defaults.json "factory" turns it on.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { getPattern } from "./catalog/patterns.ts";
-import { concurrencyLimits, lanesFor } from "./concurrency.ts";
+import { concurrencyLimits } from "./concurrency.ts";
 import { checkStalls, STALL_MINUTES } from "./factory-stall.ts";
 import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
 import { mergeSweep } from "./merge-sweep.ts";
 import { sendMessage } from "./messaging.ts";
-import { definitionOf, findRoleSession, listRuns, rebriefRole, refreshDefinition, runnerDelivery, runStatus, TEMPLATE_LINE } from "./pattern-runs.ts";
+import { findRoleSession, listRuns, rebriefRole, runnerDelivery, runStatus } from "./pattern-runs.ts";
 import { patternTick } from "./pattern-tick.ts";
 import { JOURNAL_PREFIX } from "./schedule-session.ts";
 import { listOwned } from "./sessions/registry.ts";
@@ -108,46 +107,6 @@ export async function rebriefSession(cfg: Cfg, address: string, runner: Json, en
   return `rebriefed ${address} as ${found.role} of run ${found.id}`;
 }
 
-/**
- * Gives each running or suspended factory run the factory template as it is now (with project overrides and the lane
- * count), since a run keeps the definition it started with and the factory never ends on its own. A change that keeps
- * every role the run holds is swapped in, and each live instance whose brief changed is rebriefed once; a change that
- * drops or reshapes a held role is refused and the PM is told once per refused template. Returns the lines to journal.
- */
-export async function refreshFactoryDefinitions(cfg: Cfg, runner: Json, env: NodeJS.ProcessEnv, notify: (address: string, text: string) => Promise<void>): Promise<string[]> {
-  const runs = listRuns(cfg).filter((run: Json) => run.pattern === "factory" && run.definition?.name === "factory" && (run.status === "running" || run.status === "suspended"));
-  if (!runs.length) return [];
-  let next: Json;
-  try { next = definitionOf(lanesFor(getPattern(cfg, "factory", env), env)); } catch (error) { return [`factory template unreadable, runs keep their definition: ${(error as Error).message}`]; }
-  const out: string[] = [];
-  for (const run of runs) {
-    let result;
-    try { result = await refreshDefinition(cfg, run.id, next); } catch (error) { out.push(`run ${run.id}: template check failed: ${(error as Error).message}`); continue; }
-    if (result.status === "refused") {
-      if (!result.fresh) continue;
-      const pm = run.instances?.pm?.[0] ?? run.sessions?.pm;
-      const text = `The factory template changed, but run ${run.id} keeps its old definition because ${result.conflicts.join("; ")}. Tell the operator; once they agree, send the "stop" event so the next factory tick starts a run on the new template.`;
-      let told = "no PM session to tell";
-      if (typeof pm === "string" && pm) {
-        try { await notify(pm, text); told = `told ${pm}`; } catch (error) { told = `could not tell ${pm}: ${(error as Error).message}`; }
-      }
-      out.push(`run ${run.id}: kept its definition, the new factory template ${result.conflicts.join("; ")}; ${told}`);
-      continue;
-    }
-    if (result.status !== "swapped") continue;
-    out.push(`run ${run.id}: took the current factory template${result.changed.length ? `; changed briefs: ${result.changed.join(", ")}` : ""}`);
-    for (const token of result.rebrief) {
-      try {
-        const sent = await rebriefRole(cfg, run.id, token.role, token.index + 1, { env, line: TEMPLATE_LINE, ...(run.runner ? { deliver: runnerDelivery(runner) } : {}) });
-        out.push(...sent.sessions.map((item) => `run ${run.id}: rebriefed ${token.role} ${item.address}: ${item.status}${item.detail ? ` (${item.detail})` : ""}`));
-      } catch (error) {
-        out.push(`run ${run.id}: could not rebrief ${token.role} #${token.index + 1}: ${(error as Error).message}`);
-      }
-    }
-  }
-  return out;
-}
-
 /** The lines to log. `root` is the host checkout the sweep runs gh and git in. */
 export async function factoryTick({ cfg, root, runner, env = process.env, run, tasks = openTasks(cfg.project, env) }: {
   cfg: Cfg; root: string; runner: Json; env?: NodeJS.ProcessEnv; run?: LandRun; tasks?: Json;
@@ -166,7 +125,6 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
-  lines.push(...(await refreshFactoryDefinitions(cfg, runner, env, notify)).map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns }));
   return lines;
 }
