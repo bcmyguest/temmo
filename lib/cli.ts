@@ -166,7 +166,7 @@ export const USAGE = `usage: temmo <command>
                               (docs/harness-improvement.md)
   help
 
-Required: TEMMO_PROJECT, TEMMO_PEER. Optional: TEMMO_URL (default http://127.0.0.1:8794),
+Required for every command but setup, which needs neither: TEMMO_PROJECT, TEMMO_PEER. Optional: TEMMO_URL (default http://127.0.0.1:8794),
 TEMMO_TOKEN, TEMMO_PEERS. See README.md.`;
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the config and sub-command results are passed through to modules that check them
@@ -487,6 +487,41 @@ async function team([sub, ...rest]: string[], { env, cfg, out, err, io }: Stream
   }
 }
 
+/** The commands a temmo command line can name: the first word of each USAGE line. */
+function commandNames(): string[] {
+  return USAGE.split("\n").flatMap((line) => {
+    const match = /^ {2}([a-z][a-z-]*)(?=\s|$)/.exec(line);
+    return match ? [match[1]] : [];
+  });
+}
+
+/** A command's own usage lines from USAGE (its first line and the indented lines under it), or null when it has none. */
+function usageOf(cmd: string): string | null {
+  const lines = USAGE.split("\n");
+  const start = lines.findIndex((line) => line === `  ${cmd}` || line.startsWith(`  ${cmd} `));
+  if (start < 0) return null;
+  const block = [lines[start]];
+  for (let i = start + 1; i < lines.length && lines[i].startsWith(" ".repeat(30)); i++) block.push(lines[i]);
+  return `${block.join("\n")}\n`;
+}
+
+/**
+ * A command run with no project set (before setup): its usage for "<command> --help", a pointer to temmo help for
+ * an unknown command, and the disabled note for a known command that needs the config.
+ */
+function unconfiguredCli(cmd: string, rest: string[], { out, err, reason }: { out: { write: (s: string) => void }; err: { write: (s: string) => void }; reason: string }): number {
+  if (rest.includes("--help") || rest.includes("-h")) {
+    const text = usageOf(cmd);
+    if (text) { out.write(text); return 0; }
+  }
+  if (!commandNames().includes(cmd)) {
+    err.write(`temmo: unknown command "${cmd}"; run temmo help for the commands\n`);
+    return 1;
+  }
+  err.write(`temmo: disabled: ${reason}\n`);
+  return 2;
+}
+
 export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   const env = io.env || process.env;
   const out = io.stdout || process.stdout;
@@ -533,10 +568,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   if (cmd === "harness-surface") return harnessSurfaceCli(rest, { env, cfg: configOf(env), out, err, readStdin: io.readStdin || readStdinDefault });
 
   const cfg: Json = loadConfig(env);
-  if (!cfg.enabled) {
-    err.write(`temmo: disabled: ${cfg.reason}\n`);
-    return 2;
-  }
+  if (!cfg.enabled) return unconfiguredCli(cmd, rest, { out, err, reason: cfg.reason });
   if (cfg.peers.length && !cfg.peers.includes(cfg.peer)) {
     err.write(`temmo: warning: ${cfg.peer} is not listed in TEMMO_PEERS\n`);
   }
