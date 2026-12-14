@@ -21,7 +21,7 @@ const USAGE = {
   set: `usage: task set <id> status=<${STATUSES.join("|")}> | title=<text> | detail=<text> | run=<run-id> | priority=<${TASK_PRIORITIES.join("|")}>`,
   block: "usage: task block <id> <blocker-id>",
   progress: "usage: task progress <id> \"<text>\"",
-  own: "usage: task own <id> <session-address|none>",
+  own: "usage: task own <id> <session-address>",
   ask: "usage: task ask <id> \"<question for the operator>\" [--option <choice>]... | task ask <id> --clear",
   remove: "usage: task remove <id>",
   render: "usage: task render",
@@ -217,9 +217,8 @@ export async function task([sub, ...rest]: string[], { env, cfg, out, err }: { e
     if (sub === "own") {
       const [id, address] = rest;
       if (!id || !address || rest.length > 2) return fail("own");
-      // none drops the owner, so a lane reads the task as unclaimed.
-      await store.update(id, { owner: address === "none" ? null : address });
-      out.write(address === "none" ? `${id} has no owner\n` : `${id} owned by ${address}\n`);
+      await store.update(id, { owner: address });
+      out.write(`${id} owned by ${address}\n`);
       return 0;
     }
     if (sub === "remove") {

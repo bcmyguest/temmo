@@ -624,7 +624,7 @@ export const OPS: Op[] = [
   },
   {
     name: "task_update",
-    description: "Change one task: priority (P0-P3; a missing priority is P2), status, title, detail, run (run id), owner (your session address; clear_owner=true drops the owner so a lane may claim the task), block_on (a task id it waits on), or progress (a one-line note; longer text is clipped to 500 characters). ask puts a decision for the operator on the task (with up to 6 options); the board highlights it and the operator answers there without any agent turn, and task_list shows question.answer on the next run. clear_question removes it once acted on. create=true adds the task with this id first (title defaults to the id), in the same write; it is refused when the id exists.",
+    description: "Change one task: priority (P0-P3; a missing priority is P2), status, title, detail, run (run id), owner (your session address), block_on (a task id it waits on), or progress (a one-line note; longer text is clipped to 500 characters). ask puts a decision for the operator on the task (with up to 6 options); the board highlights it and the operator answers there without any agent turn, and task_list shows question.answer on the next run. clear_question removes it once acted on. create=true adds the task with this id first (title defaults to the id), in the same write; it is refused when the id exists.",
     inputSchema: TASK_UPDATE_SCHEMA,
     surfaces: ["mcp", "code"],
     needsSession: true,

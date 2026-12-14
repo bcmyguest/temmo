@@ -266,7 +266,7 @@ function findTask(doc: TaskDoc, id: string): Task {
 export function addTask(doc: TaskDoc, { id, title, detail, status = "open", priority }: { id?: string; title?: unknown; detail?: string; status?: string; priority?: string }, now: number = Date.now()): Task {
   const text = String(title ?? "").trim();
   const taskId = id ?? uniqueId(doc, slugify(text));
-  if (doc.tasks.some((t) => t.id === taskId)) throw new Error(`task ${taskId} exists; create ${uniqueId(doc, taskId)} instead`);
+  if (doc.tasks.some((t) => t.id === taskId)) throw new Error(`task ${taskId} exists`);
   const task = { id: taskId, title: text, status, ...(priority ? { priority } : {}), ...(detail ? { detail } : {}), blockers: [], progress: [], created: now, updated: now };
   doc.tasks.push(task);
   validateTasks(doc);
@@ -291,11 +291,9 @@ export function blockTask(doc: TaskDoc, id: string, on: string, now: number = Da
   return task;
 }
 
-/** Sets the task's owner; null clears it, so a lane reads the task as unclaimed. */
-export function ownTask(doc: TaskDoc, id: string, address: string | null, now: number = Date.now()): Task {
+export function ownTask(doc: TaskDoc, id: string, address: string, now: number = Date.now()): Task {
   const task = findTask(doc, id);
-  if (address === null) delete task.owner;
-  else task.owner = address;
+  task.owner = address;
   task.updated = now;
   return task;
 }
@@ -307,13 +305,11 @@ export class TaskClaimedError extends Error {}
 
 /**
  * Claims a task for `address`: owner and status building in one store write under the store lock. Refuses a task another
- * owner holds (building or review), or a done task, so two lanes or two factory runs never take the same task. Claiming your own task again
+ * owner holds (building or review), so two lanes or two factory runs never take the same task. Claiming your own task again
  * changes nothing but the time.
  */
 export function claimTask(doc: TaskDoc, id: string, address: string, now: number = Date.now()): Task {
   const task = findTask(doc, id);
-  // A done task stays done: a second run of a dated job (scout-<date>) must not reopen the first one's task.
-  if (task.status === "done") throw new TaskClaimedError(`task ${id} is done; create ${uniqueId(doc, id)} instead`);
   if (task.owner && task.owner !== address && CLAIM_HELD.includes(task.status)) throw new TaskClaimedError(`task ${id} is claimed by ${task.owner} (${task.status}); pick another task, or set status first to take it over`);
   task.owner = address;
   task.status = "building";

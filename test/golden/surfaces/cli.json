@@ -116,7 +116,7 @@
       "help"
     ],
     "code": 0,
-    "stdout": "usage: temmo task <command>\nusage: task outcomes\nusage: task propose-outcome <outcome-id> \"<task title>\" [\"<task title>\" ...]\nusage: task report-outcome <outcome-id> pass|fail \"<evidence>\"\nusage: task list [status]\nusage: task show <id>\nusage: task add \"<title>\" [--priority P0|P1|P2|P3]\nusage: task set <id> status=<open|decided|building|review|blocked|done> | title=<text> | detail=<text> | run=<run-id> | priority=<P0|P1|P2|P3>\nusage: task block <id> <blocker-id>\nusage: task progress <id> \"<text>\"\nusage: task own <id> <session-address|none>\nusage: task ask <id> \"<question for the operator>\" [--option <choice>]... | task ask <id> --clear\nusage: task remove <id>\nusage: task render\nusage: task import <feature-requests.md | tasks.json>\n",
+    "stdout": "usage: temmo task <command>\nusage: task outcomes\nusage: task propose-outcome <outcome-id> \"<task title>\" [\"<task title>\" ...]\nusage: task report-outcome <outcome-id> pass|fail \"<evidence>\"\nusage: task list [status]\nusage: task show <id>\nusage: task add \"<title>\" [--priority P0|P1|P2|P3]\nusage: task set <id> status=<open|decided|building|review|blocked|done> | title=<text> | detail=<text> | run=<run-id> | priority=<P0|P1|P2|P3>\nusage: task block <id> <blocker-id>\nusage: task progress <id> \"<text>\"\nusage: task own <id> <session-address>\nusage: task ask <id> \"<question for the operator>\" [--option <choice>]... | task ask <id> --clear\nusage: task remove <id>\nusage: task render\nusage: task import <feature-requests.md | tasks.json>\n",
     "stderr": ""
   },
   {
