@@ -262,6 +262,24 @@ To pause merging, change `mode` to `shadow` or `disabled` in a PR. The tick does
 
 `"stallMinutes"` (default 45) sets the factory tick's stall watchdog (`lib/factory-stall.ts`). A `building` or `review` task is stalled when its owner's session is idle (no turn running or queued) and both the task's last progress and the owner's last turn (`lastTurnAt`) are older than `stallMinutes`. The tick wakes the owner once with a direct message and records `stall: woke <owner> after N min idle` on the task. When the owner is gone (no owned record, ended, or offline), or a woken owner stays idle another `stallMinutes`, the tick tells the factory PM about every such task in one message, once per stall episode. An episode ends when the task gets progress other than the watchdog's own line; the episodes live in `<state dir>/<project>/factory-stalls.json`, beside the factory switch. Before that wake or PM notice, a session that holds a role of a running or suspended pattern run gets its role brief re-sent through the runner (the same delivery as `pattern rebrief`), so a role session that lost its conversation regains its role instead of declining the notice; this happens at most once per session per stall episode, and a failed rebrief is logged and the notice still goes out. The watchdog never changes a task's status and skips an owner in a turn. Each action is one `<schedule>: stall: ...` line in the runner journal.
 
+After the merge sweep, the tick reconciles the board (`lib/factory-board.ts`), so work that settled outside the sweep never leaves lanes idle:
+
+| Case | Action |
+|---|---|
+| A task in `review` or `blocked` whose newest progress link (a PR URL or `PR #N`) is a merged PR | `done`, note `reconciled: <url> merged` |
+| A task in `review` whose newest linked PR closed unmerged | `decided` with no owner, note names the branch |
+| An open PR linked from a `done` task, or one a newer open or merged PR on the same task replaced | closed with a comment, branch kept; shadow policy logs only |
+| An open draft `team/*` PR with no activity for `"staleDraftDays"` (factory.json, default 3) | closed with a comment, branch kept; its task (unless `building`) goes to `decided` with no owner; shadow policy logs only |
+| A `blocked` task whose blockers are all `done`, with no open question and no merge-sweep or land hold as its newest note | `decided` |
+| A `decided` task whose owner holds no role in a running or suspended run | owner cleared |
+| A `blocked` task whose owner is neither such a role nor a live runner session | owner cleared |
+
+`temmo task own <id> none` and `task_update clear_owner=true` clear an owner by hand. A claim refuses a `done` task, and creating an existing id is refused; both errors name the next free id (`scout-2026-12-14-2`), so a second dated run of a template never reopens the first one's task.
+
+Each factory brief ends with a board line read from the task store at send time: counts and ids per open status, and the tasks whose question waits on the operator. The PM's brief also says whether any task changed status since its previous brief (the run keeps a fingerprint in `boardSeen`); an idle round counts toward no scout or direction cadence, and the PM resolves the stall instead.
+
+The PM of each factory run hears which tasks became claimable. Under AFK auto mode, the tick also answers each open task question the mode answers (`autoAnswers` in `lib/mode.ts`; a `merge-sweep` or `land` ask counts as a merge decision, so only `auto all` answers it) with its first option, records it on the channel as an fyi, and the sweep acts on it next tick. Each action is one `<schedule>: board: ...` or `auto-answered ...` journal line.
+
 ### Release per merge
 
 `.github/workflows/prepare-release.yml` runs on every push to `main`. git-cliff computes the next version from the Conventional Commits since the last tag (`cliff.toml`); when nothing is releasable (docs, `chore`, the release commit itself) the push run skips, and a manual run still fails loudly. It bumps the manifests, commits `chore(release): vX.Y.Z`, tags, pushes and dispatches `release.yml`. The release commit uses `GITHUB_TOKEN`, which starts no new workflow run.

@@ -35,6 +35,7 @@ test("task CLI adds, sets, blocks, owns and records progress in the store", asyn
   assert.equal((await cli("set", "scratch-probe", "status=building", "detail=in flight")).code, 0);
   assert.equal((await cli("add", "Second")).out, "second\n");
   assert.equal((await cli("block", "scratch-probe", "second")).code, 0);
+  assert.deepEqual(await cli("own", "scratch-probe", "none"), { code: 0, out: "scratch-probe has no owner\n", err: "" });
   assert.equal((await cli("own", "scratch-probe", `claude#${SESSION}`)).code, 0);
   assert.equal((await cli("set", "scratch-probe", "run=lx9k2mabc123")).code, 0);
   assert.equal((await cli("progress", "scratch-probe", "tests", "green")).code, 0);
