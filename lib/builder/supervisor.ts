@@ -11,7 +11,7 @@ import { modelShape } from "../harness.ts";
 import { runnerRequest, runnerSocket } from "../runner-request.ts";
 import { RUN_ID } from "../pattern-runs.ts";
 import { openTasks } from "../tasks.ts";
-import { BUILDER_DIR_CAP, builderLiveRefusal, cleanBuilders, releaseFinishedWorktrees } from "../builder-clean.ts";
+import { BUILDER_DIR_CAP, builderLiveRefusal, cleanBuilders } from "../builder-clean.ts";
 import { WORK } from "../sandbox.ts";
 import { CLI_SCRIPT, BUILDER_HARNESSES, DEFAULT_MODEL, ID_RE, BASE_REF, BUILDER_START_TIMEOUT_MS, GIT_TIMEOUT_MS, FINAL_PHASES, LIVE_STATES, builderPaths, builderId, readState, writeState, updateState, oneLine } from "./state.ts";
 import type { BuilderPaths, BuilderState, Env } from "./state.ts";
@@ -212,7 +212,6 @@ export async function runBuilder(id: string, { env, out, err }: { env: Env; cfg?
         }
       } finally {
         await cleanupBuilderSandbox(state, paths, context);
-        await releaseFinishedWorktrees(env);
       }
       return Number(Boolean(readState(paths).settlement?.error));
     });
