@@ -454,10 +454,23 @@ async function checkFactory(page, { project, stateDir }) {
   }
 }
 
-async function checkUiSdk(page, fixture) {
+// Needs a build with NEXT_PUBLIC_TEMMO_TEST_BRIDGE=1 (the window.temmoTestBridge the label check reads).
+async function checkUiSdk(phonePage, fixture) {
+  // Desktop width, in a page that is not a phone: the phone page's touch emulation does not open the submenu on hover.
+  const context = await phonePage.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   await page.goto(fixture.url + "/#project=" + fixture.project);
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
-  await page.getByRole("button", { name: "Project actions for " + fixture.project }).click();
+  // The phone bar's Menu tab holds the app menu, whose 'Request an outcome' item opens the outcome sheet (thread-sidebar.tsx).
+  // Wait for the page to hydrate before the Menu click, or the click lands before its handlers exist.
+  await page.getByRole("button", { name: /^Decisions/ }).first().waitFor();
+  await page.waitForTimeout(1500);
+  const menu = page.getByRole("button", { name: "Menu", exact: true }).first();
+  await menu.click();
+  // The outcome item sits in the Project actions submenu of the app menu (rendered for a managed project).
+  const projectActions = page.getByRole("menuitem", { name: "Project actions" });
+  await projectActions.waitFor();
+  // The submenu opens on hover at desktop width.
+  await projectActions.hover();
   await page.getByRole("menuitem", { name: "Request an outcome" }).click();
   const form = page.getByRole("dialog", { name: "Request an outcome" });
   const outcomeField = form.getByRole("textbox", { name: "Requested outcome" });
@@ -585,7 +598,7 @@ try {
   else await page.waitForTimeout(6000);
   console.log(errors.slice(0, 15).join("\n") || "no errors");
   console.log("text:", (await page.innerText("body")).slice(0, 300).replace(/\n+/g, " | "));
-  // Without the GitHub CLI, /api/pr-flow and /api/land answer 502: those responses are noted, not failed.
+  // Without the GitHub CLI, /api/pr-flow answers 502: those responses are noted, not failed.
   const ghMissing = errors.filter(error => /^502 .*\/api\/(pr-flow|land)/.test(error) || /status of 502/.test(error));
   const failing = errors.filter(error => !ghMissing.includes(error));
   if (ghMissing.length) console.log("note: " + ghMissing.length + " /api/pr-flow 502 (gh not installed) skipped");
