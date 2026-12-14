@@ -2,9 +2,9 @@
 // branch's own checkout, then writes its output and HEAD sha into the PR body, where recorded-verify.yml reads them.
 // It runs from the runner's copy of harness-core, so a branch that predates harness-core still gets a record. A new
 // push writes a new record; the record names the sha it ran on, so a later push fails the check until it is refreshed.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LandRun } from "./land.ts";
 
@@ -21,6 +21,23 @@ export type VerifyRecord = { ok: boolean; sha?: string; exitCode?: number; error
 
 const lastLine = (text: string): string => text.trim().split("\n").pop() ?? "";
 
+const hasEntry = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
+
+/**
+ * A checkout with no node_modules entry of its own (a worktree under the host checkout) resolves imports from an
+ * ancestor's node_modules, but a test that runs node_modules/.bin/<tool> finds nothing (PR #328: tla-tie's danger never
+ * started). Links that ancestor's node_modules into cwd for the run; returns the link to remove, or null.
+ */
+function linkNodeModules(cwd: string): string | null {
+  const own = join(cwd, "node_modules");
+  if (hasEntry(own)) return null;
+  for (let dir = dirname(cwd); dir !== dirname(dir); dir = dirname(dir)) {
+    if (!existsSync(join(dir, "node_modules"))) continue;
+    try { symlinkSync(join(dir, "node_modules"), own); return own; } catch { return null; }
+  }
+  return null;
+}
+
 /**
  * Records the verify for the PR at url on the checkout cwd, whose HEAD is the PR head. Failures do not throw: the PR
  * stays open and the record says why it is missing, so the author sees it instead of a refused push.
@@ -33,6 +50,7 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
   const core = await import("../harness-core/verify.mjs").catch(() => null);
   if (!core) return { ok: false, sha, error: "harness-core is missing from this copy" };
   const dir = mkdtempSync(join(tmpdir(), "temmo-verify-"));
+  const linked = linkNodeModules(cwd);
   try {
     const bodyFile = join(dir, "body.md");
     const view = await run("gh", ["pr", "view", url, "--json", "body"], { cwd, encoding: "utf8" }).catch(() => null);
@@ -53,5 +71,6 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     return { ok: false, sha, error: `verify record failed: ${(error as Error).message}` };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    if (linked) try { unlinkSync(linked); } catch { /* already gone */ }
   }
 }
