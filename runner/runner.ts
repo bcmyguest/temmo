@@ -25,6 +25,7 @@ import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
+import { rerecordStaleVerifies } from "../lib/verify-record.ts";
 import { PR_BODY_MAX, PR_BRANCH_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr, recordSessionProgress } from "../lib/sandbox-pr.ts";
 import { restartPrCiWatch, stopPrCiWatches, type CiWatches } from "../lib/pr-ci.ts";
 import { formatInbox } from "../lib/format.ts";
@@ -2347,6 +2348,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     queueTimer = setInterval(() => startQueue.pump(), QUEUE_PUMP_MS);
     queueTimer.unref();
     if (watch) for (const cfg of configs.values()) void watchProject(cfg);
+    // Once per start, in the background: a team/* PR whose recorded verify failed in the runner's old env is re-recorded hermetically.
+    if (watch) void (async () => {
+      for (const cfg of configs.values()) {
+        let root = "";
+        try { root = projectRoot(cfg.project, env); } catch { continue; }
+        await rerecordStaleVerifies({ cwd: root, run: landRun, log }).catch((error: Json) => log(`verify re-record failed: ${error.message}`));
+      }
+    })();
     if (watch && pumpMs > 0) {
       pumpTimer = setInterval(() => pumpDeliveries().catch((error: Json) => log(`delivery pump failed: ${error.message}`)), pumpMs);
       pumpTimer.unref();
