@@ -78,7 +78,7 @@ Does not load (the file shows `invalid` with the line):
 - `permission`: the permission mode for this team's roles. A run's Claude start takes the value, else `auto`. A runner-owned Codex, OpenCode or Cursor role takes the runner mode the value names (`default` is `supervised`, `acceptEdits` is `accept-edits`, `auto`, `bypassPermissions` is `full-access`) when the harness has it, else `auto` where offered, else `supervised`. A run in OpenShell always runs `full-access`. `bypassPermissions` starts only in OpenShell or with `TEMMO_ALLOW_HOST_AGENT=1`. `/team-permission <team> <mode>` in a session chat asks the operator to Apply or Cancel on a phone card, and rewrites this attribute only on Apply. `temmo team start <team> <member> --permission <mode> "<task>"` sets one launch of a plain (non-`team.dot`) team's member; a `team.dot` team refuses it.
 - In a suspended run, the operator can confirm the pending handoff in the run view. The confirmation applies to that handoff only and is recorded with the operator’s login.
 - `fallback`: the first `harness:model` the role continues on when its session fails, ahead of the graph's `fallbacks`, else `defaults.json` `fallbacks`. The role does not ask the operator to switch. The runner (`failoverRole` in `lib/pattern-runs.ts`) starts the next model of that chain for the same role instance, with the role's brief, its last handoff note and a takeover line, when the session cannot start, its turn ends in an error or a usage limit, or its session is gone (ended or missing) for `patternOfflineMinutes` (default 10). The run records each move in `failovers` (role, instance, from, to, reason) and closes the replaced session. A model already tried for the instance is skipped.
-- `fallbacks` (graph): replaces `defaults.json` `fallbacks` for every role of this team; a role's own model is skipped, so `fallbacks="claude:claude-opus-5-5,claude:claude-haiku-5-5"` moves an Opus role to Haiku and a Haiku role to Opus and never leaves Claude. The factory, feature, blitz, release, docs, ux and scout templates set it. Other teams keep `defaults.json` `fallbacks`.
+- `fallbacks` (graph): replaces `defaults.json` `fallbacks` for every role of this team; a role's own model is skipped, so `fallbacks="claude:claude-opus-5-5,claude:claude-haiku-5-5"` moves an Opus role to Haiku and a Haiku role to Opus and never leaves Claude. The factory, feature, blitz and release templates set it. Other teams keep `defaults.json` `fallbacks`.
 - A start that fails with `sandbox is not ready` (OpenShell still bringing a sandbox up after a restart) is tried once more on the same model before the chain. The upload itself retries that error for up to 3 minutes first.
 - A role whose chain is spent fails the run with every reason and notifies the operator.
 - A live role idle with no handoff or turn for `patternIdleHours` (default 6), or gone that long, fails the run ("role pm idle since <date>"). The clock reads the turn the owned record last started or ended (`lastTurnAt`), not `updatedAt`: a runner restart or resume rewrites the record without moving the run. A role in a turn with no harness event for that long fails the run too ("role pm stuck in a turn since <date>"): a hung harness, or a turn whose run events never reached the runner. A child run whose parent run is no longer running fails ("parent run <id> is failed"). The runner checks once a minute (`reapPatternRuns`), cancels the run's workflow and closes its sessions, so an old run never launches fresh agents.
@@ -160,7 +160,7 @@ A node with `pattern="<name>"` is a call node. When a handoff enters it, the run
 
 ## Factory
 
-`lib/team-templates/factory` is the software factory; `feature`, `blitz`, `antimemetics`, `release`, `docs`, `ux` and `scout` are its child patterns. [ADR 0003](adr/0003-factory-calls-child-patterns.md) records why.
+`lib/team-templates/factory` is the software factory; `feature`, `blitz`, `antimemetics` and `release` are its child patterns. [ADR 0003](adr/0003-factory-calls-child-patterns.md) records why.
 
 ```mermaid
 flowchart LR
@@ -171,60 +171,29 @@ flowchart LR
   pm -- "blitz due" --> blitz[["blitz (child run)"]] -- "done / failed" --> pm
   pm -- "cleanup due" --> antimemetics[["antimemetics (child run)"]] -- "done / failed" --> pm
   pm -- "release due" --> release[["release (child run)"]] -- "done / failed" --> pm
-  pm -- "docs due" --> docs[["docs (child run)"]] -- "done / failed" --> pm
-  pm -- "ux due" --> ux[["ux (child run)"]] -- "done / failed" --> pm
-  pm -- "scout due" --> scout[["scout (child run)"]] -- "done / failed" --> pm
   pm -- "direction due" --> ceo -- "course set" --> pm
   pm -- stop --> done
 ```
 
 | Role | Model | Job |
 |---|---|---|
-| factory `pm` | Opus | Turns the CEO's direction into tasks with blockers in the task store, decides or closes the open tasks docs, ux and scout file; after each round or child run picks the next step ([cadence](#upkeep-docs-ux-and-scout)) |
+| factory `pm` | Opus | Turns the CEO's direction into tasks with blockers in the task store; after each round picks blitz, release, CEO or the next round |
 | factory `lane` x3 | Haiku | Claims one decided task at a time (owner, `building`), names the base branch when a blocker is unmerged so the feature stacks on it, records the PR on the task |
-| factory `ceo` | Opus | Writes the next direction against `MISSION.md`, reading the newest scout note |
-| feature `engineer` | Haiku | Builds test first, updates the README, `docs/*.md` and CLI help its change affects in the same PR, lands with LAND_FINISH (`landing="pr"`), sends `built`, or `stuck` after two failed attempts |
-| feature `reviewer` | Opus | Approves (task progress `approved <sha>`), sends `changes` once (`cap=1`); a second `changes` overflows to `escalate`. A user-facing change with stale docs is a medium finding, which blocks the merge |
+| factory `ceo` | Opus | Writes the next direction against `MISSION.md` |
+| feature `engineer` | Haiku | Builds test first, lands with LAND_FINISH (`landing="pr"`), sends `built`, or `stuck` after two failed attempts |
+| feature `reviewer` | Opus | Approves (task progress `approved <sha>`), sends `changes` once (`cap=1`); a second `changes` overflows to `escalate` |
 | feature `senior` | Opus | Takes over the branch after `stuck` or `escalate` |
 | blitz `sweeper`, `architect` | Opus | `oncebitten suggest`, accept or reject rules, fix violations; an architecture review when due |
 | antimemetics `head`, `reviewer` | Opus | Removes code the repo no longer needs, one item per commit with evidence; the reviewer repeats the evidence search ([Anti-Memetics Division](#anti-memetics-division)) |
-| release `release` | Haiku | Checks each release CI cut against the merged commits; ends its note `user-facing: yes` or `no` |
-| docs `auditor`, `reviewer` | Opus | Audits README, `docs/*.md`, CLI help, MCP tools and config keys against the code; fixes drift in one PR, files larger gaps |
-| ux `walker`, `reviewer` | Opus | Walks the web UI in Chromium and the CLI first run; fixes small friction in one PR, files larger friction |
-| scout `scout`, `reviewer` | Opus | Compares 4 to 6 comparable tools against temmo in `docs/research/scout-<date>.md`; files at most 5 tasks |
+| release `release` | Haiku | Checks each release CI cut against the merged commits |
 
-Gating: lanes stop claiming and send `round over` when 5 tasks reached done since the newest done `blitz-*` task, or when no task is ready. `round over` is a fan-in, so the PM wakes only when all three lanes stopped, and no lane is live while the blitz child runs. After a blitz the PM sends `cleanup due` for an antimemetics run. The PM sends `backlog ready` again after the blitz, antimemetics run, release check, docs, ux or scout run, or CEO.
+Gating: lanes stop claiming and send `round over` when 5 tasks reached done since the newest done `blitz-*` task, or when no task is ready. `round over` is a fan-in, so the PM wakes only when all three lanes stopped, and no lane is live while the blitz child runs. After a blitz the PM sends `cleanup due` for an antimemetics run. The PM sends `backlog ready` again after the blitz, antimemetics run, release check or CEO.
 
 Agents do not wait on a PR: the feature run ends at approval and the lane claims the next task, stacking on the unmerged branch when the next task is blocked by it.
 
 The PM writes acceptance criteria into each task's detail before it moves to `decided`; the engineer builds to them and the reviewer approves against them, not only against the engineer's tests. The criteria are plain text with no spec format of their own: the PM, engineer and reviewer prompts are the only readers, so an adopted spec tool replaces them by changing those three prompts to read its spec instead of the task detail. When a task fails or its PR is held, the PM sends its dependents (tasks it blocks) back to `open` or closes them.
 
 The PM, lanes and reviewers run in OpenShell by default, so their `task_list`, `task_update` and progress posts reach the host task store through the bus; the runner registers each role's session on the host, which the bus checks before it serves the call ([Sandboxed sessions](tasks.md#sandboxed-sessions)).
-
-### Upkeep: docs, ux and scout
-
-On `round over`, and whenever a child run or the CEO returns, the PM sends the first event whose condition holds. It finds the newest run of each kind by task name: every child run adds a `<kind>-<date>` task (`release-<version>` for release checks).
-
-| # | Condition | Event |
-|---|---|---|
-| 1 | a blitz returned and no `antimemetics-*` task is newer than its `blitz-*` | `cleanup due` |
-| 2 | a release check returned `user-facing: yes` and no `docs-*` task is newer than its `release-*` | `docs due` |
-| 3 | a release check or docs run returned and 2 or more `release-*` tasks are newer than the newest `ux-*` (or none exists) | `ux due` |
-| 4 | round over and 5 or more tasks done since the newest done `blitz-*` | `blitz due` |
-| 5 | round over and a merge since the newest `release-*` | `release due` |
-| 6 | the newest `scout-*` task is 7 or more days old or missing, or 3 or more rounds passed since the CEO set course and no `scout-*` is newer | `scout due` |
-| 7 | 3 or more rounds since the CEO set course | `direction due` |
-| 8 | otherwise | `backlog ready` |
-
-Scout precedes each direction, so the CEO reads a fresh note. Releases are cut per merge, so `ux due` fires about once per release check that shipped two or more versions.
-
-Each of the three runs adds its own `<kind>-<date>` task, sets it `building`, and ends in one PR (`landing="pr"`, opened with `request_pr`) whose role named `reviewer` records `approved <head sha>` on that task, so the [merge sweep](#merge-policy) merges it like a feature PR; the merge-policy `never` paths still need a tap. A third round of `changes` overflows to `rejected` and ends the run instead of suspending it. A run with nothing to fix sends `clean` (docs, ux). Gaps too big for the run become `open` tasks titled `docs: …`, `ux: …` or `scout: …`; the PM decides or closes them like any other task. Nothing in these runs waits on the operator.
-
-- **docs** (`auditor`): checks CLI commands and flags (`node scripts/temmo.mjs help`, `lib/cli.ts`), MCP tools (`scripts/temmo-mcp.mjs` against [Approvals](approvals.md) and [Messaging](messaging.md)), config keys (`lib/config.ts` against [Configuration](configuration.md)) and claims in `docs/*.md`, starting with what the release shipped. It fixes docs and help text, never behavior.
-- **ux** (`walker`): builds the web UI and captures each `tools/screen-state.mjs` route at 390 and 1280 px with `tools/ui-screens.mjs` into `/tmp/ux-<date>` (the sandbox image's Chromium, `CHROME_PATH`), runs `tools/smoke-ui.mjs`, and walks the CLI first run in a scratch `HOME`. Each friction goes on `ux-<date>` with steps and a screenshot path; fixes come with a test (`TEMMO_BROWSER_TEST=1` for browser tests).
-- **scout** (`scout`): reads `MISSION.md`, `README.md` and the previous note, picks 4 to 6 tools (multi-agent coding factories, agent messaging buses, coding-agent harness UIs), and writes `docs/research/scout-<date>.md` with sources and a comparison table; each claim carries a link.
-
-Scout's reach is limited by the OpenShell policy of the project sandbox (`aic-cl-<project>`, `builderPolicy` in `lib/builder/policy.ts`): it allows the model API, the host bus and the package registries in `PACKAGE_HOSTS`, plus hosts listed in `~/.config/temmo/sandbox-hosts.json`. Runner sessions keep Claude's `WebSearch` and `WebFetch` (`CLAUDE_SESSION_TOOL_DENY` omits them). `WebSearch` is a server tool the Anthropic API runs, so its traffic is the allowed `api.anthropic.com` call; `WebFetch` fetches from the sandbox, so it reaches only the allowed hosts. Neither was measured inside the sandbox (2026-12-13). GitHub (`github.com`, `api.github.com`) is not allowed and the sandbox has no `gh`, so scout reads tool READMEs from the npm registry (`registry.npmjs.org/<name>`) and PyPI (`pypi.org/pypi/<name>/json`). Adding `github.com`, `api.github.com` and `raw.githubusercontent.com` to `sandbox-hosts.json` would open them for every sandboxed session of the project.
 
 ### Merge policy
 
@@ -258,7 +227,7 @@ To pause merging, change `mode` to `shadow` or `disabled` in a PR. The tick does
 
 ### Factory config per repo
 
-`.ai-collab/factory/factory.json` names the repo's mission file, `{"mission": "MISSION.md"}` by default. The mission file holds the product vision only and names no agents, harnesses or models; the tick passes its path to the PM and CEO in the run task and skips with `skipped: no mission file` when it is missing. Models live on the graph roles above; a project pattern named `factory`, `feature`, `blitz`, `release`, `docs`, `ux` or `scout` replaces the built-in for that repo.
+`.ai-collab/factory/factory.json` names the repo's mission file, `{"mission": "MISSION.md"}` by default. The mission file holds the product vision only and names no agents, harnesses or models; the tick passes its path to the PM and CEO in the run task and skips with `skipped: no mission file` when it is missing. Models live on the graph roles above; a project pattern named `factory`, `feature`, `blitz` or `release` replaces the built-in for that repo.
 
 `"stallMinutes"` (default 45) sets the factory tick's stall watchdog (`lib/factory-stall.ts`). A `building` or `review` task is stalled when its owner's session is idle (no turn running or queued) and both the task's last progress and the owner's last turn (`lastTurnAt`) are older than `stallMinutes`. The tick wakes the owner once with a direct message and records `stall: woke <owner> after N min idle` on the task. When the owner is gone (no owned record, ended, or offline), or a woken owner stays idle another `stallMinutes`, the tick tells the factory PM about every such task in one message, once per stall episode. An episode ends when the task gets progress other than the watchdog's own line; the episodes live in `<state dir>/<project>/factory-stalls.json`, beside the factory switch. Before that wake or PM notice, a session that holds a role of a running or suspended pattern run gets its role brief re-sent through the runner (the same delivery as `pattern rebrief`), so a role session that lost its conversation regains its role instead of declining the notice; this happens at most once per session per stall episode, and a failed rebrief is logged and the notice still goes out. The watchdog never changes a task's status and skips an owner in a turn. Each action is one `<schedule>: stall: ...` line in the runner journal.
 
@@ -292,7 +261,7 @@ In a real run, the runner stores the starting graph and checkpoints each step. O
 
 A model-based test drives these rules with random advances, overrides, member crashes and runner restarts; see [Verification](verification.md).
 
-`node --test test/factory-trace.test.mjs` traces the factory, feature (including Haiku to Opus escalation), blitz and release graphs; `node --test test/factory-upkeep-trace.test.mjs` traces docs, ux and scout and the factory's calls to them.
+`node --test test/factory-trace.test.mjs` traces the factory, feature (including Haiku to Opus escalation), blitz and release graphs.
 
 `node --test test/pattern-compiler.test.mjs test/pattern-caller-and-revisit.test.mjs test/pattern-workflow.test.mjs` checks graph transitions and restart behavior without model calls. The tests exercise the graph rules and recorded outcomes. Agent output quality is a separate check. [Lean proof proposal](research/dot-to-durable-workflows.md#the-compiler-is-the-part-that-can-be-proved)
 
@@ -324,7 +293,7 @@ A model-based test drives these rules with random advances, overrides, member cr
 A writing agent turns a plain-language request into one `team.dot`; the operator confirms before anything is written.
 
 - "Describe a team" on the Patterns list opens the composer (`#level=patterns&author=1`). "Refine with agent" on a project or global team's page opens it on that team (`&pattern=<name>`), so the agent sees the team as it is now and changes only what you ask.
-- A node that runs another team (`pattern="<name>"`) is a link in the team's graph and its role list: click or press Enter on it to open that team's own graph. When any team calls another, the Patterns list draws "How teams call each other", one arrow per call node from the caller to the team it runs (factory → feature, blitz, antimemetics, release, docs, ux, scout); each team in it opens that team.
+- A node that runs another team (`pattern="<name>"`) is a link in the team's graph and its role list: click or press Enter on it to open that team's own graph. When any team calls another, the Patterns list draws "How teams call each other", one arrow per call node from the caller to the team it runs (factory → feature, blitz, antimemetics, release); each team in it opens that team.
 - The brief carries the `team.dot` rules, the name and scope, the current team, and the operator's messages. It is one start prompt, so it has the same 4000-character cap; the oldest history is dropped first, then the current team is cut, then the request.
 - The writing agent answers with one fenced ```dot block. The reply is checked by `checkTeamText`, the same parse and validate a save uses; the draft shows its graph, roles and DOT, and nothing is written.
 - The name is what you typed, else the team being refined, else the digraph the agent wrote. A name typed after the draft renames the digraph on save, as the editor does. A name already in use needs the confirm, which replaces it (`authorReplace`).

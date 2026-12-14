@@ -68,7 +68,7 @@ sequenceDiagram
 | [Landing policy](docs/teams.md#landing-policy) | A team's `landing` attribute picks PR, packet or branch; agents never push `main` |
 | [Builders](docs/builders.md) | One agent per task in OpenShell, with `oncebitten` checks when installed on the host |
 | [Teams and patterns](docs/teams.md) | Define roles and handoffs in DOT and verify their transitions with local traces |
-| [Factory](docs/teams.md#factory) | The software factory: a PM, three Haiku feature lanes with Opus review, a cleanup blitz every 5 merges, a release check, and docs, UX and scout passes, as DOT patterns; a host merge sweep under a checked-in policy and a release per merge |
+| [Factory](docs/teams.md#factory) | The software factory: a PM, three Haiku feature lanes with Opus review, a cleanup blitz every 5 merges and a release check, as DOT patterns; a host merge sweep under a checked-in policy and a release per merge |
 | [Tasks](docs/tasks.md) | The project task store outside git, the phone board, operator decisions on tasks, and `task_list` search (`status`, `query`, `limit`, `ids`, `include_done`) |
 | [Mission file](docs/mission.md) | `MISSION.md`: the product vision, goals and rules the scheduled PM tick and the factory read |
 | [Activity](docs/activity.md) | Every tool call each harness exposes, live in the UI; `temmo activity <peer#session>` tails one session from a shell |

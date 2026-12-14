@@ -1,21 +1,16 @@
 // factory: the software factory. The CEO sets direction, the PM grooms the backlog (the temmo task store),
 // feature lanes (three unless defaults.json concurrency.lanes says otherwise) each run one feature at a time as a child "feature" run, a "blitz" child run cleans up every 5 merged
 // features while no new feature starts, an "antimemetics" child run then removes code nothing needs, and a "release"
-// child run checks the release the merges produced. A "docs" child run audits the docs after a release with user-facing
-// changes, a "ux" child run walks the main flows every second release, and a "scout" child run surveys comparable tools
-// before each CEO direction and at least weekly. Their tasks reach the PM as open tasks; nothing waits on the operator.
+// child run checks the release the merges produced.
 digraph "factory" {
-  graph [description="CEO direction, PM backlog, three feature lanes, blitz and antimemetics every 5 merges, a release check per round, docs after user-facing releases, UX every 2nd release, weekly scout.", fallbacks="claude:claude-opus-5-5,claude:claude-haiku-5-5"];
-  pm [agent="claude:claude-opus-5-5", prompt="You are the PM. Search tasks with task_list (query, status, ids). Read the mission goals and the CEO's newest course-set note. Split work into small tasks with blockers, acceptance criteria in the detail before decided. Decide or close open docs:, ux: and scout: tasks. Reopen or close dependents of failed or held tasks. Answer questions the direction settles. On round over or any return, send the first that holds: 1 blitz returned, no antimemetics-* newer than its blitz-*: cleanup due. 2 release returned user-facing: yes, no docs-* newer than its release-*: docs due. 3 release or docs returned, 2+ release-* newer than newest ux-* or none: ux due. 4 round over, 5+ tasks done since newest done blitz-*: blitz due. 5 round over, a merge since newest release-*: release due. 6 newest scout-* 7+ days old or missing, or 3+ rounds since course set and none newer: scout due. 7 3+ rounds since course set: direction due. 8 backlog ready. Send stop only if the operator asked. Do not implement."];
+  graph [description="CEO direction, PM backlog, feature lanes (three by default), a cleanup blitz and an antimemetics removal pass every 5 merges, a release check per round.", fallbacks="claude:claude-opus-5-5,claude:claude-haiku-5-5"];
+  pm [agent="claude:claude-opus-5-5", prompt="You are the PM. The backlog is the temmo task store: search it with task_list (status, query, limit; ids for full tasks) instead of reading it whole. Read the mission file's goals and the CEO's latest course-set note. Split work into small tasks with blockers; write acceptance criteria into the detail before decided. When a task failed or its PR was held, reopen or close its dependents. Answer task questions the direction settles. When a blitz returns and no antimemetics-* task is newer than its blitz-* task: cleanup due. On round over: 5+ tasks done since the newest done blitz-* task: blitz due; else a feature merged since the last release check: release due; else 3 rounds since the CEO set course: direction due; else backlog ready. Send stop only when the operator asked. Do not implement."];
   lane [agent="claude:claude-haiku-5-5", count=3, prompt="You are one of the feature lanes. Pick the first decided task, in priority order, that no other lane owns and whose blockers are done or have an open PR. Claim it: task_update owner=you, status=building. A refused claim means another lane or factory run holds it: pick the next task. If a blocker is not merged, note its branch so the feature stacks on it. Send claimed with the task id, title, detail and the base branch. When the feature returns, record the PR or the failure on the task. If it returns a built branch with no PR of its own, such as a lane/* branch in this run's clone, call request_pr with branch set to it, the summary and the test proof, and record the PR URL on the task; the merge sweep merges that PR once a reviewer approved its exact head and checks pass. Never ask the operator to land a branch by name. If 5 or more tasks reached done since the newest done blitz-* task, or no task is ready, send round over; else claim the next task."];
   feature [pattern="feature", count=3, prompt="Build one task from the store, have it reviewed, and leave an approved PR for the merge sweep."];
   blitz [pattern="blitz", prompt="Cleanup blitz: review oncebitten rule suggestions, fix violations, and choose whether an architecture review is due."];
   antimemetics [pattern="antimemetics", prompt="Remove code the repo no longer needs; only removing user-facing functionality waits for the operator."];
   release [pattern="release", prompt="Check the release the merged features produced."];
-  docs [pattern="docs", prompt="Audit the docs against the code, the changes this release shipped first; fix drift in one PR and file larger gaps as open tasks."];
-  ux [pattern="ux", prompt="Walk the main web UI and CLI first-run flows; fix small friction in one PR and file larger friction as open tasks."];
-  scout [pattern="scout", prompt="Survey comparable tools against temmo; write docs/research/scout-<date>.md and file at most 5 open tasks for the PM."];
-  ceo [agent="claude:claude-opus-5-5", prompt="You are the CEO and keep the product on the vision in the mission file the task names. Read the PM's notes, the done tasks since your last direction, the release notes and the newest docs/research/scout-*.md with its scout: tasks. Write the next direction as a short note: what to build next and what to stop. Do not implement."];
+  ceo [agent="claude:claude-opus-5-5", prompt="You are the CEO and keep the product on the vision in the mission file the task names. Read the PM's notes, the done tasks since your last direction and the release notes. Write the next direction as a short note: what to build next and what to stop. Do not implement."];
   pm -> lane [on="backlog ready", kind="broadcast", required=true];
   lane -> feature [on="claimed", kind="pair", required=false];
   feature -> lane [on="done", kind="pair", required=false];
@@ -30,15 +25,6 @@ digraph "factory" {
   pm -> release [on="release due", kind="pair", required=false];
   release -> pm [on="done", kind="pair", required=false];
   release -> pm [on="failed", kind="pair", required=false];
-  pm -> docs [on="docs due", kind="pair", required=false];
-  docs -> pm [on="done", kind="pair", required=false];
-  docs -> pm [on="failed", kind="pair", required=false];
-  pm -> ux [on="ux due", kind="pair", required=false];
-  ux -> pm [on="done", kind="pair", required=false];
-  ux -> pm [on="failed", kind="pair", required=false];
-  pm -> scout [on="scout due", kind="pair", required=false];
-  scout -> pm [on="done", kind="pair", required=false];
-  scout -> pm [on="failed", kind="pair", required=false];
   pm -> ceo [on="direction due", kind="pair", required=false];
   ceo -> pm [on="course set", kind="pair", required=false];
   pm -> done [on="stop", kind="pair", required=true];
