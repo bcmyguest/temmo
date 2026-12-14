@@ -3,7 +3,7 @@
 // Rendered beside the chat on a desktop and as the whole screen on a phone.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
-import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
@@ -107,7 +107,8 @@ function FactoryDialog({ target, close, set }: { target: { project: string; on: 
     if ((details as { returnValue?: string } | undefined)?.returnValue === "confirm" && target && set) set(target.project, target.on);
     close();
   }}>
-    <AlertDialogContent className={DIALOG}>
+    <AlertDialogBackdrop className="fixed inset-0 bg-black/40"/>
+    <AlertDialogContent className="fixed inset-x-0 top-1/2 mx-auto w-[min(28rem,calc(100vw-2rem))] -translate-y-1/2 rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none">
       <AlertDialogTitle className="text-base font-semibold">{copy?.title}</AlertDialogTitle>
       <AlertDialogDescription className="mt-1 text-muted-foreground">{copy?.body}</AlertDialogDescription>
       <div className="mt-4 flex flex-wrap justify-end gap-2">

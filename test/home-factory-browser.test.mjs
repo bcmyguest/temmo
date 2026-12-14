@@ -50,6 +50,13 @@ test("the factory switch asks in the project menu; Cancel changes nothing, the c
     while (Date.now() < deadline && read() === before) await new Promise(resolve => setTimeout(resolve, 200));
     assert.notEqual(read(), before, "the confirm applies the change");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (phone && SHOTS) {
+      await page.goto(fixture.url + "/#level=home");
+      await page.getByRole("heading", { name: /Waiting on you|Home/ }).first().waitFor().catch(() => undefined);
+      await page.getByRole("button", { name: "Threads", exact: true }).tap().catch(() => undefined);
+      await page.getByRole("complementary", { name: "Projects and threads" }).waitFor();
+      await page.screenshot({ path: SHOTS + "/home-" + name + ".png", animations: "disabled" });
+    }
     await page.close();
   }
 });
