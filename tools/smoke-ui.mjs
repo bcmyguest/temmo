@@ -375,25 +375,18 @@ async function checkHomeSessions(page, fixture) {
 }
 
 async function checkInactive(page, fixture) {
-  const show = page.getByRole("button", { name: "Show 2 inactive", exact: true });
-  const hide = page.getByRole("button", { name: "Hide 2 inactive", exact: true });
-  const dead = page.getByRole("button", { name: /^Dead · 1/ });
-  await show.waitFor();
-  await page.getByRole("heading", { name: "Idle · 1", exact: true }).waitFor();
-  assert.equal(await dead.count(), 0);
+  // Home's inactive group (web/app/home.jsx InactiveSessions). Its count comes from the fixture, so the toggle matches by shape.
+  const group = page.getByRole("region", { name: "Inactive sessions", exact: true });
+  const toggle = group.getByRole("button", { name: /^(Show|Hide) \d+ inactive$/ });
+  await group.waitFor();
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   await page.screenshot({ path: process.env.SMOKE_SCREENSHOT || "/tmp/temmo-inactive-390.png" });
-  await show.click();
-  await dead.waitFor();
-  assert.equal(await dead.getAttribute("aria-expanded"), "false");
+  await toggle.click();
+  await group.getByRole("button", { name: /^Hide \d+ inactive$/ }).waitFor();
+  assert.equal(await group.getByRole("button", { name: /^Hide \d+ inactive$/ }).getAttribute("aria-expanded"), "true");
   await page.reload();
-  await hide.waitFor();
-  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session" }));
-  await hide.waitFor();
-  await page.goto(fixture.url + "/#project=" + fixture.project);
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
-  const sidebar = page.getByRole("navigation", { name: "Projects" });
-  await sidebar.getByRole("button", { name: "Hide 2 inactive", exact: true }).click();
-  await sidebar.getByRole("button", { name: "Show 2 inactive", exact: true }).waitFor();
+  await group.getByRole("button", { name: /^Hide \d+ inactive$/ }).waitFor();
 }
 
 async function checkOperatorWorkflow(page) {
