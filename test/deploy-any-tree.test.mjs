@@ -131,8 +131,8 @@ test("--from <branch> checks it out under the deploy cache, builds, verifies, re
   assert.equal(uiRestarts(run).length, 1);
   assert.deepEqual(run.calls.find((c) => c.file === "/usr/bin/node").argv, [join(tree, "deploy", "verify-ui.mjs")]);
   assert.equal(transient(run).length, 1);
-  assert.deepEqual(transient(run)[0].argv.slice(3), ["systemctl", "--user", "restart", "temmo-bus", "temmo-runner"]);
-  assert.equal(run.calls.at(-1).file, "systemd-run");
+  assert.deepEqual(transient(run)[0].argv.slice(4), ["systemctl", "--user", "restart", "temmo-bus", "temmo-runner"]);
+  assert.deepEqual(run.calls.slice(-2).map((c) => c.file), ["systemd-run", "/usr/bin/node"]);
   assert.deepEqual({ ref: last(env).ref, tree: last(env).tree, sha: last(env).sha }, { ref: "feat/x", tree, sha: BRANCH_SHA });
   assert.deepEqual(result.published, [`deployed feat/x ${BRANCH_SHA.slice(0, 12)}`]);
 });
@@ -211,7 +211,7 @@ test("a main deploy builds without --deploy-and-verify and restarts the UI once"
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(run.calls.filter((c) => c.file === "npm").map((c) => c.argv), [["ci", "--include=dev"], ["run", "build"]]);
   assert.equal(uiRestarts(run).length, 1);
-  assert.deepEqual(transient(run)[0].argv.slice(3), ["systemctl", "--user", "restart", "temmo-bus", "temmo-runner"]);
+  assert.deepEqual(transient(run)[0].argv.slice(4), ["systemctl", "--user", "restart", "temmo-bus", "temmo-runner"]);
 });
 
 test("in-flight runner turns hold the restart until --force", async (t) => {
