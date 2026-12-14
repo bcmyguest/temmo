@@ -9,7 +9,9 @@ import { listOwned } from "./sessions/registry.ts";
 import type { LandRun } from "./land.ts";
 import { teamPrs } from "./merge-sweep.ts";
 import { checkWakePlan, checkWakeText, describeFailures, patternCheckWakes } from "./pattern-checks.ts";
-import { CALL_PREFIX, failoverRole, isCallAddress, listRuns, runStatus, sessionsOfRun, settleRun } from "./pattern-runs.ts";
+import { CALL_PREFIX, failoverRole, isCallAddress, listRuns, runStatus, sessionsOfRun, settleRun, switchRole } from "./pattern-runs.ts";
+import { validateMember } from "./catalog/teams.ts";
+import { parseHarnessModel } from "./harness.ts";
 import { nudgePlan, patternNudges } from "./pattern-nudge.ts";
 import { staleRoles, stallLimits } from "./pattern-stall.ts";
 import { patternWorkflowId } from "./pattern-workflow.ts";
@@ -42,6 +44,9 @@ export type PatternMemberSeams = {
 };
 
 // The reaper's words for a stale role's state, in the reason it settles the run with.
+// How often a replaced session's record is checked for a turn still running (a switch's deferred close).
+const SWITCH_IDLE_POLL_MS = 250;
+
 const STALE_WORDS = { dead: "session gone", idle: "idle", stuck: "stuck in a turn" } as const;
 
 export function createPatternMember(seams: PatternMemberSeams) {
@@ -240,6 +245,42 @@ export function createPatternMember(seams: PatternMemberSeams) {
     return acted;
   }
 
+  /**
+   * The operator's switch of a live role to another model (the run view's Switch model). `target` is checked the way the DOT
+   * parser checks a member; a session with a turn in flight is refused, so no turn is cut. The role moves through switchRole
+   * (the brief, its last handoff and a takeover line carry over, and the run records an "operator" failover), then the
+   * replaced session closes. A move that fails leaves the run and its role as they were.
+   */
+  async function switchMember(project: Json, runId: string, address: string, target: string, models?: Json) {
+    const cfg = patternConfig(project);
+    const member = await validateMember(target, cfg, env, models).catch((error: Json) => { throw Object.assign(new Error(error.message), { status: 400 }); });
+    const parsed = parseHarnessModel(member);
+    if (!parsed?.model) throw Object.assign(new Error(`name a model as harness:model, got "${target}"`), { status: 400 });
+    const s = sessions.get(address);
+    if (s?.record.status === "running") throw Object.assign(new Error(`${address} is in a turn; switch it once the turn ends`), { status: 409 });
+    const result = await switchRole(cfg, runId, address, parsed, {
+      env, start: (_cfg: Json, { patternRun: run, ...options }: Json) => startAndWait({ ...options, project }, run),
+    }).catch((error: Json) => { throw Object.assign(new Error(error.message), { status: error.status ?? 409 }); });
+    if (result.status === "ignored") throw Object.assign(new Error(result.detail), { status: 409 });
+    if (result.status === "failed") throw Object.assign(new Error(`could not switch ${address}: ${result.detail}`), { status: 409 });
+    if (s) { s.replacedBy = result.session; save(s); }
+    // A turn the old session started while its replacement came up runs to its end: the close waits for it, never cuts it.
+    if (sessions.get(address)?.record.status === "running") {
+      log(`pattern ${runId}: ${address} is in a turn; it closes when the turn ends`);
+      void closeWhenIdle(address, runId);
+    } else {
+      await close(address).catch((error: Json) => log(`pattern ${runId}: could not close ${address} after the switch: ${error.message}`));
+    }
+    log(`pattern ${runId}: ${address} switched to ${result.label} as ${result.session}`);
+    return result;
+  }
+
+  /** Closes a session once it is out of its turn, polling its owned record; the switch that asked does not wait on the turn. */
+  async function closeWhenIdle(address: string, runId: string) {
+    while (sessions.get(address)?.record.status === "running") await new Promise((resolve) => setTimeout(resolve, SWITCH_IDLE_POLL_MS));
+    await close(address).catch((error: Json) => log(`pattern ${runId}: could not close ${address} after the switch: ${error.message}`));
+  }
+
   // A run that reached done or failed closes its role sessions, so a team's sandbox is synced back and released.
   async function releasePatternSessions(project: Json, runId: string) {
     let run;
@@ -249,5 +290,5 @@ export function createPatternMember(seams: PatternMemberSeams) {
     return open.length;
   }
 
-  return { startAndWait, failoverMember, nudgeMember, waitsOnOperator, endPatternWorkflow, reapPatternRuns, wakeOnFailedChecks, endedParent, reportCalls, releasePatternSessions };
+  return { startAndWait, failoverMember, nudgeMember, waitsOnOperator, endPatternWorkflow, reapPatternRuns, wakeOnFailedChecks, endedParent, reportCalls, releasePatternSessions, switchMember };
 }
