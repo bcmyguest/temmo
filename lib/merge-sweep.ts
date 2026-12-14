@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
+import { pushPrHead } from "./pr-head.ts";
 import { type GateAnswer, harnessGate } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 
@@ -340,8 +341,8 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
       if ((await git(run, dir, ["rebase", "--quiet", "--onto", "origin/main", merged.headRefOid])).status === 0) {
         const rebased = String((await git(run, dir, ["rev-parse", "HEAD"])).stdout).trim();
         // The lease refuses a branch someone pushed since the PR list was read; that head was never approved here.
-        const pushed = await git(run, dir, ["push", "--quiet", `--force-with-lease=refs/heads/${pr.headRefName}:${pr.headRefOid}`, "origin", `HEAD:refs/heads/${pr.headRefName}`]);
-        if (pushed.status === 0 && SHA.test(rebased)) head = rebased;
+        const pushed = await pushPrHead({ run, cwd: dir, from: "HEAD", to: pr.headRefName, lease: pr.headRefOid, open: async () => ({ url: String(pr.url) }) });
+        if (pushed.pushed.status === 0 && SHA.test(rebased)) head = rebased;
         else why = "push of the rebased branch refused";
       } else await git(run, dir, ["rebase", "--abort"]);
     } finally {
