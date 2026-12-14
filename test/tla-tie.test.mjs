@@ -52,6 +52,8 @@ test("danger local warns on base..head commits only and fails on a broken map", 
   // danger leaves danger-results-*.json in TMPDIR; a scratch dir keeps them out of the suite's leak check.
   const scratch = path.join(dir, ".tmp");
   mkdirSync(scratch);
+  // A spawn that never ran (no node_modules/.bin/danger) has no stdout; say so instead of an unreadable assert.
+  const said = (r) => r.error ? `danger did not run: ${r.error.message}` : `${r.stdout}${r.stderr}`;
   const danger = () => spawnSync(path.join(ROOT, "node_modules", ".bin", "danger"), ["local", "--base", "main", "--text-only", "--failOnErrors"], { cwd: dir, encoding: "utf8", env: { ...process.env, TMPDIR: scratch } });
   git("init", "-q", "-b", "main");
   for (const file of ["dangerfile.ts", "tools/tla-tie.mjs"]) write(file, readFileSync(path.join(ROOT, file), "utf8"));
@@ -68,13 +70,13 @@ test("danger local warns on base..head commits only and fails on a broken map", 
   // main moves on, so a base...head range would list its commit too.
   git("checkout", "-q", "main"); write("other.txt", "x\n"); git("add", "-A"); git("commit", "-q", "-m", "fix(other): on main only"); git("checkout", "-q", "work");
   const warned = danger();
-  assert.equal(warned.status, 0, warned.stdout + warned.stderr);
+  assert.equal(warned.status, 0, said(warned));
   assert.match(warned.stdout, /spec\/tla\/Lock\.tla did not/);
   assert.match(warned.stdout, /"fix\(lock\): race" changes lib\/lock\.ts and adds no switch/);
   assert.doesNotMatch(warned.stdout, /on main only/);
   write("spec/tla/MAP.json", JSON.stringify({ entries: [{ ...SPEC, switches: ["Missing"] }] }));
   git("commit", "-q", "-am", "chore: break the map");
   const failed = danger();
-  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  assert.equal(failed.status, 1, said(failed));
   assert.match(failed.stdout, /switch Missing is not a CONSTANT/);
 });
