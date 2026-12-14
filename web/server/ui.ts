@@ -2253,7 +2253,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(202, { status: "Landing reviews" });
       }
       const project = projectFor(name);
-      const { cfg, operator, topic } = project;
+      const { cfg, operator } = project;
       // Clear hides the project or session chat before now; restore shows it again. Bus messages and the UI cache stay.
       if (action === "clear-history") {
         const session = input.session === undefined ? "" : input.session;

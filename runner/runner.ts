@@ -1821,7 +1821,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     env, now, log, save, start, awaitQueued: (queueId: string) => durable.result(queueId), configs, patternConfig, sessions, close,
     advance: advancePattern, cancel: (workflowId: string) => durable.cancel(workflowId), send, landRun,
   });
-  const { startAndWait, failoverMember, nudgeMember, waitsOnOperator, endPatternWorkflow, reapPatternRuns, wakeOnFailedChecks, endedParent, reportCalls, releasePatternSessions } = member;
+  const { startAndWait, failoverMember, nudgeMember, reapPatternRuns, wakeOnFailedChecks, reportCalls, releasePatternSessions } = member;
 
   /**
    * The operator's cancel (temmo pattern cancel): settles the run as failed with the reason, cancels its workflow, closes

@@ -9,7 +9,7 @@ import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { broadcastTopic, isGithubLogin, listProjects, loadConfig } from "./config.ts";
-import { pollCached, publish, type Cfg, type TransportEvent } from "./messaging.ts";
+import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { readState, statePath, withLock, writeState } from "./state.ts";
 import type { StateConfig } from "./store.ts";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";

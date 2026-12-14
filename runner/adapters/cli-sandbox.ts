@@ -4,12 +4,11 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions as NodeSpawnOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { builderPolicy, CLAUDE_DIR, CODEX_DIR } from "../../lib/builder/policy.ts";
-import { sharedLibs, toolSources } from "../../lib/builder/stage.ts";
 import {
   ensureSandbox, execArgv, executables, fileHash, harnessLogins, harnessSandboxName, HOME_IN, refreshSandboxPolicies, sandboxFileHash, sandboxLabels, uploadTree, uploadVerifiedSecret, whenSandboxReady, WORK,
 } from "../../lib/sandbox.ts";

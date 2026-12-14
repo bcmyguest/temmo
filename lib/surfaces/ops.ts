@@ -18,7 +18,7 @@ import { listPatterns } from "../catalog/patterns.ts";
 import { advanceRun, runStatus } from "../pattern-runs.ts";
 import { listModels } from "../models.ts";
 import { interruptSession } from "../sessions/control.ts";
-import { ID_MAX, STATUSES, TASK_PRIORITIES, openTasks } from "../tasks.ts";
+import { ID_MAX, openTasks } from "../tasks.ts";
 import { BODY, IDENTITY, MESSAGE_ID, URGENT, WAIT, type JsonSchema, type Surface } from "./schema.ts";
 import { postToChannel } from "./channel-post.ts";
 import { TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, updateTask } from "./task-view.ts";

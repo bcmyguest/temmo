@@ -17,7 +17,7 @@ import { parseHarnessModel } from "./harness.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
-import { statePath, withLock, writeState } from "./state.ts";
+import { statePath, withLock } from "./state.ts";
 import { readJson as readStoreJson, writeJson } from "./store.ts";
 import type { Cfg } from "./messaging.ts";
 

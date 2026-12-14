@@ -12,8 +12,6 @@ export const BRANCH_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 /** Per-file counts in a packet: at most this many, with the rest counted. The full diff is a link, not the packet. */
 export const REVIEW_FILES_MAX = 12;
 export const REVIEW_PATH_MAX = 200;
-// The board asks about every review card on each push; tips are read at most once per this window per checkout.
-const TIP_TTL_MS = 2000;
 const tipCache = new Map<string, { at: number; value: Record<string, string> }>();
 
 /** The part of a review packet this module reads: the branch and the commit it named. */

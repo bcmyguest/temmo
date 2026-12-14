@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { builderExited, builderSandbox } from "./builder/state.ts";
 import { stateDir } from "./config.ts";
-import { destroySandbox, KIND_LABEL, labelsOf, listAllSandboxes, MANAGED_LABEL, OWNER_LABEL, PROJECT_LABEL } from "./sandbox.ts";
+import { destroySandbox, labelsOf, listAllSandboxes } from "./sandbox.ts";
 import type { Env } from "./sandbox.ts";
 import { labelValue } from "./wire-names.ts";
 import { makeExec, projectRoot, unclaimedWork, type Exec } from "./sandbox-claims.ts";

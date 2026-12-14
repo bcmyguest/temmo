@@ -64,7 +64,6 @@ const MAX_TRIES = 3;
 export const SWEEP_STEP = "reflect.sweep";
 export const DEFAULT_EVERY_MINUTES = 15;
 
-const truthy = (value: unknown) => /^(1|true|on|yes)$/i.test(String(value ?? "").trim());
 const falsy = (value: unknown) => /^(0|false|off|no)$/i.test(String(value ?? "").trim());
 
 /** The reflector is on unless defaults.json sets reflect false or TEMMO_REFLECT names off. */
