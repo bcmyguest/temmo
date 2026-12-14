@@ -3,7 +3,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { parseWireEnvelope } from "./agui.ts";
 import { fitApprovalEnvelope } from "./approval-card.ts";
 import { MESSAGE_MAX_BYTES, SESSION_LABEL, broadcastTopic, isValidName } from "./config.ts";
-import { assertWaitSeconds, choiceLabels, matchReply, waitForOperatorReply, type ChoiceQuestion, type Match, type PollFn } from "./operator.ts";
+import { assertWaitSeconds, matchReply, waitForOperatorReply, type ChoiceQuestion, type Match, type PollFn } from "./operator.ts";
 import { pollCached, publish, sendMessage, type Cfg } from "./messaging.ts";
 import { VERIFIED_SOURCE, VERIFIED_TAG } from "./format.ts";
 import { deepLink } from "./deep-link.ts";

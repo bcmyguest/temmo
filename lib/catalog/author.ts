@@ -49,7 +49,6 @@ type AuthorModel = { harness: Harness; model: string };
 type ExecResult = { code: number | null; stdout: string; stderr: string };
 type ExecFn = (file: string, argv: string[], options: { env: NodeJS.ProcessEnv; cwd: string }) => Promise<ExecResult>;
 type AuthorAnswer = { status: "answered"; reply: string; harness: Harness; file: string } | { status: "failed"; detail: string; reply?: string };
-type Draft = Awaited<ReturnType<typeof draftTeam>>;
 
 const oneLine = (value: unknown): string => String(value ?? "").replace(/\s+/g, " ").trim();
 

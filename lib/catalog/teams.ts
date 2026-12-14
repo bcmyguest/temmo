@@ -7,7 +7,7 @@ import { listSessions } from "../sessions/registry.ts";
 import { formatHarnessModel, parseHarnessModel } from "../harness.ts";
 import { readJson, withLock, writeJson } from "../store.ts";
 import { entryTeams, findProject, plainMap, updateProjects } from "./projects.ts";
-import type { CatalogConfig, ProjectEntry } from "./records.ts";
+import type { CatalogConfig } from "./records.ts";
 
 export type Models = Record<string, string[]>;
 type TeamSession = Record<string, string>;
