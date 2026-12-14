@@ -17,7 +17,6 @@ import {
 import {
   claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, sweepWork, syncBackWork, uploadClone, workdirName,
 } from "../../lib/sandbox-claims.ts";
-import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 
@@ -294,7 +293,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
     let closed = false;
     return {
       ...handle,
-      syncBack: (opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, landing, ...opts }),
+      syncBack: (opts?: { commitsOnly?: boolean }) => syncBackWork({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, landing, ...opts }),
       fetchOrigin: (ref: string) => fetchIntoSandbox({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, ref }),
       async close() {
         if (closed) return;

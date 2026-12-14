@@ -7,7 +7,7 @@ import { VERIFIED_SOURCE, VERIFIED_TAG } from "../format.ts";
 import { messageView, respond, sendAndAwait, waitForIdle, waitForMessages } from "../agents.ts";
 import { readInbox, type InboxMessage } from "../messaging.ts";
 import { askQuestion, requestWait, waitForAnswer } from "../questions.ts";
-import { PR_BRANCH_MAX, PR_SUMMARY_MAX, requestPullRequest } from "../sandbox-pr.ts";
+import { PR_SUMMARY_MAX, requestPullRequest } from "../sandbox-pr.ts";
 import { SIGNED_TOOL_MAX, SIGNED_WAIT_DEFAULT_S, SIGNED_WAIT_MAX_S, requestSignedApproval } from "../approval-request.ts";
 import { requestFetchOrigin, waitForFetchOrigin, FETCH_REF_DEFAULT } from "../fetch-origin.ts";
 import { HISTORY_DEFAULT, HISTORY_MAX, PRIORITIES, RESPOND_STATES, channelHistory, replyToOperator, sendMessage } from "../messaging.ts";
@@ -156,14 +156,13 @@ export const OPS: Op[] = [
   },
   {
     name: "request_pr",
-    description: "Open this session's pull request. summary is required: what changed, why, the risk, and how it was verified. It is the first section of the PR body and is recorded as progress on your building task. note (the test proof and risk notes) follows it in the body. In a runner-owned session (an OpenShell sandbox) the runner copies your sandbox commits to your branch, pushes it (never main or master), opens or updates its PR with that body, and returns the URL. branch names another local branch of your clone instead, such as a factory lane's lane/<name>: in a session on a team/<run id> worktree the runner pushes it as team/<run id>--<slug> with its own PR, never force-pushed (a rewritten lane goes to team/<run id>--<slug>-r<n>). Elsewhere the phone shows a Create PR card; the operator's tap opens the PR on the host from the thread's branch and the URL is posted to the channel.",
+    description: "Open this session's pull request. summary is required: what changed, why, the risk, and how it was verified. It is the first section of the PR body and is recorded as progress on your building task. note (the test proof and risk notes) follows it in the body. In a runner-owned session (an OpenShell sandbox) the runner copies your sandbox commits to your branch, pushes it (never main or master), opens or updates its PR with that body, and returns the URL. Elsewhere the phone shows a Create PR card; the operator's tap opens the PR on the host from the thread's branch and the URL is posted to the channel.",
     inputSchema: {
       type: "object", required: ["session", "summary"], additionalProperties: false,
       properties: {
         session: IDENTITY,
         summary: { type: "string", minLength: 1, maxLength: PR_SUMMARY_MAX, description: "What changed, why, the risk, and how it was verified; the first section of the PR body and the task's progress." },
         note: { type: "string", maxLength: 500, description: "Proof of testing and any risk notes; the PR body is summary, then note." },
-        branch: { type: "string", minLength: 1, maxLength: PR_BRANCH_MAX, description: "A local branch of your clone to land instead of your session's branch, e.g. lane/<name>; pushed as team/<run id>--<slug>. The reviewer approves that branch's exact head sha." },
         wait_seconds: { type: "integer", minimum: 1, maximum: 600, default: 180, description: "How long to wait for the runner's push and PR before answering pending." },
       },
     },
@@ -171,7 +170,6 @@ export const OPS: Op[] = [
     needsSession: true,
     handler: (args, { cfg, host, env, signal }) => requestPullRequest(cfg, {
       summary: args.summary, note: typeof args.note === "string" ? args.note : "",
-      ...(typeof args.branch === "string" && args.branch ? { branch: args.branch } : {}),
       ...(typeof args.wait_seconds === "number" ? { seconds: args.wait_seconds } : {}),
     }, { harness: host, owned: Boolean(env.TEMMO_OWNED || env.OPENSHELL_SANDBOX), env, signal }),
   },

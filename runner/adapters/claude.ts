@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { EventType } from "@ag-ui/core";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { sessionLabel } from "../../lib/config.ts";
-import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { childEnv } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { classifyLimit } from "../../lib/limits.ts";
@@ -359,7 +358,7 @@ function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, lo
   return {
     ...handle,
     send: withSelfNote(handle, address),
-    syncBack: (opts?: SyncBackOpts) => box.syncBack(log, opts),
+    syncBack: (opts?: { commitsOnly?: boolean }) => box.syncBack(log, opts),
     fetchOrigin: (ref: string) => box.fetchOrigin(ref),
     async close() {
       if (closed) return;

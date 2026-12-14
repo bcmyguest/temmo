@@ -25,7 +25,7 @@ import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
-import { PR_BODY_MAX, PR_BRANCH_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr, recordSessionProgress } from "../lib/sandbox-pr.ts";
+import { PR_BODY_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr, recordSessionProgress } from "../lib/sandbox-pr.ts";
 import { restartPrCiWatch, stopPrCiWatches, type CiWatches } from "../lib/pr-ci.ts";
 import { formatInbox } from "../lib/format.ts";
 import { attachmentOf, cacheAttachmentsWithin, localizedAttachment } from "../lib/attachment-cache.ts";
@@ -762,8 +762,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // request_pr from a session this runner owns: its sandbox commits come to its host worktree branch first, then the host
   // pushes that branch (never main or master) and opens or updates its PR; the URL goes to the channel and to the agent.
   // A session this runner does not own, or one in the project root, is answered not-owned and gets the operator card.
-  // With branch (a lane branch in the sandbox clone or the host repo), that branch is pushed as team/<run id>--<slug> instead.
-  async function openSessionPr(cfg: Json, topic: string, address: string, id: string, note: string, branch?: string) {
+  async function openSessionPr(cfg: Json, topic: string, address: string, id: string, note: string) {
     const answer = (reason: string, extra: Json = {}) =>
       publish(cfg, topic, prRequestEnd(cfg, id, { reason: reason as Json, ...extra }), { title: "PR request" }).catch(() => undefined);
     const s = sessions.get(address);
@@ -775,17 +774,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     try {
       const boxed = s.record.place === "openshell";
       const opened = await pushSessionPr({
-        cwd: s.record.cwd, note, run: landRun, ...(branch ? { branch } : {}),
-        ...(boxed ? {
-          syncBack: async () => {
-            if (!s.live?.syncBack) throw new Error(`${s.record.harness} cannot copy sandbox work to the host`);
-            await s.live.syncBack({ commitsOnly: true });
-          },
-          landBranch: async (name: string, target: string) => {
-            if (!s.live?.syncBack) throw new Error(`${s.record.harness} cannot copy sandbox work to the host`);
-            await s.live.syncBack({ branch: { name, target } });
-          },
-        } : {}),
+        cwd: s.record.cwd, note, run: landRun,
+        ...(boxed ? { syncBack: async () => {
+          if (!s.live?.syncBack) throw new Error(`${s.record.harness} cannot copy sandbox work to the host`);
+          await s.live.syncBack({ commitsOnly: true });
+        } } : {}),
       });
       log(`${address}: ${opened.created ? "opened" : "updated"} ${opened.url} from ${opened.branch}`);
       // Armed before the answer: a message sent once the requester has the answer finds the timer to cancel.
@@ -2421,8 +2414,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     // request_pr (lib/sandbox-pr.ts): a runner-owned session asks its runner to push its branch and open its PR.
     if (broadcast && m?.kind === "pr-request" && isValidName(m.from) && APPROVAL_ID.test(String(m.id)) && SESSION_LABEL.test(String(m.session))) {
-      const branch = typeof m.branch === "string" && m.branch ? m.branch.slice(0, PR_BRANCH_MAX) : undefined;
-      void openSessionPr(cfg, topic, `${m.from}#${m.session}`, String(m.id), typeof m.note === "string" ? m.note.slice(0, PR_BODY_MAX) : "", branch);
+      void openSessionPr(cfg, topic, `${m.from}#${m.session}`, String(m.id), typeof m.note === "string" ? m.note.slice(0, PR_BODY_MAX) : "");
       return;
     }
     if (m?.kind !== "msg" || typeof m.body !== "string" || !isValidName(m.from)) return;

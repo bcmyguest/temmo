@@ -4,13 +4,9 @@
 // no runner owns, or a runner that never answers, gets the operator's Create PR card instead (lib/pr-card.ts).
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { mkdtempSync, existsSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
 import { broadcastTopic } from "./config.ts";
 import { BRANCH, LandRefused, execRun, requestLand, type LandRun } from "./land.ts";
-import { runOfBranch } from "./merge-sweep.ts";
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { requestPr } from "./pr-card.ts";
 import { onHost } from "./run-terminal.ts";
@@ -25,9 +21,6 @@ export const PR_NOTE_MAX = 500;
 export const PR_SUMMARY_MAX = 300;
 /** The PR body is the summary, a blank line, then the note. */
 export const PR_BODY_MAX = PR_SUMMARY_MAX + 2 + PR_NOTE_MAX;
-/** The longest local branch name request_pr's branch argument takes. */
-export const PR_BRANCH_MAX = 200;
-const SLUG_MAX = 48;
 /** How long the agent waits for the runner to take the request before it falls back to the operator card. */
 export const PR_ACK_SECONDS = 10;
 export const PR_WAIT_SECONDS = 180;
@@ -40,11 +33,11 @@ export type PrRequestResult = { id: string; status: "done" | "failed" | "pending
 type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string; verify?: VerifyRecord };
 
 /** Publish the request and return its id; the runner owning the session answers with pr-request-end. */
-export async function publishPrRequest(cfg: Cfg, note: string, branch?: string): Promise<string> {
+export async function publishPrRequest(cfg: Cfg, note: string): Promise<string> {
   if (!cfg.session) throw new Error("request_pr needs the session label");
   const id = randomBytes(6).toString("hex");
   await publish(cfg, broadcastTopic(cfg.project), encodeEnvelope("pr-request", {
-    from: cfg.peer, session: cfg.session, id, note: String(note).slice(0, PR_BODY_MAX), ...(branch ? { branch } : {}), ts: new Date().toISOString(),
+    from: cfg.peer, session: cfg.session, id, note: String(note).slice(0, PR_BODY_MAX), ts: new Date().toISOString(),
   }, cfg.wire), { title: "PR request" });
   return id;
 }
@@ -83,17 +76,13 @@ async function nextAnswer(cfg: Cfg, id: string, cursor: { at: string }, until: n
  * request_pr from an agent. A runner-owned session (owned) asks its runner to push and open the PR and waits for the URL;
  * anything else, a runner that says it does not own the session, or one that never answers, posts the operator card.
  */
-export async function requestSessionPr(cfg: Cfg, note: string, { harness = "", owned = false, branch, ackSeconds = PR_ACK_SECONDS, seconds = PR_WAIT_SECONDS, signal }: {
-  harness?: string; owned?: boolean; branch?: string; ackSeconds?: number; seconds?: number; signal?: AbortSignal;
+export async function requestSessionPr(cfg: Cfg, note: string, { harness = "", owned = false, ackSeconds = PR_ACK_SECONDS, seconds = PR_WAIT_SECONDS, signal }: {
+  harness?: string; owned?: boolean; ackSeconds?: number; seconds?: number; signal?: AbortSignal;
 } = {}): Promise<PrRequestResult> {
-  // The operator's card opens the thread's own branch, so a named branch goes through the runner or nowhere.
-  const card = async (why: string): Promise<PrRequestResult> => {
-    if (branch) return { id: "", status: "failed", why: `request_pr branch ${branch} needs the runner that owns this session: ${why}` };
-    return { id: await requestPr(cfg, note, harness), status: "card", why };
-  };
+  const card = async (why: string): Promise<PrRequestResult> => ({ id: await requestPr(cfg, note, harness), status: "card", why });
   if (!owned) return card("not a runner-owned session: the operator opens the PR from the Create PR card");
   const cursor = { at: String(Math.floor(Date.now() / 1000) - 1) };
-  const id = await publishPrRequest(cfg, note, branch);
+  const id = await publishPrRequest(cfg, note);
   const first = await nextAnswer(cfg, id, cursor, Date.now() + ackSeconds * 1000, () => true, signal);
   if (!first) return card("no runner answered: the operator opens the PR from the Create PR card");
   if (first.reason === "not-owned") return card(first.why || "the runner does not own this session");
@@ -119,13 +108,11 @@ export function prBody(summary: string, note: unknown = ""): string {
  * request_pr: refuses without a summary, records the summary as progress on the session's building task (best effort: a
  * task store fault becomes a note, never a refused PR), then opens or updates the PR with the summary first in its body.
  */
-export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; note?: unknown; branch?: unknown; seconds?: number }, { harness = "", owned = false, env = process.env, ackSeconds, signal }: {
+export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; note?: unknown; seconds?: number }, { harness = "", owned = false, env = process.env, ackSeconds, signal }: {
   harness?: string; owned?: boolean; env?: NodeJS.ProcessEnv; ackSeconds?: number; signal?: AbortSignal;
 } = {}): Promise<PrRequestResult & { notes?: string[] }> {
   const problem = summaryProblem(args.summary);
   if (problem) throw new Error(problem);
-  const branch = args.branch === undefined || args.branch === "" ? undefined : String(args.branch);
-  if (branch !== undefined && !requestableBranch(branch)) throw new Error(`request_pr branch ${branch.slice(0, PR_BRANCH_MAX)} is not a local branch name request_pr pushes`);
   const summary = String(args.summary).trim();
   const notes: string[] = [];
   try {
@@ -138,7 +125,7 @@ export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; no
     notes.push(`task store unavailable: ${(error as Error).message}`);
   }
   const result = await requestSessionPr(cfg, prBody(summary, args.note), {
-    harness, owned, signal, ...(branch ? { branch } : {}), ...(ackSeconds !== undefined ? { ackSeconds } : {}), ...(typeof args.seconds === "number" ? { seconds: args.seconds } : {}),
+    harness, owned, signal, ...(ackSeconds !== undefined ? { ackSeconds } : {}), ...(typeof args.seconds === "number" ? { seconds: args.seconds } : {}),
   });
   if (result.previous && result.branch) notes.push(`pushed to ${result.branch}: ${result.previous} has commits this branch lacks, so it was not force-updated${result.supersedes ? `; ${result.url} supersedes ${result.supersedes}` : ""}`);
   // A failing recorded verify stays on the PR for CI to fail; the author hears why here, not from a hidden record.
@@ -149,26 +136,6 @@ export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; no
 /** A branch request_pr may push: a valid name that is not main, master or a detached HEAD. */
 export function pushableBranch(branch: string): boolean {
   return BRANCH.test(branch) && !PROTECTED_BRANCHES.has(branch) && !branch.includes("..");
-}
-
-/** A local branch request_pr's branch argument may name: pushable, at most PR_BRANCH_MAX characters, and a valid ref. */
-export function requestableBranch(branch: string): boolean {
-  return branch.length <= PR_BRANCH_MAX && pushableBranch(branch) && !branch.endsWith(".lock") && !branch.endsWith("/") && !branch.includes("//");
-}
-
-/** The slug a lane branch gets in its PR branch: lowercase, runs of other characters as one dash, at most SLUG_MAX long. */
-export function branchSlug(branch: string): string {
-  return branch.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-+/, "").slice(0, SLUG_MAX).replace(/-+$/, "");
-}
-
-/**
- * The branch request_pr pushes a run's lane branch as: team/<run id>--<slug>. Not team/<run id>/<slug>: git keeps
- * refs/heads/team/<run id> (the run's own branch, here and on origin) as a file, so no ref can nest under it.
- */
-export function laneBranch(runId: string, branch: string): string {
-  const slug = branchSlug(branch);
-  if (!slug) throw new LandRefused(`refusing to push ${branch}: its name leaves no slug for a PR branch`);
-  return `team/${runId}--${slug}`;
 }
 
 /** Refuses a branch whose newest PR merged, or whose commits are all in origin/main by patch-id: a push would open a duplicate PR. */
@@ -203,55 +170,24 @@ export function prStatePhrase(state: PrState): string {
 /**
  * Host side: copies the sandbox commits to the worktree (syncBack), then pushes the worktree's branch and opens its PR
  * into main, or updates the open one's body. The note is the PR body; an empty note lets gh fill it from the commits.
- * With branch, the worktree must be on team/<run id>: that local branch (landBranch copies it from the sandbox clone,
- * else the host repo has it) is pushed as team/<run id>--<slug> and gets its own PR, so each lane of a run lands apart.
  */
-export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBranch, run = execRun }: {
-  cwd: string; note?: string; branch?: string; syncBack?: () => Promise<void>; landBranch?: (name: string, target: string) => Promise<void>; run?: LandRun;
+export async function pushSessionPr({ cwd, note = "", syncBack, run = execRun }: {
+  cwd: string; note?: string; syncBack?: () => Promise<void>; run?: LandRun;
 }): Promise<{ url: string; created: boolean; branch: string; previous?: string; supersedes?: string; verify: VerifyRecord }> {
   const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
-  const current = head.status === 0 ? head.stdout.trim() : "";
-  let pushed = current;
-  if (branch !== undefined && branch !== current) {
-    if (!requestableBranch(branch)) throw new LandRefused(`refusing to push ${branch}: ${PROTECTED_BRANCHES.has(branch) ? "the operator lands it" : "not a branch name request_pr pushes"}`);
-    const runId = runOfBranch(current);
-    if (!runId) throw new LandRefused(`refusing to push ${branch}: this session's worktree is on ${current || "no branch"}, not a team/<run id> branch, so the lane branch has no run to land under`);
-    pushed = laneBranch(runId, branch);
-    if (landBranch) await landBranch(branch, pushed);
-    else {
-      const local = await run("git", ["update-ref", `refs/heads/${pushed}`, `refs/heads/${branch}`], { cwd, encoding: "utf8" });
-      if (local.status !== 0) throw new LandRefused(`refusing to push ${branch}: no such local branch (${String(local.stderr ?? "").trim().split("\n").pop() || `exit ${local.status}`})`);
-    }
-  } else {
-    if (!pushableBranch(current)) throw new LandRefused(`refusing to push ${current || "a worktree with no branch"}: ${PROTECTED_BRANCHES.has(current) ? "the operator lands it" : "not a branch name request_pr pushes"}`);
-    if (syncBack) await syncBack();
-  }
-  await refuseLanded(pushed, { run, cwd });
+  const branch = head.status === 0 ? head.stdout.trim() : "";
+  if (!pushableBranch(branch)) throw new LandRefused(`refusing to push ${branch || "a worktree with no branch"}: ${PROTECTED_BRANCHES.has(branch) ? "the operator lands it" : "not a branch name request_pr pushes"}`);
+  if (syncBack) await syncBack();
+  await refuseLanded(branch, { run, cwd });
   const body = String(note).trim().slice(0, PR_BODY_MAX);
-  const opened = await requestLand(pushed, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
+  const opened = await requestLand(branch, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
   if (!opened.created && body) {
     const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
     if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
   }
   // After the body edit above, which would otherwise drop the record: the record names the head this push made.
-  const verify = pushed === current ? await writeVerifyRecord({ url: opened.url, cwd, run }) : await verifyBranch(opened.url, cwd, pushed, run);
-  return { ...opened, branch: opened.branch ?? pushed, verify };
-}
-
-/** The verify record for a branch the worktree is not on: run in a detached temp worktree at it, with the worktree's node_modules. */
-async function verifyBranch(url: string, cwd: string, branch: string, run: LandRun): Promise<VerifyRecord> {
-  const dir = mkdtempSync(join(tmpdir(), "temmo-verify-branch-"));
-  const tree = join(dir, "tree");
-  try {
-    const added = await run("git", ["worktree", "add", "--quiet", "--detach", tree, `refs/heads/${branch}`], { cwd, encoding: "utf8" });
-    if (added.status !== 0) return { ok: false, error: `could not check out ${branch} to verify: ${String(added.stderr ?? "").trim().split("\n").pop() || `exit ${added.status}`}` };
-    if (existsSync(join(cwd, "node_modules"))) symlinkSync(join(cwd, "node_modules"), join(tree, "node_modules"));
-    return await writeVerifyRecord({ url, cwd: tree, run });
-  } finally {
-    await run("git", ["worktree", "remove", "--force", tree], { cwd, encoding: "utf8" }).catch(() => null);
-    rmSync(dir, { recursive: true, force: true });
-    await run("git", ["worktree", "prune"], { cwd, encoding: "utf8" }).catch(() => null);
-  }
+  const verify = await writeVerifyRecord({ url: opened.url, cwd, run });
+  return { ...opened, branch: opened.branch ?? branch, verify };
 }
 
 /** Records text as progress on the building task this session owns (the same store request_pr uses); no PR involved. */

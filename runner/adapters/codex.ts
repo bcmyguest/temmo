@@ -6,7 +6,6 @@ import { stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { EventType } from "@ag-ui/core";
 import { sessionLabel } from "../../lib/config.ts";
-import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { CLIENT } from "../../lib/codex-compact.ts";
 import { codexThreadConfig } from "../../lib/code-mode.ts";
 import { CODEX_NO_SUBAGENT_ARGS } from "../../lib/subagent-guard.ts";
@@ -473,7 +472,7 @@ function boxedHandle(handle: Json, box: CliBox, log: (line: string) => void, add
   return {
     ...handle,
     send: withSelfNote(handle, address ?? `codex#${sessionLabel(handle.nativeId)}`),
-    syncBack: (opts?: SyncBackOpts) => box.syncBack(log, opts),
+    syncBack: (opts?: { commitsOnly?: boolean }) => box.syncBack(log, opts),
     fetchOrigin: (ref: string) => box.fetchOrigin(ref),
     async close() {
       if (closed) return;

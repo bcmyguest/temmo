@@ -16,7 +16,6 @@ import {
 import {
   claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, sweepWork, syncBackWork, uploadClone, workdirName,
 } from "../../lib/sandbox-claims.ts";
-import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { MANAGED_ENV } from "../../lib/subagent-guard.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
@@ -244,7 +243,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
           exec: (command: string[]) => exec(name, command),
           /** Argv that runs the CLI with args in the session's workdir. */
           argv: (args: string[], vars: Record<string, string>) => execArgv({ openshell, sandbox: name, workdir, env: { ...vars, ...TOOL_ENV }, command: [...launch, ...args] }),
-          syncBack: (sessionLog: Log, opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: name, cwd, log: sessionLog, landing, ...opts }),
+          syncBack: (sessionLog: Log, opts?: { commitsOnly?: boolean }) => syncBackWork({ openshell, env, exec, sandbox: name, cwd, log: sessionLog, landing, ...opts }),
           fetchOrigin: (ref: string) => fetchIntoSandbox({ openshell, env, exec, sandbox: name, cwd, log, ref }),
           /** Lands the work and releases the claim once. */
           close: async (sessionLog: Log) => {

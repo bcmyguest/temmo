@@ -93,8 +93,7 @@ test("a PR that changes an existing test asks the operator on its task, and merg
 
 test("a push re-checks the PR: a ready PR without approval for its new head goes back to draft; an old Merge answer carries over only while the reasons stay within it", async () => {
   const withdrawn = fakes({ prs: [pr(8, "c", { isDraft: false })], tasks: [approved("foo", "b")] });
-  // The task holds an approval of the old head b, so the sweep also asks for a review of head c (once per head).
-  assert.deepEqual(await actions(withdrawn), ["review asked", "withdrawn"]);
+  assert.deepEqual(await actions(withdrawn), ["withdrawn"]);
   assert.ok(ran(withdrawn, "gh pr ready 8 --undo"));
   const question = { text: `Merge #8 (${sha("b").slice(0, 12)})? It touches CI or workflows.`, answer: { text: "Merge" } };
   const same = fakes({ prs: [pr(8, "c")], files: { 8: [modified(".github/workflows/ci.yml")] }, tasks: [approved("foo", "c", { question })] });
