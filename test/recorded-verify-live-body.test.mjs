@@ -1,5 +1,6 @@
 // The recorded-verify CI check reads the live PR body (gh pr view), not the pull_request event payload: the payload is
 // captured at push time, before request_pr or land writes the record, so the check failed "no recorded verify" on PR #328.
+// The event still names the PR (--event ... --live), so the workflow line test/harness-verify.test.mjs pins is unchanged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -25,14 +26,39 @@ function fakeGh(t, view) {
   return dir;
 }
 
-const check = (dir, extra = []) => spawnSync(process.execPath, [BIN, "verify", "--check", "--pr", "328", ...extra], {
+const check = (dir, extra = []) => spawnSync(process.execPath, [BIN, "verify", "--check", ...(extra.length ? extra : ["--pr", "328"])], {
   encoding: "utf8",
   env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
 });
 
-test("the recorded-verify step checks the live PR body, not the event payload", () => {
-  assert.match(WF, /verify --check --pr "\$PR_NUMBER"/);
-  assert.doesNotMatch(WF, /--event/);
+// A pull_request event as GitHub writes it at push time: the PR number and head, and the body before the record.
+function staleEvent(dir) {
+  const file = path.join(dir, "event.json");
+  writeFileSync(file, JSON.stringify({ pull_request: { number: 328, body: "## Summary\n\nno record yet", head: { sha: SHA } } }));
+  return file;
+}
+
+test("the recorded-verify step names the PR by its event and checks the live PR body", () => {
+  assert.match(WF, /verify --check --event "\$GITHUB_EVENT_PATH" --live$/m);
+});
+
+test("--event --live reads the body the record was written into after the push, not the event's copy", (t) => {
+  const body = `## Summary\n\n${formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "x" })}\n`;
+  const dir = fakeGh(t, { body, headRefOid: SHA });
+  const event = staleEvent(dir);
+  const live = check(dir, ["--event", event, "--live"]);
+  assert.equal(live.status, 0, live.stderr);
+  assert.match(live.stdout, /passed/);
+  const payload = check(dir, ["--event", event]);
+  assert.equal(payload.status, 1);
+  assert.match(payload.stderr, /no recorded verify/);
+});
+
+test("--event --live fails a live record at another head", (t) => {
+  const dir = fakeGh(t, { body: formatRecord({ sha: OTHER, exitCode: 0, output: "ok", command: "x" }), headRefOid: SHA });
+  const r = check(dir, ["--event", staleEvent(dir), "--live"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /differs from the head/);
 });
 
 test("--pr passes when the live body records a passing verify at the head", (t) => {

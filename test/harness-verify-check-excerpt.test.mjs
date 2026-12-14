@@ -43,6 +43,17 @@ test("recordExcerpt names every failing test even when stack traces fill the tai
   assert.ok(excerpt.length <= 2000);
 });
 
+test("recordExcerpt keeps an assertion message's lines up to the stack, so a failed command's output shows", () => {
+  const output = ["npm test.....Failed", "✖ failing tests:", "", "test at test/tla-tie.test.mjs:47:1",
+    "✖ danger local warns on base..head commits only and fails on a broken map (63ms)",
+    "  AssertionError [ERR_ASSERTION]: env: 'node': No such file or directory", "  ", "  1 !== 0", "",
+    "      at TestContext.<anonymous> (file:///w/test/tla-tie.test.mjs:72:10)", "      at Test.runInAsyncScope (node:async_hooks:214:14)"].join("\n");
+  const lines = recordExcerpt(formatRecord({ sha: SHA, exitCode: 1, output, command: "prek" })).split("\n");
+  assert.ok(lines.includes("  AssertionError [ERR_ASSERTION]: env: 'node': No such file or directory"), lines.join("\n"));
+  assert.ok(lines.includes("  1 !== 0"), lines.join("\n"));
+  assert.ok(!lines.some((line) => /^\s+at /.test(line)), lines.join("\n"));
+});
+
 test("verify --check on a failing record prints what failed, then the reason last", (t) => {
   const r = check(t, formatRecord({ sha: SHA, exitCode: 1, output: OUTPUT, command: "prek" }));
   assert.equal(r.status, 1);

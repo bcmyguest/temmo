@@ -89,9 +89,9 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    machine's real `projects.json`, whose url for this checkout replaced the default. The test now gives `loadConfig` its own HOME,
    and `test/config-projects-home.test.mjs` pins that a projects file under HOME is what sets the url. Lint and typecheck were not
    the cause. The CI check also read the `pull_request` event payload, which is captured at push time, before the record is written
-   (PR #328: "no recorded verify in the PR body" with a record present); it now reads the live PR body with `verify --check --pr`
-   (`test/recorded-verify-live-body.test.mjs`).
-   A failing record's result carries `excerpt`, the failed prek hooks and the last 30 lines of the output, and request_pr's
+   (PR #328: "no recorded verify in the PR body" with a record present); it now takes the PR number from the event and reads the live PR body
+   with `verify --check --event "$GITHUB_EVENT_PATH" --live` (`test/recorded-verify-live-body.test.mjs`).
+   A failing record's result carries `excerpt`, the failed prek hooks and each failing test with its error lines (else the last 30 lines of the output), and request_pr's
    note shows it to the author: a sandboxed author has no gh to read the record in the PR body (PR #328 reported only "exit 1").
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on

@@ -121,7 +121,11 @@ export function recordExcerpt(body) {
 }
 
 // A node test run ends with a "✖ failing tests:" section: each failure's "test at" location, its "✖ name" line and the
-// error line under it. Their stack traces are left out, so a long trace does not push the other failures out of the tail.
+// error lines under it, up to the stack: an assertion message can carry a failed command's output (test/tla-tie.test.mjs).
+// Stack traces are left out, so a long trace does not push the other failures out of the tail.
+const ERROR_LINES = 12;
+const NEXT_TEST = /^\s*(test at |✖ )/;
+const STACK_FRAME = /^\s+at \S/;
 function failingTests(lines) {
   const from = lines.findIndex((line) => /^\s*✖ failing tests:\s*$/.test(line));
   if (from < 0) return [];
@@ -131,7 +135,10 @@ function failingTests(lines) {
     if (/^\s*test at /.test(line)) picked.push(line);
     else if (/^\s*✖ /.test(line)) {
       picked.push(line);
-      if (i + 1 < lines.length && lines[i + 1].trim() && !/^\s*(test at |✖ )/.test(lines[i + 1])) picked.push(lines[i + 1]);
+      let kept = 0;
+      for (let j = i + 1; j < lines.length && kept < ERROR_LINES && !NEXT_TEST.test(lines[j]) && !STACK_FRAME.test(lines[j]); j++) {
+        if (lines[j].trim()) { picked.push(lines[j]); kept++; }
+      }
     }
   }
   return picked;

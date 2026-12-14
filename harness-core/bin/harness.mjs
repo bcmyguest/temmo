@@ -3,7 +3,7 @@
  * harness stage <name>            print the resolved stage text
  * harness stage --command "<cmd>" resolve the stage a command triggers, then print it
  * harness verify [--body-file <f> | --pr <n>]   run the prek manual stage, record output and HEAD sha
- * harness verify --check (--event <f> | --body-file <f> --sha <sha> | --pr <n>)   fail unless the record is a pass at the head
+ * harness verify --check (--event <f> [--live] | --body-file <f> --sha <sha> | --pr <n>)   fail unless the record is a pass at the head
  * harness ci <pr> [--once] [--json] [--interval <s>] [--timeout <s>]   wait for CI, rerun a flake once, exit 10 on a real failure
  * harness risk <pr> [--json]   print the risk floor and the rules that set it (.harness/risk.yaml)
  * harness review <pr> --level <low|medium|high> --reason <text> --author <model> --reviewer <model> [--dry-run]
@@ -159,6 +159,13 @@ function check() {
     if (!pull) fail("harness verify --check: the event is not a pull_request event", 2);
     body = pull.body || "";
     sha = pull.head?.sha || "";
+    // --live: the event names the PR; its body and head come from GitHub now. The payload is captured at push time,
+    // before request_pr or land writes the record into the body.
+    if (rest.includes("--live")) {
+      const view = JSON.parse(gh(["pr", "view", String(pull.number), "--json", "body,headRefOid"]));
+      body = view.body || "";
+      sha = view.headRefOid || "";
+    }
   } else if (bodyFile) {
     body = fs.readFileSync(bodyFile, "utf8");
     sha = flag("--sha") || "";
@@ -167,7 +174,7 @@ function check() {
     body = view.body || "";
     sha = view.headRefOid || "";
   } else {
-    fail("usage: harness verify --check (--event <file> | --body-file <file> --sha <sha> | --pr <number>)", 2);
+    fail("usage: harness verify --check (--event <file> [--live] | --body-file <file> --sha <sha> | --pr <number>)", 2);
   }
   const result = checkRecord(body, sha);
   // A failing record's output, before the reason: a CI log tail is all some authors see of it.
