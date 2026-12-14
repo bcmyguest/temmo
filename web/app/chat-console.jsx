@@ -428,7 +428,7 @@ export function Console({ account }) {
   // Agent prompts and task questions: the Decision inbox answers both, and every count of waiting decisions reads this.
   const allDecisions = ready ? [...(data.decisions || []), ...(data.taskDecisions || [])] : [];
   const boardProps = {
-    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} preview={data.landing?.preview} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },
@@ -662,7 +662,7 @@ export function Console({ account }) {
               empty={home ? "No sessions in any project yet." : "No sessions in " + project + " yet."}
               dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
               openInbox={() => navigate({ level: "inbox" })}/>}
-            {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
+            {overview && <LandReviews landing={data.landing} preview={data.landing?.preview} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {overview && <PrFlow/>}
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
