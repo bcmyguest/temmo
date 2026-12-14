@@ -65,7 +65,7 @@ import { taskTags } from "../lib/task-tags.js";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { taskBoard } from "./task-board.ts";
-import { advanceRun, listRuns, rolesByAddress, startRun } from "../../lib/pattern-runs.ts";
+import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
 import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
@@ -2153,7 +2153,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
-      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
+      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
       // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
       if (action === "pr-land") {
         const number = input.number;
@@ -2424,6 +2424,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           return json(201, started);
         }
         // Operator override: the run's active role need not be the caller; the handoff records the operator's login.
+        // The run view's Switch model: the live role at switchAddress moves to the switchTo harness:model (switchRunRole).
+        if (switchRunId) {
+          const switched = await switchRunRole(cfg, String(switchRunId), String(switchAddress ?? ""), String(switchTo ?? ""), env)
+            .catch((error) => reject(400, error.message));
+          broadcast();
+          return json(201, switched);
+        }
         if (advanceRunId) {
           const advanced = await advanceRun(cfg, String(advanceRunId), String(advanceEvent ?? ""), { note: String(advanceNote ?? ""), override: true, confirmation: String(advanceConfirmation ?? ""), by: by ?? "operator", env, start })
             .catch((error) => reject(400, error.message));

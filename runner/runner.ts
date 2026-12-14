@@ -1821,7 +1821,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     env, now, log, save, start, awaitQueued: (queueId: string) => durable.result(queueId), configs, patternConfig, sessions, close,
     advance: advancePattern, cancel: (workflowId: string) => durable.cancel(workflowId), send, landRun,
   });
-  const { startAndWait, failoverMember, nudgeMember, waitsOnOperator, endPatternWorkflow, reapPatternRuns, wakeOnFailedChecks, endedParent, reportCalls, releasePatternSessions } = member;
+  const { startAndWait, failoverMember, nudgeMember, waitsOnOperator, endPatternWorkflow, reapPatternRuns, wakeOnFailedChecks, endedParent, reportCalls, releasePatternSessions, switchMember } = member;
 
   /**
    * The operator's cancel (temmo pattern cancel): settles the run as failed with the reason, cancels its workflow, closes
@@ -2032,6 +2032,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return waitForPattern(id, (request: Json) => durable.startWorkflow("pattern", id, {
       name: initial.definition.name, task: initial.task, definition: initial.definition, project, request, ...(parent ? { parent } : {}),
     }));
+  }
+
+  /** The operator's Switch model on a live role of a team run (POST /v1/pattern-runs/switch): see switchMember. */
+  async function switchPattern({ project, id, address, model }: Json = {}) {
+    if (typeof id !== "string" || !RUN_ID.test(id)) fail(400, "Invalid pattern run id");
+    if (typeof address !== "string" || !address.includes("#")) fail(400, "Name the role's session");
+    if (typeof model !== "string" || !model.trim() || model.length > 200) fail(400, "Name the model as harness:model");
+    return switchMember(project, id, address, model.trim());
   }
 
   async function advancePattern({ project, id, event, note, caller, override, confirmation, by }: Json = {}) {
@@ -2606,7 +2614,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),
