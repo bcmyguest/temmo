@@ -48,7 +48,7 @@ temmo builder stop <id>
 |---|---|
 | `start` | Checks the task exists, creates `~/.local/state/temmo/worktrees/temmo-wt-<id>` (a builder started before the rename keeps `ai-collab-wt-<id>`) on branch `builder/<id>` (or `--branch`) from `main`, links the repo's `node_modules` into it, writes the brief plus the sandbox notes, and starts the builder. Prints `session or unit, task, sandbox, worktree, branch`. |
 | `list` | Builders started by `start` that are still running: `session or unit, task, sandbox, phase, state`. `--all` adds finished ones. |
-| `stop` | Closes an owned session through the runner or stops the standalone unit and deletes its sandbox. Refuses an id that `start` did not create, so hand-started `builder-*` units are never touched. The worktree and branch stay. |
+| `stop` | Closes an owned session through the runner or stops the standalone unit and deletes its sandbox. Refuses an id that `start` did not create, so hand-started `builder-*` units are never touched. The branch stays. The worktree stays until its task is `done`; then the sandbox deletion lets `builder clean`, a later start or settle remove it (see [owned sessions](owned-sessions-contract.md#labels)). |
 
 Defaults: Cursor `deepseek-v41-flash-1017-high`, Codex `gpt-6.2-sol`, Claude `haiku` (the alias for the latest Haiku). The id is the task id. State lives in `$XDG_STATE_HOME/temmo/builders/<id>/` (`state.json`, `brief.md`, `policy.yaml`); the unit's output is in `journalctl --user -u builder-<id>`.
 

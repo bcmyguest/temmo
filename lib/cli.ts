@@ -139,7 +139,8 @@ export const USAGE = `usage: temmo <command>
                               start a builder in its own OpenShell sandbox, detached in unit builder-<id> (docs/builders.md)
   builder list [--all]        live builders: unit, task, sandbox, phase, unit state
   builder stop <id>           stop a builder's unit and delete its sandbox
-  builder clean               delete oldest finished, then failed, then stopped builders past 50
+  builder clean               delete oldest finished, then failed, then stopped builders past 50; remove the worktree of a
+                              done task once its sandbox is gone (branch kept)
   prune [--apply] [--older-than 7d] [--merged-older-than 1h] [--repo <path>]... [--json]
                               dry run by default: remove builder copies and worktrees older than the cutoff, at least 24h;
                               worktrees merged into origin go after the merged cutoff, at least 30m; --repo adds a repo (docs/builders.md)
