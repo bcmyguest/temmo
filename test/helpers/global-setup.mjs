@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ensureDatabase, pgReachable, pgUrl } from "../../lib/postgres.ts";
+import { ensureDatabase, pgPasswordFile, pgReachable, pgUrl } from "../../lib/postgres.ts";
 import { openWorkflows } from "../../lib/workflows.ts";
 import { guardBeforeRun } from "../../lib/disk-guard.ts";
 
@@ -35,8 +35,12 @@ export function hermeticGit(env, dir) {
 /**
  * Points XDG_CONFIG_HOME at an empty dir, so the operator's ~/.config/temmo (sandbox-hosts.json, projects.json,
  * defaults.json) never reaches a test that reads config from the process env. A test that needs a config writes its own.
+ * The Postgres password file is the exception: the test database needs it.
  */
 export function hermeticConfig(env, dir) {
+  // The test database's password stays where the operator keeps it; only a file that exists is named, so none is created.
+  const password = pgPasswordFile(env);
+  if (!env.TEMMO_PG_PASSWORD_FILE && existsSync(password)) env.TEMMO_PG_PASSWORD_FILE = password;
   const config = path.join(dir, "config");
   mkdirSync(config, { recursive: true });
   env.XDG_CONFIG_HOME = config;

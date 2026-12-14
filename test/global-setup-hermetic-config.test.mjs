@@ -8,6 +8,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "./helpers/tmp.mjs";
+import { hermeticConfig } from "./helpers/global-setup.mjs";
+import { pgPasswordFile } from "../lib/postgres.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -30,4 +32,27 @@ test("a test under the suite's global setup reads no sandbox hosts from the oper
   const run = spawnSync(process.execPath, ["--test", `--test-global-setup=${path.join(ROOT, "test", "helpers", "global-setup.mjs")}`, probe], { cwd: probeDir, env, encoding: "utf8" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /^ℹ pass 1$/m, run.stdout);
+});
+
+// The empty config dir must not hide the test database's password: PR #328's verify at 76bf1487 failed in the global
+// setup with "password authentication failed", because pgUrl read <empty config>/pg-password.
+test("the hermetic config keeps the operator's Postgres password file", (t) => {
+  const home = tempDir(t, "temmo-op-home-");
+  mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
+  const file = path.join(home, ".config", "temmo", "pg-password");
+  writeFileSync(file, "secret\n", { mode: 0o600 });
+  const env = { HOME: home };
+  hermeticConfig(env, tempDir(t, "temmo-cfg-"));
+  assert.notEqual(env.XDG_CONFIG_HOME, path.join(home, ".config"));
+  assert.equal(pgPasswordFile(env), file);
+});
+
+test("the hermetic config leaves an explicit password file alone and names none when the operator has none", (t) => {
+  const home = tempDir(t, "temmo-op-home-");
+  const set = { HOME: home, TEMMO_PG_PASSWORD_FILE: "/run/secrets/pg" };
+  hermeticConfig(set, tempDir(t, "temmo-cfg-"));
+  assert.equal(set.TEMMO_PG_PASSWORD_FILE, "/run/secrets/pg");
+  const none = { HOME: home };
+  hermeticConfig(none, tempDir(t, "temmo-cfg-"));
+  assert.equal(none.TEMMO_PG_PASSWORD_FILE, undefined);
 });
