@@ -85,7 +85,7 @@ An agent in an OpenShell sandbox has its own `HOME`, so `openTasks` there would 
 
 The body is `{project, peer, args}`, and `args` carries the caller's `session` label. The bus checks the bus token, then `args` against the tool's input schema (400), then that it serves `project` (404) and that the project's host registry lists `peer#session` (403); the runner records every session it starts in OpenShell there. Progress and question authors are that address, so a caller acts only as a session registered in that project. The bus token is shared, so the check binds a caller to a registered session of the project, not to one process. A store refusal (unknown task, cycle, blank note) answers 422 with the same message the host tool gives.
 
-Builders keep the task tools denied (`lib/builder/policy.ts`).: their supervisor owns the task's status, and a builder reads its task from the staged shim.
+Builders keep the task tools denied (`lib/builder/policy.ts`): their supervisor owns the task's status, and a builder reads its task from the staged shim.
 
 ## Decisions
 
