@@ -57,6 +57,8 @@ import { ConcurrencyLimits } from "./concurrency";
 import { FallbacksSettings } from "./settings";
 import { shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
+import { ListeningAgents } from "./listening-agents";
+import { SeenBy } from "./seen-by";
 import { Composer, modelsOf, useModels } from "./chat-composer";
 
 const PULL_THRESHOLD_PX = 70;
@@ -637,6 +639,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading patterns…</p>}
       </div>}
+      {level === "project" && !patterns && !composing && !tasksView && ready && <ListeningAgents ids={data.listening || []} label={address => { const agent = data.agents?.find(item => item.id === address); return agent ? shortName(agent) : short(address); }}/>}
       {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : "conversation"} initial={home || compactions ? false : "instant"} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "")} entries={thread} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "")} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
@@ -676,7 +679,9 @@ export function Console({ account }) {
                 if (entry.activity) return entry.activity.type === "completion"
                   ? <CompletionRow row={{ ...entry.activity, seat: seatOf(data.agents, entry.activity.agent) }} when={at => ago(at, now)} open={openAddress}/>
                   : <ActivityRow row={entry.activity} when={at => ago(at, now)} now={now} goRun={goRun} openSession={openAddress}/>;
+                // Project chat messages carry who has read them; the mark sits under the bubble.
                 return <ChatMessage message={entry.message} operator={data.operator} me={account.user?.login} now={now} open={openAddress} disabled={!ready || working} taskLinks={taskLinks}
+                  seen={entry.message.seenBy && <SeenBy readers={entry.message.seenBy} label={short} className={entry.message.from === data.operator ? "self-end" : "self-start"}/>}
                   detail={agentDetail(data.agents.find(agent => agent.id === entry.message.from))} name={shortName(data.agents.find(agent => agent.id === entry.message.from))}
                   act={payload => action("approve", payload, "Sent")} answer={(id, body) => action("reply", { question: id, body }, "Reply sent")}
                   skip={payload => action("skip", payload, "Skipped")} setMode={changeMode}

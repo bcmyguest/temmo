@@ -48,7 +48,7 @@ export function QueueRow({ message, disabled, change }) {
   </li>;
 }
 
-export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks }) {
+export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks, seen }) {
   const bubble = useMemo(() => ({ plugins: remarkPluginsFor(taskLinks) }), [taskLinks]);
   const sender = message.from || message.sender || "ntfy";
   const outgoing = sender === operator;
@@ -99,6 +99,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
         message.kind === "Question" && "border-primary/50")}><MessagePrimitive.Content components={{ Text: BubbleText }}/></div>
         </BubbleContext.Provider>}
       {message.attachment && <ChatImage attachment={message.attachment}/>}
+      {seen}
     </div>
   </MessagePrimitive.Root>;
 }

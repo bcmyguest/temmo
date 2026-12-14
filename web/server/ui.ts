@@ -32,6 +32,7 @@ import { PR_TOOL } from "../../lib/pr-card.ts";
 import { disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
 import { readState, statePath } from "../../lib/state.ts";
 import { readReceipts } from "../../lib/receipts.ts";
+import { listeningAgents, seenBy } from "../../lib/project-chat.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
 import { interruptSession } from "../../lib/sessions/control.ts";
 import { slashCommand } from "../../lib/slash.ts";
@@ -1341,7 +1342,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         if (item.kind === "Question" && ends.get(item.question) === "skipped") return { ...item, skipped: true };
         const stated = item.from === "operator" && item.kind === "Message" && item.to && !item.terminal && !item.replyTo ? { ...item, receipt: receiptOf(project, item, agentList, reads) } : item;
-        return quoted(stated);
+        // Project chat marks who has read each message (lib/project-chat.ts); the operator's own reads do not count.
+        const counted = !session && !harness && item.id ? { ...quoted(stated), seenBy: seenBy(reads, item.id, { exclude: [project.operator.peer] }) } : quoted(stated);
+        return counted;
       });
   }
 
@@ -1701,6 +1704,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return waiting.has(agent.id) ? { ...withHistory, waiting: true } : withHistory;
       }),
       messages: thread ? threadPosts(project, thread, list) : scope === "home" ? [] : messages(project, { harness, session }, list),
+      // The agents listening to project chat: the online sessions (the project's hooks and inboxes poll the channel).
+      listening: scope === "home" ? [] : listeningAgents(list),
       // The project or session chat shows only what came after this (epoch seconds; 0 when never cleared).
       cleared: thread || scope === "home" ? 0 : project.hub.history.cleared(chatKey(project.cfg.project, session)),
       ...(cards ? { sessions: cards } : {}),

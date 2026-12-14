@@ -216,6 +216,10 @@ The operator's own messages show ticks:
 
 "Online when sent" is the set of online sessions when the UI server first saw the message, so history loaded after a UI restart, older than 30 minutes, has no such set and turns read on its first receipt.
 
+### Seen by and listening
+
+Project chat marks each message **Seen by N**, where N counts the distinct reader addresses (`peer#session`, or `peer` without a session) on the message's receipts. A session that reads a message twice counts once; the operator's own address never counts. A peek (`inbox --peek`, or a UI peek) publishes no receipt, so it adds no reader. Tapping the mark lists the readers. The project chat's **Listening · N** strip lists the online sessions, the ones whose hooks and inboxes poll the channel. Source: `lib/project-chat.ts` (`seenBy`, `listeningAgents`), and the UI snapshot's `messages[].seenBy` and `listening` fields in `web/server/ui.ts`.
+
 ## Claude Code channels (not used)
 
 Claude Code [channels](https://code.claude.com/docs/en/channels-reference) let an MCP server push messages into an idle session: the server declares `capabilities.experimental["claude/channel"]` and emits `notifications/claude/channel`. This plugin does not declare it, because a custom channel needs a changed launch:
