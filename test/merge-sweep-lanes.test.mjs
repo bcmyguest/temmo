@@ -1,13 +1,9 @@
 // The merge sweep on factory lane PRs: team/<run>--<slug> maps to the factory run, a feature child run's reviewer
 // approves it, a stale approval asks the PM for a re-review once per head, and a never path still waits for a tap.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { mergeSweep, reviewersOf, runOfBranch } from "../lib/merge-sweep.ts";
-import { OPS } from "../lib/surfaces/ops.ts";
-import { addTask, createFileBackend, taskStoreFile, writeStore } from "../lib/tasks.ts";
-import { tempDir } from "./helpers/tmp.mjs";
 
 const POLICY = readFileSync(new URL("../.temmo/factory/merge-policy.json", import.meta.url), "utf8").replace(/"mode": "\w+"/, '"mode": "live"');
 const sha = (c) => c.repeat(40);
@@ -49,7 +45,7 @@ function fakes({ prs, tasks: list, files = [{ filename: "lib/foo.ts", status: "m
   const notify = async (address, text) => { sent.push([address, text]); };
   const sweep = async () => (await mergeSweep({ cwd: "/repo", tasks, runOf, run, notify })).map((item) => [item.action, item.detail]);
   const merges = () => calls.filter((call) => call[0] === "gh" && call[2] === "merge");
-  return { sweep, sent, merges, tasks: list, run };
+  return { sweep, sent, merges, tasks: list };
 }
 
 test("a team/<run>--<slug> branch and its -r<n> rewrite map to the run; other names do not", () => {
@@ -100,31 +96,3 @@ test("a lane PR that touches a never path still waits for the operator's tap", a
   assert.match(f.tasks[0].question.text, /^Merge #310 \(aaaaaaaaaaaa\)\? It touches the runner\.$/);
   assert.equal(f.merges().length, 0);
 });
-
-// A scout, docs or ux child run of the factory opens its PR from team/<child run>. Its session creates <kind>-<date> with
-// task_update create=true and its reviewer approves the head there, both through the real tool and task store.
-for (const kind of ["scout", "docs", "ux"]) {
-  test(`a ${kind} child run's reviewer approving its PR on ${kind}-<date> lets the sweep merge it on green`, async (t) => {
-    const root = tempDir(t, "sweep-child-task-");
-    const env = { HOME: root, XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data") };
-    mkdirSync(join(env.XDG_CONFIG_HOME, "temmo"), { recursive: true });
-    writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify([{ root: join(root, "repo"), project: "demo" }]));
-    const doc = { v: 1, tasks: [] };
-    addTask(doc, { id: "t9", title: "another task", status: "building" }, 1);
-    writeStore(taskStoreFile("demo", env), doc);
-    const update = OPS.find((op) => op.name === "task_update");
-    const as = (session) => ({ cfg: { project: "demo", peer: "claude", session }, env });
-    const child = `${kind}0001`;
-    runs.fact0001.instances[kind] = [`run:${child}`];
-    runs[child] = { id: child, pattern: kind, parent: { run: "fact0001", role: kind }, instances: { [kind]: ["claude#00000000000000a1"], reviewer: ["claude#00000000000000b1"] } };
-    const id = `${kind}-2026-12-14`;
-    await update.handler({ session: "00000000000000a1", id, create: true, owner: "claude#00000000000000a1", status: "building" }, as("00000000000000a1"));
-    await update.handler({ session: "00000000000000b1", id, progress: `approved ${sha("d")}` }, as("00000000000000b1"));
-    const f = fakes({ prs: [lanePr("d", { number: 315, headRefName: `team/${child}` })], tasks: [] });
-    const store = createFileBackend(taskStoreFile("demo", env));
-    const out = await mergeSweep({ cwd: "/repo", tasks: store, runOf, run: f.run });
-    assert.deepEqual(out.map((item) => [item.task, item.action]), [[id, "merged"]]);
-    assert.deepEqual(f.merges()[0], ["gh", "pr", "merge", "315", "--rebase", "--match-head-commit", sha("d")]);
-    assert.deepEqual([store.get(id).status, store.get("t9").status], ["done", "building"]);
-  });
-}

@@ -27,7 +27,6 @@ export const TASK_UPDATE_SCHEMA = {
     ask: { type: "string", minLength: 1, maxLength: 500 },
     options: { type: "array", maxItems: 6, items: { type: "string", minLength: 1, maxLength: 80 } },
     clear_question: { type: "boolean" },
-    create: { type: "boolean" },
     session: IDENTITY,
   },
 };
@@ -44,7 +43,6 @@ export interface TaskUpdateArgs {
   ask?: string;
   options?: string[];
   clear_question?: boolean;
-  create?: boolean;
   progress?: string;
 }
 
@@ -95,8 +93,6 @@ export async function updateTask(cfg: SurfaceConfig, args: TaskUpdateArgs, env: 
   // owner=you with status=building is a claim: one store write that refuses a task another owner holds (lib/tasks.ts claimTask).
   // It goes first in the patch, so a refused claim writes nothing else.
   const claim = args.owner === caller && args.status === "building";
-  // create adds the task in the same write, before the claim and the other fields; an existing id refuses it.
-  if (args.create) patch.create = { title: args.title ?? args.id };
   if (claim) patch.claim = caller;
   for (const key of ["status", "title", "detail", "run", "owner", "priority"] as const) if (args[key] !== undefined && !(claim && (key === "owner" || key === "status"))) patch[key] = args[key];
   if (args.block_on !== undefined) patch.block = args.block_on;

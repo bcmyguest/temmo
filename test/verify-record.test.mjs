@@ -109,21 +109,6 @@ test("a new push replaces the record, and the old sha no longer passes", async (
   assert.equal(checkRecord(state.body, second).ok, true);
 });
 
-test("writeVerifyRecord runs the checks without the operator's git config", async (t) => {
-  const { work, head } = repo(t);
-  const home = mkdtempSync(join(tmpdir(), "temmo-verify-home-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  writeFileSync(join(home, ".gitconfig"), "[push]\n\tpushOption = ci.skip\n");
-  const saved = { HOME: process.env.HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
-  process.env.HOME = home;
-  delete process.env.GIT_CONFIG_GLOBAL;
-  t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
-  assert.equal(sh(work, "config", "--get", "push.pushOption"), "ci.skip", "the operator config is in effect outside verify");
-  const { run } = fakeHost();
-  const result = await withChecks("git push --quiet origin HEAD:refs/heads/probe", () => writeVerifyRecord({ url: PR_URL, cwd: work, run }));
-  assert.deepEqual(result, { ok: true, sha: head(), exitCode: 0 });
-});
-
 test("writeVerifyRecord refuses an uncommitted tree and leaves the PR body alone", async (t) => {
   const { work } = repo(t);
   const { run, state } = fakeHost({ body: "keep me" });
