@@ -96,9 +96,16 @@ export function pushFailure(branch: string, result: { status: number | null; std
 }
 
 /** The default run: execFile resolving {status, stdout, stderr}; rejects only when the file cannot start. */
+/** What the operator reads when an executable is missing, in place of "spawn <file> ENOENT". */
+function missingTool(file: string): string {
+  if (file === "gh") return "The GitHub CLI (gh) is not installed or not on PATH. Install it from https://cli.github.com and run gh auth login.";
+  return `${file} is not installed or not on PATH`;
+}
+
 export function execRun(file: string, argv: string[], options: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     execFile(file, argv, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
+      if (error && error.code === "ENOENT") error.message = missingTool(file);
       if (error && typeof error.code === "string") return reject(error);
       resolve({ status: error ? (error.code as number | undefined) ?? null : 0, stdout, stderr });
     });

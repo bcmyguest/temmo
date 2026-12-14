@@ -108,5 +108,7 @@ function defaultComposeFile(): string {
 
 function defaultRun(cmd: string, args: string[]): RunResult {
   const r = spawnSync(cmd, args, { encoding: "utf8" });
-  return { code: r.status ?? 1, stdout: r.stdout || "", stderr: r.stderr || String(r.error?.message || "") };
+  const missing = Boolean(r.error && "code" in r.error && r.error.code === "ENOENT");
+  const error = missing ? `postgres: ${cmd} is not installed or not on PATH; install Docker with the compose plugin, then run temmo postgres up\n` : String(r.error?.message || "");
+  return { code: r.status ?? 1, stdout: r.stdout || "", stderr: r.stderr || error };
 }

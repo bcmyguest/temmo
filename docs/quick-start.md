@@ -1,6 +1,6 @@
 # Quick start
 
-Requirements: Node 24+, Docker for the local Postgres, and at least one harness on `PATH` (`claude`, `codex`, `cursor-agent`, or `opencode`).
+Requirements: Node 24+, Docker with the compose plugin for the local Postgres, and at least one harness on `PATH` (`claude`, `codex`, `cursor-agent`, `opencode`, or `pi`). The PR panels on Home and `temmo land` also need the [GitHub CLI](https://cli.github.com) (`gh`), signed in with `gh auth login`; without it Home says so in place of the PR list.
 
 ```sh
 npx -p @temmo/cli temmo postgres up
@@ -29,9 +29,11 @@ Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFil
 
 | Flag | Effect |
 |---|---|
-| `--agent a,b` | Install only these agents: `claude`, `codex`, `cursor`, `opencode` (default: every one on `PATH`) |
+| `--agent a,b` | Install only these agents: `claude`, `codex`, `cursor`, `opencode`, `pi` (default: every one on `PATH`) |
 | `--port N` | Publish the bus on `127.0.0.1:N` instead of 8794 |
 | `--no-ui` | Skip the UI service |
+| `--force` | Move an ai-collab install to temmo even while runner turns run |
+| `--help` | Print these flags and exit |
 
 ## Your own ntfy server
 

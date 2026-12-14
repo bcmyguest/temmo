@@ -9,7 +9,7 @@ export function LandPanel({ state, busy, result, onMerge }) {
   if (!state) return <section aria-label="Land" className="space-y-2"><p role="status" className="text-sm">Loading open PRs…</p></section>;
   return <section aria-label="Land" className="space-y-3">
     {state.error && <p role="alert" className="text-sm break-words">{state.error}</p>}
-    {state.prs?.length === 0 && <p className="text-sm">No open PRs into main.</p>}
+    {state.prs?.length === 0 && !state.error && <p className="text-sm">No open PRs into main.</p>}
     {state.prs?.length > 0 && <ul className="space-y-3">{state.prs.map(pr =>
       <li key={pr.number} className="space-y-1 rounded-md border p-3">
         <a href={`${pr.url}/files`} className="font-medium break-words underline">#{pr.number} {pr.title}</a>

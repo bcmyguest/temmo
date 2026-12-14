@@ -28,7 +28,7 @@ interface RunOptions { env?: NodeJS.ProcessEnv; cwd?: string; stdio?: "inherit" 
 type Run = (cmd: string, args: string[], opts?: RunOptions) => RunResult
 type Which = (bin: string, env: NodeJS.ProcessEnv) => string
 interface Defaults { url?: string; tokenFile?: string; peers?: string }
-interface Flags { port?: string; "no-ui"?: boolean; agent?: string[]; force?: boolean }
+interface Flags { help?: boolean; port?: string; "no-ui"?: boolean; agent?: string[]; force?: boolean }
 interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]> }
 
 const BUS_PORT = 8794;
@@ -38,7 +38,11 @@ const APP_DIR = [".local", "share", "temmo", "app"];
 // Claude and Codex copy their marketplace folder; a checkout with worktrees once made a 42 GB plugin cache.
 const SHARE_DIR = [".local", "share", "temmo"];
 const SKIP_COPY = new Set(["node_modules", ".git", path.join("web", ".next"), path.join("web", ".next-demo"), path.join("web", ".next-builds"), "site"]);
-const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
+const OPTIONS = { help: { type: "boolean", short: "h" }, port: { type: "string" }, "no-ui": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
+const SETUP_USAGE = `usage: temmo setup [--agent claude,codex,cursor,opencode,pi] [--port N] [--no-ui] [--force]
+  Installs the local message bus, the plugin for each agent (default: every one on PATH) and the UI service.
+  --agent  only these agents     --port  UI port     --no-ui  skip the UI service
+  --force  move an ai-collab install to temmo even while runner turns run`;
 const HARNESSES = [
   { peer: "claude", bin: "claude" },
   { peer: "codex", bin: "codex" },
@@ -298,6 +302,7 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   const say = (line: string) => out.write(`${line}\n`);
   let flags: Flags;
   try { flags = parseArgs({ args: argv, options: OPTIONS, strict: true }).values; } catch (err) { say(`setup: ${(err as Error).message}`); return 2; }
+  if (flags.help) { say(SETUP_USAGE); return 0; }
   // The rename stops the old units before it moves their dirs: a running service could recreate an old dir between the
   // move and its symlink and split the state. It runs before the npx relocation, which then lands in the new share dir.
   const homeEnv = { ...env, HOME: home };
