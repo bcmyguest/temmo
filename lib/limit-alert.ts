@@ -13,7 +13,7 @@ import { listModels } from "./models.ts";
 import { publishActivity } from "./activity.ts";
 import { START_HARNESSES, availableHarnesses, sessionStartPlace, startSession } from "./sessions/launch.ts";
 import { modelShape } from "./harness.ts";
-import { parseHarnessModel } from "./harness.ts";
+import { fallbackList, parseHarnessModel } from "./harness.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
@@ -146,9 +146,9 @@ function roleRecord(cfg: Cfg, address: string): { id?: string; harness?: string;
   return undefined;
 }
 
-/** The `fallback` attribute of the pattern role this session runs, or undefined (none, or not in a pattern run). */
+/** The first model of the `fallback` list of the pattern role this session runs, or undefined (none, or not in a pattern run). */
 export function roleFallback(cfg: Cfg, address: string): string | undefined {
-  return roleRecord(cfg, address)?.fallback;
+  return fallbackList(roleRecord(cfg, address)?.fallback)[0];
 }
 
 /** Where the answer handler finds a card's sessions, models and handoff: one JSON file per card. */
