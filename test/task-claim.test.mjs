@@ -64,3 +64,21 @@ test("two claims racing on one task: exactly one wins", async (t) => {
   assert.equal(won.length, 1, results.map((r) => r.reason?.message).join("; "));
   assert.equal(backend.get("ready").owner, won[0].value.task.owner);
 });
+
+test("a done task is never claimed back to building; the refusal and a create on its id name a free id", async (t) => {
+  const d = doc();
+  addTask(d, { id: "scout-2026-12-14", title: "scout", status: "done" }, 1);
+  assert.throws(() => claimTask(d, "scout-2026-12-14", A, 2), (error) => error instanceof TaskClaimedError && /is done; create scout-2026-12-14-2 instead/.test(error.message));
+  assert.equal(d.tasks[1].status, "done");
+  assert.throws(() => addTask(d, { id: "scout-2026-12-14", title: "again" }, 3), /exists; create scout-2026-12-14-2 instead/);
+});
+
+test("task_update clear_owner drops the owner so a lane may claim the task", async (t) => {
+  const { env, backend } = setup(t);
+  await updateTask(cfgOf(A), { id: "ready", owner: A }, env);
+  await updateTask(cfgOf(B), { id: "ready", clear_owner: true }, env);
+  assert.equal(backend.get("ready").owner, undefined);
+  await assert.rejects(updateTask(cfgOf(B), { id: "ready", owner: B, clear_owner: true }, env), /cannot be combined/);
+  await updateTask(cfgOf(B), { id: "ready", owner: B, status: "building" }, env);
+  assert.equal(backend.get("ready").owner, B);
+});

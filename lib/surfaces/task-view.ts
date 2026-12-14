@@ -27,6 +27,7 @@ export const TASK_UPDATE_SCHEMA = {
     ask: { type: "string", minLength: 1, maxLength: 500 },
     options: { type: "array", maxItems: 6, items: { type: "string", minLength: 1, maxLength: 80 } },
     clear_question: { type: "boolean" },
+    clear_owner: { type: "boolean" },
     create: { type: "boolean" },
     session: IDENTITY,
   },
@@ -44,6 +45,7 @@ export interface TaskUpdateArgs {
   ask?: string;
   options?: string[];
   clear_question?: boolean;
+  clear_owner?: boolean;
   create?: boolean;
   progress?: string;
 }
@@ -99,6 +101,8 @@ export async function updateTask(cfg: SurfaceConfig, args: TaskUpdateArgs, env: 
   if (args.create) patch.create = { title: args.title ?? args.id };
   if (claim) patch.claim = caller;
   for (const key of ["status", "title", "detail", "run", "owner", "priority"] as const) if (args[key] !== undefined && !(claim && (key === "owner" || key === "status"))) patch[key] = args[key];
+  if (args.owner !== undefined && args.clear_owner) throw new Error("owner and clear_owner cannot be combined");
+  if (args.clear_owner) patch.owner = null;
   if (args.block_on !== undefined) patch.block = args.block_on;
   if (args.ask !== undefined && args.clear_question) throw new Error("ask and clear_question cannot be combined");
   if (args.options !== undefined && args.ask === undefined) throw new Error("options need ask");

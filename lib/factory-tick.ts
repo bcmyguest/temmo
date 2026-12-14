@@ -5,17 +5,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
+import { autoAnswerTasks, closeObsoletePrs, closeStaleDrafts, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
 import { checkStalls, STALL_MINUTES } from "./factory-stall.ts";
 import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
-import { mergeSweep } from "./merge-sweep.ts";
+import { basePolicy, mergeSweep } from "./merge-sweep.ts";
+import { currentMode, storedMode } from "./mode.ts";
 import { sendMessage } from "./messaging.ts";
 import { definitionOf, findRoleSession, listRuns, rebriefRole, refreshDefinition, runnerDelivery, runStatus, TEMPLATE_LINE } from "./pattern-runs.ts";
 import { patternTick } from "./pattern-tick.ts";
+import { recordAutoQuestions } from "./questions.ts";
 import { JOURNAL_PREFIX } from "./schedule-session.ts";
 import { listOwned } from "./sessions/registry.ts";
 import { openTasks } from "./tasks.ts";
-import type { LandRun } from "./land.ts";
+import { execRun, type LandRun } from "./land.ts";
 import type { Cfg } from "./messaging.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- runner replies are JSON
@@ -44,6 +47,57 @@ export function stallMinutes(root: string): number {
   const value = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).stallMinutes ?? STALL_MINUTES : STALL_MINUTES;
   if (typeof value !== "number" || !(value > 0)) throw new Error(`${factoryConfig(root)} stallMinutes must be a positive number`);
   return value;
+}
+
+/** factory.json "staleDraftDays", else STALE_DRAFT_DAYS. Throws on a value that is not a positive number. */
+export function staleDraftDays(root: string): number {
+  const file = join(root, factoryConfig(root));
+  const value = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).staleDraftDays ?? STALE_DRAFT_DAYS : STALE_DRAFT_DAYS;
+  if (typeof value !== "number" || !(value > 0)) throw new Error(`${factoryConfig(root)} staleDraftDays must be a positive number`);
+  return value;
+}
+
+/** The runner's sessions that have not ended; undefined when the runner does not answer. */
+async function runnerSessions(runner: Json): Promise<Set<string> | undefined> {
+  try {
+    const reply = await runner.sessions();
+    if (reply?.status !== 200 || !Array.isArray(reply.body?.sessions)) return undefined;
+    return new Set(reply.body.sessions.filter((item: Json) => item?.status !== "ended").map((item: Json) => String(item.session)));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The board reconcile after the sweep (lib/factory-board.ts): PRs settled by hand move their tasks, stale draft team PRs
+ * close and release their tasks, PRs of done or superseded work close, blocked tasks whose blockers are done go back
+ * to decided, and decided or blocked tasks drop owners that are no live session. Tells each factory PM which
+ * tasks became claimable. Returns the lines to journal.
+ */
+export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, now = Date.now() }: {
+  cfg: Cfg; root: string; runner: Json; tasks: Json; run: LandRun; notify: (address: string, text: string) => Promise<void>; now?: number;
+}): Promise<string[]> {
+  const by = "factory-tick";
+  const out: string[] = [];
+  try {
+    const prs = await listPrs(root, run);
+    out.push(...await reconcilePrTasks(tasks, prs, by));
+    const live = await basePolicy(run, root).then((policy) => policy.mode === "live", () => false);
+    out.push(...await closeObsoletePrs({ prs, tasks, cwd: root, live, run }));
+    out.push(...await closeStaleDrafts({ prs, tasks, runOf: (id) => readRun(cfg, id), cwd: root, days: staleDraftDays(root), live, by, now, run }));
+  } catch (error) {
+    out.push(`PR reconcile skipped: ${(error as Error).message}`);
+  }
+  out.push(...await unblockTasks(tasks, by));
+  out.push(...await releaseStaleOwners(tasks, { roles: liveSessions(listRuns(cfg)), sessions: await runnerSessions(runner) }, by));
+  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id));
+  if (claimable.length) {
+    for (const { run: factory, pm } of factoryPms(cfg)) {
+      const text = `The factory tick made ${claimable.length} decided task(s) claimable (closed or stale PRs, blockers done, owners gone): ${claimable.join(", ")}. Each task's last note says why. Send backlog ready so the lanes claim them.`;
+      try { await notify(pm, text); out.push(`woke: ${pm} (run ${factory.id}) about ${claimable.join(", ")}`); } catch (error) { out.push(`could not wake ${pm} (run ${factory.id}): ${(error as Error).message}`); }
+    }
+  }
+  return out;
 }
 
 /** A pattern run file, or undefined when it is missing or unreadable, so its PR has no trusted reviewer. */
@@ -157,12 +211,17 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   if (!existsSync(join(root, mission))) return [`skipped: no mission file ${mission}; write the product vision there or set "mission" in ${factoryConfig(root)}`];
   // Under the operator's address the sweep's notice reads as a system message, never as the operator's words.
   const notify = async (address: string, text: string) => { await sendMessage(cfg, address, text, cfg.peer === "operator" ? { system: true } : {}); };
+  // Under AFK auto mode a task question the mode answers (a merge ask too, under auto all) never waits on the operator.
+  const answered = await autoAnswerTasks(tasks, await currentMode(cfg).catch(() => storedMode(cfg)), "auto-mode");
+  if (answered.length) await recordAutoQuestions(cfg, answered.map((item) => ({ question: `${item.id}: ${item.question}`, ...(item.options ? { options: item.options.map((label) => ({ label })) } : {}) })));
   const released = await releaseOrphans(cfg, tasks);
   released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter(Boolean), notify));
   const lines = (await mergeSweep({ cwd: root, tasks, runOf: (id) => readRun(cfg, id), notify, ...(run ? { run } : {}) }))
     .filter((item) => item.action !== "skipped")
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
+  lines.push(...answered.map((item) => `${JOURNAL_PREFIX}auto-answered ${item.id}: ${item.answer}`));
+  lines.push(...(await reconcileBoard({ cfg, root, runner, tasks, run: run ?? execRun, notify })).map((line) => `${JOURNAL_PREFIX}board: ${line}`));
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));

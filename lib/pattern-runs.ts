@@ -18,6 +18,7 @@ import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { withLock, writeState } from "./state.ts";
 import { autoDefaults } from "./config.ts";
 import { factoryOn } from "./factory-switch.ts";
+import { ACTIVE_ROUND, boardSummary, IDLE_ROUND } from "./board-summary.ts";
 import { formatHarnessModel, parseHarnessModel } from "./harness.ts";
 import type { Cfg } from "./messaging.ts";
 
@@ -233,11 +234,27 @@ function callTask(run: Run, role: Role, arrival: Arrival | undefined, index: num
 export const CALL_PREFIX = "run:";
 export const isCallAddress = (address: unknown): boolean => typeof address === "string" && address.startsWith(CALL_PREFIX);
 
+/**
+ * A factory brief's tail: the task store's board line, and for the PM whether the board moved since its last brief
+ * (the run keeps the last fingerprint in boardSeen). Other patterns get "".
+ */
+export async function boardLines(cfg: Cfg, run: Run, role: Role, env: Env): Promise<string> {
+  if (run.pattern !== "factory") return "";
+  const { line, fingerprint } = boardSummary(cfg.project, env);
+  if (!line) return "";
+  if (role.id !== "pm") return `\n${line}`;
+  const seen = run.boardSeen;
+  await updateRun(cfg, run.id, (current) => ({ run: { ...current, boardSeen: fingerprint } }));
+  run.boardSeen = fingerprint;
+  return `\n${line}${seen ? `\n${seen === fingerprint ? IDLE_ROUND : ACTIVE_ROUND}` : ""}`;
+}
+
 async function launchRole(cfg: Cfg, run: Run, role: Role, env: Env, start: Start, arrival: Arrival | undefined, index: number, takeover?: string) {
   if (role.pattern && !run.runner) return { status: "failed", detail: `call role ${role.id} needs the runner (temmo pattern start)` };
   // oxlint-disable-next-line typescript/no-explicit-any -- the runner's start takes a call; startSession refuses it above
   if (role.pattern) return (start as any)(cfg, { call: role.pattern, task: callTask(run, role, arrival, index), role: role.id, index, env, patternRun: run.id });
-  const prompt = checkBrief(roleBrief(run, role, arrival, index, takeover));
+  const board = await boardLines(cfg, run, role, env);
+  const prompt = checkBrief(roleBrief(run, role, arrival, index, takeover) + board);
   return start(cfg, { harness: role.harness, prompt, system: true, env, managed: true, patternRole: role.id, claudePermission: run.definition?.permission ?? "auto", ...(run.openshell ? { place: "openshell", patternRun: run.id } : { place: sessionStartPlace(cfg, role.harness, env) }), ...(role.model ? { model: role.model } : {}), ...(typeof role.codeMode === "boolean" ? { codeMode: role.codeMode } : {}) });
 }
 
@@ -724,7 +741,8 @@ async function activate(cfg: Cfg, run: Run, targets: Target[], arrival: Arrival,
     // A call role re-entered starts a new child run; its earlier child has ended.
     if (address && !target.role.pattern) {
       try {
-        const brief = roleBrief(run, target.role, arrival, target.index);
+        const board = await boardLines(cfg, run, target.role, env);
+        const brief = checkBrief(roleBrief(run, target.role, arrival, target.index) + board);
         if (notify) await notify(address, brief);
         else await sendMessage(cfg, address, brief, cfg.peer === "operator" ? { system: true } : {});
         details.push(`handed to ${address}`);
