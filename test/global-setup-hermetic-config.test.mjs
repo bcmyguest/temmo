@@ -56,3 +56,20 @@ test("the hermetic config leaves an explicit password file alone and names none 
   hermeticConfig(none, tempDir(t, "temmo-cfg-"));
   assert.equal(none.TEMMO_PG_PASSWORD_FILE, undefined);
 });
+
+// The runner's own env reaches npm test in a recorded verify; TEMMO_ALLOW_HOST_AGENT=1 there made the /permission tests
+// see host full-access as allowed (PR #328 at 63821998: permission-commands and permission-runner-modes failed).
+test("a test under the suite's global setup does not inherit the operator's host-agent allowance", (t) => {
+  const probeDir = tempDir(t, "temmo-probe-");
+  const probe = path.join(probeDir, "probe.test.mjs");
+  writeFileSync(probe, [
+    'import test from "node:test";',
+    'import assert from "node:assert/strict";',
+    'test("probe", () => assert.equal(process.env.TEMMO_ALLOW_HOST_AGENT, undefined));',
+  ].join("\n"));
+  const env = { ...process.env, TEMMO_ALLOW_HOST_AGENT: "1", TEMMO_PG_PORT: "9" };
+  delete env.NODE_TEST_CONTEXT;
+  const run = spawnSync(process.execPath, ["--test", `--test-global-setup=${path.join(ROOT, "test", "helpers", "global-setup.mjs")}`, probe], { cwd: probeDir, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^ℹ pass 1$/m, run.stdout);
+});

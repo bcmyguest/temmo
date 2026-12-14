@@ -18,6 +18,7 @@ export async function globalSetup() {
   gitDir = mkdtempSync(path.join(os.tmpdir(), "aic-git-"));
   hermeticGit(process.env, gitDir);
   hermeticConfig(process.env, gitDir);
+  for (const name of OPERATOR_ENV) delete process.env[name];
   await migrateTestDb();
 }
 
@@ -31,6 +32,9 @@ export function hermeticGit(env, dir) {
   env.GIT_CONFIG_GLOBAL = file;
   env.GIT_CONFIG_NOSYSTEM = "1";
 }
+
+// Operator switches a recorded verify inherits from the runner's env; the tests pin the behaviour without them.
+const OPERATOR_ENV = ["TEMMO_ALLOW_HOST_AGENT"];
 
 /**
  * Points XDG_CONFIG_HOME at an empty dir, so the operator's ~/.config/temmo (sandbox-hosts.json, projects.json,
