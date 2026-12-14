@@ -53,7 +53,6 @@ const REGISTRY_FILE = /^[a-z0-9-]+#[a-f0-9]{16}\.json$/;
 const OWNED_LABEL_FILE = /^[a-f0-9]{16}\.json$/;
 // Registry events that mark a session end: the runner's own, and the harness SessionEnd hook.
 const ENDED_EVENTS = new Set(["ended", "SessionEnd"]);
-const OWNED_STATUSES: readonly OwnedStatus[] = ["starting", "idle", "running", "ended"];
 
 const NAME_MAX = 80;
 const INDEX_TAIL_BYTES = 256 * 1024;

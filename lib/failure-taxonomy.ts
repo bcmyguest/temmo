@@ -44,7 +44,6 @@ function parse(digest: string): Line[] {
 export function classifyEnding(digest: string, outcome = ""): FailureClass {
   const lines = parse(digest);
   if (!lines.length) return "unknown";
-  const hit = (re: RegExp) => lines.some((line) => re.test(line.text));
   const acted = lines.filter((line) => line.kind !== "operator");
   const hitActed = (re: RegExp) => acted.some((line) => re.test(line.text));
   if (hitActed(REQUEST_SIZE)) return "request_size_cap";

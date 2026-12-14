@@ -1,5 +1,4 @@
 // Sandbox policy, harness argv and hook settings: what a builder sandbox may reach and run.
-import * as S from "../sandbox.ts";
 import { readFileSync } from "node:fs";
 import { argv } from "../harness.ts";
 import type { Harness } from "../harness.ts";

@@ -3,7 +3,6 @@ import * as S from "../sandbox.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../project-pause.ts";
 import { randomUUID } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
-import type { openDurable } from "../durable.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { autoDefaults } from "../config.ts";
@@ -101,7 +100,7 @@ export async function launchBuilder(paths: BuilderPaths, state: BuilderState, { 
 }
 
 async function dispatchBuilder(paths: BuilderPaths, state: BuilderState, { env, owned, socket }: { env: Env; owned: boolean; socket?: string }): Promise<StartResult> {
-  const { id, task, project, model, branch, run } = state;
+  const { id, task, project, model, branch } = state;
   if (owned) {
     const { status, body } = await runnerRequest("POST", "/v1/sessions", {
       project, harness: "codex", place: "openshell", model, taskId: task,
