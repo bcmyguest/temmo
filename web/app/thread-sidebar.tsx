@@ -7,9 +7,9 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescripti
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
+import { factoryConfirmCopy } from "./factory-confirm";
 import { cn } from "@/lib/utils";
 import { isLive, sessionState } from "@/lib/session-state";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, threadSession, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
@@ -64,9 +64,13 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
 }
 
 /** The project picker: the current project's full name, its waiting count, and every project in the menu. */
-function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
+function ProjectSwitcher({ data, current, navigate, setFactory }: { data: Data; current: string; navigate: Navigate; setFactory?: (project: string, on: boolean) => void }) {
   const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
-  return <Menu presentation="auto">
+  // The factory switch lives here now: picking it asks first (factoryConfirmCopy says what it does), and Cancel changes nothing.
+  const [factoryTarget, setFactoryTarget] = useState<{ project: string; on: boolean } | null>(null);
+  const factoryOn = data.projects.find(item => item.id === current)?.factory;
+  return <>
+  <Menu presentation="auto">
     <MenuTrigger className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
       <span className="min-w-0 flex-1 truncate" title={current || "All projects"}>{current || "All projects"}</span>
       {waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary" aria-label={waiting + " waiting on you"}>{waiting}</span>}
@@ -83,8 +87,35 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
         {(project.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{project.waiting} waiting</span>}
         {project.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
       </MenuItem>)}
+      {current && factoryOn !== undefined && setFactory && <>
+        <MenuSeparator className={SEP}/>
+        <MenuItem className={ITEM} onSelect={() => setFactoryTarget({ project: current, on: !factoryOn })}>
+          <span className="flex-1">{factoryOn ? "Factory: on (turn off…)" : "Factory: off (turn on…)"}</span>
+        </MenuItem>
+      </>}
     </MenuContent>
-  </Menu>;
+  </Menu>
+  <FactoryDialog target={factoryTarget} close={() => setFactoryTarget(null)} set={setFactory}/>
+  </>;
+}
+
+/** The confirm behind the factory switch: Turn on or off applies it; Cancel and dismissing change nothing. */
+function FactoryDialog({ target, close, set }: { target: { project: string; on: boolean } | null; close: () => void; set?: (project: string, on: boolean) => void }) {
+  const copy = target ? factoryConfirmCopy(target.project, target.on) : null;
+  return <AlertDialog open={Boolean(target)} onOpenChange={(open, details) => {
+    if (open) return;
+    if ((details as { returnValue?: string } | undefined)?.returnValue === "confirm" && target && set) set(target.project, target.on);
+    close();
+  }}>
+    <AlertDialogContent className={DIALOG}>
+      <AlertDialogTitle className="text-base font-semibold">{copy?.title}</AlertDialogTitle>
+      <AlertDialogDescription className="mt-1 text-muted-foreground">{copy?.body}</AlertDialogDescription>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <AlertDialogClose className={BUTTON}>Cancel</AlertDialogClose>
+        <AlertDialogClose value="confirm" className={cn(BUTTON, SOLID)}>{copy?.action}</AlertDialogClose>
+      </div>
+    </AlertDialogContent>
+  </AlertDialog>;
 }
 
 function PrBadges({ prs }: { prs?: Thread["prs"] }) {
@@ -361,17 +392,6 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
   </Menu>;
 }
 
-// A factory's on/off switch on its project row; the factory tick reads it on its next run (lib/factory-switch.ts).
-function FactorySwitch({ project, on, disabled, set }: { project: string; on: boolean; disabled: boolean; set: (project: string, on: boolean) => void }) {
-  return <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent max-md:min-h-11" title={"Factory in " + project + (on ? ": on" : ": off")}>
-    Factory
-    <Switch checked={on} disabled={disabled} aria-label={"Factory in " + project} onCheckedChange={next => set(project, next)}
-      className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-disabled:opacity-50">
-      <SwitchThumb className="block size-3 translate-x-0.5 rounded-full bg-background shadow transition-transform data-checked:translate-x-3.5"/>
-    </Switch>
-  </label>;
-}
-
 export function ThreadSidebar(props: SidebarProps) {
   const { data, selected, now, navigate, newThread, disabled, controls } = props;
   const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
@@ -394,7 +414,7 @@ export function ThreadSidebar(props: SidebarProps) {
         {/* The deploy banner ("deployed: <branch>") renders into this slot. */}
         <div data-slot="deploy-banner" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground empty:hidden"/>
       </div>
-      <ProjectSwitcher data={data} current={current} navigate={navigate}/>
+      <ProjectSwitcher data={data} current={current} navigate={navigate} setFactory={props.setFactory}/>
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
     </header>
     {!home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
@@ -418,7 +438,6 @@ export function ThreadSidebar(props: SidebarProps) {
             {(project.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{project.waiting} waiting</span>}
             {project.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
           </button>
-          {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
       </ul> : <>
         <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
