@@ -1,0 +1,33 @@
+// npm test runs without the operator's temmo config: the global setup points XDG_CONFIG_HOME at an empty dir, so a
+// machine's ~/.config/temmo/sandbox-hosts.json does not add a "personal" rule to the sandbox policies the tests pin
+// (PR #328: the recorded verify failed on the host in test/pi-openshell.test.mjs for this reason).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { tempDir } from "./helpers/tmp.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+test("a test under the suite's global setup reads no sandbox hosts from the operator's config", (t) => {
+  const home = tempDir(t, "temmo-op-home-");
+  mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
+  writeFileSync(path.join(home, ".config", "temmo", "sandbox-hosts.json"), JSON.stringify(["personal.example:443"]));
+  const probeDir = tempDir(t, "temmo-probe-");
+  const probe = path.join(probeDir, "probe.test.mjs");
+  writeFileSync(probe, [
+    'import test from "node:test";',
+    'import assert from "node:assert/strict";',
+    `import { readSandboxHosts } from ${JSON.stringify(path.join(ROOT, "lib", "sandbox-hosts.ts"))};`,
+    'test("probe", () => assert.deepEqual(readSandboxHosts(), []));',
+  ].join("\n"));
+  const env = { ...process.env, HOME: home, TEMMO_PG_URL: "postgres://127.0.0.1:9/none" };
+  delete env.XDG_CONFIG_HOME;
+  delete env.NODE_TEST_CONTEXT; // else the nested run reports to this one and prints nothing
+
+  const run = spawnSync(process.execPath, ["--test", `--test-global-setup=${path.join(ROOT, "test", "helpers", "global-setup.mjs")}`, probe], { cwd: probeDir, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^ℹ pass 1$/m, run.stdout);
+});

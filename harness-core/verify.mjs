@@ -100,8 +100,9 @@ const EXCERPT_LINES = 30;
 const EXCERPT_CHARS = 2000;
 
 /**
- * recordExcerpt(body) -> what a failing record shows its author: the failed prek hook lines, then the last lines of the
- * recorded output (a node test run ends with its failing tests). "" when the body has no record.
+ * recordExcerpt(body) -> what a failing record shows its author: the failed prek hook lines, then each failing node test
+ * (its location, name and error line), or the last lines of the recorded output when there is no test summary. "" when
+ * the body has no record.
  */
 export function recordExcerpt(body) {
   const range = typeof body === "string" ? recordRange(body) : null;
@@ -114,9 +115,38 @@ export function recordExcerpt(body) {
   if (close <= open) return "";
   const lines = block.slice(open, close).split("\n");
   const failed = lines.filter((line) => /\.{3,}\s*Failed\s*$/.test(line));
-  const tail = lines.slice(-EXCERPT_LINES).filter((line) => !failed.includes(line));
-  const text = [...failed, ...tail].join("\n");
-  return text.length <= EXCERPT_CHARS ? text : text.slice(-EXCERPT_CHARS);
+  const tests = failingTests(lines);
+  const rest = tests.length ? tests : lines.slice(-EXCERPT_LINES).filter((line) => !failed.includes(line));
+  return capLines([...failed, ...rest]);
+}
+
+// A node test run ends with a "✖ failing tests:" section: each failure's "test at" location, its "✖ name" line and the
+// error line under it. Their stack traces are left out, so a long trace does not push the other failures out of the tail.
+function failingTests(lines) {
+  const from = lines.findIndex((line) => /^\s*✖ failing tests:\s*$/.test(line));
+  if (from < 0) return [];
+  const picked = [];
+  for (let i = from + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*test at /.test(line)) picked.push(line);
+    else if (/^\s*✖ /.test(line)) {
+      picked.push(line);
+      if (i + 1 < lines.length && lines[i + 1].trim() && !/^\s*(test at |✖ )/.test(lines[i + 1])) picked.push(lines[i + 1]);
+    }
+  }
+  return picked;
+}
+
+// At most EXCERPT_CHARS, cut at a line so no line is half shown; the first lines are kept, since they name the failures.
+function capLines(lines) {
+  const kept = [];
+  let size = 0;
+  for (const line of lines) {
+    if (size + line.length + 1 > EXCERPT_CHARS) break;
+    kept.push(line);
+    size += line.length + 1;
+  }
+  return kept.join("\n");
 }
 
 /** upsertRecord(body, block) -> body with block replacing an earlier record, else appended. */

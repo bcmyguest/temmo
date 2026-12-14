@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureDatabase, pgReachable, pgUrl } from "../../lib/postgres.ts";
@@ -17,6 +17,7 @@ export async function globalSetup() {
   process.env.TMPDIR = runDir;
   gitDir = mkdtempSync(path.join(os.tmpdir(), "aic-git-"));
   hermeticGit(process.env, gitDir);
+  hermeticConfig(process.env, gitDir);
   await migrateTestDb();
 }
 
@@ -29,6 +30,16 @@ export function hermeticGit(env, dir) {
   writeFileSync(file, "[user]\n\tname = temmo-test\n\temail = temmo-test@example.com\n[commit]\n\tgpgsign = false\n");
   env.GIT_CONFIG_GLOBAL = file;
   env.GIT_CONFIG_NOSYSTEM = "1";
+}
+
+/**
+ * Points XDG_CONFIG_HOME at an empty dir, so the operator's ~/.config/temmo (sandbox-hosts.json, projects.json,
+ * defaults.json) never reaches a test that reads config from the process env. A test that needs a config writes its own.
+ */
+export function hermeticConfig(env, dir) {
+  const config = path.join(dir, "config");
+  mkdirSync(config, { recursive: true });
+  env.XDG_CONFIG_HOME = config;
 }
 
 // A fresh test database (as on CI) would have every DBOS test file run the schema migration at once, which races

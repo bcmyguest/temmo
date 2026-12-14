@@ -30,6 +30,19 @@ test("recordExcerpt keeps the failed hooks and the tail of the recorded output",
   assert.equal(recordExcerpt("no record"), "");
 });
 
+test("recordExcerpt names every failing test even when stack traces fill the tail", () => {
+  const stack = Array.from({ length: 40 }, (_, i) => `        at frame${i} (node:internal/test_runner/test:${i})`);
+  const output = ["npm test.....Failed", "✔ fine (1ms)", "✖ failing tests:", "", "test at test/pi-openshell.test.mjs:41:1",
+    "✖ the policy opens only its port (2ms)", "  AssertionError: lists differ", ...stack,
+    "test at test/tla-tie.test.mjs:47:1", "✖ danger local warns on base..head commits only (63ms)", "  TypeError: bad message", ...stack].join("\n");
+  const excerpt = recordExcerpt(formatRecord({ sha: SHA, exitCode: 1, output, command: "prek" }));
+  for (const line of ["test at test/pi-openshell.test.mjs:41:1", "✖ the policy opens only its port (2ms)", "test at test/tla-tie.test.mjs:47:1", "✖ danger local warns on base..head commits only (63ms)", "  AssertionError: lists differ", "  TypeError: bad message"]) {
+    assert.ok(excerpt.split("\n").includes(line), `${line} in:\n${excerpt}`);
+  }
+  assert.doesNotMatch(excerpt, /✔ fine/);
+  assert.ok(excerpt.length <= 2000);
+});
+
 test("verify --check on a failing record prints what failed, then the reason last", (t) => {
   const r = check(t, formatRecord({ sha: SHA, exitCode: 1, output: OUTPUT, command: "prek" }));
   assert.equal(r.status, 1);
