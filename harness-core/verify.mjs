@@ -96,6 +96,29 @@ export function parseRecord(body) {
   return { sha: sha[1], exitCode: Number(exit[1]) };
 }
 
+const EXCERPT_LINES = 30;
+const EXCERPT_CHARS = 2000;
+
+/**
+ * recordExcerpt(body) -> what a failing record shows its author: the failed prek hook lines, then the last lines of the
+ * recorded output (a node test run ends with its failing tests). "" when the body has no record.
+ */
+export function recordExcerpt(body) {
+  const range = typeof body === "string" ? recordRange(body) : null;
+  if (!range) return "";
+  const block = body.slice(range.start, range.end);
+  const fence = block.match(/^(`{3,})$/m);
+  if (!fence) return "";
+  const open = block.indexOf(`${fence[1]}\n`) + fence[1].length + 1;
+  const close = block.lastIndexOf(`\n${fence[1]}`);
+  if (close <= open) return "";
+  const lines = block.slice(open, close).split("\n");
+  const failed = lines.filter((line) => /\.{3,}\s*Failed\s*$/.test(line));
+  const tail = lines.slice(-EXCERPT_LINES).filter((line) => !failed.includes(line));
+  const text = [...failed, ...tail].join("\n");
+  return text.length <= EXCERPT_CHARS ? text : text.slice(-EXCERPT_CHARS);
+}
+
 /** upsertRecord(body, block) -> body with block replacing an earlier record, else appended. */
 export function upsertRecord(body, block) {
   const text = String(body ?? "");

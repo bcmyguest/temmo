@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { EXIT, formatTick, tick } from "../ci.mjs";
 import { resolveStage, stageForCommand } from "../stage.mjs";
-import { checkRecord, formatRecord, runVerify, upsertRecord } from "../verify.mjs";
+import { checkRecord, formatRecord, parseRecord, recordExcerpt, runVerify, upsertRecord } from "../verify.mjs";
 import { checkReviewer, checkVerdict, decide, floor, gatherFacts, LEVELS, loadRules, reviewStatus, RISK_FILE } from "../risk.mjs";
 
 const [sub, ...rest] = process.argv.slice(2);
@@ -170,6 +170,9 @@ function check() {
     fail("usage: harness verify --check (--event <file> | --body-file <file> --sha <sha> | --pr <number>)", 2);
   }
   const result = checkRecord(body, sha);
+  // A failing record's output, before the reason: a CI log tail is all some authors see of it.
+  const excerpt = !result.ok && parseRecord(body)?.exitCode ? recordExcerpt(body) : "";
+  if (excerpt) process.stderr.write(`${excerpt}\n`);
   if (!result.ok) fail(`harness verify: ${result.reason}`);
   process.stdout.write(`harness verify: ${result.reason}\n`);
 }

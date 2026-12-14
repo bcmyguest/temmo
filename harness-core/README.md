@@ -41,6 +41,9 @@ the verify fails CI until the author verifies the new head. In this repo the
 `recorded-verify` workflow is on: it fails unless the repository variable `HARNESS_VERIFY_REQUIRED` is `false`, so an unset
 variable counts as on. `temmo land` and `request_pr` write the record on the head they push (lib/verify-record.ts).
 
+On a failing record, `--check` prints the record's excerpt (the failed hooks and the last 30 output lines) to stderr
+before the reason, so the CI log shows what failed.
+
 Exit codes: `verify` exits with the checks' exit code (0 all passed); `--check` exits 0 on a
 pass and 1 otherwise; both exit 2 on a usage, git or gh error.
 
