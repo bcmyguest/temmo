@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   recorded-verify:
@@ -25,6 +26,9 @@ jobs:
           node-version: "24"
       - env:
           REQUIRED: ${{ vars.HARNESS_VERIFY_REQUIRED }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$REQUIRED" = false ]; then echo 'recorded-verify: off (the repo variable HARNESS_VERIFY_REQUIRED is false)'; exit 0; fi
-          node harness-core/bin/harness.mjs verify --check --event "$GITHUB_EVENT_PATH"
+          # The live PR body, not the event payload: the payload is captured at push time, before the record is written.
+          node harness-core/bin/harness.mjs verify --check --pr "$PR_NUMBER"

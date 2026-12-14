@@ -165,7 +165,7 @@ test("the recorded-verify CI job stays strict and runs only when the repo turns 
   assert.doesNotMatch(wf, /^\s+if:/m);
   assert.match(wf, /REQUIRED: \$\{\{ vars\.HARNESS_VERIFY_REQUIRED \}\}/);
   assert.match(wf, /if \[ "\$REQUIRED" = false \]; then echo 'recorded-verify: off[^']*'; exit 0; fi/);
-  assert.match(wf, /harness\.mjs verify --check --event "\$GITHUB_EVENT_PATH"/);
+  assert.match(wf, /harness\.mjs verify --check --pr "\$PR_NUMBER"/);
   assert.doesNotMatch(wf, /continue-on-error/);
   assert.match(wf, /types: \[opened, edited, synchronize, reopened\]/);
 });

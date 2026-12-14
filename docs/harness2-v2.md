@@ -88,7 +88,9 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    Why an unchanged main failed (2026-12-14, PR #326 recorded ok:false): `npm test` ran `test/config.test.mjs` against the
    machine's real `projects.json`, whose url for this checkout replaced the default. The test now gives `loadConfig` its own HOME,
    and `test/config-projects-home.test.mjs` pins that a projects file under HOME is what sets the url. Lint and typecheck were not
-   the cause. A `docs/harness2-v2.md` "Open" sentence about this step was not present on this base, so none was replaced.
+   the cause. The CI check also read the `pull_request` event payload, which is captured at push time, before the record is written
+   (PR #328: "no recorded verify in the PR body" with a record present); it now reads the live PR body with `verify --check --pr`
+   (`test/recorded-verify-live-body.test.mjs`). A `docs/harness2-v2.md` "Open" sentence about this step was not present on this base, so none was replaced.
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on
    the head commit passed; its run's `attempt` records the one rerun, so the script keeps no state. Exits 0 all passed,

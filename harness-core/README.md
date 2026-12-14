@@ -25,7 +25,7 @@ command triggers no stage, or no layer holds a file for it.
 harness verify                                   run the checks, print the record
 harness verify --body-file <file>                write the record into a PR body file
 harness verify --pr <number>                     write the record into the PR body (gh)
-harness verify --check --event <file>            CI: check the pull_request event's body against its head
+harness verify --check --pr <number>            CI: check the live PR body (gh pr view) against its head; the workflow uses this, not the event payload
 harness verify --check --body-file <file> --sha <sha>
 harness verify --check --pr <number>
 ```
