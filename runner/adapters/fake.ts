@@ -11,7 +11,7 @@ import type { Decision, SessionContext, UserInput } from "../types.d.ts";
 type Json = any;
 
 /** A fake Adapter; calls records every adapter call for assertions. */
-export function createFakeAdapter({ harness = "codex", capabilities = {}, openError = null, compact = true } = {}) {
+export function createFakeAdapter({ harness = "codex", capabilities = {}, openError = null, compact = true, fetchOrigin = false } = {}) {
   const calls: Json[] = [];
   let runs = 0;
 
@@ -99,6 +99,13 @@ export function createFakeAdapter({ harness = "codex", capabilities = {}, openEr
           if (running) throw new Error(`${harness}: finish the running turn before compacting`);
           ctx.emit({ type: EventType.STEP_FINISHED, stepName: "compact", metadata: { temmo: { compaction: { trigger: "manual", phase: "finished", tokensBefore: 90000, tokensAfter: 20000 } } } });
           return { before: 90000, after: 20000 };
+        },
+      } : {}),
+      // A sandbox clone's fetch_origin: records the ref and reports one commit carried.
+      ...(fetchOrigin ? {
+        async fetchOrigin(ref: string) {
+          calls.push({ op: "fetchOrigin", nativeId, ref });
+          return { sha: "0".repeat(40), count: 1 };
         },
       } : {}),
       resumeData: () => ({ fake: true }),
