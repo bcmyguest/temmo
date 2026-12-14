@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync,
 import path from "node:path";
 import { hostCheckout, stateDir } from "./config.ts";
 import { worktreePath } from "./names.ts";
+import { openTasks } from "./tasks.ts";
 
 export const BUILDER_DIR_CAP = 50;
 export const BUILDER_LIVE_CAP = 2;
@@ -151,6 +152,46 @@ async function removeWorktree(row: Row, env: Env) {
   return existsSync(expected) ? "fail" : "removed";
 }
 
+async function worktreeDirty(worktree: string, env: Env) {
+  try {
+    const lines = (await git(worktree, ["status", "--porcelain", "--untracked-files=all"], env)).split("\n").filter(Boolean);
+    return lines.some((line) => !/^\?\? node_modules\/?$/.test(line));
+  } catch { return true; }
+}
+
+type Settled = { id: string; project?: string; task?: string; root?: string; worktree?: string; phase?: string; sandboxDeleted?: boolean };
+
+function taskDone(state: Settled, env: Env) {
+  if (!state.project || !state.task) return false;
+  try { return openTasks(state.project, env).get(state.task)?.status === "done"; } catch { return false; }
+}
+
+/**
+ * Removes a builder's worktree once its sandbox is deleted and its task is done. The matching worktree is the
+ * one the same state.json records, at builderWorktree(id), linked to state.root. The branch stays; a dirty
+ * tree is kept. Until the task is done the worktree stays for review and recovery.
+ */
+export async function removeSettledWorktree(state: Settled, env: Env = process.env) {
+  if (!state.sandboxDeleted || !Object.hasOwn(PHASE_RANK, state.phase || "") || !taskDone(state, env)) return "kept";
+  const expected = builderWorktree(state.id, env);
+  if (state.worktree && path.resolve(state.worktree) !== path.resolve(expected)) return "mismatch";
+  const repo = typeof state.root === "string" ? state.root : "";
+  if (existsSync(expected) && repo && !worktreeIsProtected(expected, repo) && linkedToRepo(expected, repo) && await worktreeDirty(expected, env)) return "dirty";
+  return removeWorktree({ id: state.id, phase: state.phase || "", mtime: 0, root: state.root, worktree: state.worktree }, env);
+}
+
+/** Removes the worktree of every builder whose sandbox is gone and whose task is done. Returns their ids. */
+export async function removeDoneWorktrees(env: Env = process.env) {
+  const removed: string[] = [];
+  for (const row of listBuilders(env)) {
+    let state: Settled;
+    try { state = JSON.parse(readFileSync(path.join(buildersRoot(env), row.id, "state.json"), "utf8")); } catch { continue; }
+    if (!state.worktree || !existsSync(state.worktree)) continue;
+    if (await removeSettledWorktree({ ...state, id: row.id }, env) === "removed") removed.push(row.id);
+  }
+  return removed;
+}
+
 function removeState(env: Env, id: string) {
   if (!safeId(id)) return false;
   const root = buildersRoot(env);
@@ -166,7 +207,7 @@ function removeState(env: Env, id: string) {
   return true;
 }
 
-/** Delete oldest finished, then failed, then stopped state dirs until `cap` remain. Returns removed ids. */
+/** Delete oldest finished, then failed, then stopped state dirs until `cap` remain, then the worktrees of done builders. Returns removed state ids. */
 export async function cleanBuilders(env: Env = process.env, { cap = BUILDER_DIR_CAP }: { cap?: number } = {}) {
   const removed: string[] = [];
   for (const id of buildersToRemove(listBuilders(env), cap)) {
@@ -177,5 +218,6 @@ export async function cleanBuilders(env: Env = process.env, { cap = BUILDER_DIR_
     if (outcome === "fail") continue;
     if (removeState(env, id)) removed.push(id);
   }
+  await removeDoneWorktrees(env);
   return removed;
 }
