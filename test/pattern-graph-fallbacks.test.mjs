@@ -73,8 +73,8 @@ test("roleChain with a graph chain moves Opus to Haiku and Haiku to Opus, after 
   assert.deepEqual(roleChain({ id: "pm", harness: "cursor", model: "auto", fallback: "codex:gpt-6.2-sol" }, { fallbacks: [OPUS, HAIKU] }).map((item) => item.label), ["codex:gpt-6.2-sol", OPUS, HAIKU]);
 });
 
-test("the factory, feature, blitz and release templates fall back on Claude Opus and Haiku only", () => {
-  for (const name of ["factory", "feature", "blitz", "release"]) {
+test("the factory, feature, blitz, release, docs, ux and scout templates fall back on Claude Opus and Haiku only", () => {
+  for (const name of ["factory", "feature", "blitz", "release", "docs", "ux", "scout"]) {
     const team = parseDot(readFileSync(new URL(`../lib/team-templates/${name}/team.dot`, import.meta.url), "utf8"));
     assert.deepEqual(team.fallbacks, [OPUS, HAIKU], name);
   }

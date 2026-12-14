@@ -30,7 +30,7 @@ const HOUSE_MODELS = `cursor:${FALLBACK_MODEL}, claude:claude-haiku-5-5, opencod
 // The team.dot rules a writing agent needs, in the order it fills the file in.
 const CONTRACT = `- Name the digraph for the team: digraph "NAME" { ... }. It must match the team name exactly.
 - One node per role:  <id> [agent="HARNESS[:MODEL]", prompt="..."];
-- Role id: 1-24 chars of a-z, 0-9 and "-", starting with a letter; "done" is not an id. 1-8 roles.
+- Role id: 1-24 chars of a-z, 0-9 and "-", starting with a letter; "done" is not an id. 1-12 roles.
 - prompt: the role's responsibility in one or two sentences, 1-1000 chars. Required on every role.
 - agent harness: claude, codex, cursor or opencode; add ":model" only when the operator names one.
 - Extra node attributes, when useful: count=1..8 (instances), skill="name", fallback="harness[:model]".
