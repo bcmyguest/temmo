@@ -43,10 +43,10 @@ export type PatternMemberSeams = {
   landRun: LandRun;
 };
 
-// The reaper's words for a stale role's state, in the reason it settles the run with.
 // How often a replaced session's record is checked for a turn still running (a switch's deferred close).
 const SWITCH_IDLE_POLL_MS = 250;
 
+// The reaper's words for a stale role's state, in the reason it settles the run with.
 const STALE_WORDS = { dead: "session gone", idle: "idle", stuck: "stuck in a turn" } as const;
 
 export function createPatternMember(seams: PatternMemberSeams) {
