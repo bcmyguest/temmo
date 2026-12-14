@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { teamCallGraph, toDot, toGraph } from "@/lib/pattern-graph";
-import { SCOPE_LABELS, canCopy, canDelete, handoffLine, firedCounts, instanceLabel, pendingEvents, runOverlay, runsOf, switchChoices } from "@/lib/pattern-view";
+import { SCOPE_LABELS, canCopy, canDelete, handoffLine, firedCounts, pendingEvents, runOverlay, runsOf } from "@/lib/pattern-view";
 import { SuspensionCard } from "./cards";
 import { ConfirmButton, HandoffDiagram, RoleGraph } from "./pattern-graph";
 import { TeamAuthor } from "./team-author";
@@ -173,7 +173,7 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
     const run = runs.find(item => item.id === selected.run);
     if (!run) return <p className="py-16 text-center text-sm text-muted-foreground">Run {selected.run} is not in the last 20 runs.</p>;
     // Keyed on the handoff count so the operator's chosen event resets after each advance.
-    return <RunView key={run.id + ":" + (run.handoffs?.length ?? 0)} run={run} data={data} models={models} go={go} act={act} busy={busy} disabled={disabled} notice={notice}/>;
+    return <RunView key={run.id + ":" + (run.handoffs?.length ?? 0)} run={run} data={data} go={go} act={act} busy={busy} disabled={disabled} notice={notice}/>;
   }
 
   const current = patterns.find(item => item.name === selected.pattern);
@@ -248,22 +248,7 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
   </div>;
 }
 
-// A live role instance's Switch model: its choices from the model lists, the one it runs on left out; confirming moves it.
-function SwitchModel({ run, role, index, address, models, go, act, busy, disabled }) {
-  const choices = switchChoices(models, instanceLabel(run, role, index));
-  const [picked, setPicked] = useState("");
-  const pick = choices.includes(picked) ? picked : choices[0] ?? "";
-  if (!choices.length) return null;
-  return <span className="flex w-full flex-wrap items-center gap-2">
-    <select aria-label={`Model for ${role.id} ${index + 1}`} className="min-h-11 min-w-0 flex-1 rounded border bg-background px-2 text-xs sm:min-h-0 sm:py-1" value={pick} onChange={e => setPicked(e.target.value)}>
-      {choices.map(item => <option key={item} value={item}>{item}</option>)}
-    </select>
-    <ConfirmButton label="Switch model" question={`Switch ${role.id} ${index + 1} to ${pick}? Its session closes; the role continues from its last handoff.`} confirmLabel="Switch" disabled={disabled || Boolean(busy) || !pick}
-      onConfirm={() => act("switch", { switchRun: run.id, switchAddress: address, switchTo: pick }, () => go({ run: run.id }))}/>
-  </span>;
-}
-
-function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
+function RunView({ run, data, go, act, busy, disabled, notice }) {
   const definition = run.definition ?? { roles: [], handoffs: [] };
   const events = pendingEvents(run);
   const [event, setEvent] = useState(events[0] ?? "");
@@ -301,7 +286,6 @@ function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
                 {holder.address && <span className={agent?.online ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
               </span>;
             })}
-            {run.status === "running" && holders.map(holder => holder.address && <SwitchModel key={"switch-" + holder.index} run={run} role={role} index={holder.index} address={holder.address} models={models} go={go} act={act} busy={busy} disabled={disabled}/>)}
             <span className="ml-auto text-muted-foreground">entered {entered}</span>
           </li>;
         })}

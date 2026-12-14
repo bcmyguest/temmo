@@ -42,20 +42,6 @@ export function firedCounts(run) {
   return (handoff) => counts.get(handoffKey(handoff)) ?? 0;
 }
 
-/** The harness:model a role instance runs on now: its last failover's target, else the role's own. */
-export function instanceLabel(run, role, index) {
-  const moved = (run?.failovers ?? []).filter(item => item.role === role.id && item.index === index).at(-1);
-  if (moved) return moved.to;
-  return role.model ? `${role.harness}:${role.model}` : role.harness;
-}
-
-/** The harness:model choices for a switch: every model the lists offer, except the one the instance already runs on. */
-export function switchChoices(models, current) {
-  return Object.entries(models ?? {})
-    .flatMap(([harness, list]) => (Array.isArray(list) ? list : []).map(model => `${harness}:${model}`))
-    .filter(label => label !== current);
-}
-
 /** A role instance's address: the run's instances, with instance 0 from the sessions map for runs begun before instances. */
 function addressOf(run, role, index) {
   return run.instances?.[role]?.[index] ?? (index === 0 ? run.sessions?.[role] ?? "" : "");
