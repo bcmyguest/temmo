@@ -44,7 +44,7 @@ type TaskBackend = {
 type FinishOptions = { landing?: string; proof?: string; title?: string; description?: string; run?: LandRun; cwd?: string; tasks?: TaskBackend; task?: string; by?: string; now?: number };
 type DeployOptions = {
   run?: LandRun; hostCheckout?: string; env?: Env; ifMoved?: boolean; nodePath?: string; npm?: string[]; deployed?: string;
-  build?: string[]; returning?: boolean; check?: () => Promise<string | null>;
+  build?: string[]; returning?: boolean; check?: () => Promise<string | null>; failedSha?: string;
 };
 
 export const HOST_CHECKOUT = hostCheckout();
@@ -310,7 +310,7 @@ export async function mergePr(number: number, headSha: string, { run = execRun, 
  */
 export async function deployHost({
   run = execRun, hostCheckout = HOST_CHECKOUT, env = process.env, ifMoved = false, nodePath = process.execPath, npm, deployed,
-  build = UI_DEPLOY_ARGS, returning = false, check = async () => null,
+  build = UI_DEPLOY_ARGS, returning = false, check = async () => null, failedSha,
 }: DeployOptions = {}): Promise<DeployResult> {
   const git = (...argv: string[]) => run("git", argv, { cwd: hostCheckout, encoding: "utf8" });
   const revParse = async (ref: string): Promise<string> => (await git("rev-parse", ref)).stdout.trim();
@@ -320,6 +320,8 @@ export async function deployHost({
     if (fetched.status !== 0) return { status: "failed", reason: "fetch origin main", line: "failed: fetch origin main" };
     const main = await revParse("refs/remotes/origin/main");
     if ((deployed ?? await revParse("HEAD")) === main) return { status: "unchanged", line: `unchanged: main at ${main.slice(0, SHORT)}` };
+    // A main whose deploy failed its checks waits for a new commit (docs/phone-ui.md#rollback).
+    if (failedSha === main) return { status: "unchanged", line: `unchanged: main at ${main.slice(0, SHORT)} failed its checks; it deploys once main moves` };
   }
   const branch = (await git("symbolic-ref", "--short", "HEAD")).stdout.trim();
   if (branch !== "main") return skip(`the host checkout is on ${branch || "no branch"}, not on main`);
@@ -328,6 +330,7 @@ export async function deployHost({
   const pull = await git("pull", "--ff-only");
   if (pull.status !== 0) return skip(`git pull --ff-only: ${lastLine(pull.stderr || pull.stdout) || `exit ${pull.status}`}`);
   const after = await revParse("HEAD");
+  if (failedSha && after === failedSha) return skip(`main at ${after.slice(0, SHORT)} failed its checks; it deploys once main moves`);
   // Returning from another tree with main already built: point back without a rebuild.
   if (returning && after === deployed) return { status: "deployed", built: false, from: before, to: after, line: `deployed main ${after.slice(0, SHORT)}` };
   if (after === before && !returning) return skip(`HEAD unchanged at ${before.slice(0, SHORT)}`);
@@ -343,8 +346,9 @@ export async function deployHost({
 }
 
 /** Restarts services (default: bus, UI and runner) as one transient unit, so restarting the runner does not stop this command. */
-export function restartServices({ run = execRun, stamp = Date.now(), services = SERVICES }: { run?: LandRun; stamp?: number; services?: string[] } = {}): Promise<RunResult> {
-  return run("systemd-run", ["--user", "--collect", `--unit=temmo-restart-${stamp}`, "systemctl", "--user", "restart", ...services], { encoding: "utf8" });
+export function restartServices({ run = execRun, stamp = Date.now(), services = SERVICES, wait = false }: { run?: LandRun; stamp?: number; services?: string[]; wait?: boolean } = {}): Promise<RunResult> {
+  // wait holds until the restart job ends, so a health check after it sees the new processes.
+  return run("systemd-run", ["--user", "--collect", ...(wait ? ["--wait"] : []), `--unit=temmo-restart-${stamp}`, "systemctl", "--user", "restart", ...services], { encoding: "utf8" });
 }
 
 /** Starts `temmo deploy` detached as its own transient unit and returns once systemd has started it. */

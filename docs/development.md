@@ -206,7 +206,7 @@ The script refuses to run off Linux and inside an agent session (`TEMMO_SESSION`
 - **A gate step failed.** The refusal names the step and the gate log under `~/.cache/temmo-land/gate-*/`, which keeps stdout and stderr of every step. Nothing was pushed.
 - **The gate changed the commit or tracked files.** Fix the step that writes tracked files, then rerun.
 - **Push or remote verification failed.** Fetch and inspect `origin/main`. If the rebased commit is already in its history, it landed; otherwise rerun against the new tip.
-- **Deploy failed.** `main` was pushed. Read the `temmo deploy` line and rerun `temmo deploy` on the host once fixed.
+- **Deploy failed.** `main` was pushed. Read the `temmo deploy` line and rerun `temmo deploy` on the host once fixed. A failed check rolls back to the last good tree and names the failing sha; that sha waits for a new commit on `main` ([Rollback](phone-ui.md#rollback)).
 
 To land other work by hand, use a worktree:
 

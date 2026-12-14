@@ -129,7 +129,8 @@ test("a deploy that fails after the drain lifts the hold", async (t) => {
   assert.equal(failed.status, 1);
   assert.match(failed.output, /^failed: UI verify exited 1/);
   assert.equal(failed.events.at(-1), "release");
-  assert.ok(!failed.events.includes("restart bus+runner"));
+  // A failed UI check rolls back and restarts the bus and runner once, on the last good tree (docs/phone-ui.md#rollback).
+  assert.deepEqual(failed.events.filter((e) => e === "restart bus+runner"), ["restart bus+runner"]);
 });
 
 test("an idle runner deploys at once, without a hold", async (t) => {

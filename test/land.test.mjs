@@ -258,7 +258,7 @@ test("deploy CLI publishes the line, records it, then restarts", async (t) => {
   assert.equal(status, 0);
   assert.equal(output, `deployed ${OLD.slice(0, 12)}..${NEW.slice(0, 12)}\n`);
   assert.deepEqual(published, [`deployed ${OLD.slice(0, 12)}..${NEW.slice(0, 12)}`]);
-  assert.equal(run.calls.at(-1).file, "systemd-run");
+  assert.deepEqual(run.calls.slice(-2).map((c) => c.file), ["systemd-run", "/usr/bin/node"]);
   const last = JSON.parse(readFileSync(join(stateDir, "deploy-last.json"), "utf8"));
   assert.equal(last.line, published[0]);
   assert.equal(existsSync(join(stateDir, "deploy.lock")), false);

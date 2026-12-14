@@ -316,14 +316,24 @@ Runs in the host checkout (`/home/b/ai-collab`):
 | `git pull --ff-only` fails | `skipped: git pull --ff-only: <git message>` |
 | HEAD unchanged after the pull | `skipped: HEAD unchanged at <sha>` |
 | Runner turns in flight, or the DBOS app version changes | `skipped: <reasons>; --force restarts anyway` (`--if-moved` defers, then drains turns instead: [Auto-deploy on a busy runner](deploy-drain.md)) |
-| `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
+| `npm ci --include=dev` or the build fails | `failed: <step>` |
+| The UI restart or the UI verify fails, or the bus or runner does not answer after its restart | `failed: <reason> at <sha>; rolled back to <sha>` ([Rollback](#rollback)) |
 | Pull moved HEAD and the deploy succeeds | `deployed <old>..<new>` |
 
-A deploy builds with `npm run build`, checks again for in-flight turns and a DBOS app-version change, points the deploy link at the tree, restarts `temmo-ui` once, and runs `deploy/verify-ui.mjs` against it. Then the CLI publishes the line to each operator's broadcast topic and writes it to `deploy-last.json` in the state directory. Last, it restarts `temmo-bus` and `temmo-runner` in one transient unit, so each service restarts once. The Land panel shows the last line. Only a deploy that moved HEAD restarts services.
+A deploy builds with `npm run build`, checks again for in-flight turns and a DBOS app-version change, points the deploy link at the tree, restarts `temmo-ui` once, and runs `deploy/verify-ui.mjs` against it. Then the CLI publishes the line to each operator's broadcast topic and writes it to `deploy-last.json` in the state directory. Last, it restarts `temmo-bus` and `temmo-runner` once, in one transient unit that waits for the restart to finish, then runs `deploy/verify-services.mjs` from the tree: the bus must answer any HTTP request and the runner must answer `GET /v1/health`, each within 60 seconds. A failed check rolls back ([Rollback](#rollback)). The Land panel shows the last line. Only a deploy that moved HEAD restarts services.
 
 The in-flight check asks the runner socket for sessions in status `running`; a runner that does not answer counts as idle. The DBOS check compares `DBOS_APP_VERSION` in `lib/workflows.ts` of the running tree and the new tree; it reads files only, never Postgres. `--force` skips both checks.
 
 Two deploys never run at once: the first holds `deploy.lock` in the state directory, and a second run prints `skipped: another deploy is running`. The lock records its owner pid. A lock whose pid is gone (a crash) is taken over on the next run.
+
+### Rollback
+
+A deploy that fails a check returns the services to the last good tree. The checks are the UI restart and verify, and the bus and runner health after their restart. Then:
+
+- The deploy link points back at the tree the services last ran. A `--from` tree, or an earlier rollback, is used as it was built. The host checkout has already pulled the failed commit, so the last shipped `main` is rebuilt in a detached worktree at `~/.cache/temmo-deploy/last-good` (`npm ci --include=dev`, then `npm run build`), and the link points there with `ref: main`. Auto deploy and a plain deploy read that as main, not as a `--from` hold.
+- `temmo-ui`, `temmo-bus` and `temmo-runner` restart once on the rolled-back tree.
+- The operator gets one line: `failed: <reason> at <sha>; rolled back to <sha>`. If the rollback fails too, the line reads `rollback failed: <why>` and the link stays on the failed tree.
+- `deploy-last.json` records `status: failed` and `failedSha`. The failed sha is not deployed again until `origin/main` moves: `--if-moved` prints `unchanged: main at <sha> failed its checks; it deploys once main moves`, and a plain deploy skips it.
 
 ### Deploy a branch or worktree
 
