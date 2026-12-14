@@ -4,14 +4,13 @@
 // push writes a new record; the record names the sha it ran on, so a later push fails the check until it is refreshed.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LandRun } from "./land.ts";
 
 const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", import.meta.url));
 /** The line a record made in the hermetic env carries; a failing record without it predates the env and is re-run once. */
-// v2: v1 hid mise's installs behind the scratch HOME, so every npm shim failed; its records are re-run too.
-export const HERMETIC_LINE = "- env: hermetic v2 (scratch HOME and config, no operator git config, Postgres tests skipped)";
+export const HERMETIC_LINE = "- env: hermetic (scratch HOME and config, no operator git config, Postgres tests skipped)";
 // What the checks keep from the runner's env: tools on PATH and locale. Everything else (TEMMO_*, tokens, sockets) stays out.
 const KEEP_ENV = ["PATH", "LANG", "LANGUAGE", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "HARNESS_VERIFY_CMD"];
 
@@ -27,18 +26,8 @@ export function verifyEnv(home: string, from: NodeJS.ProcessEnv = process.env): 
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(from)) if (value !== undefined && (KEEP_ENV.includes(key) || key.startsWith("LC_"))) env[key] = value;
   const realHome = from.HOME || homedir();
-  const xdg = (key: string, dir: string) => from[key] || join(realHome, dir);
-  // Version-manager shims (mise) on PATH find their installs under the real HOME, so the tool dirs keep it and the
-  // runner's own node directory goes first: node, npm and npx resolve to it without a shim.
-  const mise = {
-    MISE_DATA_DIR: from.MISE_DATA_DIR || join(xdg("XDG_DATA_HOME", ".local/share"), "mise"),
-    MISE_CONFIG_DIR: from.MISE_CONFIG_DIR || join(xdg("XDG_CONFIG_HOME", ".config"), "mise"),
-    MISE_STATE_DIR: from.MISE_STATE_DIR || join(xdg("XDG_STATE_HOME", ".local/state"), "mise"),
-    MISE_CACHE_DIR: from.MISE_CACHE_DIR || join(xdg("XDG_CACHE_HOME", ".cache"), "mise"),
-  };
   return {
-    ...env, ...mise,
-    PATH: [dirname(process.execPath), env.PATH].filter(Boolean).join(delimiter),
+    ...env,
     HOME: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share"), XDG_STATE_HOME: join(home, ".local", "state"), CODEX_HOME: join(home, ".codex"),
     XDG_CACHE_HOME: from.XDG_CACHE_HOME || join(realHome, ".cache"), npm_config_cache: from.npm_config_cache || join(realHome, ".npm"),
     GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", TEMMO_PG_PORT: "1",

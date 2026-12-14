@@ -87,7 +87,7 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    and a failing verify is recorded as failing and reported to the author. Each push replaces the record.
    The checks run as CI's test job does: a checkout without `node_modules` links the main checkout's when the lockfiles
    match, else runs `npm ci`; the env keeps only PATH and locale, with a scratch HOME, XDG_CONFIG_HOME and CODEX_HOME,
-   `GIT_CONFIG_GLOBAL=/dev/null` and `TEMMO_PG_PORT=1` (Postgres tests skip). mise keeps its dirs under the real HOME and the runner's node directory leads PATH. Such a record carries an `- env: hermetic v2`
+   `GIT_CONFIG_GLOBAL=/dev/null` and `TEMMO_PG_PORT=1` (Postgres tests skip). Such a record carries an `- env: hermetic`
    line. Two minutes after each start the runner re-records, once, every open `team/*` PR whose record failed at its head without
    that line, in a detached temp worktree (`rerecordStaleVerifies`).
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
