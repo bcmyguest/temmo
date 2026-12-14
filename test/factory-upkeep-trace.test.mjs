@@ -31,7 +31,7 @@ test("docs, ux and scout: the reviewer approves on the run's own task, and a cap
   for (const [name, worker] of Object.entries(UPKEEP)) {
     const team = dot(name);
     const prompt = (id) => team.nodes.find((node) => node.id === id).prompt;
-    assert.match(prompt(worker), new RegExp(`Add task ${name}-<date>`));
+    assert.match(prompt(worker), new RegExp(`Create ${name}-<date> with task_update create=true`));
     assert.match(prompt(REVIEWER_ROLE), new RegExp(`'approved <head sha>' on the ${name}-<date> task`));
     for (const edge of team.edges.filter((edge) => edge.cap)) assert.ok(edge.overflow, `${name}: ${edge.from} -> ${edge.to} overflows`);
   }

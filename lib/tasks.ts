@@ -440,6 +440,7 @@ export const needsDecision = (task: Task): boolean => Boolean(task.question && !
 function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime patch key
   const setters: Record<string, (value: Json) => Task> = {
+    create: (value) => addTask(doc, { id, title: value.title }, now),
     status: (value) => setTaskField(doc, id, "status", value, now),
     title: (value) => setTaskField(doc, id, "title", value, now),
     detail: (value) => setTaskField(doc, id, "detail", value, now),

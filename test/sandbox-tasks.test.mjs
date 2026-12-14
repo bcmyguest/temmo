@@ -126,6 +126,23 @@ test("add and owner progress on the bus", async (t) => {
   assert.equal(tasks().get("beta").progress.at(-1).text, "halfway");
 });
 
+// A factory child session (scout, docs, ux, blitz) in a sandbox creates its own dated task; it once got "no task <id>".
+test("task_update create=true adds and claims a task through the bus in one write, and refuses an existing id", async (t) => {
+  const { url, tasks } = await hostBus(t);
+  const me = `claude#${LABEL}`;
+  await assert.rejects(busTaskCall(caller(url), "update", { session: LABEL, id: "scout-2026-12-14", status: "building", owner: me }), /no task scout-2026-12-14/);
+  const made = await busTaskCall(caller(url), "update", { session: LABEL, id: "scout-2026-12-14", create: true, status: "building", owner: me, progress: "started" });
+  assert.deepEqual([made.task.id, made.task.title, made.task.status, made.task.owner], ["scout-2026-12-14", "scout-2026-12-14", "building", me]);
+  assert.equal(tasks().get("scout-2026-12-14").progress.at(-1).by, me);
+  const gap = await busTaskCall(caller(url), "update", { session: LABEL, id: "scout-gap-mobile", create: true, title: "scout: no mobile approvals", detail: "evidence" });
+  assert.deepEqual([gap.task.status, gap.task.title, gap.task.detail], ["open", "scout: no mobile approvals", "evidence"]);
+  await assert.rejects(busTaskCall(caller(url), "update", { session: LABEL, id: "alpha", create: true, status: "done" }), /task alpha exists/);
+  assert.equal(tasks().get("alpha").status, "open", "a refused create writes nothing");
+  // A create whose other change fails is not written either.
+  await assert.rejects(busTaskCall(caller(url), "update", { session: LABEL, id: "docs-2026-12-14", create: true, block_on: "missing-task" }), /not a task/);
+  assert.throws(() => tasks().get("docs-2026-12-14"), /no task docs-2026-12-14/);
+});
+
 test("task_list and task_update go to the bus in a sandbox and to the local store on the host", async (t) => {
   const { url, tasks } = await hostBus(t);
   const sandbox = tempDir(t, "sandbox-home-");
