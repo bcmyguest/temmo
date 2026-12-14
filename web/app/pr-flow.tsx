@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "./chat-api";
+import { prListMessage } from "./pr-flow-message";
 
 export type Gate = { merge: boolean; reason?: string };
 export type PrRow = {
@@ -43,9 +44,10 @@ export function PrFlow() {
     }
   }
 
-  if (!flow) return <section aria-label="PR flow" className="space-y-2"><p role="status" className="text-sm">Loading PRs…</p></section>;
+  if (!flow) return <section aria-label="PR flow" className="space-y-2"><h2 className="text-sm font-medium">Pull requests</h2><p role="status" className="text-sm">Loading PRs…</p></section>;
   return <section aria-label="PR flow" className="space-y-3">
-    {flow.error && <p role="alert" className="text-sm break-words">{flow.error}</p>}
+    <h2 className="text-sm font-medium">Pull requests</h2>
+    {flow.error && <p role="alert" className="text-sm break-words">{prListMessage(flow.error)}</p>}
     {flow.prs.length === 0 && !flow.error && <p className="text-sm">No open PRs into main.</p>}
     {flow.prs.length > 0 && <ul className="space-y-3">{flow.prs.map(pr =>
       <li key={pr.number} className="space-y-1 rounded-md border p-3">
