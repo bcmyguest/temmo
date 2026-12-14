@@ -39,7 +39,7 @@ function staleEvent(dir) {
 }
 
 test("the recorded-verify step names the PR by its event and checks the live PR body", () => {
-  assert.match(WF, /verify --check --event "\$GITHUB_EVENT_PATH" --live$/m);
+  assert.match(WF, /verify --check --event "\$GITHUB_EVENT_PATH" --live --wait \d+$/m);
 });
 
 test("--event --live reads the body the record was written into after the push, not the event's copy", (t) => {
@@ -52,6 +52,44 @@ test("--event --live reads the body the record was written into after the push, 
   const payload = check(dir, ["--event", event]);
   assert.equal(payload.status, 1);
   assert.match(payload.stderr, /no recorded verify/);
+});
+
+// The push starts this check before request_pr or land has run the verify and written its record (about 90 s on the
+// host), and the merge sweep counted that early failure (PR #328 at f23ad3e4). --wait polls the live body until a record
+// names the head.
+function sequencedGh(t, views) {
+  const dir = tempDir(t, "harness-live-wait-");
+  views.forEach((view, i) => writeFileSync(path.join(dir, `view${i}.json`), JSON.stringify(view)));
+  const count = path.join(dir, "count");
+  writeFileSync(path.join(dir, "gh"), `#!/bin/sh\nn=$(cat "${count}" 2>/dev/null || echo 0)\n[ -f "${dir}/view$n.json" ] || n=${views.length - 1}\ncat "${dir}/view$n.json"\necho $((n+1)) > "${count}"\n`);
+  chmodSync(path.join(dir, "gh"), 0o755);
+  return dir;
+}
+const waitCheck = (dir, args) => spawnSync(process.execPath, [BIN, "verify", "--check", ...args], {
+  encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, HARNESS_VERIFY_POLL_MS: "10" },
+});
+
+test("--live --wait passes once the record for the head is written", (t) => {
+  const record = formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "x" });
+  const dir = sequencedGh(t, [{ body: "no record", headRefOid: SHA }, { body: formatRecord({ sha: OTHER, exitCode: 0, output: "ok", command: "x" }), headRefOid: SHA }, { body: record, headRefOid: SHA }]);
+  const r = waitCheck(dir, ["--event", staleEvent(dir), "--live", "--wait", "5"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /passed/);
+});
+
+test("--live --wait gives up with the reason when no record comes, and does not wait on a failing one", (t) => {
+  const none = sequencedGh(t, [{ body: "no record", headRefOid: SHA }]);
+  const started = Date.now();
+  const r = waitCheck(none, ["--event", staleEvent(none), "--live", "--wait", "1"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no recorded verify/);
+  assert.ok(Date.now() - started >= 1000, "it waited");
+  const failing = sequencedGh(t, [{ body: formatRecord({ sha: SHA, exitCode: 1, output: "boom", command: "x" }), headRefOid: SHA }]);
+  const quick = Date.now();
+  const f = waitCheck(failing, ["--event", staleEvent(failing), "--live", "--wait", "30"]);
+  assert.equal(f.status, 1);
+  assert.match(f.stderr, /failed with exit 1/);
+  assert.ok(Date.now() - quick < 10_000, "a failing record at the head ends the wait");
 });
 
 test("--event --live fails a live record at another head", (t) => {

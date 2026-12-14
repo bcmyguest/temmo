@@ -18,7 +18,7 @@ permissions:
 jobs:
   recorded-verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -30,4 +30,5 @@ jobs:
         run: |
           if [ "$REQUIRED" = false ]; then echo 'recorded-verify: off (the repo variable HARNESS_VERIFY_REQUIRED is false)'; exit 0; fi
           # --live: the event names the PR, the check reads its live body; the payload is captured at push time, before the record is written.
-          node harness-core/bin/harness.mjs verify --check --event "$GITHUB_EVENT_PATH" --live
+          # --wait: the push starts this check before the host has run the verify (about 90 s) and written the record.
+          node harness-core/bin/harness.mjs verify --check --event "$GITHUB_EVENT_PATH" --live --wait 420

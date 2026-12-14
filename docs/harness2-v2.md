@@ -90,7 +90,8 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    and `test/config-projects-home.test.mjs` pins that a projects file under HOME is what sets the url. Lint and typecheck were not
    the cause. The CI check also read the `pull_request` event payload, which is captured at push time, before the record is written
    (PR #328: "no recorded verify in the PR body" with a record present); it now takes the PR number from the event and reads the live PR body
-   with `verify --check --event "$GITHUB_EVENT_PATH" --live` (`test/recorded-verify-live-body.test.mjs`).
+   with `verify --check --event "$GITHUB_EVENT_PATH" --live --wait 420`; `--wait` polls until a record names the head, since
+   the push starts the check before the host has written the record (`test/recorded-verify-live-body.test.mjs`).
    A checkout with no node_modules of its own (a worktree under the host checkout) gets the ancestor's node_modules linked in
    for the run, so a test that starts `node_modules/.bin/danger` finds it (PR #328: tla-tie failed only on the host).
    A failing record's result carries `excerpt`, the failed prek hooks and each failing test with its error lines (else the last 30 lines of the output), and request_pr's

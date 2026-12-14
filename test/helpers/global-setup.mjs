@@ -22,6 +22,7 @@ export async function globalSetup() {
   gitDir = mkdtempSync(path.join(os.tmpdir(), "aic-git-"));
   hermeticGit(process.env, gitDir);
   hermeticConfig(process.env, gitDir);
+  hermeticHome(process.env, gitDir);
   for (const name of OPERATOR_ENV) delete process.env[name];
   unlinkRoot = linkRootNodeModules(ROOT);
   await migrateTestDb();
@@ -53,6 +54,16 @@ export function hermeticConfig(env, dir) {
   const config = path.join(dir, "config");
   mkdirSync(config, { recursive: true });
   env.XDG_CONFIG_HOME = config;
+}
+
+/**
+ * Points HOME at an empty dir, after hermeticConfig has named the Postgres password file: a test that passes loadConfig an
+ * env without HOME reads os.homedir(), and the operator's ~/.config/temmo/projects.json would set its url.
+ */
+export function hermeticHome(env, dir) {
+  const home = path.join(dir, "home");
+  mkdirSync(home, { recursive: true });
+  env.HOME = home;
 }
 
 // A fresh test database (as on CI) would have every DBOS test file run the schema migration at once, which races

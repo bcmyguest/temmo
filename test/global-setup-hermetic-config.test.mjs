@@ -57,6 +57,28 @@ test("the hermetic config leaves an explicit password file alone and names none 
   assert.equal(none.TEMMO_PG_PASSWORD_FILE, undefined);
 });
 
+// test/config.test.mjs calls loadConfig(base) with no HOME in its env, so configDir falls back to os.homedir(), the
+// process HOME: the sandbox's ~/.config/temmo/projects.json maps /sandbox/work to its own url and the default-URL test failed.
+test("a test under the suite's global setup reads no projects.json from the operator's HOME", (t) => {
+  const home = tempDir(t, "temmo-op-home-");
+  mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
+  writeFileSync(path.join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root: ROOT, project: "demo", url: "http://host.example:8794" }]));
+  const probeDir = tempDir(t, "temmo-probe-");
+  const probe = path.join(probeDir, "probe.test.mjs");
+  writeFileSync(probe, [
+    'import test from "node:test";',
+    'import assert from "node:assert/strict";',
+    `import { DEFAULT_URL, loadConfig } from ${JSON.stringify(path.join(ROOT, "lib", "config.ts"))};`,
+    `test("probe", () => assert.equal(loadConfig({ TEMMO_PROJECT: "demo", TEMMO_PEER: "alice" }, { cwd: ${JSON.stringify(ROOT)} }).url, DEFAULT_URL));`,
+  ].join("\n"));
+  const env = { ...process.env, HOME: home, TEMMO_PG_PORT: "9" };
+  delete env.XDG_CONFIG_HOME;
+  delete env.NODE_TEST_CONTEXT;
+  const run = spawnSync(process.execPath, ["--test", `--test-global-setup=${path.join(ROOT, "test", "helpers", "global-setup.mjs")}`, probe], { cwd: probeDir, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^ℹ pass 1$/m, run.stdout);
+});
+
 // The runner's own env reaches npm test in a recorded verify; TEMMO_ALLOW_HOST_AGENT=1 there made the /permission tests
 // see host full-access as allowed (PR #328 at 63821998: permission-commands and permission-runner-modes failed).
 test("a test under the suite's global setup does not inherit the operator's host-agent allowance", (t) => {
