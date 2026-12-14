@@ -21,7 +21,8 @@ import { interruptSession } from "../sessions/control.ts";
 import { ID_MAX, STATUSES, TASK_PRIORITIES, openTasks } from "../tasks.ts";
 import { BODY, IDENTITY, MESSAGE_ID, URGENT, WAIT, type JsonSchema, type Surface } from "./schema.ts";
 import { postToChannel } from "./channel-post.ts";
-import { TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, updateTask } from "./task-view.ts";
+import { RELEASE_PATHS_SCHEMA, RESERVE_PATHS_SCHEMA, TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, updateTask } from "./task-view.ts";
+import { readReservations, releaseForCaller, reserveForCaller } from "../reservations.ts";
 import { busTaskCall } from "../task-route.ts";
 import { PATTERN_LIST_SCHEMA, PATTERN_STATUS_SCHEMA, busPatternCall } from "../pattern-route.ts";
 import { passJs, type Args, type SurfaceConfig } from "./types.ts";
@@ -620,7 +621,7 @@ export const OPS: Op[] = [
     surfaces: ["mcp", "code"],
     needsSession: true,
     // A sandbox has its own empty store path; the host store is reached through the bus (docs/tasks.md#sandboxed-sessions).
-    handler: (args, { cfg, env }) => (onHost(env) ? listTasks(openTasks(cfg.project, env).list(), passJs(args)) : busTaskCall(cfg, "list", args)),
+    handler: (args, { cfg, env }) => (onHost(env) ? listTasks(openTasks(cfg.project, env).list(), passJs(args), readReservations(cfg.project, env)) : busTaskCall(cfg, "list", args)),
   },
   {
     name: "task_update",
@@ -629,6 +630,22 @@ export const OPS: Op[] = [
     surfaces: ["mcp", "code"],
     needsSession: true,
     handler: (args, { cfg, env }) => (onHost(env) ? updateTask(cfg, passJs(args), env) : busTaskCall(cfg, "update", args)),
+  },
+  {
+    name: "reserve_paths",
+    description: "Reserve a path glob before you edit it, so a parallel lane does not edit the same files. mode exclusive (the default) refuses an overlapping reservation another session holds, and mode shared lets other shared reservations overlap; either way an overlapping exclusive reservation is refused, naming its holder and reason. A reservation lasts ttl_minutes (default 30, max 240) and then stops blocking without anyone acting. Advisory: globs are compared by their fixed leading directories, so a refusal can name a glob that matches none of the same files. task_list shows a building task's active reservations.",
+    inputSchema: RESERVE_PATHS_SCHEMA,
+    surfaces: ["mcp", "code"],
+    needsSession: true,
+    handler: (args, { cfg, env }) => (onHost(env) ? reserveForCaller(cfg, passJs(args), env) : busTaskCall(cfg, "reserve", args)),
+  },
+  {
+    name: "release_paths",
+    description: "Release your own reservation of exactly this glob, so another session may reserve it. Another session's reservation is never touched; the result's released count is 0 when you hold none of that glob.",
+    inputSchema: RELEASE_PATHS_SCHEMA,
+    surfaces: ["mcp", "code"],
+    needsSession: true,
+    handler: (args, { cfg, env }) => (onHost(env) ? releaseForCaller(cfg, passJs(args), env) : busTaskCall(cfg, "release", args)),
   },
   {
     name: "builder_start",

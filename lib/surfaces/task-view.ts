@@ -1,6 +1,7 @@
 // Task fields as agents see them through the MCP and code surfaces.
 import { ID_MAX, PROGRESS_MAX, STATUSES, TASK_PRIORITIES, clipProgress, openTasks, priorityOf, sortTasks } from "../tasks.ts";
 import { IDENTITY } from "./schema.ts";
+import { GLOB_MAX, REASON_MAX, TTL_MAX_MINUTES, reservationView, type Reservation } from "../reservations.ts";
 import type { SurfaceConfig, TaskView } from "./types.ts";
 
 export const TASK_LIST_SCHEMA = {
@@ -10,6 +11,22 @@ export const TASK_LIST_SCHEMA = {
     ids: { type: "array", maxItems: 50, items: { type: "string", maxLength: ID_MAX } },
     limit: { type: "integer", minimum: 1, maximum: 200 }, include_done: { type: "boolean" }, session: IDENTITY,
   },
+};
+
+export const RESERVE_PATHS_SCHEMA = {
+  type: "object", required: ["glob", "session"], additionalProperties: false,
+  properties: {
+    glob: { type: "string", minLength: 1, maxLength: GLOB_MAX },
+    mode: { type: "string", enum: ["exclusive", "shared"] },
+    reason: { type: "string", maxLength: REASON_MAX },
+    ttl_minutes: { type: "integer", minimum: 1, maximum: TTL_MAX_MINUTES },
+    session: IDENTITY,
+  },
+};
+
+export const RELEASE_PATHS_SCHEMA = {
+  type: "object", required: ["glob", "session"], additionalProperties: false,
+  properties: { glob: { type: "string", minLength: 1, maxLength: GLOB_MAX }, session: IDENTITY },
 };
 
 export const TASK_UPDATE_SCHEMA = {
@@ -71,9 +88,21 @@ const openQuestion = (task: TaskView): string | null => {
 export interface TaskListArgs { status?: string; query?: string; ids?: string[]; limit?: number; include_done?: boolean }
 
 /** A search over the store: compact rows, done tasks only when asked; ids returns those tasks in full. */
-export function listTasks(all: TaskView[], args: TaskListArgs) {
+// A building task shows the active reservations its owner holds; any other task shows none.
+const heldFor = (task: TaskView, reservations: Reservation[]) => (task.status === "building" && task.owner
+  ? reservations.filter((r) => r.holder === task.owner).map(reservationView)
+  : []);
+
+export function listTasks(all: TaskView[], args: TaskListArgs, reservations: Reservation[] = []) {
   const ids = args.ids ?? [];
-  if (ids.length) return { tasks: all.filter((task) => ids.includes(task.id)).map(taskView) };
+  if (ids.length) {
+    return {
+      tasks: all.filter((task) => ids.includes(task.id)).map((task) => {
+        const held = heldFor(task, reservations);
+        return { ...taskView(task), ...(held.length ? { reservations: held } : {}) };
+      }),
+    };
+  }
   const words = (args.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const text = (task: TaskView) => `${task.id} ${task.title} ${task.detail ?? ""}`.toLowerCase();
   const hits = sortTasks(all).filter((task) => (args.status ? task.status === args.status : args.include_done || task.status !== "done"))
@@ -84,6 +113,7 @@ export function listTasks(all: TaskView[], args: TaskListArgs) {
       id: task.id, title: task.title, priority: priorityOf(task), status: task.status, ...(task.owner ? { owner: task.owner } : {}),
       ...(task.run ? { run: task.run } : {}), blockers: task.blockers, last: String(task.progress.at(-1)?.text ?? "").slice(0, ROW_NOTE) || null,
       ...(openQuestion(task) ? { asks: openQuestion(task) } : {}), ...(task.review ? { review: true } : {}),
+      ...(heldFor(task, reservations).length ? { reservations: heldFor(task, reservations) } : {}),
     })),
     total: hits.length,
   };
