@@ -55,7 +55,7 @@ The CLI read commands follow the same rule: `peers`, `history`, `agents`, `sessi
 - The program is the body of an async function: `await` the `ai.*` calls and `return` a JSON value. `console.log`
   lines come back as `logs`. The reply is `{ ok, result | error, logs?, calls, ms }`, clipped to 16,000 characters.
 - `ai.*` tools: `list_agents`, `list_sessions`, `channel_history`, `task_list`, `team_status`, `pattern_list`,
-  `pattern_status`, `send`, `task_update`. Start, interrupt and operator-only tools are not exposed; they keep their
+  `pattern_status`, `send`, `task_update`, `reserve_paths`, `release_paths`. Start, interrupt and operator-only tools are not exposed; they keep their
   approval. The tool description lists each call's arguments, generated from the MCP schemas in
   `lib/tool-api.ts`.
 - Each `ai.*` call runs on the host through `lib/tool-api.ts`, after a check of its arguments against the tool's
