@@ -28,7 +28,7 @@ const hasEntry = (path: string): boolean => { try { lstatSync(path); return true
  * ancestor's node_modules, but a test that runs node_modules/.bin/<tool> finds nothing (PR #328: tla-tie's danger never
  * started). Links that ancestor's node_modules into cwd for the run; returns the link to remove, or null.
  */
-function linkNodeModules(cwd: string): string | null {
+export function linkNodeModules(cwd: string): string | null {
   const own = join(cwd, "node_modules");
   if (hasEntry(own)) return null;
   for (let dir = dirname(cwd); dir !== dirname(dir); dir = dirname(dir)) {

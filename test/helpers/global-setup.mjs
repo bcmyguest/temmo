@@ -4,10 +4,14 @@ import path from "node:path";
 import { ensureDatabase, pgPasswordFile, pgReachable, pgUrl } from "../../lib/postgres.ts";
 import { openWorkflows } from "../../lib/workflows.ts";
 import { guardBeforeRun } from "../../lib/disk-guard.ts";
+import { linkNodeModules } from "../../lib/verify-record.ts";
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
 
 // Every test dir lands in one per-run dir, so leftovers are detected and removed at teardown.
 let runDir;
 let gitDir;
+let unlinkRoot = () => {};
 
 export async function globalSetup() {
   // A full run fills disk; the guard alerts in the background and never holds the run.
@@ -19,6 +23,7 @@ export async function globalSetup() {
   hermeticGit(process.env, gitDir);
   hermeticConfig(process.env, gitDir);
   for (const name of OPERATOR_ENV) delete process.env[name];
+  unlinkRoot = linkRootNodeModules(ROOT);
   await migrateTestDb();
 }
 
@@ -62,7 +67,17 @@ async function migrateTestDb() {
   try { await wf.recover(); } finally { await wf.close(); }
 }
 
+/**
+ * A checkout with no node_modules of its own (the host's verify worktree) resolves imports from an ancestor, but tests
+ * that start node_modules/.bin/<tool> (tla-tie's danger) need it at the root. Returns the undo.
+ */
+export function linkRootNodeModules(root) {
+  const linked = linkNodeModules(root);
+  return () => { if (linked) rmSync(linked, { force: true }); };
+}
+
 export async function globalTeardown() {
+  unlinkRoot();
   rmSync(gitDir, { recursive: true, force: true });
   const leaked = readdirSync(runDir);
   rmSync(runDir, { recursive: true, force: true });
