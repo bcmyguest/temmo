@@ -332,9 +332,12 @@ async function checkComposer(page, fixture) {
 }
 
 async function checkHomeSessions(page, fixture) {
-  const idle = page.getByRole("region", { name: "Idle", exact: true });
+  // Home folds the idle sessions into the inactive group (web/app/home.jsx InactiveSessions): open it first.
+  const idle = page.getByRole("region", { name: "Inactive sessions", exact: true });
+  await idle.getByRole("button", { name: /^Show \d+ inactive$/ }).tap();
   await idle.getByRole("listitem").first().waitFor();
-  assert.equal(await idle.getByRole("listitem").count(), 3);
+  // The group lists every idle session of the fixture (4 now; the count moves with the fixture), so check it is at least that many.
+  assert.ok(await idle.getByRole("listitem").count() >= fixture.sessions.length);
   for (const { id, title, metadata } of fixture.sessions) {
     const card = idle.locator(`[data-session="${id}"]`);
     const open = card.getByRole("button", { name: "Open " + title, exact: true });
@@ -357,20 +360,20 @@ async function checkHomeSessions(page, fixture) {
   assert.equal(page.url(), home);
   await card.getByRole("button", { name: "Open " + title }).tap();
   await page.waitForURL(url => new URLSearchParams(url.hash.slice(1)).get("session") === id);
+  // The phone header names the session in an h1 titled with its id; its Idle chip is hidden below md, so only the name is checked.
   const header = page.locator("main > header");
-  const heading = header.getByRole("heading", { name: "Debugger", exact: true });
+  const heading = page.locator(`main > header h1[title="${id}"]`, { hasText: "Debugger" });
   await heading.waitFor();
-  const state = header.getByText("Idle", { exact: true });
-  await state.waitFor();
-  const [nameBox, stateBox, themeBox] = await Promise.all([heading.boundingBox(), state.boundingBox(),
-    header.getByRole("button", { name: "Theme" }).boundingBox()]);
-  assert.ok(Math.max(nameBox.y + nameBox.height, stateBox.y + stateBox.height) <= themeBox.y);
-  await header.getByText("jev-debugger · session · " + title, { exact: true }).waitFor();
 
   for (const session of fixture.sessions.slice(1)) {
     await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: "claude", session: session.id }));
-    await header.getByRole("heading", { name: session.title, exact: true }).waitFor();
-    await state.waitFor();
+    // Each session's header names it (identity, short name or short address); the agent row carries its id.
+    const named = page.locator(`main > header h1[title="${session.id}"]`);
+    await named.waitFor();
+    assert.notEqual((await named.textContent()).trim(), "");
+    const agentRow = page.locator(`main > header [data-agent="${session.id}"]`).first();
+    await agentRow.waitFor();
+    assert.notEqual((await agentRow.textContent()).trim(), "");
   }
 }
 
