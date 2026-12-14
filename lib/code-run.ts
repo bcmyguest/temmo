@@ -40,7 +40,7 @@ type SpawnFn = (file: string, args: string[], options: Json) => ChildProcess;
 export const RUN_CODE = "run_code";
 export const RUN_READ_CODE = "run_read_code";
 export const READ_TOOLS = ["list_agents", "list_sessions", "channel_history", "task_list", "team_status", "pattern_list", "pattern_status"];
-export const CODE_TOOLS = [...READ_TOOLS, "send", "task_update"];
+export const CODE_TOOLS = [...READ_TOOLS, "send", "task_update", "reserve_paths", "release_paths"];
 /** Tagged starts always require run_code; machine defaults apply when OpenShell is available. */
 export function readsThroughRunCode(env: Env = process.env): boolean {
   return env[REQUIRE_RUN_CODE_ENV] === "1" || (autoDefaults(env)?.readsThroughRunCode === true
