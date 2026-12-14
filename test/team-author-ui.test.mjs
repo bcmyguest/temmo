@@ -12,7 +12,7 @@ import { tempDir } from "./helpers/tmp.mjs";
 
 const base = "http://127.0.0.1:8796";
 
-const DOT = `digraph "scout" {
+const DOT = `digraph "recon" {
   researcher [agent="cursor:deepseek-v41-flash-1017-high", prompt="Find the answer."];
   writer     [agent="claude:claude-haiku-5-5", prompt="Write the answer."];
   researcher -> writer [on="sources", required=true];
@@ -69,28 +69,28 @@ async function ui(t, { answer, fail, name, peers } = {}) {
 
 test("describe-a-team drafts DOT through a writing agent and saves it only when asked", async (t) => {
   const { post, root } = await ui(t, { name: "agent" });
-  const made = await post({ authorRequest: "Find something, then write it up.", team: "scout", authorScope: "project" });
+  const made = await post({ authorRequest: "Find something, then write it up.", team: "recon", authorScope: "project" });
   assert.equal(made.status, 201);
   assert.equal(made.body.status, "answered");
   assert.equal(made.body.ok, true);
-  assert.equal(made.body.pattern.name, "scout");
+  assert.equal(made.body.pattern.name, "recon");
   assert.equal(made.body.exists, "");
-  assert.equal(existsSync(path.join(root, ".temmo", "teams", "scout", "team.dot")), false, "a draft writes nothing");
+  assert.equal(existsSync(path.join(root, ".temmo", "teams", "recon", "team.dot")), false, "a draft writes nothing");
 
-  const saved = await post({ team: "scout", authorScope: "project", authorDot: made.body.dot });
+  const saved = await post({ team: "recon", authorScope: "project", authorDot: made.body.dot });
   assert.equal(saved.status, 201);
   assert.equal(saved.body.source, "project");
-  assert.equal(readFileSync(path.join(root, ".temmo", "teams", "scout", "team.dot"), "utf8"), `${DOT.trimEnd()}\n`);
+  assert.equal(readFileSync(path.join(root, ".temmo", "teams", "recon", "team.dot"), "utf8"), `${DOT.trimEnd()}\n`);
 });
 
 test("a second save of the same name needs the confirm, and an invalid draft is refused with its line", async (t) => {
   const { post, root } = await ui(t);
-  const made = await post({ authorRequest: "x", team: "scout" });
-  await post({ team: "scout", authorDot: made.body.dot });
-  const again = await post({ team: "scout", authorDot: made.body.dot });
+  const made = await post({ authorRequest: "x", team: "recon" });
+  await post({ team: "recon", authorDot: made.body.dot });
+  const again = await post({ team: "recon", authorDot: made.body.dot });
   assert.equal(again.status, 400);
   assert.match(again.body.error, /already exists; confirm the replacement/);
-  const replaced = await post({ team: "scout", authorDot: made.body.dot, authorReplace: "scout" });
+  const replaced = await post({ team: "recon", authorDot: made.body.dot, authorReplace: "recon" });
   assert.equal(replaced.status, 201);
 
   const bad = made.body.dot.replace('agent="claude:claude-haiku-5-5"', 'agent="gemini"');
@@ -102,26 +102,26 @@ test("a second save of the same name needs the confirm, and an invalid draft is 
 
 test("a writing agent that fails reports the failure and writes nothing", async (t) => {
   const { post, root } = await ui(t, { fail: true });
-  const made = await post({ authorRequest: "x", team: "scout" });
+  const made = await post({ authorRequest: "x", team: "recon" });
   assert.equal(made.status, 201);
   assert.equal(made.body.status, "failed");
   assert.match(made.body.detail, /cursor-agent exited 3: nope/);
-  assert.equal(existsSync(path.join(root, ".temmo", "teams", "scout")), false);
+  assert.equal(existsSync(path.join(root, ".temmo", "teams", "recon")), false);
 });
 
 test("a writing agent that exits 1 reports the usage-limit text from stderr", async (t) => {
   const { post, root } = await ui(t, { fail: "ActionRequiredError: You've hit your usage limit. Switch to a different model or set a Spend Limit to continue with this model." });
-  const made = await post({ authorRequest: "x", team: "scout" });
+  const made = await post({ authorRequest: "x", team: "recon" });
   assert.equal(made.status, 201);
   assert.equal(made.body.status, "failed");
   assert.match(made.body.detail, /cursor-agent exited 1: ActionRequiredError: You've hit your usage limit/);
   assert.match(made.body.detail, /Switch to a different model/);
-  assert.equal(existsSync(path.join(root, ".temmo", "teams", "scout")), false);
+  assert.equal(existsSync(path.join(root, ".temmo", "teams", "recon")), false);
 });
 
 test("the draft runs the harness and model the operator selected", async (t) => {
   const { post, home } = await ui(t, { name: "agent" });
-  const made = await post({ authorRequest: "Find something, then write it up.", team: "scout", authorHarness: "cursor", authorModel: "grok-4.7-high" });
+  const made = await post({ authorRequest: "Find something, then write it up.", team: "recon", authorHarness: "cursor", authorModel: "grok-4.7-high" });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal(made.body.status, "answered");
   assert.equal(made.body.harness, "cursor");
@@ -143,13 +143,13 @@ test("a project with no cursor-agent drafts through a harness it can run", async
   // Only a fake claude is on PATH, so the default writer (cursor) is not installed and claude writes instead, with no
   // model (the deepseek name belongs to cursor). The test's own PATH keeps the real cursor-agent out of reach.
   const { post, root } = await ui(t, { name: "claude" });
-  const made = await post({ authorRequest: "Find something, then write it up.", team: "scout" });
+  const made = await post({ authorRequest: "Find something, then write it up.", team: "recon" });
   assert.equal(made.body.status, "answered", JSON.stringify(made.body));
   assert.equal(made.body.ok, true);
   assert.equal(made.body.harness, "claude");
-  const saved = await post({ team: "scout", authorDot: made.body.dot });
+  const saved = await post({ team: "recon", authorDot: made.body.dot });
   assert.equal(saved.status, 201);
-  assert.equal(existsSync(path.join(root, ".temmo", "teams", "scout", "team.dot")), true);
+  assert.equal(existsSync(path.join(root, ".temmo", "teams", "recon", "team.dot")), true);
 });
 
 test("a name typed after the draft saves under that name, and a taken name needs the confirm", async (t) => {
@@ -157,10 +157,10 @@ test("a name typed after the draft saves under that name, and a taken name needs
   // The composer drafts with no name, so the agent's digraph is the proposal.
   const made = await post({ authorRequest: "Find something, then write it up." });
   assert.equal(made.body.ok, true);
-  assert.equal(made.body.suggested, "scout");
+  assert.equal(made.body.suggested, "recon");
 
   // The operator then types a name; the UI renames the digraph the way the DOT editor does, so the save is accepted.
-  const renamed = made.body.dot.replace('digraph "scout"', 'digraph "finder"');
+  const renamed = made.body.dot.replace('digraph "recon"', 'digraph "finder"');
   const saved = await post({ team: "finder", authorDot: renamed });
   assert.equal(saved.status, 201, JSON.stringify(saved.body));
   assert.equal(saved.body.name, "finder");

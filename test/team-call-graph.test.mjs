@@ -43,21 +43,21 @@ const { PatternsPage } = load("../web/app/patterns-page.jsx", {
 
 test("a call node keeps the team it runs in the graph and in the graph's DOT", () => {
   const nodes = toGraph(factory).nodes.filter(node => node.pattern);
-  assert.deepEqual(nodes.map(node => [node.id, node.pattern, node.count]), [["feature", "feature", 3], ["blitz", "blitz", 1], ["antimemetics", "antimemetics", 1], ["release", "release", 1]]);
+  assert.deepEqual(nodes.map(node => [node.id, node.pattern, node.count]), [["feature", "feature", 3], ["blitz", "blitz", 1], ["antimemetics", "antimemetics", 1], ["release", "release", 1], ["docs", "docs", 1], ["ux", "ux", 1], ["scout", "scout", 1]]);
   const back = parseDot(toDot(toGraph(factory), "factory"));
-  assert.deepEqual(back.nodes.filter(node => node.pattern).map(node => node.pattern), ["feature", "blitz", "antimemetics", "release"]);
+  assert.deepEqual(back.nodes.filter(node => node.pattern).map(node => node.pattern), ["feature", "blitz", "antimemetics", "release", "docs", "ux", "scout"]);
 });
 
-test("the team map draws factory calling feature, blitz, antimemetics and release, factory on top", () => {
+test("the team map draws factory calling feature, blitz, antimemetics, release, docs, ux and scout, factory on top", () => {
   const map = teamCallGraph(shipped);
   assert.deepEqual(map.edges.filter(edge => edge.from === "factory").map(edge => [edge.to, edge.on]),
-    [["feature", "feature ×3"], ["blitz", "blitz"], ["antimemetics", "antimemetics"], ["release", "release"]]);
+    [["feature", "feature ×3"], ["blitz", "blitz"], ["antimemetics", "antimemetics"], ["release", "release"], ["docs", "docs"], ["ux", "ux"], ["scout", "scout"]]);
   assert.ok(map.roots.includes("factory"));
   assert.ok(map.nodes.every(node => node.pattern === node.id), "every called team is listed, so every node opens it");
   const geo = layoutGraph(map);
   const at = new Map(geo.nodes.map(node => [node.id, node]));
   assert.equal(at.get("factory").y, PAD);
-  for (const name of ["feature", "blitz", "antimemetics", "release"]) assert.ok(at.get(name).y > PAD, `${name} sits below factory`);
+  for (const name of ["feature", "blitz", "antimemetics", "release", "docs", "ux", "scout"]) assert.ok(at.get(name).y > PAD, `${name} sits below factory`);
 });
 
 test("a team the list does not have shows in the map but opens nothing", () => {
@@ -70,7 +70,7 @@ test("a team the list does not have shows in the map but opens nothing", () => {
 test("the factory graph links each call node to its team only when it can open one", () => {
   const graph = toGraph(factory);
   const linked = renderToStaticMarkup(createElement(RoleGraph, { graph, openTeam: () => {} }));
-  for (const name of ["feature", "blitz", "antimemetics", "release"]) assert.match(linked, new RegExp(`role="link" tabindex="0" aria-label="Open team ${name}"`));
+  for (const name of ["feature", "blitz", "antimemetics", "release", "docs", "ux", "scout"]) assert.match(linked, new RegExp(`role="link" tabindex="0" aria-label="Open team ${name}"`));
   assert.match(linked, /runs @feature/);
   assert.doesNotMatch(linked, /Open team pm/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(RoleGraph, { graph })), /role="link"/);

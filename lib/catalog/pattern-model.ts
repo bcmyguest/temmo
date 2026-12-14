@@ -12,7 +12,7 @@ type Loose = Record<string, unknown>;
 export const DONE = "done";
 // Same shape as NODE_ID in dot.ts.
 const ROLE_ID = /^[a-z][a-z0-9_-]{0,23}$/;
-const MAX_ROLES = 8;
+const MAX_ROLES = 12;
 const RESPONSIBILITY_MAX = DOT_PROMPT_MAX;
 const EVENT_MAX = 60;
 const CAP_MAX = 10;
