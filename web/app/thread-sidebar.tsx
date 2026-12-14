@@ -108,7 +108,7 @@ function FactoryDialog({ target, close, set }: { target: { project: string; on: 
     close();
   }}>
     <AlertDialogBackdrop className="fixed inset-0 bg-black/40"/>
-    <AlertDialogContent className="fixed inset-x-0 top-1/2 mx-auto w-[min(28rem,calc(100vw-2rem))] -translate-y-1/2 rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none">
+    <AlertDialogContent className={cn(DIALOG, "fixed inset-0 h-fit")}>
       <AlertDialogTitle className="text-base font-semibold">{copy?.title}</AlertDialogTitle>
       <AlertDialogDescription className="mt-1 text-muted-foreground">{copy?.body}</AlertDialogDescription>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
