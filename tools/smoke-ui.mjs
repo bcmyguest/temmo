@@ -274,7 +274,8 @@ async function checkDecisions(page, fixture) {
   await inbox.getByRole("textbox", { name: "Answer", exact: true }).fill("Yes");
   await inbox.getByRole("button", { name: "Submit", exact: true }).click();
   await inbox.getByText("Waiting on you · 1", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  // The inbox header has no back control on the phone: go home by its URL, as a deep link does.
+  await page.goto(fixture.url + "/#level=home");
   await link.getByText("1 decision waits on you", { exact: true }).waitFor();
   await link.click();
   await inbox.getByRole("button", { name: "Allow", exact: true }).click();
