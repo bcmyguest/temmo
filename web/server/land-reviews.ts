@@ -6,7 +6,7 @@ type Json = any;
 export type MergeResult = { landed: boolean; opened?: boolean; detail?: string };
 /** One task's land outcome, as the UI lists it. */
 export type Receipt = MergeResult & { project: string; id: string; updateFailed?: boolean };
-type ReviewProject = { name: string; tasks: Json };
+export type ReviewProject = { name: string; tasks: Json };
 
 const stages = ["pm-merge", "answer-sync"];
 const stage = (id: string): number => stages.findIndex(name => id === name || id.startsWith(name + "-"));
@@ -15,7 +15,7 @@ function rank(id: string): number {
   return index === -1 ? stages.length : index;
 }
 
-function authorized(task: Json): boolean {
+export function authorized(task: Json): boolean {
   const answer = task.question?.answer;
   return task.status === "review" && task.review && !task.review.decision &&
     /^operator(?::.+)?$/.test(answer?.by) && /^merge(?:[ -])when(?:[ -])green$/i.test(answer.text.trim());
@@ -35,12 +35,23 @@ export async function mergeReview(review: Json, env: unknown, { run = execRun, c
   }
 }
 
-export async function landReviews(projects: ReviewProject[], { merge, by, onReceipt = () => {} }: {
-  merge: (review: Json) => Promise<MergeResult>; by: string; onReceipt?: (receipt: Receipt) => void;
-}): Promise<Receipt[]> {
+/** The reviews a bulk land takes, in the order it takes them: the queue landReviews works through. */
+export function landQueue(projects: ReviewProject[]): { project: ReviewProject; task: Json }[] {
   const queue = projects.flatMap(project =>
     project.tasks.list().filter(authorized).map((task: Json) => ({ project, task })));
   queue.sort((a, b) => rank(a.task.id) - rank(b.task.id) || a.task.review.at - b.task.review.at);
+  return queue;
+}
+
+/** The read-only preview the Home confirm names before a bulk land: each review in the order it would be taken. */
+export function landPreview(projects: ReviewProject[]): { project: string; id: string; title: string }[] {
+  return landQueue(projects).map(({ project, task }) => ({ project: project.name, id: task.id, title: String(task.title ?? task.id) }));
+}
+
+export async function landReviews(projects: ReviewProject[], { merge, by, onReceipt = () => {} }: {
+  merge: (review: Json) => Promise<MergeResult>; by: string; onReceipt?: (receipt: Receipt) => void;
+}): Promise<Receipt[]> {
+  const queue = landQueue(projects);
   const receipts: Receipt[] = [];
   let prerequisite: string | undefined;
   for (const { project, task } of queue) {
