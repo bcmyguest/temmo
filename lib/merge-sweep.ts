@@ -25,10 +25,18 @@ export const MERGE_OPTION = "Merge";
 export const HOLD_OPTION = "Hold";
 const FINDING = /^finding (low|medium|high|critical) ([\w.-]+):/;
 const RESOLVED = /^resolved ([\w.-]+)\b/;
-const RUN_BRANCH = /^team\/([a-z0-9]{6,32})$/;
+// team/<run id>, a lane branch request_pr pushed as team/<run id>--<slug>, or either with a -r<n> rewrite suffix.
+const RUN_BRANCH = /^team\/([a-z0-9]{6,32})(?:[-/][\w.-]+)?$/;
+// How deep reviewersOf follows run:<id> child runs.
+const CHILD_RUN_DEPTH = 3;
+// A run file names a child run as run:<run id> among its role instances.
+const CHILD_RUN = /^run:([a-z0-9]{6,32})$/;
 export const REVIEWER_ROLE = "reviewer";
 // The roles a bounce message goes to, first live address wins.
 const BUILDER_ROLES = ["engineer", "builder"];
+// The role a stale approval's re-review request goes to, in the PR's run or the nearest parent run that has one.
+const PM_ROLE = "pm";
+const PARENT_RUN_DEPTH = 3;
 // A task in one of these goes back to building when its PR's checks fail.
 const BOUNCE_FROM = ["review", "decided"];
 const TEST_NAMES = 10;
@@ -37,7 +45,7 @@ type Rule = { glob: string; reason: string };
 export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[]; noTap: string[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
-export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused"; detail: string };
+export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review"; detail: string };
 
 /** Parses the policy text; throws on anything malformed, so a bad policy merges nothing. */
 export function parsePolicy(text: string): Policy {
@@ -79,23 +87,40 @@ export function needsOperator(policy: Policy, changes: Change[]): string[] {
   return [...reasons];
 }
 
-/** Every session that held the run's reviewer role: its instances now and any a failover replaced. Progress from anyone else is not trusted. */
-export function reviewersOf(run: Json): Set<string> {
+/** The run id a team/* branch belongs to: team/<run id>, team/<run id>--<lane slug>, or a -r<n> rewrite of either; undefined otherwise. */
+export function runOfBranch(branch: string): string | undefined {
+  return RUN_BRANCH.exec(branch)?.[1];
+}
+
+/**
+ * Every session that held a reviewer role of the run or of a child run its instances name as run:<id> (followed up to
+ * CHILD_RUN_DEPTH levels when runOf is given): instances now and any a failover replaced. Progress from anyone else is not trusted.
+ */
+export function reviewersOf(run: Json, runOf?: RunOf, depth = CHILD_RUN_DEPTH, seen = new Set<string>()): Set<string> {
   const out = new Set<string>();
+  if (typeof run?.id === "string") seen.add(run.id);
   for (const address of [...(run?.instances?.[REVIEWER_ROLE] ?? []), run?.sessions?.[REVIEWER_ROLE]]) if (typeof address === "string" && address) out.add(address);
   for (const item of run?.failovers ?? []) if (item?.role === REVIEWER_ROLE && typeof item.replaced === "string" && item.replaced) out.add(item.replaced);
+  if (!runOf || depth <= 0) return out;
+  const children = Object.values({ ...run?.instances }).flat().concat(Object.values({ ...run?.sessions }))
+    .map((address) => CHILD_RUN.exec(String(address))?.[1]).filter((id): id is string => Boolean(id));
+  for (const id of new Set(children)) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const address of reviewersOf(runOf(id), runOf, depth - 1, seen)) out.add(address);
+  }
   return out;
 }
 
-/** The run file a team/<run id> PR belongs to; undefined when the branch names no run or the file is missing. */
+/** The run file a team/* PR belongs to; undefined when the branch names no run or the file is missing. */
 function runFor(runOf: RunOf, pr: Json): Json | undefined {
-  const runId = RUN_BRANCH.exec(String(pr.headRefName))?.[1];
+  const runId = runOfBranch(String(pr.headRefName));
   return runId ? runOf(runId) : undefined;
 }
 
-/** The reviewers of the run a team/<run id> PR belongs to; none when the branch names no run. */
+/** The reviewers of the run a team/* PR belongs to and of its child runs; none when the branch names no run. */
 function runReviewers(runOf: RunOf, pr: Json): Set<string> {
-  return reviewersOf(runFor(runOf, pr));
+  return reviewersOf(runFor(runOf, pr), runOf);
 }
 
 /** Every session address a run file names for a role, instances first; run:<id> addresses are child runs, not sessions. */
@@ -104,17 +129,23 @@ function roleAddresses(run: Json, role: string): string[] {
 }
 
 /**
- * The task a team/* PR builds: the task approving its head; else the run file's taskId; else the one task the run's
- * reviewers approved at any head; else the one task a session of the run owns. Undefined when none or several match.
+ * The task a team/* PR builds: the task approving its head; else the run file's taskId; else the one task whose progress
+ * names the PR's link or branch; else the one task the run's reviewers approved at any head; else the one task a session
+ * of the run owns. Undefined when none or several match.
  */
-export function prTask(tasks: Json[], pr: Json, run: Json, by: string): Json | undefined {
-  const reviewers = reviewersOf(run);
+export function prTask(tasks: Json[], pr: Json, run: Json, by: string, runOf?: RunOf): Json | undefined {
+  const reviewers = reviewersOf(run, runOf);
   const head = headApproval(tasks, pr.headRefOid, by, reviewers);
   if (head) return head;
   if (typeof run?.taskId === "string") {
     const named = tasks.find((task) => task.id === run.taskId);
     if (named) return named;
   }
+  // A factory lane records its feature's PR on the task it claimed; the PR's link or branch names that one task.
+  const link = new RegExp(`/pull/${Number(pr.number)}(?!\\d)`);
+  const names = (text: string) => link.test(text) || text.split(/[\s,;()]+/).includes(String(pr.headRefName));
+  const linked = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => names(String(entry.text ?? ""))));
+  if (linked.length === 1) return linked[0];
   const approved = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && /\bapproved [0-9a-f]{40}\b/.test(String(entry.text ?? ""))));
   if (approved.length === 1) return approved[0];
   if (approved.length > 1) return undefined;
@@ -213,7 +244,7 @@ async function bounce({ run, cwd, tasks, runOf, by, pr, live, notify }: { run: L
   const marker = `bounced #${pr.number} at ${pr.headRefOid}`;
   if (list.some((task) => (task.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
   const runFile = runFor(runOf, pr);
-  const task = prTask(list, pr, runFile, by);
+  const task = prTask(list, pr, runFile, by, runOf);
   if (!task || task.status === "done") return undefined;
   const failing = failingChecks(pr.statusCheckRollup);
   const checks = failing.map((check) => check.name).join(", ") || "unnamed";
@@ -236,12 +267,50 @@ async function bounce({ run, cwd, tasks, runOf, by, pr, live, notify }: { run: L
   return { pr: pr.number, task: task.id, action: "bounced", detail: `${failures}${told}` };
 }
 
+/** The first live PM address of the run or of its nearest parent run, up to PARENT_RUN_DEPTH levels; "" when none. */
+function pmOf(runOf: RunOf, run: Json): string {
+  for (let at = run, depth = 0; at && depth <= PARENT_RUN_DEPTH; at = typeof at.parent?.run === "string" ? runOf(at.parent.run) : undefined, depth++) {
+    const address = roleAddresses(at, PM_ROLE)[0];
+    if (address) return address;
+  }
+  return "";
+}
+
+/**
+ * A team/* PR whose head no reviewer approved while its task holds a reviewer's approval of another head (the branch
+ * gained commits or was rebased after the review): once per head, a progress note on the task and a message to the
+ * run's PM ask for a review of the exact head. A PR with no approval at all is still waiting for its first review, and
+ * a red head goes back to building first (bounce).
+ */
+async function askReview({ tasks, runOf, by, pr, live, notify }: { tasks: Tasks; runOf: RunOf; by: string; pr: Json; live: boolean; notify?: Notify }): Promise<SweepAction | undefined> {
+  const list = tasks.list();
+  const marker = `review requested #${pr.number} at ${pr.headRefOid}`;
+  if (list.some((task) => (task.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
+  const runFile = runFor(runOf, pr);
+  const reviewers = reviewersOf(runFile, runOf);
+  const task = prTask(list, pr, runFile, by, runOf);
+  const stale = (task?.progress ?? []).map((entry: Json) => reviewers.has(String(entry.by ?? "")) ? /\bapproved ([0-9a-f]{40})\b/.exec(String(entry.text ?? ""))?.[1] : undefined)
+    .filter((sha: string | undefined) => sha && sha !== pr.headRefOid);
+  // A done task needs nothing; a blocked one already woke the PM (runner/task-wake.ts); red checks bounce first.
+  if (!task || ["done", "blocked"].includes(task.status) || !stale.length || checkState(pr.statusCheckRollup) === "failure") return undefined;
+  const text = `PR #${pr.number} head ${pr.headRefOid} lacks an approval from a reviewer; request review`;
+  const detail = `approved ${stale.at(-1).slice(0, 12)}, not head ${pr.headRefOid.slice(0, 12)}`;
+  if (!live) return { pr: pr.number, task: task.id, action: "would ask review", detail };
+  await tasks.update(task.id, { progress: { by, text: `${marker}: ${text} (${pr.headRefName}; last approved ${stale.at(-1)})` } });
+  const address = pmOf(runOf, runFile);
+  let told = "";
+  if (address && notify) {
+    try { await notify(address, `${text} of the exact head (task ${task.id}, branch ${pr.headRefName}).`); told = `, told ${address}`; } catch (error) { told = `, could not tell ${address}: ${(error as Error).message}`; }
+  }
+  return { pr: pr.number, task: task.id, action: "review asked", detail: `${detail}${told}` };
+}
+
 /** The other open team/* PRs for the task #merged built, closed (or in shadow, logged) as superseded by it. */
 async function closeDuplicates({ run, cwd, tasks, runOf, by, merged, task, prs, closed, live }: { run: LandRun; cwd: string; tasks: Tasks; runOf: RunOf; by: string; merged: Json; task: Json; prs: Json[]; closed: Set<number>; live: boolean }): Promise<SweepAction[]> {
   const out: SweepAction[] = [];
   for (const pr of prs) {
     if (pr.number === merged.number || closed.has(pr.number) || !String(pr.headRefName).startsWith("team/")) continue;
-    if (prTask(tasks.list(), pr, runFor(runOf, pr), by)?.id !== task.id) continue;
+    if (prTask(tasks.list(), pr, runFor(runOf, pr), by, runOf)?.id !== task.id) continue;
     if (live) await gh(run, cwd, ["pr", "close", String(pr.number), "--comment", `Superseded by #${merged.number}`]);
     closed.add(pr.number);
     out.push({ pr: pr.number, task: task.id, action: live ? "closed" : "would close", detail: `superseded by #${merged.number}` });
@@ -306,7 +375,7 @@ export async function basePolicy(run: LandRun, cwd: string): Promise<Policy> {
   throw new Error(`no merge policy at origin/main:${POLICY_PATH}`);
 }
 
-/** Open team/* PRs into main with their head and check rollup; the merge sweep and the runner's check wakes read this. */
+/** Open team/* PRs into main (team/<run id> and its lane branches) with their head and check rollup; the merge sweep and the runner's check wakes read this. */
 export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
   const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", "main", "--limit", "50", "--json", "number,headRefName,headRefOid,isDraft,statusCheckRollup"]));
   return prs.filter((pr) => String(pr.headRefName).startsWith("team/") && SHA.test(pr.headRefOid));
@@ -314,9 +383,11 @@ export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
 
 /**
  * One pass over open team/* PRs into main, re-evaluated from scratch each tick, so a push is re-checked. A PR merges when
- * the run's reviewer (from the run file named by the team/<run id> branch) records "approved <its head sha>" on a task, every check on that head passed, no finding at or above blockSeverity is open,
+ * a reviewer of the run named by its team/<run id> (or team/<run id>--<lane>) branch, or of a child run that run lists
+ * as run:<id>, records "approved <its head sha>" on a task, every check on that head passed, no finding at or above blockSeverity is open,
  * and nothing needs the operator, or the operator answered Merge to the question naming that head. A ready PR whose head
- * lost its approval goes back to draft. `gh pr merge --rebase --match-head-commit` refuses a head that moved. After a
+ * lost its approval goes back to draft, and when its task holds an approval of an older head, the PM is asked once per
+ * head for a review of this one. `gh pr merge --rebase --match-head-commit` refuses a head that moved. After a
  * merge, the other open team/* PRs for the same task close as superseded, and PRs stacked on the merged head are rebased
  * onto main (restackDependents). Before that, a PR whose diff is already on main closes, and a PR whose checks failed
  * bounces its task back to building once per head. Shadow mode logs each of these as "would ...".
@@ -346,6 +417,8 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       const reviewers = runReviewers(runOf, pr);
       const task = headApproval(tasks.list(), pr.headRefOid, by, reviewers);
       if (!task) {
+        const asked = await askReview({ tasks, runOf, by, pr, live, ...(notify ? { notify } : {}) });
+        if (asked) out.push(asked);
         if (!pr.isDraft && live) await gh(run, cwd, ["pr", "ready", String(pr.number), "--undo"]);
         out.push({ pr: pr.number, action: pr.isDraft ? "skipped" : live ? "withdrawn" : "would withdraw", detail: "no approval for this head" });
         continue;

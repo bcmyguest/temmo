@@ -364,6 +364,57 @@ async function landCommitsNow(a: LandArgs): Promise<number> {
   }
 }
 
+/** A sandbox clone branch request_pr lands on the host as target (refs/heads/<target>); the push to origin is separate. */
+export type BranchLanding = { name: string; target: string };
+/** syncBack's options: commitsOnly lands the clone's HEAD commits; branch lands one named clone branch instead. */
+export type SyncBackOpts = { commitsOnly?: boolean; branch?: BranchLanding };
+
+/**
+ * Copies one branch of the sandbox clone to the host repo as refs/heads/<target>, for request_pr's branch: a bundle of
+ * what the host lacks travels (the whole branch when the clone lacks the host HEAD), and the host ref follows the clone
+ * branch even after a rebase; origin is never force-pushed (lib/land.ts pushes a rewrite to <target>-r<n>). Runs in
+ * landCommits's per-worktree queue. Returns the landed sha.
+ */
+export function landSandboxBranch(a: LandArgs & { branch: BranchLanding }): Promise<string> {
+  const prior = landsInFlight.get(a.cwd) ?? Promise.resolve();
+  const landed = prior.then(() => landBranchNow(a));
+  const tail = landed.then(() => undefined, () => undefined);
+  landsInFlight.set(a.cwd, tail);
+  void tail.then(() => { if (landsInFlight.get(a.cwd) === tail) landsInFlight.delete(a.cwd); });
+  return landed;
+}
+
+async function landBranchNow(a: LandArgs & { branch: BranchLanding }): Promise<string> {
+  const { name, target } = a.branch;
+  const valid = (ref: string) => /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(ref) && !ref.includes("..") && !ref.endsWith(".lock");
+  if (!valid(name) || !valid(target)) throw new Error(`invalid branch: ${valid(name) ? target : name}`);
+  const repo = `${WORK}/${basename(a.cwd)}`;
+  const sandboxGit = `${TOOLS}/bin/git`;
+  const tip = await a.exec(a.sandbox, [sandboxGit, "-C", repo, "rev-parse", "--verify", "-q", `refs/heads/${name}^{commit}`]);
+  const sha = tip.stdout.trim();
+  if (tip.code !== 0 || !/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`the sandbox clone has no branch ${name}`);
+  const known = await runTool("git", ["-C", a.cwd, "cat-file", "-e", `${sha}^{commit}`], { env: a.env, timeoutMs: GIT_TIMEOUT_MS });
+  if (known.code !== 0) {
+    const base = (await git(a.cwd, ["rev-parse", "HEAD"], a.env)).trim();
+    const shared = (await a.exec(a.sandbox, [sandboxGit, "-C", repo, "cat-file", "-e", `${base}^{commit}`])).code === 0;
+    const remote = `${OUT}/land-branch/${basename(a.cwd)}`;
+    const made = await a.exec(a.sandbox, ["sh", "-c", 'export GIT_EXEC_PATH="$1" LD_LIBRARY_PATH="$2"; d="$3" g="$4" r="$5"; shift 5; rm -rf "$d" && mkdir -p "$d" && "$g" -C "$r" bundle create "$d/land.bundle" "$@"',
+      "sh", `${TOOLS}/git-core`, `${TOOLS}/lib`, remote, sandboxGit, repo, `refs/heads/${name}`, ...(shared ? [`^${base}`] : [])]);
+    if (made.code !== 0) throw new Error(`could not bundle sandbox branch ${name}: ${made.stderr.trim() || `exit ${made.code}`}`);
+    const incoming = mkdtempSync(join(tmpdir(), "temmo-sandbox-branch-"));
+    try {
+      await downloadTree({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, remote, local: incoming });
+      await git(a.cwd, ["fetch", "--quiet", join(incoming, "land.bundle"), `refs/heads/${name}`], a.env);
+    } finally {
+      rmSync(incoming, { recursive: true, force: true });
+      await a.exec(a.sandbox, ["rm", "-rf", remote]).catch(() => undefined);
+    }
+  }
+  await git(a.cwd, ["update-ref", `refs/heads/${target}`, sha], a.env);
+  a.log(`${a.landing.label}: landed sandbox branch ${name} ${sha.slice(0, 12)} on the host as ${target}`);
+  return sha;
+}
+
 /**
  * Brings origin into the sandbox clone, which has no remote of its own (the reverse of landCommits): the host worktree
  * fetches origin, bundles the ref down to what the clone already has, and the clone updates its own
@@ -411,11 +462,12 @@ export async function fetchIntoSandbox(a: {
 /**
  * Lands the sandbox's work on the host worktree. By default it refuses uncommitted work in the sandbox clone first and
  * copies the clone (land finish, close). With commitsOnly it lands just the commits, whatever is uncommitted (a turn's end), and
- * returns how many landed.
+ * returns how many landed. With branch it lands that clone branch alone (landSandboxBranch) and returns its sha.
  */
 export async function syncBackWork(a: {
-  openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing; commitsOnly?: boolean;
-}): Promise<number | void> {
+  openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing;
+} & SyncBackOpts): Promise<number | string | void> {
+  if (a.branch) return landSandboxBranch({ ...a, branch: a.branch });
   if (a.commitsOnly) return landCommits(a);
   const status = await a.exec(a.sandbox, [`${TOOLS}/bin/git`, "-C", `${WORK}/${basename(a.cwd)}`, "status", "--porcelain"]);
   if (status.code !== 0) throw new Error(`git status in the sandbox failed: ${status.stderr.trim() || `exit ${status.code}`}`);

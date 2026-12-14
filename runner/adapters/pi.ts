@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { EventType } from "@ag-ui/core";
 import { sessionLabel } from "../../lib/config.ts";
+import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { piModels } from "../../lib/models.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { childEnv } from "../../lib/sessions/launch.ts";
@@ -301,7 +302,7 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
       },
       resumeData: () => (s.sessionFile ? { sessionFile: s.sessionFile } : {}),
       // A boxed session lands its work on the host worktree and releases the sandbox once pi has exited.
-      ...(s.box ? { syncBack: (opts?: { commitsOnly?: boolean }) => s.box.syncBack(s.ctx.log, opts), fetchOrigin: (ref: string) => s.box.fetchOrigin(ref) } : {}),
+      ...(s.box ? { syncBack: (opts?: SyncBackOpts) => s.box.syncBack(s.ctx.log, opts), fetchOrigin: (ref: string) => s.box.fetchOrigin(ref) } : {}),
       close: async () => { await stop(s); await s.box?.close(s.ctx.log); },
     };
   }
