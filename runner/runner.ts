@@ -77,7 +77,7 @@ type Json = any;
 type RunnerOptions = {
   projects: Json[]; adapters: Map<string, Json>; durable: Json; env?: NodeJS.ProcessEnv; git?: typeof runGit; now?: () => number;
   startGapMs?: number; approvalMs?: number; stallMs?: number; restartTokens?: number; watch?: boolean; log?: (message: string) => void; scheduleErrors?: Json[];
-  scheduleEntries?: Json[]; pumpMs?: number; reapMs?: number; sweepMs?: number; delivery?: Json; startTimeoutMs?: number;
+  scheduleEntries?: Json[]; pumpMs?: number; reapMs?: number; sweepMs?: number; verifySweepMs?: number; delivery?: Json; startTimeoutMs?: number;
   // Receives each SpawnCap.tla action a spawn takes, with liveChildren after it; test/spawn-cap-trace.test.mjs checks the log with TLC.
   spawnTrace?: (event: { action: string; s: string; count: number; aborted?: boolean }) => void;
   // git and gh on the host for request_pr's push and PR (lib/sandbox-pr.ts); tests inject a fake gh.
@@ -217,8 +217,10 @@ const REAP_MS = 60_000;
 const QUEUE_PUMP_MS = 2_000;
 // How often the runner removes OpenShell sandboxes no live builder or session owns (lib/sandbox-sweep.ts).
 const SWEEP_MS = 60 * 60_000;
+// The verify re-record waits for the restarted runner to settle before it runs the checks.
+const VERIFY_SWEEP_MS = 2 * 60_000;
 
-export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS }: RunnerOptions) {
+export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS }: RunnerOptions) {
   // Every runner log line goes out with the known secrets masked (lib/redact.ts).
   const log = redactingLog(writeLog, () => secretSeeds(env, [autoDefaults(env)?.tokenFile], projects.map((p) => (p as { token?: unknown }).token)));
   // Tests hand createRunner a raw sqlite log; the runner itself passes an openWorkflows engine. One async surface either way.
@@ -237,6 +239,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   let pumpTimer: Json = null;
   let reapTimer: Json = null;
   let sweepTimer: Json = null;
+  let verifySweepTimer: Json = null;
   // Worktrees placeCwd created in this process, so only a new one runs its setup.
   const freshWorktrees = new Set<string>();
   let stopped = false;
@@ -2348,14 +2351,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     queueTimer = setInterval(() => startQueue.pump(), QUEUE_PUMP_MS);
     queueTimer.unref();
     if (watch) for (const cfg of configs.values()) void watchProject(cfg);
-    // Once per start, in the background: a team/* PR whose recorded verify failed in the runner's old env is re-recorded hermetically.
-    if (watch) void (async () => {
-      for (const cfg of configs.values()) {
-        let root = "";
-        try { root = projectRoot(cfg.project, env); } catch { continue; }
-        await rerecordStaleVerifies({ cwd: root, run: landRun, log }).catch((error: Json) => log(`verify re-record failed: ${error.message}`));
-      }
-    })();
+    // A while after start, once: a team/* PR whose recorded verify failed in the runner's old env is re-recorded hermetically.
+    if (watch && verifySweepMs > 0) {
+      verifySweepTimer = setTimeout(async () => {
+        for (const cfg of configs.values()) {
+          let root = "";
+          try { root = projectRoot(cfg.project, env); } catch { continue; }
+          await rerecordStaleVerifies({ cwd: root, run: landRun, log }).catch((error: Json) => log(`verify re-record failed: ${error.message}`));
+        }
+      }, verifySweepMs);
+      verifySweepTimer.unref();
+    }
     if (watch && pumpMs > 0) {
       pumpTimer = setInterval(() => pumpDeliveries().catch((error: Json) => log(`delivery pump failed: ${error.message}`)), pumpMs);
       pumpTimer.unref();
@@ -2588,6 +2594,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     queueTimer = null;
     clearInterval(sweepTimer);
     sweepTimer = null;
+    clearTimeout(verifySweepTimer);
+    verifySweepTimer = null;
     watchers.abort();
     stopPrCiWatches(ciWatches);
     for (const s of sessions.values()) clearTimeout(s.prClose);
