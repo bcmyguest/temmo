@@ -145,7 +145,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
     const dir = mkdtempSync(join(tmpdir(), `temmo-${harness}-policy-`));
     try {
       const policy = join(dir, "policy.yaml");
-      const body = policyFor ? policyFor(inst, home) : builderPolicy({ harness, binaries: inst.binaries, ntfyBinaries: [NODE_IN], packages: true, web: harness === "claude" });
+      const body = policyFor ? policyFor(inst, home) : builderPolicy({ harness, binaries: inst.binaries, ntfyBinaries: [NODE_IN], packages: true });
       writeFileSync(policy, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
       await ensureSandbox({ openshell, env, name: box.name, policy, labels: sandboxLabels({ project: box.project, kind: "session", owner: box.owner }) });
     } finally {
@@ -269,7 +269,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
       const dir = mkdtempSync(join(tmpdir(), `temmo-${harness}-policy-`));
       try {
         const policy = join(dir, "policy.yaml");
-        const body = policyFor ? policyFor(inst, env.HOME || homedir()) : builderPolicy({ harness, binaries: inst.binaries, ntfyBinaries: [NODE_IN], packages: true, web: harness === "claude" });
+        const body = policyFor ? policyFor(inst, env.HOME || homedir()) : builderPolicy({ harness, binaries: inst.binaries, ntfyBinaries: [NODE_IN], packages: true });
         writeFileSync(policy, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
         const present = await refreshSandboxPolicies({ openshell, env, names, policy });
         await sweepSandboxes(projects.filter((project) => present.includes(harnessSandboxName(harness, project))), log);

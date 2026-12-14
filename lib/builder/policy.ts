@@ -135,16 +135,12 @@ export const PACKAGE_HOSTS = [
 // uploaded tools tree, so an interpreter or package manager there reaches the registries. A glob matches real paths.
 export const PACKAGE_BINARIES = ["/usr/bin/**", "/usr/local/bin/**", "/usr/lib/**", "/usr/local/lib/**", `${TOOLS}/**`];
 
-// GitHub hosts a runner Claude session reads (the scout pattern), under OpenShell's `read-only` access.
-export const WEB_HOSTS = ["github.com", "api.github.com", "raw.githubusercontent.com"];
-
 /** The sandbox policy (JSON is YAML): the harness's API hosts and the host's bus port, for the named binaries only.
  *  `packages` adds the package-registry rule (PACKAGE_HOSTS, for PACKAGE_BINARIES); runner sandboxes set it, builders do not.
- *  `web` adds a read-only rule to WEB_HOSTS for the harness and bus binaries; runner Claude sandboxes set it.
  *  Personal hosts from `~/.config/temmo/sandbox-hosts.json` (or `userHosts`) become a `personal` rule; regenerating
  *  policy never writes that file. Pass `userHosts: []` to omit them (tests). */
-export function builderPolicy({ harness, binaries, ntfyBinaries = [], packages = false, web = false, userHosts }: {
-  harness: string; binaries: string[]; ntfyBinaries?: string[]; packages?: boolean; web?: boolean; userHosts?: Array<string | SandboxHost>;
+export function builderPolicy({ harness, binaries, ntfyBinaries = [], packages = false, userHosts }: {
+  harness: string; binaries: string[]; ntfyBinaries?: string[]; packages?: boolean; userHosts?: Array<string | SandboxHost>;
 }) {
   // Cursor and OpenCode keep their own TLS: through the TLS-terminating proxy Zen refuses free models (measured 2026-11-22).
   const apiEndpoint = (host: string) => TLS_PASSTHROUGH.includes(harness)
@@ -161,7 +157,6 @@ export function builderPolicy({ harness, binaries, ntfyBinaries = [], packages =
     // The policy entry keeps its pre-rename key and name, so a policy reapplied to a live sandbox is unchanged.
     ["ai_collab", { name: "ai-collab", endpoints: [endpoint(NTFY_HOST, NTFY_PORT)], binaries: [...binaries, ...ntfyBinaries].map(binary) }],
     ...(packages ? [["packages", { name: "packages", endpoints: PACKAGE_HOSTS.map((host) => ({ ...endpoint(host, 443), allow_encoded_slash: true })), binaries: PACKAGE_BINARIES.map(binary) }]] : []),
-    ...(web ? [["web", { name: "web", endpoints: WEB_HOSTS.map((host) => ({ ...endpoint(host, 443), access: "read-only" })), binaries: [...binaries, ...ntfyBinaries].map(binary) }]] : []),
     ...(personal.length ? [["personal", {
       name: "personal",
       endpoints: personal.map(({ host, port }) => ({ ...endpoint(host, port), allow_encoded_slash: true })),
