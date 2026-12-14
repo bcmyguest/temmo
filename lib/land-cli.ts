@@ -87,6 +87,7 @@ async function verifyServices(run: Run, nodePath: string, env: NodeJS.ProcessEnv
   return lastLine(check.stdout) || lastLine(check.stderr) || `verify-services exited ${check.status}`;
 }
 
+type GoodTree = { tree: string; ref: string; sha: string };
 type Rollback = { line: string; tree?: string; ref?: string; sha?: string };
 // The last good tree is prior.link when that is not the host checkout (a --from tree, or an earlier rollback): it is built already.
 // The host checkout has moved on, so the last shipped main is rebuilt in a detached worktree of its own.
@@ -95,7 +96,7 @@ async function rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedSh
 }): Promise<Rollback> {
   let pointed: string | undefined;
   try {
-    let target: { tree: string; ref: string; sha: string };
+    let target: GoodTree;
     if (prior.link && prior.link !== hostCheckout) {
       target = { tree: prior.link, ref: prior.last?.ref ?? "main", sha: prior.last?.sha ?? prior.last?.deployed };
     } else {
