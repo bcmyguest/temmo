@@ -1,9 +1,9 @@
 // First run in a scratch HOME: setup answers --help with its usage, and postgres names a missing docker.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 
 const CLI = new URL("../scripts/temmo.mjs", import.meta.url).pathname;
@@ -11,7 +11,11 @@ const CLI = new URL("../scripts/temmo.mjs", import.meta.url).pathname;
 function temmo(args) {
   const home = mkdtempSync(join(tmpdir(), "temmo-first-run-"));
   try {
-    const env = { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, "data"), TEMMO_STATE_DIR: join(home, "state"), PATH: dirname(process.execPath) };
+    // PATH holds node alone: node's own directory can be /usr/bin, where the host's docker lives too.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    symlinkSync(process.execPath, join(bin, "node"));
+    const env = { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, "data"), TEMMO_STATE_DIR: join(home, "state"), PATH: bin };
     const result = spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8", timeout: 60_000 });
     return { code: result.status, out: result.stdout + result.stderr };
   } finally {
