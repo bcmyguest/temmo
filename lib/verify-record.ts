@@ -13,10 +13,36 @@ const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", imp
 // The checks run without the operator's git config: a global push option or signing key breaks the tests' scratch repos.
 const VERIFY_ENV = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
 
-/** ok: the checks passed at sha and the record says so. A failing check is still recorded, with its exit code. */
-export type VerifyRecord = { ok: boolean; sha?: string; exitCode?: number; error?: string };
+/**
+ * ok: the checks passed at sha and the record says so. A failing check is still recorded, with its exit code, and excerpt
+ * carries what failed: a sandboxed author has no gh to read the record in the PR body.
+ */
+export type VerifyRecord = { ok: boolean; sha?: string; exitCode?: number; error?: string; excerpt?: string };
 
 const lastLine = (text: string): string => text.trim().split("\n").pop() ?? "";
+
+const EXCERPT_LINES = 30;
+const EXCERPT_CHARS = 2000;
+
+/** The failed-hook lines of a prek run, then the last lines of its output (a node test run ends with its failing tests). */
+export function failureExcerpt(output: string): string {
+  const lines = output.replace(/\n+$/, "").split("\n");
+  const failed = lines.filter((line) => /\.{3,}\s*Failed\s*$/.test(line));
+  const tail = lines.slice(-EXCERPT_LINES).filter((line) => !failed.includes(line));
+  const text = [...failed, ...tail].join("\n");
+  return text.length <= EXCERPT_CHARS ? text : text.slice(-EXCERPT_CHARS);
+}
+
+/** The output the record's fenced block holds. */
+function recordedOutput(body: string, start: string, end: string): string {
+  const from = body.indexOf(start);
+  const block = from < 0 ? "" : body.slice(from, body.indexOf(end, from));
+  const fence = block.match(/^(`{3,})$/m);
+  if (!fence) return "";
+  const open = block.indexOf(`${fence[1]}\n`) + fence[1].length + 1;
+  const close = block.lastIndexOf(`\n${fence[1]}`);
+  return close > open ? block.slice(open, close) : "";
+}
 
 /**
  * Records the verify for the PR at url on the checkout cwd, whose HEAD is the PR head. Failures do not throw: the PR
@@ -43,7 +69,9 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     }
     const edited = await run("gh", ["pr", "edit", url, "--body-file", bodyFile], { cwd, encoding: "utf8" }).catch(() => null);
     if (edited?.status !== 0) return { ok: false, sha, error: `gh pr edit failed: ${lastLine(edited?.stderr ?? "") || "no answer"}` };
-    return record.exitCode === 0 ? { ok: true, sha, exitCode: 0 } : { ok: false, sha, exitCode: record.exitCode, error: `recorded verify failed with exit ${record.exitCode}` };
+    if (record.exitCode === 0) return { ok: true, sha, exitCode: 0 };
+    const excerpt = failureExcerpt(recordedOutput(readFileSync(bodyFile, "utf8"), core.RECORD_START, core.RECORD_END));
+    return { ok: false, sha, exitCode: record.exitCode, error: `recorded verify failed with exit ${record.exitCode}`, ...(excerpt ? { excerpt } : {}) };
   } catch (error) {
     return { ok: false, sha, error: `verify record failed: ${(error as Error).message}` };
   } finally {

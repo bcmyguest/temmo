@@ -142,8 +142,17 @@ export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; no
   });
   if (result.previous && result.branch) notes.push(`pushed to ${result.branch}: ${result.previous} has commits this branch lacks, so it was not force-updated${result.supersedes ? `; ${result.url} supersedes ${result.supersedes}` : ""}`);
   // A failing recorded verify stays on the PR for CI to fail; the author hears why here, not from a hidden record.
-  if (result.verify && !result.verify.ok) notes.push(`recorded verify did not pass (${result.verify.error ?? `exit ${result.verify.exitCode}`}): CI fails on the PR until a passing verify is recorded at its head; fix it and call request_pr again`);
+  const verified = result.verify ? verifyNote(result.verify) : null;
+  if (verified) notes.push(verified);
   return notes.length ? { ...result, notes } : result;
+}
+
+/** The author's note for a recorded verify that did not pass, with what failed; null for a pass. */
+export function verifyNote(verify: VerifyRecord): string | null {
+  if (verify.ok) return null;
+  const why = verify.error ?? (verify.exitCode === undefined ? "no record" : `exit ${verify.exitCode}`);
+  const note = `recorded verify did not pass (${why}): CI fails on the PR until a passing verify is recorded at its head; fix it and call request_pr again`;
+  return verify.excerpt ? `${note}\nWhat failed:\n${verify.excerpt}` : note;
 }
 
 /** A branch request_pr may push: a valid name that is not main, master or a detached HEAD. */

@@ -90,7 +90,9 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    and `test/config-projects-home.test.mjs` pins that a projects file under HOME is what sets the url. Lint and typecheck were not
    the cause. The CI check also read the `pull_request` event payload, which is captured at push time, before the record is written
    (PR #328: "no recorded verify in the PR body" with a record present); it now reads the live PR body with `verify --check --pr`
-   (`test/recorded-verify-live-body.test.mjs`). A `docs/harness2-v2.md` "Open" sentence about this step was not present on this base, so none was replaced.
+   (`test/recorded-verify-live-body.test.mjs`).
+   A failing record's result carries `excerpt`, the failed prek hooks and the last 30 lines of the output, and request_pr's
+   note shows it to the author: a sandboxed author has no gh to read the record in the PR body (PR #328 reported only "exit 1").
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on
    the head commit passed; its run's `attempt` records the one rerun, so the script keeps no state. Exits 0 all passed,
