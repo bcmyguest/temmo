@@ -85,6 +85,10 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    on unless the repo variable `HARNESS_VERIFY_REQUIRED` is `false` (an unset variable counts as on). Now: `request_pr` and
    `temmo land` write the record on the head they push (lib/verify-record.ts; the runner runs it, since sandboxes have no gh),
    and a failing verify is recorded as failing and reported to the author. Each push replaces the record.
+   Why an unchanged main failed (2026-12-14, PR #326 recorded ok:false): `npm test` ran `test/config.test.mjs` against the
+   machine's real `projects.json`, whose url for this checkout replaced the default. The test now gives `loadConfig` its own HOME,
+   and `test/config-projects-home.test.mjs` pins that a projects file under HOME is what sets the url. Lint and typecheck were not
+   the cause. A `docs/harness2-v2.md` "Open" sentence about this step was not present on this base, so none was replaced.
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on
    the head commit passed; its run's `attempt` records the one rerun, so the script keeps no state. Exits 0 all passed,
