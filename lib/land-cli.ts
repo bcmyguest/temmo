@@ -91,16 +91,19 @@ type GoodTree = { tree: string; ref: string; sha: string };
 type Rollback = { line: string; tree?: string; ref?: string; sha?: string };
 // The last good tree is prior.link when that is not the host checkout (a --from tree, or an earlier rollback): it is built already.
 // The host checkout has moved on, so the last shipped main is rebuilt in a detached worktree of its own.
-async function rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedSha, reason }: {
-  env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; nodePath: string; npm?: string[]; prior: Prior; failedSha: string; reason: string;
+async function rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedTree, failedSha, reason }: {
+  env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; nodePath: string; npm?: string[]; prior: Prior; failedTree: string; failedSha: string; reason: string;
 }): Promise<Rollback> {
   let pointed: string | undefined;
   try {
+    // A link on the failed tree itself (a --from redeploy rebuilt that path or branch in place) is not a good tree: rebuild.
+    const rebuiltInPlace = prior.link === failedTree;
     let target: GoodTree;
-    if (prior.link && prior.link !== hostCheckout) {
+    if (prior.link && prior.link !== hostCheckout && !rebuiltInPlace) {
       target = { tree: prior.link, ref: prior.last?.ref ?? "main", sha: prior.last?.sha ?? prior.last?.deployed };
     } else {
-      const good = prior.last?.deployed;
+      const sameBranch = rebuiltInPlace && prior.link !== hostCheckout;
+      const good = sameBranch ? prior.last?.sha : prior.last?.deployed;
       if (typeof good !== "string" || !SHA_FULL.test(good)) throw new Error("no last good main to return to");
       const dir = join(deployCache(env), "last-good");
       const checkout = existsSync(dir)
@@ -113,7 +116,7 @@ async function rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedSh
       if (ci.status !== 0) throw new Error(`npm ci --include=dev exited ${ci.status}`);
       const build = await npmRun(["run", "build"]);
       if (build.status !== 0) throw new Error(`UI build exited ${build.status}`);
-      target = { tree: dir, ref: "main", sha: good };
+      target = { tree: dir, ref: sameBranch ? prior.last?.ref ?? "main" : "main", sha: good };
     }
     pointLink(env, target.tree);
     pointed = target.tree;
@@ -316,7 +319,7 @@ export async function deploy(args: string[], {
     : await verifyServices(run, nodePath, env, result.tree ?? hostCheckout);
   if (!reason) return 0;
   if (drained.holding) await drain.release(env);
-  const back = await rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedSha: result.sha ?? result.to ?? "", reason });
+  const back = await rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedTree: result.tree ?? hostCheckout, failedSha: result.sha ?? result.to ?? "", reason });
   const rolledTo = back.tree ? { ref: back.ref, tree: back.tree, sha: back.sha } : { ref: result.ref, tree: result.tree, sha: result.sha };
   writeLastDeploy(env, {
     at: new Date(now()).toISOString(), status: "failed", line: back.line, by: flags["if-moved"] ? "auto-deploy" : "deploy",
@@ -420,7 +423,7 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   if (late) return deferred ?? skipped(late);
   // The UI check failed: return to the last good tree, and report the failing sha and reason.
   const failBack = async (reason: string): Promise<DeployResult> => {
-    const back = await rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedSha: built.sha, reason });
+    const back = await rollBack({ env, run, hostCheckout, nodePath, npm, prior, failedTree: built.tree, failedSha: built.sha, reason });
     return { status: "failed", line: back.line, failedSha: built.sha, tree: back.tree ?? built.tree, ref: back.ref ?? built.ref, sha: back.sha ?? built.sha };
   };
   pointLink(env, built.tree);

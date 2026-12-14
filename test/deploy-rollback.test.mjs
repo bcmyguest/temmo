@@ -7,12 +7,16 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { test } from "node:test";
-import { deployCache, deployLink, pointLink } from "../lib/deploy-tree.ts";
+import { DROP_IN, deployCache, deployLink, pointLink } from "../lib/deploy-tree.ts";
+import { configDir } from "../lib/config.ts";
 import { deploy } from "../lib/land-cli.ts";
 import { restartServices } from "../lib/land.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
+const VERIFY = new URL("../deploy/verify-services.mjs", import.meta.url).pathname;
 const OLD = "1".repeat(40);
+const BRANCH = "5".repeat(40);
+const GOOD = "4".repeat(40);
 const NEW = "2".repeat(40);
 const NEXT = "3".repeat(40);
 const T0 = Date.parse("2026-12-05T15:06:00.000Z");
@@ -50,15 +54,18 @@ function machine(h, { broken = [], uiBroken = false } = {}) {
   m.run = async (file, argv, options = {}) => {
     if (file === "git") {
       const [cmd, ...rest] = argv;
-      if (cmd === "symbolic-ref") return ok("main\n");
+      const treeRef = options.cwd !== h.host && options.cwd !== h.lastDir;
+      if (cmd === "symbolic-ref") return ok(treeRef ? "feat/path\n" : "main\n");
       if (cmd === "status" || cmd === "fetch") return ok();
       if (cmd === "pull") { m.head = m.origin; m.events.push("pull"); return ok(); }
+      if (cmd === "rev-parse" && rest[0] === "--show-toplevel") return ok(`${options.cwd}\n`);
+      if (cmd === "rev-parse" && treeRef) return ok(`${BRANCH}\n`);
       if (cmd === "rev-parse") return ok(`${rest[0] === "HEAD" ? m.head : m.origin}\n`);
       m.events.push(`git ${argv.join(" ")}`);
       return ok();
     }
     if (file === "npm") {
-      m.events.push(`npm ${argv.join(" ")} in ${options.cwd === h.host ? "host" : "last-good"}`);
+      m.events.push(`npm ${argv.join(" ")} in ${options.cwd === h.host ? "host" : options.cwd === h.lastDir ? "last-good" : "tree"}`);
       return ok();
     }
     if (file === "systemctl") { m.events.push("ui restart"); return ok(); }
@@ -69,7 +76,7 @@ function machine(h, { broken = [], uiBroken = false } = {}) {
     }
     if (file === NODE && argv[0].endsWith("verify-ui.mjs")) {
       m.events.push("verify ui");
-      return m.uiBroken && m.linked() === h.host ? { status: 1, stdout: "", stderr: "UI unhealthy\n" } : ok();
+      return m.uiBroken && m.linked() !== h.lastDir ? { status: 1, stdout: "", stderr: "UI unhealthy\n" } : ok();
     }
     if (file === NODE && argv[0].endsWith("verify-services.mjs")) {
       m.events.push("verify services");
@@ -196,4 +203,52 @@ test("verify-services answers healthy once the bus replies and the runner answer
     env: { ...process.env, TEMMO_URL: busUrl, TEMMO_RUNNER_SOCKET: socket }, encoding: "utf8",
   });
   assert.equal(stdout, "healthy: bus, runner\n");
+});
+
+test("verify-services takes the bus URL from defaults.json when TEMMO_URL is unset", async (t) => {
+  const root = realpathSync(tempDir(t, "verify-defaults-"));
+  const bus = createServer((req, res) => { res.writeHead(404); res.end(); });
+  const busUrl = await new Promise((resolve) => bus.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${bus.address().port}`)));
+  const runner = createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ok: true })); });
+  const socket = join(root, "runner.sock");
+  await new Promise((resolve) => runner.listen(socket, resolve));
+  t.after(() => { bus.close(); runner.close(); });
+  const XDG_CONFIG_HOME = join(root, "config");
+  const dir = configDir({ XDG_CONFIG_HOME, HOME: root });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "defaults.json"), JSON.stringify({ url: busUrl }));
+  const env = { ...process.env, XDG_CONFIG_HOME, HOME: root, TEMMO_RUNNER_SOCKET: socket };
+  delete env.TEMMO_URL;
+  const { stdout } = await promisify(execFile)(process.execPath, [VERIFY], { env, encoding: "utf8" });
+  assert.equal(stdout, "healthy: bus, runner\n");
+});
+
+test("a failed --from redeploy of the tree the link already serves rolls back to a rebuild of its last good sha", async (t) => {
+  const h = fixture(t);
+  const tree = join(h.host, "..", "wt");
+  mkdirSync(join(tree, "lib"), { recursive: true });
+  writeFileSync(join(tree, "package.json"), JSON.stringify({ name: "@temmo/cli" }));
+  writeFileSync(join(tree, "lib", "workflows.ts"), 'export const DBOS_APP_VERSION = "temmo-1";\n');
+  for (const service of ["temmo-bus", "temmo-ui", "temmo-runner"]) {
+    const dropIn = join(h.env.XDG_CONFIG_HOME, "systemd", "user", `${service}.service.d`);
+    mkdirSync(dropIn, { recursive: true });
+    writeFileSync(join(dropIn, DROP_IN), "[Service]\n");
+  }
+  pointLink(h.env, tree);
+  writeFileSync(join(h.env.TEMMO_STATE_DIR, "deploy-last.json"), JSON.stringify({
+    at: new Date(T0 - 3600_000).toISOString(), status: "deployed", line: "deployed feat/path", by: "deploy",
+    deployed: OLD, ref: "feat/path", tree, sha: GOOD,
+  }));
+  const m = machine(h, { uiBroken: true });
+  const r = await runDeploy(h, m, ["--from", tree]);
+  assert.equal(r.status, 1, r.out + r.err);
+  assert.equal(m.linked(), h.lastDir, "the link must not stay on the tree that just failed");
+  assert.deepEqual(m.events, [
+    "npm ci --include=dev in tree", "npm run build in tree",
+    "ui restart", "verify ui",
+    `git worktree add --detach ${h.lastDir} ${GOOD}`,
+    "npm ci --include=dev in last-good", "npm run build in last-good",
+    "ui restart", "restart bus+runner",
+  ]);
+  assert.deepEqual(r.published, [`failed: UI verify exited 1 at ${short(BRANCH)}; rolled back to ${short(GOOD)}`]);
 });

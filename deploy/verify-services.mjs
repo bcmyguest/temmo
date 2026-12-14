@@ -2,12 +2,14 @@
 // as verify-ui.mjs does for the UI; a failure makes the deploy return to the last good tree (docs/phone-ui.md#rollback).
 // Prints one line, "healthy: bus, runner" or "unhealthy: <service> (<why>), ...", and exits 0 or 1.
 const { runnerRequest, runnerSocket } = await import(new URL("../lib/runner-request.ts", import.meta.url));
-const { DEFAULT_URL } = await import(new URL("../lib/config.ts", import.meta.url));
+const { DEFAULT_URL, autoDefaults } = await import(new URL("../lib/config.ts", import.meta.url));
 
 const DEADLINE_MS = 60_000;
 const POLL_MS = 2_000;
 const PROBE_MS = 3_000;
-const busUrl = process.env.TEMMO_URL || DEFAULT_URL;
+// The bus URL is the same one every surface reads: TEMMO_URL, then defaults.json (setup --port writes it), then the default.
+const configured = autoDefaults()?.url;
+const busUrl = (process.env.TEMMO_URL || (typeof configured === "string" && configured) || DEFAULT_URL).replace(/\/+$/, "");
 const reasonOf = (error) => error?.cause?.code || error?.code || error?.message || String(error);
 
 // The bus answers any request once it listens (an unknown path is a 404), so a status below 500 is up.
