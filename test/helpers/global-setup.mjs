@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureDatabase, pgReachable, pgUrl } from "../../lib/postgres.ts";
@@ -7,6 +7,7 @@ import { guardBeforeRun } from "../../lib/disk-guard.ts";
 
 // Every test dir lands in one per-run dir, so leftovers are detected and removed at teardown.
 let runDir;
+let gitDir;
 
 export async function globalSetup() {
   // A full run fills disk; the guard alerts in the background and never holds the run.
@@ -14,7 +15,20 @@ export async function globalSetup() {
   // A short prefix keeps Unix socket paths under the run dir within the 107-byte limit.
   runDir = mkdtempSync(path.join(os.tmpdir(), "aic-"));
   process.env.TMPDIR = runDir;
+  gitDir = mkdtempSync(path.join(os.tmpdir(), "aic-git-"));
+  hermeticGit(process.env, gitDir);
   await migrateTestDb();
+}
+
+/**
+ * Points git at a test-only global config, so the operator's ~/.gitconfig (push options, signing, hooks) never reaches a
+ * test's scratch repo. The file carries an identity at global scope, so a repo's own user.name still wins.
+ */
+export function hermeticGit(env, dir) {
+  const file = path.join(dir, "gitconfig");
+  writeFileSync(file, "[user]\n\tname = temmo-test\n\temail = temmo-test@example.com\n[commit]\n\tgpgsign = false\n");
+  env.GIT_CONFIG_GLOBAL = file;
+  env.GIT_CONFIG_NOSYSTEM = "1";
 }
 
 // A fresh test database (as on CI) would have every DBOS test file run the schema migration at once, which races
@@ -30,6 +44,7 @@ async function migrateTestDb() {
 }
 
 export async function globalTeardown() {
+  rmSync(gitDir, { recursive: true, force: true });
   const leaked = readdirSync(runDir);
   rmSync(runDir, { recursive: true, force: true });
   if (!leaked.length) return;

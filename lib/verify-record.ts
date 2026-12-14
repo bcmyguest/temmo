@@ -10,6 +10,9 @@ import type { LandRun } from "./land.ts";
 
 const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", import.meta.url));
 
+// The checks run without the operator's git config: a global push option or signing key breaks the tests' scratch repos.
+const VERIFY_ENV = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+
 /** ok: the checks passed at sha and the record says so. A failing check is still recorded, with its exit code. */
 export type VerifyRecord = { ok: boolean; sha?: string; exitCode?: number; error?: string };
 
@@ -33,7 +36,7 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     if (view?.status !== 0) return { ok: false, sha, error: `gh pr view failed: ${lastLine(view?.stderr ?? "") || "no answer"}` };
     writeFileSync(bodyFile, String(JSON.parse(view.stdout).body ?? ""));
     // harness verify --body-file upserts the record into the file; it exits non-zero on a failing check, after recording it.
-    const verified = await run(process.execPath, [HARNESS_BIN, "verify", "--body-file", bodyFile], { cwd, encoding: "utf8" }).catch((error: Error) => ({ status: 1, stdout: "", stderr: error.message }));
+    const verified = await run(process.execPath, [HARNESS_BIN, "verify", "--body-file", bodyFile], { cwd, env: VERIFY_ENV(), encoding: "utf8" }).catch((error: Error) => ({ status: 1, stdout: "", stderr: error.message }));
     const record = core.parseRecord(readFileSync(bodyFile, "utf8"));
     if (record?.sha !== sha) {
       return { ok: false, sha, error: `harness verify recorded nothing at ${sha}: ${lastLine(verified.stderr || verified.stdout) || `exit ${verified.status}`}` };
