@@ -402,7 +402,7 @@ const socketSend = (env: Env) => (address: string, text: string) => {
  * A runner run delivers through the runner (`deliver`, default its control socket); any other run as its handoffs do.
  * Writes nothing to the run: the active role, live instances and handoff log stay as they are.
  */
-export async function rebriefRole(cfg: Cfg, id: string, roleId: string, instance?: number, { env = process.env, deliver }: { env?: Env; deliver?: Deliver } = {}): Promise<RebriefResult> {
+export async function rebriefRole(cfg: Cfg, id: string, roleId: string, instance?: number, { env = process.env, deliver, line = REBRIEF_LINE }: { env?: Env; deliver?: Deliver; line?: string } = {}): Promise<RebriefResult> {
   const run = readRunFile(runFile(cfg, id), id);
   if (run.status !== "running" && run.status !== "suspended") throw new Error(`run ${id} is ${run.status}`);
   const role = run.definition.roles.find((item: Role) => item.id === roleId);
@@ -418,7 +418,7 @@ export async function rebriefRole(cfg: Cfg, id: string, roleId: string, instance
     : async (address, text) => { await sendMessage(cfg, address, text, cfg.peer === "operator" ? { system: true } : {}); });
   const sessions: RebriefResult["sessions"] = [];
   for (const { index, address } of targets) {
-    const brief = checkBrief(roleBrief(run, role, lastArrival(run, roleId, index), index, REBRIEF_LINE));
+    const brief = checkBrief(roleBrief(run, role, lastArrival(run, roleId, index), index, line));
     try {
       const reply = await send(address, brief);
       sessions.push({ address, instance: index + 1, status: reply?.status ?? "sent" });
@@ -427,6 +427,84 @@ export async function rebriefRole(cfg: Cfg, id: string, roleId: string, instance
     }
   }
   return { id, role: roleId, sessions };
+}
+
+/** The takeover line of a rebrief after the run took its pattern's changed definition. */
+export const TEMPLATE_LINE = "The runner re-sends this role brief because this run's team template changed. You still hold this role. Keep your current work and follow this updated brief from now on.";
+
+/** The definition a run of `pattern` starts with. */
+export const definitionOf = (pattern: Json): Json => snapshot(pattern);
+
+/** JSON with sorted object keys, so two definitions compare by content. */
+const canonical = (value: Json): string => JSON.stringify(value, (_key, item) => (item && typeof item === "object" && !Array.isArray(item)
+  ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item));
+
+/** Everything a role's brief reads from the definition. */
+const briefInputs = (definition: Json, role: Role): string => canonical({
+  name: definition.name, landing: definition.landing, role: { ...role, harness: undefined, model: undefined, codeMode: undefined },
+  events: definition.handoffs.filter((handoff: Handoff) => handoff.from === role.id).map((handoff: Handoff) => [handoff.on, handoff.to, Boolean(handoff.required)]),
+});
+
+/** How many instances of each role the run's state holds: sessions, live tokens, visits, and fan-in arrivals. */
+function heldRoles(run: Run): Map<string, number> {
+  const held = new Map<string, number>();
+  const hold = (role: string, count: number) => held.set(role, Math.max(held.get(role) ?? 0, count));
+  for (const [role, list] of Object.entries(run.instances ?? {})) hold(role, (list as unknown[]).length);
+  for (const role of Object.keys(run.sessions ?? {})) hold(role, 1);
+  for (const [role, list] of Object.entries(run.visits ?? {})) hold(role, (list as unknown[]).length);
+  for (const token of (run.live ?? []) as Token[]) hold(token.role, token.index + 1);
+  for (const [to, list] of Object.entries(run.arrivals ?? {})) {
+    if (!(list as unknown[]).length) continue;
+    hold(to, 1);
+    for (const item of list as Json[]) hold(item.from, (item.index ?? 0) + 1);
+  }
+  return held;
+}
+
+/** Why `next` cannot replace the run's definition: a role the run holds is gone, has fewer instances, or changes kind. */
+export function definitionConflicts(run: Run, next: Json): string[] {
+  const out: string[] = [];
+  for (const [id, count] of heldRoles(run)) {
+    const was = roleById(run, id);
+    const now = next.roles.find((role: Role) => role.id === id);
+    if (!now) out.push(`role ${id} is gone`);
+    else if (countOf(now) < count) out.push(`role ${id} drops to ${countOf(now)} of the ${count} instances the run holds`);
+    else if (was && Boolean(was.pattern) !== Boolean(now.pattern)) out.push(`role ${id} changes between a session role and a call node`);
+  }
+  return out;
+}
+
+export type DefinitionRefresh =
+  | { status: "same" }
+  | { status: "swapped"; changed: string[]; rebrief: Token[] }
+  | { status: "refused"; conflicts: string[]; fresh: boolean };
+type Refreshed = { run: Run; result: DefinitionRefresh };
+
+/**
+ * Gives a running or suspended run `next` as its definition when the run's sessions, instances and arrivals all still fit
+ * it; nothing else in the run changes. Returns the session roles whose brief changed and their live instances to rebrief.
+ * A refused definition is recorded, so `fresh` is true only the first time that definition is refused.
+ */
+export async function refreshDefinition(cfg: Cfg, id: string, next: Json, now: () => number = Date.now): Promise<DefinitionRefresh> {
+  const target = canonical(next);
+  const peek = readRunFile(runFile(cfg, id), id);
+  if ((peek.status !== "running" && peek.status !== "suspended") || canonical(peek.definition) === target) return { status: "same" };
+  const { result } = await updateRun(cfg, id, (run): Refreshed => {
+    if ((run.status !== "running" && run.status !== "suspended") || canonical(run.definition) === target) return { run, result: { status: "same" } };
+    const conflicts = definitionConflicts(run, next);
+    if (conflicts.length) {
+      const fresh = run.refusedDefinition !== target;
+      return { run: { ...run, refusedDefinition: target }, result: { status: "refused", conflicts, fresh } };
+    }
+    const changed = next.roles.filter((role: Role) => {
+      const was = roleById(run, role.id);
+      return was && !role.pattern && briefInputs(run.definition, was) !== briefInputs(next, role);
+    }).map((role: Role) => role.id);
+    const rebrief = ((run.live ?? []) as Token[]).filter((token) => changed.includes(token.role) && addressOf(run, token.role, token.index));
+    const { refusedDefinition: _dropped, ...rest } = run;
+    return { run: { ...rest, definition: next, definitionAt: now() }, result: { status: "swapped", changed, rebrief } };
+  });
+  return result;
 }
 
 /** Fails a running run with `reason` and tells its roles; a settled run is left as it is. */
