@@ -9,6 +9,7 @@ import { SERVICE_ROLES, serviceName } from "./names.ts";
 import { findExecutable } from "./sessions/scope.ts";
 import { writeJson } from "./store.ts";
 import { pushPrHead, rejectedNonFastForward } from "./pr-head.ts";
+import type { VerifyRecord } from "./verify-record.ts";
 import { reviewPacket, TITLE_MAX } from "./tasks.ts";
 import type { RunResult } from "./deploy-tree.ts";
 import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
@@ -152,7 +153,8 @@ export async function listOpenPrs({ run = execRun, cwd = HOST_CHECKOUT }: RunSco
  */
 const REWRITE_BRANCH_TRIES = 9;
 
-export async function requestLand(branch: string, { run = execRun, cwd = process.cwd(), proof, title: chosen, description, newBranchOnRewrite = false }: RunScope & { proof?: string; title?: string; description?: string; newBranchOnRewrite?: boolean } = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }> {
+/** requestLand, with the record of the head it pushed; callers that only need the PR use requestLand. */
+export async function requestLandRecorded(branch: string, { run = execRun, cwd = process.cwd(), proof, title: chosen, description, newBranchOnRewrite = false }: RunScope & { proof?: string; title?: string; description?: string; newBranchOnRewrite?: boolean } = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string; verify: VerifyRecord }> {
   if (!BRANCH.test(branch) || branch === "main") throw new LandRefused(`refusing to land ${branch}`);
   const head = await pushPrHead({
     run, cwd, from: `refs/heads/${branch}`, to: branch, rewrites: newBranchOnRewrite ? REWRITE_BRANCH_TRIES : 0,
@@ -162,7 +164,14 @@ export async function requestLand(branch: string, { run = execRun, cwd = process
       const old = rewritten ? JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"])) : [];
       const moved = rewritten ? { branch: target, previous: branch, ...(old[0] ? { supersedes: old[0].url } : {}) } : {};
       const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", target, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
-      if (open.length) return { url: open[0].url, created: false, ...moved };
+      if (open.length) {
+        // The body edit comes before the record: the record is written into the body that edit leaves.
+        if (description) {
+          const edited = await run("gh", ["pr", "edit", open[0].url, "--body", description], { cwd, encoding: "utf8" });
+          if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
+        }
+        return { url: open[0].url, created: false, ...moved };
+      }
       if (proof === undefined && chosen === undefined && description === undefined) {
         const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--fill"]));
         return { url, created: true, ...moved };
@@ -177,7 +186,13 @@ export async function requestLand(branch: string, { run = execRun, cwd = process
     if (newBranchOnRewrite && rejectedNonFastForward(head.pushed)) throw new LandRefused(`refusing to push ${branch}: ${REWRITE_BRANCH_TRIES} ${branch}-r<n> branches on origin are taken`);
     throw pushFailure(head.target, head.pushed);
   }
-  return head.open as { url: string; created: boolean; branch?: string; previous?: string; supersedes?: string };
+  return { ...(head.open as { url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }), verify: head.verify as VerifyRecord };
+}
+
+/** The PR for the branch, as requestLandRecorded gives it, without the record. */
+export async function requestLand(branch: string, options: RunScope & { proof?: string; title?: string; description?: string; newBranchOnRewrite?: boolean } = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }> {
+  const { verify: _verify, ...opened } = await requestLandRecorded(branch, options);
+  return opened;
 }
 
 async function gitOut(run: LandRun, cwd: string, argv: string[]): Promise<string> {

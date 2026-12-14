@@ -46,7 +46,7 @@ type Rule = { glob: string; reason: string };
 export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[]; noTap: string[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
-export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review"; detail: string };
+export type SweepAction = { pr: number; task?: string; /** The recorded verify failed at the restacked head: why. */ verify?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review"; detail: string };
 
 /** Parses the policy text; throws on anything malformed, so a bad policy merges nothing. */
 export function parsePolicy(text: string): Policy {
@@ -336,12 +336,14 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
     const dir = mkdtempSync(join(tmpdir(), "temmo-restack-"));
     let head = "";
     let why = "rebase onto main conflicts";
+    let verifyNote = "";
     try {
       await git(run, cwd, ["worktree", "add", "--quiet", "--detach", dir, pr.headRefOid]);
       if ((await git(run, dir, ["rebase", "--quiet", "--onto", "origin/main", merged.headRefOid])).status === 0) {
         const rebased = String((await git(run, dir, ["rev-parse", "HEAD"])).stdout).trim();
         // The lease refuses a branch someone pushed since the PR list was read; that head was never approved here.
-        const pushed = await pushPrHead({ run, cwd: dir, from: "HEAD", to: pr.headRefName, lease: pr.headRefOid, open: async () => ({ url: String(pr.url) }) });
+        const pushed = await pushPrHead({ run, cwd: dir, from: "HEAD", to: pr.headRefName, lease: pr.headRefOid, modules: cwd, open: async () => ({ url: String(pr.url) }) });
+        if (pushed.verify && !pushed.verify.ok) verifyNote = pushed.verify.error ?? `recorded verify exit ${pushed.verify.exitCode}`;
         if (pushed.pushed.status === 0 && SHA.test(rebased)) head = rebased;
         else why = "push of the rebased branch refused";
       } else await git(run, dir, ["rebase", "--abort"]);
@@ -352,10 +354,11 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
     const kept = head !== "" && before !== "" && before === await patchId(run, cwd, "origin/main", head);
     if (head) why = kept ? "patch-id unchanged" : "rebased diff changed";
     if (task) {
-      const text = kept ? `restacked ${pr.headRefOid} as ${head} after #${merged.number} merged: ${why}` : `dropped approval ${pr.headRefOid} after #${merged.number} merged: ${why}`;
+      const note = verifyNote ? `; recorded verify failed: ${verifyNote}` : "";
+      const text = (kept ? `restacked ${pr.headRefOid} as ${head} after #${merged.number} merged: ${why}` : `dropped approval ${pr.headRefOid} after #${merged.number} merged: ${why}`) + note;
       await tasks.update(task.id, kept ? { progress: { by, text } } : { status: "blocked", progress: { by, text } });
     }
-    out.push({ pr: pr.number, ...(task ? { task: task.id } : {}), action: kept ? "restacked" : "dropped", detail: why });
+    out.push({ pr: pr.number, ...(task ? { task: task.id } : {}), action: kept ? "restacked" : "dropped", detail: why, ...(verifyNote ? { verify: verifyNote } : {}) });
   }
   return out;
 }

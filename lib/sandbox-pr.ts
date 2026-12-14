@@ -4,19 +4,16 @@
 // no runner owns, or a runner that never answers, gets the operator's Create PR card instead (lib/pr-card.ts).
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { mkdtempSync, existsSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
 import { broadcastTopic } from "./config.ts";
-import { BRANCH, LandRefused, execRun, requestLand, type LandRun } from "./land.ts";
+import { BRANCH, LandRefused, execRun, requestLandRecorded, type LandRun } from "./land.ts";
 import { runOfBranch } from "./merge-sweep.ts";
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { requestPr } from "./pr-card.ts";
 import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
-import { writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
+import type { VerifyRecord } from "./verify-record.ts";
 
 /** Branches request_pr never pushes: the operator lands them. */
 export const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD"]);
@@ -228,30 +225,9 @@ export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBran
   }
   await refuseLanded(pushed, { run, cwd });
   const body = String(note).trim().slice(0, PR_BODY_MAX);
-  const opened = await requestLand(pushed, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
-  if (!opened.created && body) {
-    const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
-    if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
-  }
-  // After the body edit above, which would otherwise drop the record: the record names the head this push made.
-  const verify = pushed === current ? await writeVerifyRecord({ url: opened.url, cwd, run }) : await verifyBranch(opened.url, cwd, pushed, run);
-  return { ...opened, branch: opened.branch ?? pushed, verify };
-}
-
-/** The verify record for a branch the worktree is not on: run in a detached temp worktree at it, with the worktree's node_modules. */
-async function verifyBranch(url: string, cwd: string, branch: string, run: LandRun): Promise<VerifyRecord> {
-  const dir = mkdtempSync(join(tmpdir(), "temmo-verify-branch-"));
-  const tree = join(dir, "tree");
-  try {
-    const added = await run("git", ["worktree", "add", "--quiet", "--detach", tree, `refs/heads/${branch}`], { cwd, encoding: "utf8" });
-    if (added.status !== 0) return { ok: false, error: `could not check out ${branch} to verify: ${String(added.stderr ?? "").trim().split("\n").pop() || `exit ${added.status}`}` };
-    if (existsSync(join(cwd, "node_modules"))) symlinkSync(join(cwd, "node_modules"), join(tree, "node_modules"));
-    return await writeVerifyRecord({ url, cwd: tree, run });
-  } finally {
-    await run("git", ["worktree", "remove", "--force", tree], { cwd, encoding: "utf8" }).catch(() => null);
-    rmSync(dir, { recursive: true, force: true });
-    await run("git", ["worktree", "prune"], { cwd, encoding: "utf8" }).catch(() => null);
-  }
+  // requestLand edits the body and writes the record for the head this push made, so there is no second run here.
+  const opened = await requestLandRecorded(pushed, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
+  return { ...opened, branch: opened.branch ?? pushed };
 }
 
 /** Records text as progress on the building task this session owns (the same store request_pr uses); no PR involved. */
