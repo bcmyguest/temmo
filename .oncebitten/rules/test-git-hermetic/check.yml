@@ -1,0 +1,59 @@
+id: test-git-hermetic
+language: javascript
+severity: error
+message: >-
+  This git runs with the operator's ~/.gitconfig, whose push options and signing broke the scratch repos (#316).
+  Keep the test gitconfig that test/helpers/global-setup.mjs sets: spread process.env into the child env (it carries
+  GIT_CONFIG_GLOBAL), or call hermeticGit(env, tempDir(t, "git-")) from that file for an env built from scratch; a
+  node --test child needs --test-global-setup=test/helpers/global-setup.mjs. Delete or blank GIT_CONFIG_GLOBAL only beside a scratch HOME.
+files:
+  - test/**/*.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+utils:
+  # the enclosing function points HOME at a scratch dir, so the deleted config is the point of the test
+  scratch-home:
+    inside:
+      kind: statement_block
+      stopBy: end
+      has:
+        stopBy: end
+        any:
+          - all:
+              - kind: pair
+              - has: { field: key, regex: "^[\"']?HOME[\"']?$" }
+              - not: { has: { field: value, any: [ { pattern: homedir() }, { pattern: os.homedir() }, { pattern: process.env.HOME } ] } }
+          - pattern: $E.HOME = $V
+rule:
+  any:
+    # delete env.GIT_CONFIG_GLOBAL, delete env["GIT_CONFIG_NOSYSTEM"]
+    - all:
+        - kind: unary_expression
+        - regex: "^delete\\b"
+        - not: { matches: scratch-home }
+        - has:
+            stopBy: end
+            any:
+              - { kind: property_identifier, regex: "^GIT_CONFIG_(GLOBAL|NOSYSTEM)$" }
+              - { kind: string_fragment, regex: "^GIT_CONFIG_(GLOBAL|NOSYSTEM)$" }
+    # for (const k of ["GIT_CONFIG_GLOBAL", ...]) delete env[k]
+    - all:
+        - kind: for_in_statement
+        - not: { matches: scratch-home }
+        - has: { field: right, stopBy: end, kind: string_fragment, regex: "^GIT_CONFIG_(GLOBAL|NOSYSTEM)$" }
+        - has: { field: body, stopBy: end, kind: unary_expression, regex: "^delete\\b" }
+    # GIT_CONFIG_GLOBAL: undefined, "" or a file under the real home
+    - kind: pair
+      all:
+        - has: { field: key, regex: "^[\"']?GIT_CONFIG_(GLOBAL|NOSYSTEM)[\"']?$" }
+        - has:
+            field: value
+            any:
+              - pattern: undefined
+              - regex: "^(\"\"|''|``)$"
+              - has: { stopBy: end, any: [ { pattern: homedir() }, { pattern: os.homedir() } ] }
+    # spawnSync(process.execPath, ["--test", ...]) without --test-global-setup
+    - all:
+        - kind: array
+        - has: { kind: string, regex: "^[\"'`]--test[\"'`]$" }
+        - not: { has: { kind: string, regex: "--test-global-setup" } }

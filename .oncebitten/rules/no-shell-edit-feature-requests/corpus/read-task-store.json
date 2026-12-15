@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "jq '.tasks[] | select(.status==\"building\")' /home/b/.local/share/temmo/tasks/ai-collab.json"}
