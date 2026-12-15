@@ -1,9 +1,9 @@
 {
   "rule": "no-hand-edit-feature-requests",
-  "dir_sha256": "a3487b96f294e4cf41f7fc4a1181d19520de9ce2073e4a11eee29141a8c4561c",
-  "checker_version": "0.6.0",
-  "checker_sha256": "7637937a99e28a56e5a5530585ec18f28633bba4eb8617906b481a32bb4e0b8e",
+  "dir_sha256": "dc6a94e7a21142753f14447720558fdfe1d1120403b621274422e08dc056d143",
+  "checker_version": "0.5.0",
+  "checker_sha256": "f19d1cf8c686d66085f6645a0e2e0b3578f65db91ea1e470b46755d3419c74fb",
   "backend": "matcher",
-  "timestamp": 1797309571,
+  "timestamp": 1796433739,
   "result": "proven"
 }

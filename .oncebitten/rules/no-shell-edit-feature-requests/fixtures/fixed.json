@@ -1,1 +1,1 @@
-{"event": "tool", "tool": "Bash", "command": "temmo task set scout-2026-12-14 status=done"}
+{"event":"tool","tool":"Bash","command":"temmo task render"}

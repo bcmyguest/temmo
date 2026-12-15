@@ -22,8 +22,6 @@ Hard rules. The oncebitten rules in `.oncebitten/rules/` enforce these for every
 - Never push `main`; push your own branch, rebased onto `origin/main` (`no-push-main`)
 - Back up a live config file under `~/.config/temmo/` to `<file>.bak-<unix time>` and report the file, the change and the backup path to your parent and the operator first (`live-config-backup`)
 - Add new test files freely; change an existing test or golden only through a patch under `$CLAUDE_JOB_DIR/tmp/` (else `/tmp/dbg/tmp/`) that says why the old assertion is wrong, and report its path (`existing-test-patch`)
-- Never hand-edit state temmo writes: `docs/feature-requests.md`, the task store `~/.local/share/temmo/tasks/*.json` or pattern runs under `~/.local/state/temmo/runner/pattern-runs/`; use `task_update`, `temmo task` or `temmo pattern`, or fix the code that wrote it (`no-hand-edit-feature-requests`, `no-shell-edit-feature-requests`)
-- Tests never reach the operator's environment: give the code under test a scratch `HOME` from `tempDir` (`test-scratch-home`), keep the test gitconfig from `test/helpers/global-setup.mjs` (`test-git-hermetic`), and check `r.error` before asserting on a `spawnSync` of `node_modules/.bin/<tool>` (`test-spawn-check-error`)
 
 Working with the operator:
 

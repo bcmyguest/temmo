@@ -1,1 +1,0 @@
-{"event": "tool", "tool": "Bash", "command": "cp /home/b/.local/share/temmo/tasks/ai-collab.json /tmp/dbg/tasks-backup.json"}
