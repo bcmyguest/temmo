@@ -1,0 +1,6 @@
+id = "test-scratch-home"
+description = "A test gives the code it runs a scratch HOME, so lib/config.ts never falls back to the operator's ~/.config/temmo."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

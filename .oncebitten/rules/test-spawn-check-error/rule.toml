@@ -1,0 +1,6 @@
+id = "test-spawn-check-error"
+description = "A test that spawnSyncs node_modules/.bin/<tool> by path checks r.error before it asserts on the output."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

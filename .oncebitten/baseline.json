@@ -1,0 +1,134 @@
+{
+  "entries": [
+    {
+      "rule": "test-scratch-home",
+      "path": "test/builder.test.mjs",
+      "sha256": "12bcf92166c5a8e8b0741b9f7fe0dc150bab109d277e6a31803a9cee3dbd3707"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/cli-sandbox.test.mjs",
+      "sha256": "5fe96b182ec559d4091500ef76b8467eff1c3257b49895a8fe49700711010b97"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/code-run.test.mjs",
+      "sha256": "140c7044ba761a9774b6b95b4906b66091201b8e7032c26496ccb771b06fe5a9"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/factory-stall.test.mjs",
+      "sha256": "33974950b1eb044ea2aa6d7b2c404ffc11f7b3030fb48f1eda9bbe171b63eb27"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/flow.test.mjs",
+      "sha256": "5fe96b182ec559d4091500ef76b8467eff1c3257b49895a8fe49700711010b97"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/helpers/fake-opencode-service.mjs",
+      "sha256": "beb22380280f718234e014675afbb6d28ac4c1ff6251c82e890202a40f7af66b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/host-agent-guard.test.mjs",
+      "sha256": "33974950b1eb044ea2aa6d7b2c404ffc11f7b3030fb48f1eda9bbe171b63eb27"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/host-agent-guard.test.mjs",
+      "sha256": "c4af20bb6d63f17723d84c5d2111e643a0b28782828166563c7a963d3389b064"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/opencode-sandbox.test.mjs",
+      "sha256": "5fe96b182ec559d4091500ef76b8467eff1c3257b49895a8fe49700711010b97"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/pi-openshell.test.mjs",
+      "sha256": "6fe8e9d86d0f9c04a87112b756a00b96a0957863df177c92c0d9314e746d4579"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/pi-version.test.mjs",
+      "sha256": "5fe96b182ec559d4091500ef76b8467eff1c3257b49895a8fe49700711010b97"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-codex-limit.test.mjs",
+      "sha256": "acf20b26f3f09e2c973e5e2f32edc3c6973e196bad3098c2b07e4529a70fc0fb"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-codex.test.mjs",
+      "sha256": "fbaef1bab407a75369444c20515c81709cdf7d3a3482912887fa3ba5528ad0dd"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-managed.test.mjs",
+      "sha256": "bdea985f0f5d7cffa670237fa8faba3ddd2f893ae528b9d636cdd208dd27730b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-managed.test.mjs",
+      "sha256": "beb22380280f718234e014675afbb6d28ac4c1ff6251c82e890202a40f7af66b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-opencode-22-tools.test.mjs",
+      "sha256": "beb22380280f718234e014675afbb6d28ac4c1ff6251c82e890202a40f7af66b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-opencode.test.mjs",
+      "sha256": "beb22380280f718234e014675afbb6d28ac4c1ff6251c82e890202a40f7af66b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-adapter-pi.test.mjs",
+      "sha256": "6fe8e9d86d0f9c04a87112b756a00b96a0957863df177c92c0d9314e746d4579"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-sandbox.test.mjs",
+      "sha256": "5fe96b182ec559d4091500ef76b8467eff1c3257b49895a8fe49700711010b97"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner-wake-retry.test.mjs",
+      "sha256": "7edae87666f9b70101643b5cc02934894afaac28b9f782ae274f1ce41186565f"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/runner.test.mjs",
+      "sha256": "c334eb7c052de8982b8a3d8800cd5cea7bde4bcc3023132f6a9041ca6fb925da"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/schedule-log-reason.test.mjs",
+      "sha256": "33974950b1eb044ea2aa6d7b2c404ffc11f7b3030fb48f1eda9bbe171b63eb27"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/tool-role-env.test.mjs",
+      "sha256": "e5e9f49ebc3e5b7dfafc0480e7729d230140cbeec8f7984e1457ed73153a639b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/ui-capabilities.test.mjs",
+      "sha256": "3f13ea556964f6be89b554de5645a1e1ffaa6cc3d14889fd8190a2960872a22a"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/ui-capabilities.test.mjs",
+      "sha256": "beb22380280f718234e014675afbb6d28ac4c1ff6251c82e890202a40f7af66b"
+    },
+    {
+      "rule": "test-scratch-home",
+      "path": "test/ui-capabilities.test.mjs",
+      "sha256": "fbfe186e2709db6aff4c22076d453cadc0372c552b10b69e29ec74a8103406db"
+    }
+  ]
+}

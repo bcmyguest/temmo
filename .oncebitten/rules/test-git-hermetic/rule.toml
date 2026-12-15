@@ -1,0 +1,6 @@
+id = "test-git-hermetic"
+description = "Tests keep the hermetic git config from test/helpers/global-setup.mjs: no deleted or blanked GIT_CONFIG_GLOBAL, and no node --test child without the global setup."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

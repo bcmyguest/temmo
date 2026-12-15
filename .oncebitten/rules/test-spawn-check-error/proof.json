@@ -1,0 +1,9 @@
+{
+  "rule": "test-spawn-check-error",
+  "dir_sha256": "604285da9c38a98b01be831463994908a8d6e18bb3d5ff3f08bec18eb7cf1dcf",
+  "checker_version": "0.6.0",
+  "checker_sha256": "0d819e9cca850e0467c7b8668cc54b86bbd3bb0d17ba64a38bf97b0726005e4c",
+  "backend": "openshell",
+  "timestamp": 1797309599,
+  "result": "proven"
+}
