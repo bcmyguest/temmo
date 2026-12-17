@@ -10,6 +10,7 @@ import { chromium } from "playwright-core";
 import { createRunRequest, runRoot } from "../lib/run-terminal.ts";
 import { productionDistDir } from "../lib/ui-build-output.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 // Without a production build phoneFixture fails in prepare() and leaves its fake bus open, so the run would hang.
@@ -71,7 +72,7 @@ async function scene(t, height, waitingRuns) {
   const pending = await request(lines(200, "echo step"), REASON, deep);
   await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=claude&session=${encodeURIComponent(fixture.address)}`);
   const cards = page.locator("[data-run-requests]");
-  await cards.getByText("matches the bytes shown").waitFor({ timeout: 15_000 });
+  await cards.getByText("matches the bytes shown").waitFor({ timeout: scaled(15_000) });
   const shot = name => process.env.TEMMO_SHOT_DIR && page.screenshot({ path: join(process.env.TEMMO_SHOT_DIR, `run-fit-${height}-${name}.png`), animations: "disabled" });
   return { page, cards, long, pending, shot, summary: cards.locator("[data-run-summary] > button"), sheet: page.getByRole("dialog") };
 }

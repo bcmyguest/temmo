@@ -11,10 +11,11 @@ import { peerEnv } from "./helpers/env.mjs";
 delete process.env.TEMMO_WAKE;
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { sse } from "./helpers/ui-stream.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const base = "http://127.0.0.1:8795";
 
-test("session chat shows typed terminal prompts as operator messages, skipping machine text and UI echoes", { timeout: 10000 }, async (t) => {
+test("session chat shows typed terminal prompts as operator messages, skipping machine text and UI echoes", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator" });

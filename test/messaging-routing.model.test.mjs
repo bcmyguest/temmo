@@ -11,6 +11,7 @@ import { sendToThread } from "../lib/thread-channels.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const NUM_RUNS = Number(process.env.FC_RUNS ?? 100);
 const SEED = process.env.FC_SEED ? { seed: Number(process.env.FC_SEED) } : {};
@@ -234,7 +235,7 @@ async function runScenario(fake, root, rows, cmds) {
   return { expected, got, sentIds, trace };
 }
 
-test("routing model: every reader takes exactly the messages addressed to it, once (memory bus)", { timeout: 1_800_000 }, async (t) => {
+test("routing model: every reader takes exactly the messages addressed to it, once (memory bus)", { timeout: scaled(1_800_000) }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const root = tempDir(t, "temmo-routing-model-");

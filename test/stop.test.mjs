@@ -6,6 +6,7 @@ import { loadConfig } from "../lib/config.ts";
 import { claimInbox, sendMessage } from "../lib/messaging.ts";
 import { decideStop } from "../lib/stop.ts";
 import { askQuestion, openQuestions, requestWait, waitRequestedAt } from "../lib/questions.ts";
+import { scaled } from "./helpers/time.mjs";
 
 const SESSION = "aabbccddeeff0123";
 const ALL = "temmo-demo--to--all";
@@ -181,7 +182,7 @@ test("quiet: no idle wait, but an important question still holds; off ignores it
   assert.match(r.text, /AFK mode is QUIET/);
 });
 
-test("the real wait holds one streaming subscription and wakes on the first event instead of polling", { timeout: 10000 }, async (t) => {
+test("the real wait holds one streaming subscription and wakes on the first event instead of polling", { timeout: scaled(10000) }, async (t) => {
   const { fake, cfg, operator } = await setup(t, { TEMMO_AFK_WAIT_S: "30" });
   await setMode(fake, cfg, "on");
   await requestWait(cfg);
@@ -199,7 +200,7 @@ test("the real wait holds one streaming subscription and wakes on the first even
   assert.ok(claims <= 2 + 2 * fake.state.subscribes.length, `polled ${claims} times`);
 });
 
-test("a failing stream backs off exponentially instead of hammering ntfy", { timeout: 10000 }, async (t) => {
+test("a failing stream backs off exponentially instead of hammering ntfy", { timeout: scaled(10000) }, async (t) => {
   const { fake, cfg } = await setup(t, { TEMMO_AFK_WAIT_S: "3", TEMMO_STOP_POLL_MS: "200" });
   await setMode(fake, cfg, "on");
   const before = fake.state.requests;

@@ -19,6 +19,7 @@ import { openDurable } from "../lib/durable.ts";
 import { deliveryWorkflow } from "../runner/delivery.ts";
 import { createDispatcher } from "../web/server/dispatch.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const CLAUDE_ID = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e";
 const LABEL = sessionLabel(CLAUDE_ID);
@@ -92,7 +93,7 @@ function runnerWorkflow(t, target, pushes, overrides = {}) {
   return durable;
 }
 
-test("an expect-reply redelivery handed to a hold is not pushed again when the hold ends", { timeout: 30000 }, async (t) => {
+test("an expect-reply redelivery handed to a hold is not pushed again when the hold ends", { timeout: scaled(30000) }, async (t) => {
   const { bob, target } = await setup(t);
   await sendMessage(bob, ADDRESS, "answer me", { expectReply: true });
   const [message] = await readInbox(target, { peek: true, strict: false });
@@ -110,7 +111,7 @@ test("an expect-reply redelivery handed to a hold is not pushed again when the h
   assert.deepEqual(pushes.filter((at) => at >= heldUntil - 100), [], "the runner pushed the message again right after the hold");
 });
 
-test("the runner does not push a message it handed to a hold that ended before reading it, and the next waiter shows it once", { timeout: 20000 }, async (t) => {
+test("the runner does not push a message it handed to a hold that ended before reading it, and the next waiter shows it once", { timeout: scaled(20000) }, async (t) => {
   const { bob, target } = await setup(t);
   await sendMessage(bob, ADDRESS, "hold killed");
   const [message] = await readInbox(target, { peek: true, strict: false });
@@ -129,7 +130,7 @@ test("the runner does not push a message it handed to a hold that ended before r
   assert.equal((await claimInbox(target)).length, 0, "no later inbox read shows it");
 });
 
-test("the dispatcher counts a message handed to a hold as delivered and does not push it after the hold ends", { timeout: 20000 }, async (t) => {
+test("the dispatcher counts a message handed to a hold as delivered and does not push it after the hold ends", { timeout: scaled(20000) }, async (t) => {
   const { cfg, bob, target, frames, env } = await setup(t);
   let release = null;
   // The Stop hook marks itself between the dispatcher's ready check and its push.
@@ -150,7 +151,7 @@ test("the dispatcher counts a message handed to a hold as delivered and does not
   assert.equal(shown(r.text, "dispatcher hand-off"), 1);
 });
 
-test("a push that hands off between the hold's take and its inbox read is shown once, and not again by the next waiter", { timeout: 20000 }, async (t) => {
+test("a push that hands off between the hold's take and its inbox read is shown once, and not again by the next waiter", { timeout: scaled(20000) }, async (t) => {
   const { cfg, bob, target, env } = await setup(t);
   let holdReading;
   const reading = new Promise((resolve) => { holdReading = resolve; });

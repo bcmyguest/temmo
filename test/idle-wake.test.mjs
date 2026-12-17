@@ -15,6 +15,7 @@ import { processStart } from "../lib/process.ts";
 import { statePath, writeState } from "../lib/state.ts";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { scaled } from "./helpers/time.mjs";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
 const SESSION_ID = "99999999-2222-3333-4444-555555555555";
@@ -91,7 +92,7 @@ async function deadPid() {
   return child.pid;
 }
 
-test("an untagged message in the session's own chat during a Stop hold reaches the Stop hook, not the rewake waiter", { timeout: 20000 }, async (t) => {
+test("an untagged message in the session's own chat during a Stop hold reaches the Stop hook, not the rewake waiter", { timeout: scaled(20000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   await requestWait(cfg);
   // The Stop hook's wake-up comes later than the waiter's, as it did in the live session.
@@ -106,7 +107,7 @@ test("an untagged message in the session's own chat during a Stop hold reaches t
   assert.equal(wake.code, 0, "the waiter left the message to the Stop hook");
 });
 
-test("the rewake waiter wakes the session once the Stop hook has ended", { timeout: 20000 }, async (t) => {
+test("the rewake waiter wakes the session once the Stop hook has ended", { timeout: scaled(20000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   assert.deepEqual(await decideStop(cfg, { host: "claude", input: { stop_hook_active: false }, queued: null }), { action: "stop" });
   const waiting = runWaiter(cfg, { maxMs: 6000 });
@@ -116,7 +117,7 @@ test("the rewake waiter wakes the session once the Stop hook has ended", { timeo
   assert.match(wake.text, /idle ping/);
 });
 
-test("the hold status gives way to start when the held Stop hook continues with a message", { timeout: 30000 }, async (t) => {
+test("the hold status gives way to start when the held Stop hook continues with a message", { timeout: scaled(30000) }, async (t) => {
   const { env, cfg, operator } = await setup(t);
   await requestWait(cfg);
   const hook = runHook(env, ["--host", "claude"], { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp", stop_hook_active: false });
@@ -128,7 +129,7 @@ test("the hold status gives way to start when the held Stop hook continues with 
   assert.equal(await lastStatus(cfg), "start");
 });
 
-test("the Stop hook keeps its marker after the hold decides, until the process exits", { timeout: 30000 }, async (t) => {
+test("the Stop hook keeps its marker after the hold decides, until the process exits", { timeout: scaled(30000) }, async (t) => {
   const { env, cfg, operator, fake } = await setup(t);
   await requestWait(cfg);
   // The hook awaits its start publish after decideStop returns, so the marker is sampled while that request is open.
@@ -147,7 +148,7 @@ test("the Stop hook keeps its marker after the hold decides, until the process e
   assert.equal(stopHookRunning(cfg), false, "the marker is gone once the hook exits");
 });
 
-test("the hold status gives way to start on the session's next tool call", { timeout: 20000 }, async (t) => {
+test("the hold status gives way to start on the session's next tool call", { timeout: scaled(20000) }, async (t) => {
   const { env, cfg } = await setup(t);
   noteHeld(cfg);
   const { publishStatus } = await import("../lib/messaging.ts");
@@ -161,7 +162,7 @@ test("the hold status gives way to start on the session's next tool call", { tim
   assert.equal(await lastStatus(cfg), "hold");
 });
 
-test("the hold status stays while the session waits on the temmo wait tools", { timeout: 30000 }, async (t) => {
+test("the hold status stays while the session waits on the temmo wait tools", { timeout: scaled(30000) }, async (t) => {
   const { env, cfg } = await setup(t);
   const { publishStatus } = await import("../lib/messaging.ts");
   noteHeld(cfg);
@@ -176,7 +177,7 @@ test("the hold status stays while the session waits on the temmo wait tools", { 
   assert.equal(await lastStatus(cfg), "start");
 });
 
-test("a Cursor prompt after a hold publishes start", { timeout: 20000 }, async (t) => {
+test("a Cursor prompt after a hold publishes start", { timeout: scaled(20000) }, async (t) => {
   const { env, cfg } = await setup(t);
   const { publishStatus } = await import("../lib/messaging.ts");
   noteHeld(cfg);
@@ -185,7 +186,7 @@ test("a Cursor prompt after a hold publishes start", { timeout: 20000 }, async (
   assert.equal(await lastStatus(cfg), "start");
 });
 
-test("the waiter yields while any of two Stop hooks runs, and wakes once both have ended", { timeout: 20000 }, async (t) => {
+test("the waiter yields while any of two Stop hooks runs, and wakes once both have ended", { timeout: scaled(20000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   const other = liveProcess(t);
   await delay(100);
@@ -204,7 +205,7 @@ test("the waiter yields while any of two Stop hooks runs, and wakes once both ha
   assert.match(r.text, /two hooks/);
 });
 
-test("a marker left by a dead Stop hook does not hold the waiter", { timeout: 15000 }, async (t) => {
+test("a marker left by a dead Stop hook does not hold the waiter", { timeout: scaled(15000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   writeMarker(cfg, await deadPid(), "12345");
   await sendMessage(operator, `claude#${LABEL}`, "dead hook", { operatorThread: true });
@@ -213,7 +214,7 @@ test("a marker left by a dead Stop hook does not hold the waiter", { timeout: 15
   assert.match(r.text, /dead hook/);
 });
 
-test("a marker whose pid now belongs to another process (wrong start tick) does not hold the waiter", { timeout: 15000 }, async (t) => {
+test("a marker whose pid now belongs to another process (wrong start tick) does not hold the waiter", { timeout: scaled(15000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   writeMarker(cfg, process.pid, "1");
   await sendMessage(operator, `claude#${LABEL}`, "reused pid", { operatorThread: true });
@@ -222,7 +223,7 @@ test("a marker whose pid now belongs to another process (wrong start tick) does 
   assert.match(r.text, /reused pid/);
 });
 
-test("a message that lands as the Stop hook starts reaches the hold, not the waiter armed at the prompt", { timeout: 40000 }, async (t) => {
+test("a message that lands as the Stop hook starts reaches the hold, not the waiter armed at the prompt", { timeout: scaled(40000) }, async (t) => {
   const { env, cfg, operator } = await setup(t);
   await requestWait(cfg);
   const waiter = startRewake(t, { ...env, TEMMO_WAITER_MAX_S: "30" }, { hook_event_name: "UserPromptSubmit", session_id: SESSION_ID, cwd: "/tmp" });
@@ -238,7 +239,7 @@ test("a message that lands as the Stop hook starts reaches the hold, not the wai
 });
 
 for (const offset of [0, 100, 200]) {
-  test(`a message ${offset} ms after Stop reaches the hold while the waiter started at Stop replaces the prompt's waiter`, { timeout: 40000 }, async (t) => {
+  test(`a message ${offset} ms after Stop reaches the hold while the waiter started at Stop replaces the prompt's waiter`, { timeout: scaled(40000) }, async (t) => {
     const { env, cfg, operator } = await setup(t);
     await requestWait(cfg);
     const waiterEnv = { ...env, TEMMO_WAITER_MAX_S: "30" };
@@ -258,7 +259,7 @@ for (const offset of [0, 100, 200]) {
   });
 }
 
-test("the Stop hook is marked as running before it records the session",{ timeout: 30000 }, async (t) => {
+test("the Stop hook is marked as running before it records the session",{ timeout: scaled(30000) }, async (t) => {
   const { env, cfg } = await setup(t);
   await requestWait(cfg);
   const record = join(cfg.stateDir, cfg.project, "registry", `claude#${LABEL}.json`);
@@ -274,7 +275,7 @@ test("the Stop hook is marked as running before it records the session",{ timeou
   assert.equal(stopHookRunning(cfg), false, "the marker is gone once the hook ends");
 });
 
-test("a waiter started at Stop leaves a waiting message alone until the Stop hook has marked itself", { timeout: 30000 }, async (t) => {
+test("a waiter started at Stop leaves a waiting message alone until the Stop hook has marked itself", { timeout: scaled(30000) }, async (t) => {
   const { env, cfg, operator } = await setup(t);
   await sendMessage(operator, `claude#${LABEL}`, "waiting at stop", { operatorThread: true });
   const waiter = startRewake(t, { ...env, TEMMO_WAITER_MAX_S: "20" }, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
@@ -290,7 +291,7 @@ test("a waiter started at Stop leaves a waiting message alone until the Stop hoo
   assert.match(r.err, /waiting at stop/);
 });
 
-test("a waiter that claims just as a Stop hook marks itself hands the messages to the hold", { timeout: 20000 }, async (t) => {
+test("a waiter that claims just as a Stop hook marks itself hands the messages to the hold", { timeout: scaled(20000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   await requestWait(cfg);
   await sendMessage(operator, `claude#${LABEL}`, "handed over", { operatorThread: true });
@@ -305,7 +306,7 @@ test("a waiter that claims just as a Stop hook marks itself hands the messages t
   assert.equal(readJsonFile(handoffFile(cfg)), null, "the hold took the handed-over messages");
 });
 
-test("messages handed to a hold that ended without them wake the session through the next waiter", { timeout: 15000 }, async (t) => {
+test("messages handed to a hold that ended without them wake the session through the next waiter", { timeout: scaled(15000) }, async (t) => {
   const { cfg, operator } = await setup(t);
   await sendMessage(operator, `claude#${LABEL}`, "left over", { operatorThread: true });
   let holding = false;

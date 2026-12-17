@@ -3,17 +3,20 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { openDurable } from "../lib/durable.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const dbFile = () => path.join(tempDir({ after: afterAll }, "temmo-sleep-"), "runner.db");
 
 test("a durable sleep keeps its deadline across a restart: the rest of the wait, not a new one", async () => {
   const file = dbFile();
   let after = 0;
-  const flow = async (wf) => { await wf.sleep(2000); after += 1; return "woke"; };
+  const sleep = scaled(2000);
+  const flow = async (wf) => { await wf.sleep(sleep); after += 1; return "woke"; };
   const first = openDurable(file);
   first.register("flow", flow);
   first.startWorkflow("flow", "w1", {});
-  await new Promise((r) => setTimeout(r, 1000));
+  // Half the sleep passes before the restart; the passing time is what this test measures, not a race with background work.
+  for (const end = Date.now() + sleep / 2; Date.now() < end;) await new Promise((r) => setTimeout(r, 20));
   await first.close();
   assert.equal(after, 0);
 
@@ -23,7 +26,7 @@ test("a durable sleep keeps its deadline across a restart: the rest of the wait,
   second.recover();
   assert.equal(await second.result("w1"), "woke");
   const waited = Date.now() - started;
-  assert.ok(waited < 1800, `waited ${waited} ms after the restart; a fresh 2000 ms sleep would take longer`);
+  assert.ok(waited < sleep * 0.9, `waited ${waited} ms after the restart; a fresh ${sleep} ms sleep would take longer`);
   assert.equal(after, 1);
   await second.close();
 });

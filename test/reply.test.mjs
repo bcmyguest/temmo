@@ -10,6 +10,7 @@ import { peerEnv } from "./helpers/env.mjs";
 import { loadConfig, sessionLabel } from "../lib/config.ts";
 import { sendMessage } from "../lib/messaging.ts";
 import { formatInbox, identityLine, stopOutput } from "../lib/format.ts";
+import { scaled } from "./helpers/time.mjs";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
 const MCP = fileURLToPath(new URL("../scripts/temmo-mcp.mjs", import.meta.url));
@@ -95,7 +96,7 @@ test("each harness's Stop hook delivers a waiting operator message in its own co
   }
 });
 
-test("MCP: version comes from package.json; send_to_all replies to broadcasts and drops progress in quiet mode", { timeout: 10000 }, async (t) => {
+test("MCP: version comes from package.json; send_to_all replies to broadcasts and drops progress in quiet mode", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   const session = "aabbccddeeff0123";
   const env = peerEnv(fake, { peer: "alice" });

@@ -9,6 +9,7 @@ import { loadConfig } from "../lib/config.ts";
 import { claimInbox } from "../lib/messaging.ts";
 import { contextTokens, reportContext } from "../lib/usage.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const dir = tempDir({ after }, "temmo-usage-");
 function transcript(name, entries) {
@@ -36,7 +37,7 @@ test("context tokens come from each harness's own latest counter", () => {
   assert.equal(contextTokens("claude", { transcript_path: "/etc/passwd" }), null);
 });
 
-test("one alert per crossing above 200,000; failed publish retries; a drop re-arms", { timeout: 10000 }, async (t) => {
+test("one alert per crossing above 200,000; failed publish retries; a drop re-arms", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "alice" });
