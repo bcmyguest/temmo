@@ -32,8 +32,9 @@ harness verify --check --pr <number>
 
 `harness verify` runs the prek `manual` stage (`prek run --hook-stage manual --all-files`), or
 `$HARNESS_VERIFY_CMD` through `sh -c` when set. prek is the repo's `@j178/prek` devDependency: the tree's
-`node_modules/.bin/prek` runs when it exists (a builder sandbox's `npm ci` installs it), else `prek` on PATH,
-and a missing prek records a failing exit 127 rather than a skipped check, and records its output (the last 20,000
+`node_modules/.bin/prek` runs when it exists (a builder sandbox's `npm ci` installs it), else `prek` on PATH; a
+missing prek is recorded as a failing exit 127, not a skipped check. The manual stage holds only prek builtin hooks
+and local system hooks, so it installs no python and runs offline. It records the output (the last 20,000
 characters), its exit code and the HEAD sha between `<!-- harness-verify:start -->` and
 `<!-- harness-verify:end -->`. A second run replaces the earlier record. It refuses an
 uncommitted tree and a HEAD that moves during the run, since the sha would not name what ran.
