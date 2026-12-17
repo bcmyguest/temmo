@@ -118,7 +118,7 @@ function hostRun({ branch = "main", dirty = "", pull = ok(), npm = ok(), systemd
     if (file === "npm") return npm;
     if (argv[0] === "symbolic-ref") return ok(`${branch}\n`);
     if (argv[0] === "status") return ok(dirty);
-    if (argv[0] === "pull") {
+    if (argv[0] === "merge") {
       if (pull.status === 0) current = originMain;
       return pull;
     }
@@ -135,7 +135,7 @@ test("deploy refuses a dirty checkout before pulling", async () => {
   const result = await deployHost({ run, hostCheckout: "/host", npm: ["npm"] });
   assert.equal(result.status, "skipped");
   assert.match(result.line, /^skipped: .*local changes/);
-  assert.equal(run.calls.some((c) => c.argv[0] === "pull"), false);
+  assert.equal(run.calls.some((c) => c.argv[0] === "merge"), false);
   assert.equal(deployCalls(run).length, 0);
 });
 
@@ -144,7 +144,7 @@ test("deploy refuses a checkout that is not on main", async () => {
   const result = await deployHost({ run, hostCheckout: "/host", npm: ["npm"] });
   assert.equal(result.status, "skipped");
   assert.match(result.line, /not on main/);
-  assert.equal(run.calls.some((c) => c.argv[0] === "pull"), false);
+  assert.equal(run.calls.some((c) => c.argv[0] === "merge"), false);
 });
 
 test("deploy skips when the pull leaves HEAD where it was", async () => {
@@ -159,7 +159,7 @@ test("auto deploy does nothing when origin/main equals HEAD", async () => {
   const run = hostRun({ head: OLD, originMain: OLD });
   const result = await deployHost({ run, hostCheckout: "/host", npm: ["npm"], ifMoved: true });
   assert.equal(result.status, "unchanged");
-  assert.equal(run.calls.some((c) => c.argv[0] === "pull"), false);
+  assert.equal(run.calls.some((c) => c.argv[0] === "merge"), false);
 });
 
 test("deploy installs dev dependencies, runs the existing UI deploy step, and reports the range", async () => {
@@ -171,7 +171,7 @@ test("deploy installs dev dependencies, runs the existing UI deploy step, and re
     ["ci", "--include=dev"],
     ["run", "build", "--", "--deploy-and-verify"],
   ]);
-  assert.equal(run.calls.find((c) => c.argv[0] === "pull").options.cwd, "/host");
+  assert.equal(run.calls.find((c) => c.argv[0] === "merge").options.cwd, "/host");
 });
 
 test("deploy reports a failed npm ci and does not run the build", async () => {

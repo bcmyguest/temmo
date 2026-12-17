@@ -31,7 +31,7 @@ async function tick(h, { clock, turns, verify = 0, holdOk = true }) {
   const run = async (file, argv) => {
     if (file === "git") {
       if (argv[0] === "symbolic-ref") return ok("main\n");
-      if (argv[0] === "pull" && h.head !== NEW) { h.head = NEW; events.push("pull"); }
+      if (argv[0] === "merge" && h.head !== NEW) { h.head = NEW; events.push("pull"); }
       if (argv[0] === "rev-parse") return ok(`${argv[1] === "HEAD" ? h.head : NEW}\n`);
       return ok();
     }
