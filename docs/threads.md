@@ -69,7 +69,7 @@ The stored status holds only what the operator sets: `active`, `snoozed`, `settl
 
 A snoozed or archived thread whose session asks a question shows `waiting` again, so a blocked agent never hides.
 
-The sidebar's **Needs you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` or `afk` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
+The sidebar's **Needs you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` or `afk` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered. A crashed run (offline with a crash reason, `isCrashed`) is not Needs you: its row shows a **Failed** mark with the reason. The count beside **Needs you**, the project switcher, the tab badge and Home are one number from the server (`attentionCount` in `web/lib/attention.js`, sent as `attention` and `projectAttention`): open approvals plus unanswered questions, task questions included.
 
 ## Assignment
 
