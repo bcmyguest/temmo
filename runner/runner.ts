@@ -65,6 +65,7 @@ import { PATTERN_ROLE_ENV } from "../lib/tool-sets.ts";
 import { lessonsNote } from "../lib/lessons.ts";
 import { createTurnHold } from "../lib/turn-hold.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../lib/worktree-setup.ts";
+import { copyIncludedFiles } from "../lib/worktree-include.ts";
 import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spawnBriefNote, spawnReport, spawnSelfNote } from "../lib/spawn.ts";
 import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
@@ -937,7 +938,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const placed: Json = await wf.step("place", async () => {
       const dir = builder?.worktree ?? continuation?.worktree ?? await placeCwd(project, harness, place, patternRun, pick);
       if (place !== "worktree" || !freshWorktrees.delete(dir)) return dir;
-      return { cwd: dir, setup: await setupWorktree(dir, projectRoot(project, env), { env: childEnv(env) }) };
+      const projectDir = projectRoot(project, env);
+      await copyIncludedFiles(projectDir, dir, childEnv(env));
+      return { cwd: dir, setup: await setupWorktree(dir, projectDir, { env: childEnv(env) }) };
     });
     const cwd = typeof placed === "string" ? placed : placed.cwd;
     const setup: WorktreeSetup = typeof placed === "string" ? { ran: false } : placed.setup;

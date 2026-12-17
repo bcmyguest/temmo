@@ -20,6 +20,8 @@ export type Layout = { dir: string; file?: boolean; tree: string; auth?: string;
 export type Staged = {
   clone: string; tools: string; home: string; workdir: string;
   node?: string; gitCore?: string; npm?: string; nodeModules?: string; ntfyToken?: string;
+  // Gitignored files .worktreeinclude names, each a host file and its path relative to the clone; uploaded one at a time.
+  includes?: { file: string; rel: string }[];
 };
 export type SandboxRecord = { name?: string; phase?: string; state?: string; status?: unknown; labels?: Record<string, string> };
 export type SandboxKind = "builder" | "run" | "code" | "team" | "session";
@@ -492,6 +494,11 @@ export async function stageAndUpload(a: UploadArgs): Promise<{ authHash: string 
   const { openshell, env, sandbox, log, staged, layout, style } = a;
   const common = { openshell, env, sandbox };
   await uploadAll({ ...common, local: staged.clone, remote: WORK, ...style });
+  for (const inc of staged.includes ?? []) {
+    const dir = dirname(`${staged.workdir}/${inc.rel}`);
+    if (dir !== staged.workdir) await must(openshell, execArgv({ openshell, sandbox, command: ["mkdir", "-p", dir] }).slice(1), { env, timeoutMs: UPLOAD_TIMEOUT_MS, what: "sandbox exec mkdir", ...style });
+    await uploadSecret({ ...common, file: inc.file, remoteDir: dir, name: basename(inc.rel), tmpPrefix: a.secretTmp });
+  }
   await uploadAll({ ...common, local: staged.tools, remote: SANDBOX, ...style });
   await uploadAll({ ...common, local: staged.home, remote: SANDBOX, ...style });
   if (staged.gitCore) await uploadAll({ ...common, local: staged.gitCore, remote: TOOLS, ...style });

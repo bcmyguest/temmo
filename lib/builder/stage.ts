@@ -12,6 +12,7 @@ import type { BuilderPaths, BuilderState, Env } from "./state.ts";
 import { APP_IN, CLAUDE_SETTINGS_IN, CLAUDE_MCP_IN, CURSOR_DIR, CODEX_DIR, OPENCODE_DIR, CLAUDE_DIR, CODE_MCP, CLAUDE_ENV, CURSOR_ENV, builderPolicy, claudeSettings, claudeMcpConfig, captureHooks, hostCaptureEvents, sandboxDefaults } from "./policy.ts";
 import { stageToolchain } from "../sandbox-tools.ts";
 import { codexFeaturesToml, stageApp } from "../sandbox-app.ts";
+import { includedFiles } from "../worktree-include.ts";
 
 const TEMMO_SHIM = `#!/bin/sh
 # Inside a builder sandbox: records task set and task progress for the host to apply after the run.
@@ -72,7 +73,7 @@ export async function upload(state: BuilderState, paths: BuilderPaths, staged: B
   const { src, layout } = staged;
   const uploaded = await S.stageAndUpload({
     openshell, env, sandbox: state.sandbox, log,
-    staged: { clone: staged.clone, tools: staged.tools, home: staged.home, workdir: staged.workdir, node: src.node, gitCore: src.gitCore, npm: src.npm, nodeModules: src.nodeModules, ntfyToken: src.ntfyToken },
+    staged: { clone: staged.clone, tools: staged.tools, home: staged.home, workdir: staged.workdir, node: src.node, gitCore: src.gitCore, npm: src.npm, nodeModules: src.nodeModules, ntfyToken: src.ntfyToken, includes: staged.includes },
     layout, style: {}, authMissing: `no host ${state.harness} credentials; the harness will ask to log in`, secretTmp: "temmo-builder-auth-",
   });
   if (layout.auth) staged.authHash = uploaded.authHash;
@@ -239,5 +240,7 @@ export async function stage(state: BuilderState, paths: BuilderPaths, { env, log
     ...(state.harness === "claude" ? CLAUDE_ENV : {}),
     ...(state.harness === "cursor" ? CURSOR_ENV : {}),
   };
-  return { clone, tools, home, src, layout, workdir, execEnv, builderCode };
+  // The clone has none of the repo's gitignored files; .worktreeinclude's matches come from the host repo, one secret upload each.
+  const includes = (await includedFiles(state.root, env)).map((rel) => ({ file: join(state.root, rel), rel }));
+  return { clone, tools, home, src, layout, workdir, execEnv, builderCode, includes };
 }
