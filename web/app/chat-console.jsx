@@ -50,6 +50,7 @@ import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
 import { ThreadAgents } from "./thread-agents";
 import { ThreadPlace } from "./thread-place";
+import { markThreadsSeen, readThreadSeen, unreadThreadCount, writeThreadSeen } from "@/lib/thread-unread";
 import { AgentName } from "./agent-mark";
 import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
@@ -444,8 +445,20 @@ export function Console({ account }) {
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
+  // Unread threads: one that changed after this browser last opened it. The open thread is read; a thread this browser has never shown is read until it changes.
+  const [threadSeen, setThreadSeen] = useState(() => readThreadSeen(globalThis.localStorage));
+  const openThread = level === "thread" ? selected.thread || "" : currentThread?.id || "";
+  const threadRows = data.threads;
+  useEffect(() => {
+    setThreadSeen(prev => {
+      const next = markThreadsSeen(prev, threadRows || [], openThread, Date.now());
+      if (next !== prev) writeThreadSeen(globalThis.localStorage, next);
+      return next;
+    });
+  }, [threadRows, openThread]);
+  const unreadCount = unreadThreadCount(threadRows, threadSeen, openThread);
   const threadProps = {
-    data, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length, openTasks,
+    data, selected, now, navigate, ready, disabled: working, counts: viewCounts, threadSeen, openThread, decisions: allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length, openTasks,
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
@@ -458,7 +471,7 @@ export function Console({ account }) {
       <AfkToggle mode={data.mode || "off"} scope={data.afkScope} disabled={!ready || working} set={(mode, scope) => action("afk", { mode, ...(scope ? { scope } : {}) }, "AFK " + mode + (scope ? " " + scope : ""))}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
       <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
-        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>
+        decisions={allDecisions} now={now} unread={unreadCount} openInbox={() => navigate({ level: "inbox" })}/>
     </>,
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.

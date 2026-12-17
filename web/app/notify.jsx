@@ -49,7 +49,7 @@ function decisionText(item) {
 }
 
 /** The one bell: pending decisions from every project with their count, then this browser's push and alert controls. */
-export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], now = 0, openInbox }) {
+export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], now = 0, unread = 0, openInbox }) {
   const [state, setState] = useState("loading");
   const [busy, setBusy] = useState(false);
 
@@ -148,12 +148,13 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   const alerts = ALERT_LEVELS.find(([id]) => id === shown)?.[1] || "All";
   const pending = decisions.filter(item => !(item.expiresAt && item.expiresAt < now));
   const count = pending.length;
-  const summary = (count ? count + (count === 1 ? " decision waits" : " decisions wait") + " on you · " : "") + "Notifications: " + label + " · phone alerts " + alerts;
+  const threadsUnread = unread ? unread + (unread === 1 ? " unread thread" : " unread threads") + " · " : "";
+  const summary = (count ? count + (count === 1 ? " decision waits" : " decisions wait") + " on you · " : "") + threadsUnread + "Notifications: " + label + " · phone alerts " + alerts;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size={count ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
-        className={cn(count > 0 && "gap-1 px-2 text-primary")}>
-        <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}
+      <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
+        className={cn((count > 0 || unread > 0) && "gap-1 px-2 text-primary")}>
+        <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}{unread > 0 && <span data-unread-threads className="text-xs font-semibold tabular-nums">{unread}</span>}
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]">
@@ -165,6 +166,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
       {openInbox && <DropdownMenuItem onSelect={openInbox} className="font-medium text-primary">
         {count > BELL_ITEMS ? "All " + count + " in the decision inbox" : "Open decision inbox"}
       </DropdownMenuItem>}
+      {unread > 0 && <DropdownMenuLabel>{unread === 1 ? "1 unread thread" : unread + " unread threads"}</DropdownMenuLabel>}
       <DropdownMenuSeparator/>
       <DropdownMenuLabel>Browser push · {label}</DropdownMenuLabel>
       <DropdownMenuSeparator/>

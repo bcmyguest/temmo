@@ -12,6 +12,7 @@ import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicat
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { isLive, sessionState } from "@/lib/session-state";
+import { isThreadUnread } from "@/lib/thread-unread";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, threadSession, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
@@ -39,6 +40,8 @@ export type SidebarProps = {
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
   pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
+  // Each thread's last-open time in this browser, and the thread open now (never unread).
+  threadSeen?: Record<string, number>; openThread?: string;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   setFactory?: (project: string, on: boolean) => void;
 };
@@ -173,9 +176,9 @@ function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; close: 
 }
 
 /** One thread: waiting mark, title, its age or working time, where it runs, harness marks and PRs, then every session it holds. */
-function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop }: {
+function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop, unread }: {
   row: ThreadRow; all: Agent[]; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
-  act?: ThreadAction; rename: (row: ThreadRow) => void;
+  act?: ThreadAction; rename: (row: ThreadRow) => void; unread?: boolean;
 }) {
   const open = (selected.level === "thread" && selected.thread === row.id)
     || (selected.level === "session" && Boolean(selected.session) && (row.sessions || []).includes(selected.session || ""));
@@ -193,11 +196,11 @@ function ThreadItem({ row, all, selected, now, navigate, project, listen, disabl
   const label = row.title || row.branch || row.id;
   return <li className="flex min-w-0 flex-col">
     <div className="flex min-w-0 items-start">
-      <button type="button" data-thread={row.id} data-working={busy || undefined} aria-current={open ? "true" : undefined} onClick={() => navigate({ project, level: "thread", thread: row.id })}
+      <button type="button" data-thread={row.id} data-working={busy || undefined} data-unread={unread || undefined} aria-current={open ? "true" : undefined} onClick={() => navigate({ project, level: "thread", thread: row.id })}
         className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-sidebar-accent/60")}>
       <span className="flex min-w-0 items-center gap-2">
         {waiting && <span role="img" aria-label="Needs you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
-        <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
+        <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium", unread && "font-semibold text-foreground")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}{unread && <span className="sr-only">, unread</span>}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>
           {working || (row.updatedAt ? elapsed(now - row.updatedAt) : "")}
         </span>
@@ -425,6 +428,7 @@ export function ThreadSidebar(props: SidebarProps) {
         <h2 id="sidebar-mine" className="px-2 pt-1 text-xs font-medium text-foreground">My threads</h2>
         {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} count={id === "waiting" ? (props.data.projectAttention ?? 0) : undefined}>
           {groups[id].map(row => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
+            unread={isThreadUnread(row, props.threadSeen || {}, props.openThread || "")}
             act={props.threadAction} rename={setRenaming} stop={props.stop}/>)}
         </Group>)}
         <Group id="sessions" label={threads.length ? "Sessions outside threads" : "Sessions"} rows={live.length}>{live.map(sessionRow)}</Group>
