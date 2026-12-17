@@ -139,7 +139,7 @@ test("a turn that cannot copy back says why once and the session carries on", as
   await until(() => stops() >= 3, "the third turn's end");
   assert.equal(existsSync(path.join(worktree, "two.txt")), false);
   assert.equal(notices().length, 1, "one note for the same reason");
-  assert.equal(runner.get(session).status, "idle");
+  await idle(runner, session);
 });
 
 test("a sandbox clone that lacks host commits names each one with its subject and the fix", async (t) => {
