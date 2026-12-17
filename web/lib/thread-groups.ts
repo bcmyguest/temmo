@@ -14,7 +14,7 @@ export type Thread = {
   leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
   place?: string; titleSource?: string | null; patternRun?: string | null;
   // The operator's last-opened time and the newest post another peer wrote (lib/thread-seen.ts, web/server/threads.ts).
-  seenAt?: number | null; lastPostAt?: number | null;
+  seenAt?: number | null; lastPostAt?: number | null; ownPostAt?: number | null;
 };
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string; unread?: boolean };
 export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };

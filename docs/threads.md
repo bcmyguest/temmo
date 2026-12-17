@@ -150,7 +150,7 @@ The sidebar's Menu holds Archive inactive…: it archives every thread not alrea
 
 ### Unread
 
-The server keeps the operator's last-opened time per thread in `thread-seen.json` under the project's state folder (`lib/thread-seen.ts`), so it survives a restart. The UI posts op `seen` (`POST /api/thread`) when a thread opens, and shows it read at once. A thread is unread when its newest post by another peer, or its sessions' newest run event, is newer than that time (`web/lib/thread-unread.js`). The operator's own posts never make a thread unread. A thread with no recorded time counts from its creation. An unread row shows a bold title and a dot labelled Unread; the bell shows the unread count, capped at 99+. Archived threads do not count.
+The server keeps each signed-in login's last-opened time per thread in `thread-seen.json` under the project's state folder (`lib/thread-seen.ts`; the name `operator` without sign-in), so it survives a restart. The list each viewer gets carries that login's times. The UI posts op `seen` (`POST /api/thread`) when a thread opens, and shows it read at once. A thread is unread when its newest post by another peer, or its sessions' newest run event, is newer than that time (`web/lib/thread-unread.js`). The operator's own newest post raises the read mark, so what was posted before it reads; a newer agent post or run event makes the thread unread again. The newest post is cached for 5 s per thread. A thread with no recorded time counts from its creation. An unread row shows a bold title and a dot labelled Unread; the bell shows the unread count, capped at 99+. Archived threads do not count.
 
 ## Thread channels
 

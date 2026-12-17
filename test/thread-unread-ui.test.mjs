@@ -35,9 +35,9 @@ const render = (props) => renderToStaticMarkup(createElement(NotifyToggle, { lev
 
 test("the bell shows the unread thread count, capped at 99+, in its label", () => {
   const one = render({ unread: 1 });
-  assert.match(one, /data-unread-threads[^>]*>1</);
+  assert.match(one, /data-unread-threads[\s\S]*?>1<\/span>/);
   assert.match(one, /aria-label="1 unread thread · /);
-  assert.match(render({ unread: 120 }), /data-unread-threads[^>]*>99\+</);
+  assert.match(render({ unread: 120 }), /data-unread-threads[\s\S]*?>99\+<\/span>/);
 });
 
 test("no unread threads: no count beside the bell", () => {

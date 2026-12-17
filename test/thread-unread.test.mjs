@@ -23,6 +23,13 @@ test("a newer post makes the row unread; activity of sessions outside the thread
   assert.equal(isUnread({ ...thread, lastPostAt: 250 }, agents), false);
 });
 
+test("the operator's own newest post raises the baseline: what was posted before it reads", () => {
+  const base = { id: "th_0000000000000009", createdAt: 1, sessions: [], ownPostAt: 400, seenAt: null };
+  assert.equal(isUnread({ ...base, lastPostAt: 300 }, []), false);
+  assert.equal(isUnread({ ...base, lastPostAt: 500 }, []), true);
+  assert.equal(isUnread({ ...base, seenAt: 350, lastPostAt: 380 }, []), false, "a mark older than the own post keeps the own post as the floor");
+});
+
 test("with no last-opened time the thread's creation is the baseline", () => {
   assert.equal(isUnread({ id: "th_0000000000000003", createdAt: 100, sessions: [], lastPostAt: 150 }, []), true);
   assert.equal(isUnread({ id: "th_0000000000000003", createdAt: 100, sessions: [], lastPostAt: 90 }, []), false);

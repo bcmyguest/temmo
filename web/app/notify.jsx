@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Bell, BellOff, BellRing } from "lucide-react";
+import { Bell, BellOff, BellRing, MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -156,7 +156,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
     <DropdownMenuTrigger asChild>
       <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
         className={cn((count > 0 || unread > 0) && "gap-1 px-2", count > 0 && "text-primary")}>
-        <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}{unread > 0 && <span data-unread-threads className="text-xs font-semibold tabular-nums" aria-hidden>{bellBadge(unread)}</span>}
+        <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}{unread > 0 && <span data-unread-threads className="flex items-center gap-0.5 text-xs font-semibold tabular-nums" aria-hidden><MessagesSquare aria-hidden className="size-3.5"/>{bellBadge(unread)}</span>}
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]">
