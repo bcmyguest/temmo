@@ -403,6 +403,7 @@ HTTP/1.1 JSON over a unix socket: `TEMMO_RUNNER_SOCKET`, else `$XDG_RUNTIME_DIR/
 | `GET /v1/sessions/:harness/:label/context` | | `{context: {tokens, window?} \| null}` |
 | `DELETE /v1/sessions/:harness/:label` | | `{status: "ended"\|"closing"}` |
 | `POST /v1/pattern-runs/cancel` | `{project, id, reason}` | `{id, status, error, workflow, released, children: [same]}`: fails the run with `operator: <reason>` (a settled run keeps its error), cancels its workflow and running child runs, closes its sessions; operator CLI only (`temmo pattern cancel`) |
+| `POST /v1/pattern-runs/switch` | `{project, id, address, model}` | `{status: "replaced", session, label}`: moves one live role instance to `harness:model` (`switchRole` in `lib/pattern-runs.ts`) and closes the old session, or closes it when its turn ends; 400 for a bad model or the model it already runs on, 409 while its turn runs or when the switch fails; the run view's Switch model control |
 | `GET /v1/schedules` | | `{schedules: [{name, everyMs, nextRun, last, command, cwd, session?}]}`; see [Scheduled workflows](#scheduled-workflows) |
 | `GET /v1/schedules/:name/runs` | | `[{id, status, scheduledTime, startedAt, finishedAt, updatedAt, output, error, session?}]`, newest first; `session` is `{harness, session}` when the command resumes one |
 | `GET /v1/deliveries` | | `{deliveries: [{id, kind, status, address, messageId, outcome, error, updatedAt}]}`; see [Delivery and wake workflows](#delivery-and-wake-workflows) |
