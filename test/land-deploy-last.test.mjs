@@ -18,7 +18,7 @@ function hostRun() {
     if (file === "systemd-run" || file === "npm") return ok();
     if (argv[0] === "symbolic-ref") return ok("main\n");
     if (argv[0] === "status") return ok("");
-    if (argv[0] === "pull") { current = NEW; return ok(); }
+    if (argv[0] === "merge") { current = NEW; return ok(); }
     if (argv[0] === "rev-parse" && argv[1] === "HEAD") return ok(`${current}\n`);
     if (argv[0] === "rev-parse") return ok(`${NEW}\n`);
     return ok();

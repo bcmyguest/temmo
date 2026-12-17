@@ -313,7 +313,7 @@ Runs in the host checkout (`/home/b/ai-collab`):
 |---|---|
 | Another tree is deployed (`--from`) | `skipped: <ref> is deployed; run temmo deploy --main to return` |
 | Tracked files changed, or checkout not on `main` | `skipped: <reason>`; nothing pulled |
-| `git pull --ff-only` fails | `skipped: git pull --ff-only: <git message>` |
+| `git fetch origin main` or `git merge --ff-only origin/main` fails | `skipped: git fetch origin main: <git message>` or `skipped: git merge --ff-only origin/main: <git message>` |
 | HEAD unchanged after the pull | `skipped: HEAD unchanged at <sha>` |
 | Runner turns in flight, or the DBOS app version changes | `skipped: <reasons>; --force restarts anyway` (`--if-moved` defers, then drains turns instead: [Auto-deploy on a busy runner](deploy-drain.md)) |
 | `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
