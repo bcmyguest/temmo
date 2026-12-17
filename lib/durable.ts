@@ -86,7 +86,9 @@ export function openDurable(file: string, { now = Date.now }: { now?: () => numb
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(file);
   if (file !== ":memory:") chmodSync(file, 0o600);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000;");
+  // NORMAL: a commit does not wait for an fsync (up to seconds on a loaded host, blocking the event loop); WAL keeps
+  // every commit across a process crash, and only a power loss can drop the last ones.
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000;");
   db.exec(SCHEMA);
   const q = {
     wfInsert: db.prepare("INSERT INTO workflows (id, name, input, status, created_at, updated_at) VALUES (?, ?, ?, 'PENDING', ?, ?)"),
