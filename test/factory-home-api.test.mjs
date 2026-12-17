@@ -30,6 +30,10 @@ async function setup(t, { auth = null, schedules } = {}) {
   addTask(doc, { id: "alpha", title: "Alpha", status: "review" }, NOW - 1000);
   addTask(doc, { id: "beta", title: "Beta", status: "review" }, NOW - 1000);
   askTask(doc, "alpha", { text: "Merge #12? It touches auth.", options: ["Merge", "Hold"], by: "merge-sweep" }, NOW - 500);
+  doc.tasks.find((task) => task.id === "alpha").progress.push(
+    { at: NOW - 400, by: "lane", text: "PR #12 https://github.com/o/r/pull/12 opened" },
+    { at: NOW - 300, by: "reviewer", text: "approved " + "c".repeat(40) },
+  );
   askTask(doc, "beta", { text: "Which schema?", options: ["x", "y"], by: "claude#aabbccddeeff0011" }, NOW - 500);
   writeStore(taskStoreFile("demo", env), doc);
   const listed = schedules ?? [
@@ -51,6 +55,8 @@ test("GET /api/factory-home returns the project's merge questions and only its o
   const body = await response.json();
   assert.deepEqual(body.needsYou, [{ id: "alpha", title: "Alpha", question: "Merge #12? It touches auth.", options: ["Merge", "Hold"] }]);
   assert.deepEqual(body.inProgress, []);
+  assert.deepEqual(body.nextToMerge, [{ id: "alpha", title: "Alpha", head: "c".repeat(40), pr: 12, url: "https://github.com/o/r/pull/12" }]);
+  assert.deepEqual(body.today, { merged: 0, bounced: 0, released: 0, failed: 0 });
   assert.deepEqual(body.automations, [{ name: "demo-factory", everyMinutes: 10, last: { status: "SUCCESS", at: "2026-12-17T15:20:00.000Z" }, next: "2026-12-17T15:40:00.000Z" }]);
   assert.equal(body.runner, "up");
 });
