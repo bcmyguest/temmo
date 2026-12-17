@@ -1,0 +1,13 @@
+id = "no-verify-bypass"
+description = "Agents never skip the git hooks: the pre-commit and pre-push hooks run the oncebitten gate, lint and the secret scan."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "deny"
+message = "Do not pass --no-verify: it skips the pre-commit and pre-push hooks, which run the oncebitten gate, lint and the secret scan. Fix what the hook reports and run the command again; if a hook is wrong, say so to the operator instead of bypassing it."
+
+[steer.trigger]
+tool = "{bash,shell,run_shell_command}"
+command = '^git\s+(\S+\s+)*(commit|push|merge|rebase|am|cherry-pick)\b.*\s--no-verify(\s|$)'

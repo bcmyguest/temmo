@@ -1,9 +1,9 @@
 {
   "rule": "test-scratch-home",
   "dir_sha256": "fe3b2617f2a05e3cf8cbfa175c061436059a88342f1a927a2187c122a9b2c68e",
-  "checker_version": "0.6.0",
-  "checker_sha256": "0d819e9cca850e0467c7b8668cc54b86bbd3bb0d17ba64a38bf97b0726005e4c",
+  "checker_version": "0.8.2",
+  "checker_sha256": "01cb1443ed993ecc746688e8e983ec119bcf6efbb0ed3225fe669c835e5e2223",
   "backend": "openshell",
-  "timestamp": 1797309586,
+  "timestamp": 1797481965,
   "result": "proven"
 }

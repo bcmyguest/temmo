@@ -1,0 +1,115 @@
+id: no-unused-import
+language: javascript
+severity: error
+message: >-
+  `$N` is imported but never used in this file. Delete it from the import statement (and the whole statement when
+  nothing is left). oxlint's no-unused-vars is off in oxlint.config.ts, so lint and typecheck pass it.
+files:
+  - "**/*.mjs"
+  - "**/*.js"
+  - "**/*.cjs"
+  - "**/*.jsx"
+rule:
+  all:
+    - kind: identifier
+    - pattern: $N
+    # the JSX runtime needs no React binding, but the shadcn components in web/components/ui keep it
+    - not: { regex: "^React$" }
+    # the local binding: the alias when there is one, else the imported name
+    - any:
+        - inside: { kind: import_specifier, field: alias }
+        - inside: { kind: import_specifier, field: name, not: { has: { field: alias, kind: identifier } } }
+        - inside: { kind: import_clause }
+        - inside: { kind: namespace_import }
+    # no other reference to the same name anywhere in the file outside import statements
+    - not:
+        inside:
+          kind: program
+          stopBy: end
+          has:
+            stopBy: end
+            all:
+              - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier
+              - pattern: $N
+              - not:
+                  inside:
+                    kind: import_statement
+                    stopBy: end
+---
+id: no-unused-import
+language: typescript
+severity: error
+message: >-
+  `$N` is imported but never used in this file. Delete it from the import statement (and the whole statement when
+  nothing is left). oxlint's no-unused-vars is off in oxlint.config.ts, so lint and typecheck pass it.
+files:
+  - "**/*.ts"
+rule:
+  all:
+    - kind: identifier
+    - pattern: $N
+    # the JSX runtime needs no React binding, but the shadcn components in web/components/ui keep it
+    - not: { regex: "^React$" }
+    # the local binding: the alias when there is one, else the imported name
+    - any:
+        - inside: { kind: import_specifier, field: alias }
+        - inside: { kind: import_specifier, field: name, not: { has: { field: alias, kind: identifier } } }
+        - inside: { kind: import_clause }
+        - inside: { kind: namespace_import }
+    # no other reference to the same name anywhere in the file outside import statements
+    - not:
+        inside:
+          kind: program
+          stopBy: end
+          has:
+            stopBy: end
+            all:
+              - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier
+                  - kind: type_identifier
+              - pattern: $N
+              - not:
+                  inside:
+                    kind: import_statement
+                    stopBy: end
+---
+id: no-unused-import
+language: tsx
+severity: error
+message: >-
+  `$N` is imported but never used in this file. Delete it from the import statement (and the whole statement when
+  nothing is left). oxlint's no-unused-vars is off in oxlint.config.ts, so lint and typecheck pass it.
+files:
+  - "**/*.tsx"
+rule:
+  all:
+    - kind: identifier
+    - pattern: $N
+    # the JSX runtime needs no React binding, but the shadcn components in web/components/ui keep it
+    - not: { regex: "^React$" }
+    # the local binding: the alias when there is one, else the imported name
+    - any:
+        - inside: { kind: import_specifier, field: alias }
+        - inside: { kind: import_specifier, field: name, not: { has: { field: alias, kind: identifier } } }
+        - inside: { kind: import_clause }
+        - inside: { kind: namespace_import }
+    # no other reference to the same name anywhere in the file outside import statements
+    - not:
+        inside:
+          kind: program
+          stopBy: end
+          has:
+            stopBy: end
+            all:
+              - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier
+                  - kind: type_identifier
+              - pattern: $N
+              - not:
+                  inside:
+                    kind: import_statement
+                    stopBy: end

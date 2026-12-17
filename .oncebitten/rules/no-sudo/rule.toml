@@ -1,0 +1,13 @@
+id = "no-sudo"
+description = "Agents never run sudo; the operator runs privileged commands. Copied from the shipped oncebitten example no-sudo with a temmo message."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "deny"
+message = "Do not run sudo: the agent's shell has no password and the operator owns the machine's system state. Print the exact command and why it is needed, and ask the operator to run it (reply_to_operator, or send_to_all)."
+
+[steer.trigger]
+tool = "{bash,shell,run_shell_command}"
+command = '^sudo(\s|$)'

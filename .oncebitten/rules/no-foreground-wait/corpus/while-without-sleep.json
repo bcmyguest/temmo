@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "while read f; do wc -l $f; done < files.txt"}

@@ -1,0 +1,9 @@
+{
+  "rule": "no-force-push",
+  "dir_sha256": "438f3843ce37882832b78fab778101dcb90cda62534df6ed39a7e14890e667dd",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797479437,
+  "result": "proven"
+}

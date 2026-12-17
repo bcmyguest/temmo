@@ -1,0 +1,9 @@
+{
+  "rule": "no-verify-bypass",
+  "dir_sha256": "364f63a7ecbdfde4532caf9605e8cdc2591f75917cb853aa9ece81772c5eed8c",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797479437,
+  "result": "proven"
+}

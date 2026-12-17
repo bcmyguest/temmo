@@ -1,0 +1,9 @@
+{
+  "rule": "no-sudo",
+  "dir_sha256": "f52fc86384a50ab4d9acb957061ade92c10e786c544d05835dc1fda62f4e887e",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797479437,
+  "result": "proven"
+}

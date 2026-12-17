@@ -1,0 +1,21 @@
+id: test-temp-dir
+language: javascript
+severity: error
+message: >-
+  Make the temp dir with tempDir(t, "<prefix>-") from test/helpers/tmp.mjs (tempDir(fileEnd, ...) for a dir that must
+  outlive one test): it removes the dir when the test ends. A raw mkdtempSync leaks the dir whenever the rmSync is
+  missing or skipped by a failed assert, and global-setup.mjs then fails the run listing the leftovers.
+files:
+  - test/**/*.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+ignores:
+  # the helpers that own the per-run TMPDIR and tempDir itself
+  - test/helpers/tmp.mjs
+  - test/helpers/global-setup.mjs
+rule:
+  any:
+    - pattern: mkdtempSync($$$)
+    - pattern: $FS.mkdtempSync($$$)
+    - pattern: mkdtemp($$$)
+    - pattern: $FS.mkdtemp($$$)

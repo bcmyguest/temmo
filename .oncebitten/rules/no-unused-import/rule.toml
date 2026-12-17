@@ -1,0 +1,6 @@
+id = "no-unused-import"
+description = "Every imported binding is used in its file; oxlint's no-unused-vars is off in this repo, so nothing else catches a stale import."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

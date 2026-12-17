@@ -1,0 +1,77 @@
+id: home-from-env
+language: typescript
+severity: error
+message: >-
+  This function is handed an env, but homedir() reads the operator's real home and ignores env.HOME, so a test or
+  sandbox with a scratch HOME still reaches ~/.codex, ~/.config and the real logins (toolSources' codexAuth
+  fallback in lib/builder/stage.ts). Use the home the caller gave you: const home = env.HOME || homedir(), then
+  join(home, ...).
+files:
+  - lib/**/*.ts
+  - runner/**/*.ts
+  - web/server/**/*.ts
+  - scripts/**/*.ts
+  - "**/fixtures/*.ts"
+  - "**/corpus/*.ts"
+rule:
+  all:
+    - any:
+        - pattern: homedir()
+        - pattern: os.homedir()
+    # a default parameter value is the caller's choice
+    - not: { inside: { kind: formal_parameters, stopBy: end } }
+    # env.HOME || homedir() and env.HOME ?? homedir() are the fix
+    - not: { inside: { kind: binary_expression, regex: "\\.HOME\\s*(\\|\\||\\?\\?)" } }
+    - inside:
+        stopBy: end
+        any:
+          - kind: function_declaration
+          - kind: arrow_function
+          - kind: function_expression
+          - kind: method_definition
+        has:
+          field: parameters
+          has:
+            stopBy: end
+            any:
+              - { kind: identifier, regex: "^env$" }
+              - { kind: shorthand_property_identifier_pattern, regex: "^(env|home)$" }
+---
+id: home-from-env
+language: javascript
+severity: error
+message: >-
+  This function is handed an env, but homedir() reads the operator's real home and ignores env.HOME, so a test or
+  sandbox with a scratch HOME still reaches ~/.codex, ~/.config and the real logins (toolSources' codexAuth
+  fallback in lib/builder/stage.ts). Use the home the caller gave you: const home = env.HOME || homedir(), then
+  join(home, ...).
+files:
+  - lib/**/*.mjs
+  - runner/**/*.mjs
+  - scripts/**/*.mjs
+  - harness-core/**/*.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+rule:
+  all:
+    - any:
+        - pattern: homedir()
+        - pattern: os.homedir()
+    # a default parameter value is the caller's choice
+    - not: { inside: { kind: formal_parameters, stopBy: end } }
+    # env.HOME || homedir() and env.HOME ?? homedir() are the fix
+    - not: { inside: { kind: binary_expression, regex: "\\.HOME\\s*(\\|\\||\\?\\?)" } }
+    - inside:
+        stopBy: end
+        any:
+          - kind: function_declaration
+          - kind: arrow_function
+          - kind: function_expression
+          - kind: method_definition
+        has:
+          field: parameters
+          has:
+            stopBy: end
+            any:
+              - { kind: identifier, regex: "^env$" }
+              - { kind: shorthand_property_identifier_pattern, regex: "^(env|home)$" }

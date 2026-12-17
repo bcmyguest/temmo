@@ -1,0 +1,6 @@
+id = "test-temp-dir"
+description = "Tests make temp dirs with tempDir(t, prefix) or fileEnd from test/helpers/tmp.mjs, never a raw mkdtempSync that leaks when the test forgets the rmSync."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"
