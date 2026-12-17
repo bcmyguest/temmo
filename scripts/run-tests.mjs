@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { TEST_TIMEOUT_SCALE, testConcurrency, waitForCores, withoutConcurrency } from "../lib/test-timeouts.ts";
 
 const START_WAIT_MS = 20 * 60_000;
+export const TEST_FILES = "test/**/*.test.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 /**
@@ -15,7 +16,10 @@ const root = fileURLToPath(new URL("..", import.meta.url));
  * event loop alive: --test-timeout cancels a stuck test, but without it that file's process, and the whole run, hang.
  */
 export function nodeTestArgs(concurrency, args) {
-  return ["--test", "--test-timeout=300000", "--test-force-exit", `--test-concurrency=${concurrency}`, "--test-global-setup=test/helpers/global-setup.mjs", ...withoutConcurrency(args)];
+  const rest = withoutConcurrency(args);
+  // Without file arguments node --test also runs test/helpers/*.mjs, and a helper's root after() hook hangs under --test-force-exit.
+  const files = rest.some((arg) => /\.[cm]?js$/.test(arg) || arg.includes("*")) ? [] : [TEST_FILES];
+  return ["--test", "--test-timeout=300000", "--test-force-exit", `--test-concurrency=${concurrency}`, "--test-global-setup=test/helpers/global-setup.mjs", ...rest, ...files];
 }
 
 /** Runs node --test with args; returns the exit code (1 when node was killed by a signal). */
