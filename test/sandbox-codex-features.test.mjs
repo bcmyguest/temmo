@@ -8,8 +8,8 @@ import { codexFeaturesToml, codexMcpToml } from "../lib/sandbox-app.ts";
 import { ensureCodexMcpServers } from "../lib/setup.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
-// Built-in Codex features the sandbox switches off, each a [features] key in the installed Codex (0.171.0 and 0.178.0 binaries).
-const OFF = ["apps", "plugins", "image_generation", "tool_suggest"];
+// Built-in Codex features the sandbox switches off, each a Stable default-on [features] key in openai/codex codex-rs/features/src/lib.rs (FEATURES).
+const OFF = ["apps", "plugins", "image_generation", "tool_suggest", "browser_use", "computer_use"];
 
 test("CODEX_SANDBOX_FEATURES turns off every listed Codex feature", () => {
   for (const key of OFF) assert.equal(CODEX_SANDBOX_FEATURES[key], false, key);

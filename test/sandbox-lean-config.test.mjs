@@ -11,13 +11,13 @@ const tomlTables = (toml) => [...toml.matchAll(/^\[([^\]]+)\]$/gm)].map((m) => m
 
 test("a sandboxed Codex turns off ChatGPT connectors and remote plugins and declares only the temmo servers", () => {
   const toml = codexMcpToml("demo");
-  assert.match(toml, /^\[features\]\napps = false\nplugins = false\nimage_generation = false\ntool_suggest = false\n/);
+  assert.match(toml, /^\[features\]\napps = false\nplugins = false\nimage_generation = false\ntool_suggest = false\nbrowser_use = false\ncomputer_use = false\n/);
   assert.deepEqual(tomlTables(toml).filter((t) => !t.endsWith(".env")), ["features", 'mcp_servers."temmo"', 'mcp_servers."temmo-code"']);
 });
 
 test("a Codex builder's features keep the lockdown beside its hooks", () => {
-  assert.deepEqual(CODEX_SANDBOX_FEATURES, { apps: false, plugins: false, image_generation: false, tool_suggest: false });
-  assert.equal(codexFeaturesToml({ hooks: true }), "[features]\napps = false\nplugins = false\nimage_generation = false\ntool_suggest = false\nhooks = true\n");
+  assert.deepEqual(CODEX_SANDBOX_FEATURES, { apps: false, plugins: false, image_generation: false, tool_suggest: false, browser_use: false, computer_use: false });
+  assert.equal(codexFeaturesToml({ hooks: true }), "[features]\napps = false\nplugins = false\nimage_generation = false\ntool_suggest = false\nbrowser_use = false\ncomputer_use = false\nhooks = true\n");
 });
 
 test("a sandboxed Claude gets only the temmo servers", () => {
