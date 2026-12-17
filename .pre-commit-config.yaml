@@ -13,19 +13,29 @@ default_stages:
 exclude: ^(node_modules/|web/\.next(-demo)?/)
 
 repos:
+  # Stages are pinned: pre-commit-hooks declares manual for three python hooks, and the manual stage must stay the
+  # network-free declared checks below (test/prek-manual-stage.test.mjs).
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
       - id: trailing-whitespace
+        stages: [pre-commit, pre-push]
       - id: end-of-file-fixer
+        stages: [pre-commit, pre-push]
       - id: mixed-line-ending
+        stages: [pre-commit]
         args: [--fix=lf]
       - id: check-yaml
+        stages: [pre-commit]
       - id: check-json
+        stages: [pre-commit]
       - id: check-added-large-files
+        stages: [pre-commit, pre-push]
         args: [--maxkb=2048]
       - id: check-merge-conflict
+        stages: [pre-commit]
       - id: check-case-conflict
+        stages: [pre-commit]
 
   # prepare-release.yml bumps semver from Conventional Commits since the last tag.
   - repo: https://github.com/compilerla/conventional-pre-commit
@@ -76,3 +86,4 @@ repos:
     rev: 5dd2feee15402866b6106b1eb5a841c2b9cc0079 # frozen: v0.5.0
     hooks:
       - id: oncebitten-gate-system
+        stages: [pre-push]
