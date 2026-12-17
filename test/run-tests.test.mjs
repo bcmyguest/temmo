@@ -37,6 +37,7 @@ test("npm test runs node --test under a scratch HOME, never the operator's real 
   assert.ok(args.includes("--test"));
   assert.ok(args.includes("--test-global-setup=test/helpers/global-setup.mjs"));
   assert.ok(args.includes("--test-timeout=300000"));
+  assert.ok(args.includes("--test-concurrency=8"), "files run at most 8 at a time, so a loaded host does not time out the runner tests");
   assert.equal(args.at(-1), "test/config.test.mjs", "file arguments are passed through");
 });
 

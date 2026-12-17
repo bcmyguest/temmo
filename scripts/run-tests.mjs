@@ -8,7 +8,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyEnv } from "../lib/verify-record.ts";
 
-export const TEST_FLAGS = ["--test", "--test-timeout=300000", "--test-global-setup=test/helpers/global-setup.mjs"];
+// --test-concurrency caps the files at once: at the default (one per CPU) a loaded host times out the runner and git tests.
+export const TEST_FLAGS = ["--test", "--test-timeout=300000", "--test-concurrency=8", "--test-global-setup=test/helpers/global-setup.mjs"];
 
 /**
  * Runs node --test with args under a fresh scratch HOME and returns the child's exit code (1 when it was killed by a
