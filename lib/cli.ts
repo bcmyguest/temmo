@@ -166,7 +166,8 @@ export const USAGE = `usage: temmo <command>
                               (docs/harness-improvement.md)
   help
 
-Required: TEMMO_PROJECT, TEMMO_PEER. Optional: TEMMO_URL (default http://127.0.0.1:8794),
+Run temmo setup first; setup needs neither TEMMO_PROJECT nor TEMMO_PEER.
+Other commands require TEMMO_PROJECT and TEMMO_PEER. Optional: TEMMO_URL (default http://127.0.0.1:8794),
 TEMMO_TOKEN, TEMMO_PEERS. See README.md.`;
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the config and sub-command results are passed through to modules that check them
@@ -487,6 +488,21 @@ async function team([sub, ...rest]: string[], { env, cfg, out, err, io }: Stream
   }
 }
 
+// Commands that print their own --help, or run setup, so the unconfigured path below leaves them alone.
+const OWN_HELP = new Set(["setup", "approval", "analyze", "probe", "land", "task", "mission", "job", "sandbox", "sandbox-hosts", "harness-surface"]);
+
+/** The USAGE entries, each a command name with the lines that describe it (its first line and indented continuations). */
+function usageBlocks(): { name: string; lines: string[] }[] {
+  const blocks: { name: string; lines: string[] }[] = [];
+  for (const line of USAGE.split("\n")) {
+    const head = /^ {2}(\S+)/.exec(line);
+    const last = blocks.at(-1);
+    if (head) blocks.push({ name: head[1], lines: [line] });
+    else if (last && line.startsWith(" ".repeat(30))) last.lines.push(line);
+  }
+  return blocks;
+}
+
 export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   const env = io.env || process.env;
   const out = io.stdout || process.stdout;
@@ -496,6 +512,19 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     out.write(`${USAGE}\n`);
     return 0;
+  }
+
+  // Before setup, usage and unknown-command answers need no project: they name the command, not the config.
+  if (!OWN_HELP.has(cmd) && !loadConfig(env).enabled) {
+    const blocks = usageBlocks().filter((b) => b.name === cmd);
+    if (!blocks.length) {
+      err.write(`temmo: unknown command "${cmd}"; run temmo help for the commands\n`);
+      return 1;
+    }
+    if (rest.includes("--help") || rest.includes("-h")) {
+      out.write(`${blocks.map((b) => b.lines.join("\n")).join("\n")}\n`);
+      return 0;
+    }
   }
 
   const required = env[REQUIRE_RUN_CODE_ENV] === "1";
