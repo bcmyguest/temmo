@@ -4,6 +4,7 @@ import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeH
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
 import { branchReviewers } from "../../lib/merge-sweep.ts";
+import { runOfPr, taskOfPr } from "../../lib/pr-task.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
@@ -1893,22 +1894,32 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   // Every project's task store: a PR's linked build review gives its approval and risk.
   const allTasks = (): TaskLike[] => [...projects.values()].flatMap((project: Json) => (project.tasks ? project.tasks.list() : []));
+  // The pattern run with this id, across every project.
+  const runOfId = (id: string) => [...projects.values()]
+    .flatMap((project: Json) => (project.cfg ? listRuns(project.cfg) : [])).find((run: Json) => run.id === id);
   // The reviewers of the pattern run a team/* branch names, across every project: the approval rule's trusted authors.
-  const reviewersOfBranch = branchReviewers((id: string) => [...projects.values()]
-    .flatMap((project: Json) => (project.cfg ? listRuns(project.cfg) : [])).find((run: Json) => run.id === id));
+  const reviewersOfBranch = branchReviewers(runOfId);
 
-  // The task whose build review was accepted at headSha, with the backend that holds it.
-  const taskReviewedAt = (headSha: string) => {
+  // The task a PR is linked to (lib/pr-task.ts), with the backend that holds it.
+  const taskOfPrAt = (pr: { number: number; branch: string; head: string }) => {
     for (const project of projects.values()) {
-      const task = project.tasks?.list().find((t: Json) => t.review?.commit === headSha);
+      if (!project.tasks) continue;
+      const scope = { reviewers: reviewersOfBranch(pr.branch), run: runOfPr(runOfId, pr.branch), runOf: runOfId };
+      const task = taskOfPr(project.tasks.list(), pr, scope);
       if (task) return { tasks: project.tasks, task };
     }
     return null;
   };
 
-  // The high-risk ask a PR at headSha gets: the hold that blocks its reviewed task, and the operator's answer to that ask.
-  const mergeGateAt = (number: number, headSha: string) => {
-    const linked = taskReviewedAt(headSha);
+  // The branch of an open PR from the open PR list; "" when the list cannot be read, which links the PR by head alone.
+  const branchOf = async (number: number): Promise<string> => {
+    try { return (await land.list()).find((pr: Json) => pr.number === number)?.branch ?? ""; } catch { return ""; }
+  };
+
+  // The high-risk ask a PR at headSha gets: the hold that blocks its task, and the operator's answer to that ask.
+  const mergeGateAt = async (number: number, headSha: string) => {
+    const branch = await branchOf(number);
+    const linked = taskOfPrAt({ number, branch, head: headSha });
     const answered = linked ? heldAnswer(linked.task, number, headSha) : null;
     return { operatorMerge: answered === "merge", hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
   };
@@ -2165,7 +2176,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
         let outcome: Json;
         try {
-          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha), reviewersOfBranch);
+          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, await mergeGateAt(number, headSha), reviewersOfBranch);
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
@@ -2180,7 +2191,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // A high-risk PR blocks its reviewed task on the Merge/Hold ask once per head; only the task's Merge answer to
         // the ask held at this head merges it. The request body carries no answer.
         try {
-          await land.merge(number, headSha, { ...mergeGateAt(number, headSha), approval: { tasks: allTasks(), reviewers: reviewersOfBranch } });
+          await land.merge(number, headSha, { ...(await mergeGateAt(number, headSha)), approval: { tasks: allTasks(), reviewers: reviewersOfBranch } });
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }

@@ -4,7 +4,8 @@
 import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRun } from "./land.ts";
 import { forgeEnabled, githubForge, landPr, verdict, type ForgePr, type Landed, type Verdict } from "./forge.ts";
 import type { GateOptions } from "./merge-gate.ts";
-import { headApproval } from "./approval.ts";
+import { approvedAt } from "./approval.ts";
+import { taskOfPr } from "./pr-task.ts";
 
 const NO_RISK = "risk is unknown";
 const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
@@ -40,17 +41,11 @@ function gateOf(forge: ForgePr, enabled: boolean): Verdict {
   return decision;
 }
 
-/** The task whose build review is on this branch: the one accepted at this head if any, else the first on the branch. */
-function linkedTask(tasks: TaskLike[], branch: string, headSha: string): TaskLike | undefined {
-  const onBranch = tasks.filter(task => task.review?.branch === branch);
-  return onBranch.find(task => task.review.commit === headSha && task.review.decision?.action === "accept") ?? onBranch[0];
-}
-
-/** The task approving this head under the one approval rule (lib/approval.ts), else the linked review on its branch. */
+/** The PR's task under the one PR-to-task map (lib/pr-task.ts), and whether the approval rule approves its head. */
 function prTaskOf(pr: Json, tasks: TaskLike[], reviewers: Reviewers): PrTask {
   const branch = String(pr.headRefName ?? "");
-  const approving = headApproval(tasks, { sha: pr.headRefOid, branch }, reviewers(branch));
-  return { task: approving ?? linkedTask(tasks, pr.headRefName, pr.headRefOid), approved: Boolean(approving) };
+  const scope = { reviewers: reviewers(branch) };
+  return { task: taskOfPr(tasks, { number: pr.number, branch, head: pr.headRefOid }, scope), approved: approvedAt(tasks, { sha: pr.headRefOid, branch }, scope.reviewers) };
 }
 
 /** The forge's view of one PR: approved only when the approval rule approves this exact head. */
