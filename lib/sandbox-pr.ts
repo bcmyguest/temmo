@@ -6,14 +6,14 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
 import { broadcastTopic } from "./config.ts";
-import { BRANCH, LandRefused, execRun, requestLand, type LandRun } from "./land.ts";
+import { BRANCH, LandRefused, execRun, requestLandRecorded, type LandRun } from "./land.ts";
 import { runOfBranch } from "./merge-sweep.ts";
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { requestPr } from "./pr-card.ts";
 import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
-import { verifyAt, writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
+import type { VerifyRecord } from "./verify-record.ts";
 
 /** Branches request_pr never pushes: the operator lands them. */
 export const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD"]);
@@ -225,14 +225,9 @@ export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBran
   }
   await refuseLanded(pushed, { run, cwd });
   const body = String(note).trim().slice(0, PR_BODY_MAX);
-  const opened = await requestLand(pushed, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
-  if (!opened.created && body) {
-    const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
-    if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
-  }
-  // After the body edit above, which would otherwise drop the record: the record names the head this push made.
-  const verify = pushed === current ? await writeVerifyRecord({ url: opened.url, cwd, run }) : await verifyAt(opened.url, cwd, `refs/heads/${pushed}`, run);
-  return { ...opened, branch: opened.branch ?? pushed, verify };
+  // editBody puts the note in an open PR's body before requestLand records the verify, which a body edit would drop.
+  const { pr, verify } = await requestLandRecorded(pushed, { run, cwd, newBranchOnRewrite: true, editBody: true, ...(body ? { description: body } : {}) });
+  return { ...pr, branch: pr.branch ?? pushed, verify };
 }
 
 /** Records text as progress on the building task this session owns (the same store request_pr uses); no PR involved. */

@@ -8,7 +8,8 @@ import { hostCheckout, stateDir } from "./config.ts";
 import { SERVICE_ROLES, serviceName } from "./names.ts";
 import { findExecutable } from "./sessions/scope.ts";
 import { writeJson } from "./store.ts";
-import { writeVerifyRecord } from "./verify-record.ts";
+import { pushBranch, pushPrHead } from "./pr-head.ts";
+import type { VerifyRecord } from "./verify-record.ts";
 import { reviewPacket, TITLE_MAX } from "./tasks.ts";
 import type { RunResult } from "./deploy-tree.ts";
 import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
@@ -82,19 +83,6 @@ export function mergeNode(nodePath: string, cwd: string, env: Env): string {
   return existsSync(bundledNpm(resolved)) ? resolved : node;
 }
 
-// git prints the cause above its last line ("error: failed to push some refs"): a rejected ref, a remote message or a
-// fatal line. Keep those and name the cause, so the agent or operator sees why the push was refused.
-export function pushFailure(branch: string, result: { status: number | null; stderr?: unknown }): Error {
-  const lines = String(result.stderr ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
-  const causes = lines.filter((line) => /^(!|remote:|fatal:|error:)/.test(line) && !/^error: failed to push some refs/.test(line));
-  const rejected = lines.some((line) => /\(fetch first\)|non-fast-forward/.test(line));
-  const denied = lines.some((line) => /Permission denied|Authentication failed|Could not read from remote|does not appear to be a git repository/.test(line));
-  const named = rejected ? "origin already has commits on this branch that this one lacks (non-fast-forward): fetch and rebase, or push a new branch name"
-    : denied ? "origin is unreachable or refuses this host's credentials: an operator fix is needed" : "";
-  const detail = [named, causes.join("; ")].filter(Boolean).join(" | ");
-  return new Error(`git push ${branch} failed: ${detail || lastLine(String(result.stderr ?? "")) || `exit ${result.status}`}`);
-}
-
 /** The default run: execFile resolving {status, stdout, stderr}; rejects only when the file cannot start. */
 export function execRun(file: string, argv: string[], options: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
@@ -150,44 +138,37 @@ export async function listOpenPrs({ run = execRun, cwd = HOST_CHECKOUT }: RunSco
  * The PR is ready for review. Without proof or author text its title and body come from the commits (--fill);
  * proof puts the commit list and the proof in the body, and title/description let the author choose them instead.
  */
-/** origin's branch has commits this one lacks: a non-fast-forward rejection, never a forced push. */
-const rejectedNonFastForward = (result: { stderr?: unknown }): boolean => /\(fetch first\)|non-fast-forward/.test(String(result.stderr ?? ""));
+type RequestOptions = RunScope & { proof?: string; title?: string; description?: string; editBody?: boolean; newBranchOnRewrite?: boolean };
 
-const REWRITE_BRANCH_TRIES = 9;
-
-/** The first `<branch>-r<n>` origin accepts without force (n from 1 to REWRITE_BRANCH_TRIES); a taken name is rejected and skipped. */
-async function pushRewriteBranch(branch: string, run: LandRun, cwd: string): Promise<string> {
-  for (let n = 1; n <= REWRITE_BRANCH_TRIES; n++) {
-    const target = `${branch}-r${n}`;
-    const pushed = await run("git", ["push", "origin", `refs/heads/${branch}:refs/heads/${target}`], { cwd, encoding: "utf8" });
-    if (pushed.status === 0) return target;
-    if (!rejectedNonFastForward(pushed)) throw pushFailure(target, pushed);
-  }
-  throw new LandRefused(`refusing to push ${branch}: ${REWRITE_BRANCH_TRIES} ${branch}-r<n> branches on origin are taken`);
+/** requestLand, and the verify its push recorded on the PR: what request_pr reports to the author. */
+export async function requestLandRecorded(branch: string, { run = execRun, cwd = process.cwd(), proof, title: chosen, description, editBody = false, newBranchOnRewrite = false }: RequestOptions = {}): Promise<{ pr: { url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }; verify: VerifyRecord }> {
+  if (!BRANCH.test(branch) || branch === "main") throw new LandRefused(`refusing to land ${branch}`);
+  const { opened, verify } = await pushPrHead({
+    run, cwd, source: `refs/heads/${branch}`, branch, rewrite: newBranchOnRewrite,
+    openPr: async (target, rewritten) => {
+      const old = rewritten ? JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"])) : [];
+      const moved = rewritten ? { branch: target, previous: branch, ...(old[0] ? { supersedes: old[0].url } : {}) } : {};
+      const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", target, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
+      if (open.length) {
+        // editBody: the caller's description replaces the open PR's body, before the record is written onto it.
+        if (editBody && description !== undefined) await gh(run, cwd, ["pr", "edit", open[0].url, "--body", description]);
+        return { url: open[0].url as string, created: false, ...moved };
+      }
+      if (proof === undefined && chosen === undefined && description === undefined) {
+        const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--fill"]));
+        return { url, created: true, ...moved };
+      }
+      const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await gitOut(run, cwd, ["log", "-1", "--format=%s", `refs/heads/${branch}`]))).slice(0, TITLE_MAX);
+      const commits = logSubjects(await gitOut(run, cwd, ["log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`]));
+      const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
+      return { url, created: true, ...moved };
+    },
+  });
+  return { pr: opened, verify };
 }
 
-export async function requestLand(branch: string, { run = execRun, cwd = process.cwd(), proof, title: chosen, description, newBranchOnRewrite = false }: RunScope & { proof?: string; title?: string; description?: string; newBranchOnRewrite?: boolean } = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }> {
-  if (!BRANCH.test(branch) || branch === "main") throw new LandRefused(`refusing to land ${branch}`);
-  const pushed = await run("git", ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { cwd, encoding: "utf8" });
-  let target = branch;
-  if (pushed.status !== 0) {
-    // request_pr only: the head goes to a new branch rather than failing; the old branch and its PR are left as they are.
-    if (!newBranchOnRewrite || !rejectedNonFastForward(pushed)) throw pushFailure(branch, pushed);
-    target = await pushRewriteBranch(branch, run, cwd);
-  }
-  const rewritten = target !== branch;
-  const old = rewritten ? JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"])) : [];
-  const moved = rewritten ? { branch: target, previous: branch, ...(old[0] ? { supersedes: old[0].url } : {}) } : {};
-  const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", target, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
-  if (open.length) return { url: open[0].url, created: false, ...moved };
-  if (proof === undefined && chosen === undefined && description === undefined) {
-    const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--fill"]));
-    return { url, created: true, ...moved };
-  }
-  const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await gitOut(run, cwd, ["log", "-1", "--format=%s", `refs/heads/${branch}`]))).slice(0, TITLE_MAX);
-  const commits = logSubjects(await gitOut(run, cwd, ["log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`]));
-  const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
-  return { url, created: true, ...moved };
+export async function requestLand(branch: string, options: RequestOptions = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }> {
+  return (await requestLandRecorded(branch, options)).pr;
 }
 
 async function gitOut(run: LandRun, cwd: string, argv: string[]): Promise<string> {
@@ -223,28 +204,26 @@ export async function finishBranch(branch: string, { landing, proof = "", title:
     if (result.status !== 0) throw new Error(`git ${argv.join(" ")} failed: ${lastLine(result.stderr) || `exit ${result.status}`}`);
     return result.stdout;
   };
-  const push = async () => {
-    const pushed = await run("git", ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { cwd, encoding: "utf8" });
-    if (pushed.status !== 0) throw pushFailure(branch, pushed);
-  };
   if (landing === "branch") {
-    await push();
+    await pushBranch({ run, cwd, source: `refs/heads/${branch}`, branch });
     return { landing: "branch", branch };
   }
   const ready = await githubReady({ run, cwd });
   if (landing === "pr" && !ready) throw new LandRefused("landing=pr needs a GitHub origin and a signed-in gh");
   if ((landing ?? (ready ? "pr" : "packet")) === "pr") {
-    await push();
-    const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
-    let url: string = open[0]?.url;
-    if (!open.length) {
-      const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await git("log", "-1", "--format=%s", `refs/heads/${branch}`))).slice(0, TITLE_MAX);
-      const commits = logSubjects(await git("log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`));
-      url = lastLine(await gh(run, cwd, ["pr", "create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
-    }
-    // Before the merge: the record names the head this checkout pushed, so the gate and recorded-verify see it.
-    const verify = await writeVerifyRecord({ url, cwd, run });
-    return { landing: "pr", url, created: !open.length, verify };
+    // Before the merge: the helper records the verify on the head it pushed, so the gate and recorded-verify see it.
+    const { opened: { url, created }, verify } = await pushPrHead({
+      run, cwd, source: `refs/heads/${branch}`, branch,
+      openPr: async () => {
+        const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
+        if (open.length) return { url: open[0].url as string, created: false };
+        const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await git("log", "-1", "--format=%s", `refs/heads/${branch}`))).slice(0, TITLE_MAX);
+        const commits = logSubjects(await git("log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`));
+        const createdUrl = lastLine(await gh(run, cwd, ["pr", "create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
+        return { url: createdUrl, created: true };
+      },
+    });
+    return { landing: "pr", url, created, verify };
   }
   const commit = lastLine(await git("rev-parse", "--verify", `refs/heads/${branch}^{commit}`));
   const remoteBase = await run("git", ["merge-base", "refs/remotes/origin/main", `refs/heads/${branch}`], { cwd, encoding: "utf8" });

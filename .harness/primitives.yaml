@@ -27,7 +27,7 @@
 
 - name: land
   summary: Landing through GitHub PRs, list and merge green PRs, deploy origin/main to the host checkout, and forge auto-merge behind TEMMO_FORGE_AUTO_MERGE.
-  roots: [lib/land.ts, lib/land-cli.ts, lib/land-member.ts, lib/forge.ts, tools/land.mjs]
+  roots: [lib/land.ts, lib/land-cli.ts, lib/land-member.ts, lib/forge.ts, lib/pr-head.ts, tools/land.mjs]
   adrs: [docs/adr/0005-forge-auto-merge.md]
 
 - name: sandbox
