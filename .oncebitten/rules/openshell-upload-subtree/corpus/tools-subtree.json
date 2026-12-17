@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "openshell sandbox upload builder-42 ./tools/temmo/ /sandbox/tools/temmo/ --no-git-ignore"}

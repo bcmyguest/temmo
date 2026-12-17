@@ -1,0 +1,13 @@
+id = "no-node-modules-symlink"
+description = "A worktree gets its own node_modules from npm ci; a symlink to the main checkout's node_modules breaks npm run build (docs/CLAUDE.md)."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "deny"
+message = "Do not symlink node_modules from another checkout: Turbopack refuses files outside the workspace root, so npm run build fails, and an install in one tree changes the other. Run npm ci in this worktree instead."
+
+[steer.trigger]
+tool = "{bash,shell,run_shell_command}"
+command = '^ln\s.*\bnode_modules\b'

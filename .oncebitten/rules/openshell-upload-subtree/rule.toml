@@ -1,0 +1,13 @@
+id = "openshell-upload-subtree"
+description = "openshell sandbox upload replaces its target directory, so an upload to /sandbox/home or /sandbox/tools wipes the sandbox's logins or toolchain (docs/CLAUDE.md)."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "deny"
+message = "openshell sandbox upload replaces the target directory: uploading to /sandbox/home or /sandbox/tools deletes the sandbox's logins or its whole toolchain. Upload only temmo's own subtree, /sandbox/tools/temmo or /sandbox/home/.config (or a single file under them), as lib/sandbox.ts does (docs/CLAUDE.md)."
+
+[steer.trigger]
+tool = "{bash,shell,run_shell_command}"
+command = '^openshell\s+sandbox\s+upload\b.*\s/sandbox/(home|tools)/?(\s|$)'

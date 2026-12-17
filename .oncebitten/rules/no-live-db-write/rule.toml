@@ -1,0 +1,13 @@
+id = "no-live-db-write"
+description = "Agents never write to the live Postgres database ai_collab or touch its dbos schema; the bus and the durable runner live there (docs/spawn-agent-spec.md)."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "deny"
+message = "This writes to the live Postgres database ai_collab (or touches the dbos schema), which holds the running bus and every runner workflow; a stray write drops or replays agents' messages. Read it with SELECT only, run tests with TEMMO_PG_PORT=1 or a scratch database, and ask the operator for any live repair."
+
+[steer.trigger]
+tool = "{bash,shell,run_shell_command}"
+command = '(?i)^((docker|podman)\s+exec\s+(\S+\s+)*)?psql\b.*(-d\s*|--dbname[=\s]|dbname=)ai_collab(\W|$)[\s\S]*\b(insert|update|delete|drop|truncate|alter|create|grant)\b|(?i)^((docker|podman)\s+exec\s+(\S+\s+)*)?psql\b[\s\S]*\b(insert\s+into|update|delete\s+from|drop|truncate|alter)\s+(table\s+)?dbos\.'

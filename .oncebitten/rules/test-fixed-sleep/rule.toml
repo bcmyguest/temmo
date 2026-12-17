@@ -1,0 +1,6 @@
+id = "test-fixed-sleep"
+description = "Tests and CI-wait scripts wait for background work by polling a completion invariant until a deadline, never with a bare fixed sleep (docs/development.md#waiting-for-async-work)."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

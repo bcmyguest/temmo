@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "openshell sandbox download builder-42 /sandbox/home/.claude.json ./out/"}
