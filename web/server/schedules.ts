@@ -43,6 +43,12 @@ export async function readScheduleRuns(name: string, { env = process.env, ...opt
   return project ? runs.map((run) => ({ ...run, project })) : runs;
 }
 
+/** The schedules whose folder belongs to `project`: a runner lists every project's schedules together. */
+export function projectSchedules(schedules: Json[], project: string, env: NodeJS.ProcessEnv = process.env): Json[] {
+  const projects = listProjects(env);
+  return schedules.filter((item) => projectOfFolder(String(item?.cwd ?? ""), projects) === project);
+}
+
 /** Projects with a scheduled factory tick (runner/factory-tick.mjs) in schedules.json; the project list shows their switch. */
 export function factoryProjects(env: NodeJS.ProcessEnv = process.env): Set<string> {
   const projects = listProjects(env);

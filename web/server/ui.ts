@@ -85,7 +85,8 @@ import { runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
-import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
+import { factoryProjects, projectSchedules, readScheduleRuns, readSchedules } from "./schedules.ts";
+import { factoryHome } from "../../lib/factory-home.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
@@ -1923,6 +1924,22 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET /api/factory-home?project=<name>: the project's merge questions, unsettled runs, today's counts and schedules.
+  // The task sections still answer while the runner is offline; runner says which.
+  async function factoryHomeApi(request: Request) {
+    try {
+      caller(request);
+      const project = projectFor(new URL(request.url).searchParams.get("project"));
+      const reply = await runner({ socket: runnerSocket(env) }).schedules().catch(() => null);
+      const up = reply?.status === 200 && Array.isArray(reply.body?.schedules);
+      const schedules = up ? projectSchedules(reply.body.schedules, project.cfg.project, env) : [];
+      const home = factoryHome({ tasks: project.tasks ? project.tasks.list() : [], runs: listRuns(project.cfg), schedules, now: now() });
+      return json(200, { ...home, runner: up ? "up" : "offline" });
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET /api/pr-flow/diff?number=N: one PR's files with their changed lines (read-only).
   async function prDiffApi(request: Request) {
     try {
@@ -2990,6 +3007,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     land: landApi,
     prFlow: prFlowApi,
     prDiff: prDiffApi,
+    factoryHome: factoryHomeApi,
     push: pushApi,
     /** Adds every enabled config not yet watched (auto-joined repos); returns how many were added. */
     refresh(list: Json) {
