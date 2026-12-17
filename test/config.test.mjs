@@ -14,8 +14,9 @@ test("disabled by default: missing project or peer names the variables", (t) => 
   assert.equal(loadConfig({ HOME, TEMMO_PEER: "alice" }).enabled, false);
 });
 
-test("enabled with project and peer; default URL and scoped topics", () => {
-  const cfg = loadConfig(base);
+test("enabled with project and peer; default URL and scoped topics", (t) => {
+  const HOME = tempDir(t, "temmo-home-"); // no defaults.json from the real home (a sandbox stages one with its own URL)
+  const cfg = loadConfig({ ...base, HOME });
   assert.equal(cfg.enabled, true);
   assert.equal(cfg.url, "http://127.0.0.1:8794");
   assert.equal(statusTopic("demo"), "temmo-demo--status");
