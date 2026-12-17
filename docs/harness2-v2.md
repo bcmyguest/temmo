@@ -90,6 +90,10 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    `GIT_CONFIG_GLOBAL=/dev/null` and `TEMMO_PG_PORT=1` (Postgres tests skip). mise keeps its dirs under the real HOME and the runner's node directory leads PATH. Such a record carries an `- env: hermetic v2`
    line. Two minutes after each start the runner re-records, once, every open `team/*` PR whose record failed at its head without
    that line, in a detached temp worktree (`rerecordStaleVerifies`).
+   Writers of one PR's body (record writes and the `request_pr` note edit) run one at a time in the runner's process, keyed by
+   PR URL (`inPrWriteQueue`). A record write re-reads the body after its checks and splices its record into that copy, then
+   re-reads to confirm the record is there, up to three tries, so an edit made during the checks is kept.
+   Across processes the window is the read-to-write gap only; the confirm read catches a record another writer dropped.
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on
    the head commit passed; its run's `attempt` records the one rerun, so the script keeps no state. Exits 0 all passed,
