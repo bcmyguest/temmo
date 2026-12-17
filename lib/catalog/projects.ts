@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { configDir } from "../config.ts";
 import { readJson, withLockSync, writeJson } from "../store.ts";
+import { scaleTimeout } from "../test-timeouts.ts";
 import type { Pattern, ProjectEntry } from "./records.ts";
 
 const NOT_REGISTERED = "Project is not registered in projects.json";
@@ -39,9 +40,9 @@ export function writeProjectsFile(env: Env, projects: ProjectEntry[]): void {
   writeJson(projectsFile(env), projects, { indent: 2 });
 }
 
-/** Runs fn holding the projects.json lock; throws when another writer holds it for 2 s. */
+/** Runs fn holding the projects.json lock; throws when another writer holds it for 2 s (scaled under npm test). */
 function underProjectsLockSync<T>(env: Env, fn: () => T): T {
-  const locked = withLockSync(projectsFile(env), fn, { waitMs: LOCK_WAIT_MS });
+  const locked = withLockSync(projectsFile(env), fn, { waitMs: scaleTimeout(LOCK_WAIT_MS) });
   if (!locked.locked) throw new Error("projects.json is busy; retry");
   return locked.value;
 }
