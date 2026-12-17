@@ -71,6 +71,7 @@ import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/acti
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount } from "../lib/attention.js";
+import { threadGroups } from "../lib/thread-groups.ts";
 import { createHostedUi } from "./hosted.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
@@ -1135,6 +1136,20 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now, taskQuestions);
   }
 
+  // A project's threads grouped as the sidebar groups them (web/lib/thread-groups.ts), for the Cmd-J palette (web/lib/quick-open.ts).
+  function paletteRows(project: Json, list: Json) {
+    const pending = pendingBySender(project, list);
+    const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
+    const tasks = projectTaskQuestions(project, listRuns(project.cfg), list).map((item: Json) => item.taskRow);
+    const agents = list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) }));
+    const groups = threadGroups(project.threads?.list() || [], agents, now(), tasks);
+    return Object.entries(groups).flatMap(([group, rows]) => rows.map(row => ({
+      project: project.cfg.project, id: row.id, title: row.title, branch: row.branch, group, updatedAt: row.updatedAt,
+      ...(row.prs?.length ? { prs: row.prs.map(pr => ({ number: pr.number, state: pr.state })) } : {}),
+      ...(row.failed ? { failed: row.failed } : {}),
+    })));
+  }
+
   // Sessions that still have a place to run: an offline one whose worktree was deleted is left out of cards and counts.
   function placed(list: Json) {
     return list.filter((agent: Json) => !agent.gone);
@@ -1722,6 +1737,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       ...(hosted ? {} : deployedField(env)),
       startable: startable(project),
       threads: project.threads?.list() || [],
+      // Every shown project's threads with their groups, for the Cmd-J palette (web/app/quick-open.tsx).
+      quickOpen: shown.flatMap(item => item.failed ? [] : paletteRows(item, item === project ? list : agentsOf(item))),
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.
