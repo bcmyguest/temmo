@@ -1,5 +1,5 @@
-// Factory Home's data: what one project's factory needs from the operator, which runs are unsettled, what today's runs and
-// done tasks were, and the schedules. Pure: callers pass the task store, the runs and the runner's schedules.
+// Factory Home's data: what one project's factory needs from the operator, which runs are unsettled, what merged, bounced,
+// released or failed today, which approved PRs are next to merge, and the schedules. Pure: callers pass the task store, the runs and the runner's schedules.
 // oxlint-disable-next-line typescript/no-explicit-any -- task, run and schedule records are JSON from their stores
 type Json = any;
 
@@ -106,7 +106,7 @@ function automations(schedules: Json[] | undefined): Automation[] {
   }));
 }
 
-/** The Factory Home sections for one project. `now` is epoch ms; `today` counts runs started since local midnight. */
+/** The Factory Home sections for one project. `now` is epoch ms; `today` counts progress lines written since local midnight. */
 export function factoryHome({ tasks = [], runs = [], schedules, now }: { tasks?: Json[]; runs?: Json[]; schedules?: Json[]; now: number }): FactoryHome {
   return {
     needsYou: needsYou(tasks),
