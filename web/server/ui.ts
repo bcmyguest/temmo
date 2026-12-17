@@ -5,6 +5,7 @@ import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
+import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
 import { AUTO_SCOPES, MODES, operatorPrompt, publishMode as publishModeAll } from "../../lib/mode.ts";
@@ -2896,6 +2897,24 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET: the GitHub and local repos the operator can open; POST { github: "owner/name" } or { root }: opens one as a
+  // project (clone, projects.json, factory on). The UI and the runner pick the project up on their next refresh.
+  async function reposApi(request: Request) {
+    try {
+      caller(request);
+      if (hosted) reject(403, "Opening repos is unavailable in hosted mode");
+      if (request.method === "GET") return json(200, await repoChoices({ env }));
+      if (request.method !== "POST") reject(405, "Method not allowed");
+      assertSameOrigin(request, allowedOrigin);
+      if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+      const opened = await openRepo(await payload(request), { env });
+      const status = `Opened ${opened.project}${opened.cloned ? " (cloned)" : ""}; factory on` + (opened.missionExists ? "" : `. It starts once ${opened.mission} says what to build`);
+      return json(201, { status, ...opened });
+    } catch (err: Json) {
+      return json(err instanceof OpenRepoError ? err.status : err.status || 400, { error: err.message });
+    }
+  }
+
   // GET [?project=<name>]: the permissionDefault settings (defaults.json, each projects.json entry) and what each harness resolves to.
   async function permissionDefaultApi(request: Request) {
     try {
@@ -2956,6 +2975,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     lessons,
     concurrency,
     permissionDefault: permissionDefaultApi,
+    repos: reposApi,
     fallbacks,
     startQueue,
     reviewDiff,
