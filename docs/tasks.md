@@ -36,7 +36,7 @@ temmo task set <id> status=<status>      (also title=, detail=, run=, priority=)
 temmo task block <id> <blocker-id>
 temmo task progress <id> "<text>"
 temmo task ask <id> "<question>" [--option <choice>]...   a decision for the operator; --clear removes it
-temmo task own <id> <address>
+temmo task own <id> <session-address|none>   none clears the owner
 temmo task remove <id>                   deletes a task no other task is blocked on
 temmo task render                        rewrites docs/feature-requests.md
 temmo task import <file>                 a feature-requests.md table or a store .json; runs once
