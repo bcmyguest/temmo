@@ -1,9 +1,9 @@
 {
   "rule": "dbos-in-workflows-only",
   "dir_sha256": "e6200490b65b2d709d5d6b52d02a6db3c9784b2389c4f8e751d3f0eb88340519",
-  "checker_version": "0.8.1",
-  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
+  "checker_version": "0.8.2",
+  "checker_sha256": "01cb1443ed993ecc746688e8e983ec119bcf6efbb0ed3225fe669c835e5e2223",
   "backend": "openshell",
-  "timestamp": 1797480505,
+  "timestamp": 1797482052,
   "result": "proven"
 }
