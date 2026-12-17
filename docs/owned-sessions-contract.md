@@ -155,6 +155,10 @@ The runner takes `runner.lock` beside `runner.db`; a second live runner on the s
 | `timeoutSec` | positive integer, default 900, shorter than `everyMinutes` × 60 | no |
 | `sandbox` | boolean; `true` runs the command in a fresh OpenShell sandbox; the command must run `claude`, `codex`, `cursor-agent`/`agent` or `opencode` | no |
 | `workspace` | absolute path; for `pm`, the clone the tick runs in and reads `MISSION.md` from. The directory may be missing until the tick clones it. `cwd` stays the registered project | no |
+| `precheck` | non-empty array of strings: argv run on the host in the tick's directory (`workspace` when set) before the command. Exit 0 runs the tick. Any other exit, a timeout or a command that does not start skips it: no command starts, and the log line reads `<name>: skipped (precheck exit N) in N ms` (`precheck timed out`, `precheck did not start`) | no |
+| `disabled` | boolean; `true` validates the entry but does not schedule it. The runner logs `<name>: paused (disabled in schedules.json)` at start. Remove the key or set `false`, then restart the runner, to schedule it | no |
+
+**Precheck.** A precheck decides whether a tick is worth starting, so an idle factory tick spends no agent usage. For example, `"precheck": ["node", "/home/b/ai-collab/scripts/factory-has-work.mjs"]` exits 1 when there is no ready task, no open PR to sweep and no unsettled run. A skipped tick is a workflow row with `ok: false` and `skipped` set; it is not retried, like the overlap skip above. The precheck itself is not a harness, so the host agent guard does not apply to it, and it is not sandboxed.
 
 **Sandboxed ticks.** With `"sandbox": true` the tick runs `node runner/sandbox-run.mjs --name <name> --cwd <cwd> [--project <p>] -- <command>` in its scope, and the host guard (`lib/agent-guard.ts`) lets `--force` and the like through. Without it, a command whose argv turns the harness's approvals off is refused with a `tail` that names the flag, unless the runner has `TEMMO_ALLOW_HOST_AGENT=1`. A plain script (`steward.sh`, `round.mjs`, `runner-reload.sh`) is never wrapped. `sandbox-run.mjs`:
 
