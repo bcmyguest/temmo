@@ -88,8 +88,12 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    The checks run as CI's test job does: a checkout without `node_modules` links the main checkout's when the lockfiles
    match, else runs `npm ci`; the env keeps only PATH and locale, with a scratch HOME, XDG_CONFIG_HOME and CODEX_HOME,
    `GIT_CONFIG_GLOBAL=/dev/null` and `TEMMO_PG_PORT=1` (Postgres tests skip). mise keeps its dirs under the real HOME and the runner's node directory leads PATH. Such a record carries an `- env: hermetic v2`
-   line. Two minutes after each start the runner re-records, once, every open `team/*` PR whose record failed at its head without
-   that line, in a detached temp worktree (`rerecordStaleVerifies`).
+   line. Two minutes after each start, then every 10 minutes, the runner re-records every open `team/*` PR whose record failed
+   at its head without that line, in a detached temp worktree (`rerecordStaleVerifies`). In the same pass it takes, per task,
+   the newest approved `team/*` PR whose run ended and whose record is missing, stale or red on a base behind `main`: it
+   rebases the PR onto `origin/main`, pushes only when the patch-id is unchanged, carries the approval to the new head
+   (`restacked <old> as <new>`), and records the verify there (`refreshRedVerifies`, lib/verify-refresh.ts). A conflict or
+   a changed diff leaves the PR where it is. A red record on a base that already holds `main` is a real failure for the builder.
 3. **CI watcher.** (Built 2026-12-05) A script waits for every run, reruns a flake once, and wakes the author only on a real failure.
    Core: `harness-core/ci.mjs`, `harness ci <pr>`. A failed check is a flake when a sibling run of the same workflow on
    the head commit passed; its run's `attempt` records the one rerun, so the script keeps no state. Exits 0 all passed,
