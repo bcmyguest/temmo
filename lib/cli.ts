@@ -110,7 +110,8 @@ export const USAGE = `usage: temmo <command>
   task set <id> status=<s>    set status (open, decided, building, review, blocked, done); also title=, detail=, priority=
   task block <id> <blocker>   record that the task waits on another task
   task progress <id> "<text>" append a progress line
-  task own <id> <address>     set the owning session (e.g. claude#0123456789abcdef)
+  task own <id> <session-address|none>
+                              set the owning session (e.g. claude#0123456789abcdef), or none to clear it
   task remove <id>            delete a task no other task is blocked on
   task render                 rewrite docs/feature-requests.md from the task store
   task import <file.md>       one-time import of a feature-requests table into the store
