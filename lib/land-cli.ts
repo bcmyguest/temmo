@@ -252,7 +252,8 @@ export async function deploy(args: string[], {
   const restarting = result.status === "deployed" ? { restartAt: at } : {};
   // A rejected build waits until main moves; a deploy that ships main records the main it replaced, for a rollback.
   const rejection = result.status === "deployed" ? {} : { rejected: result.rejected ?? last?.rejected };
-  const previous = result.status === "deployed" ? { previousDeployed: last?.deployed } : {};
+  // Kept through a failed deploy or rollback, so the next rollback still has the main it should return to.
+  const previous = { previousDeployed: result.status === "deployed" ? last?.deployed : last?.previousDeployed };
   writeLastDeploy(env, {
     at, status: result.status, line: result.line, by: flags["if-moved"] ? "auto-deploy" : "deploy", ...(shipped ? { deployed: shipped } : {}),
     ...(live.ref ? live : {}), ...deferral, ...restarting, ...rejection, ...previous,
@@ -294,14 +295,16 @@ async function rollBackFailed({ env, run, hostCheckout, npm, nodePath, good, fai
   env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; npm?: string[]; nodePath: string;
   good: string | undefined; failedSha: string; failedTree: string; reason: string; units: string[];
 }): Promise<DeployResult & { rolledBack: boolean }> {
+  // The operator line names the failed sha in every branch: which build failed, and where the link is left.
+  const failedAt = failedSha.slice(0, SHORT);
   if (typeof good !== "string" || good === "") {
-    return { status: "failed", line: `failed: ${reason}; no earlier main to roll back to`, tree: failedTree, ref: "main", sha: failedSha, rejected: failedSha, rolledBack: false };
+    return { status: "failed", line: `failed: ${reason} at ${failedAt}; no earlier main to roll back to`, tree: failedTree, ref: "main", sha: failedSha, rejected: failedSha, rolledBack: false };
   }
   try {
     const tree = await rollBack({ env, run, hostCheckout, npm, nodePath, good, units });
-    return { status: "failed", line: `failed: ${reason}; rolled back to ${good.slice(0, SHORT)}`, tree, ref: "main", sha: good, rejected: failedSha, rolledBack: true };
+    return { status: "failed", line: `failed: ${reason} at ${failedAt}; rolled back to ${good.slice(0, SHORT)}`, tree, ref: "main", sha: good, rejected: failedSha, rolledBack: true };
   } catch (error) {
-    return { status: "failed", line: `failed: ${reason}; rollback to ${good.slice(0, SHORT)} failed: ${(error as Error).message}`, tree: failedTree, ref: "main", sha: failedSha, rejected: failedSha, rolledBack: false };
+    return { status: "failed", line: `failed: ${reason} at ${failedAt}; rollback to ${good.slice(0, SHORT)} failed: ${(error as Error).message}`, tree: failedTree, ref: "main", sha: failedSha, rejected: failedSha, rolledBack: false };
   }
 }
 
@@ -324,7 +327,7 @@ async function settleRestart({ env, run, hostCheckout, npm, nodePath, send, err,
   });
   writeLastDeploy(env, {
     at: new Date(now()).toISOString(), status: result.status, line: result.line, by: "deploy",
-    deployed: result.rolledBack ? result.sha : last?.sha, ref: result.ref, tree: result.tree, sha: result.sha, rejected: result.rejected,
+    deployed: result.rolledBack ? result.sha : last?.sha, previousDeployed: last?.previousDeployed, ref: result.ref, tree: result.tree, sha: result.sha, rejected: result.rejected,
   });
   await send(result.line ?? "", env).catch((error: Error) => err.write(`temmo: deploy: publish failed: ${error.message}\n`));
   return 1;
