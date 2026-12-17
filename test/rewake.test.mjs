@@ -7,7 +7,6 @@ import { peerEnv } from "./helpers/env.mjs";
 import { loadConfig, sessionLabel } from "../lib/config.ts";
 import { sendMessage } from "../lib/messaging.ts";
 import { runWaiter, takeWaiterSlot } from "../lib/waiter.ts";
-import { scaled } from "./helpers/time.mjs";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";
@@ -79,7 +78,7 @@ test("a new waiter stops the previous one and the slot belongs to the newest", a
   release();
 });
 
-test("hook --rewake exits 2 with the message on stderr, no stdout JSON", { timeout: scaled(15000) }, async (t) => {
+test("hook --rewake exits 2 with the message on stderr, no stdout JSON", { timeout: 15000 }, async (t) => {
   const { env, bob } = await setup(t);
   await sendMessage(bob, `alice#${LABEL}`, "wake up");
   const r = await runRewake({ ...env, TEMMO_WAITER_MAX_S: "5" }, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
@@ -88,13 +87,13 @@ test("hook --rewake exits 2 with the message on stderr, no stdout JSON", { timeo
   assert.equal(r.out, "");
 });
 
-test("hook --rewake exits 0 and prints nothing when nothing arrives before its limit", { timeout: scaled(15000) }, async (t) => {
+test("hook --rewake exits 0 and prints nothing when nothing arrives before its limit", { timeout: 15000 }, async (t) => {
   const { env } = await setup(t);
   const r = await runRewake({ ...env, TEMMO_WAITER_MAX_S: "1" }, { hook_event_name: "SessionStart", session_id: SESSION_ID, cwd: "/tmp" });
   assert.deepEqual([r.code, r.out, r.err], [0, "", ""]);
 });
 
-test("hook --rewake does nothing for a subagent", { timeout: scaled(15000) }, async (t) => {
+test("hook --rewake does nothing for a subagent", { timeout: 15000 }, async (t) => {
   const { env, bob } = await setup(t);
   await sendMessage(bob, `alice#${LABEL}`, "for the parent");
   const r = await runRewake({ ...env, TEMMO_WAITER_MAX_S: "5" }, {
@@ -124,7 +123,7 @@ test("rewake stands down in a headless claude -p run, where an exit 2 would bloc
   assert.equal(interactive.code, 2, "an interactive session is still woken");
 });
 
-test("hook --rewake stands down under Grok, which runs asyncRewake handlers in the foreground", { timeout: scaled(15000) }, async (t) => {
+test("hook --rewake stands down under Grok, which runs asyncRewake handlers in the foreground", { timeout: 15000 }, async (t) => {
   const { env, bob } = await setup(t);
   await sendMessage(bob, `alice#${LABEL}`, "ping");
   const started = Date.now();

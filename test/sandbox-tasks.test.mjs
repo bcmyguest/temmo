@@ -13,7 +13,6 @@ import { OPS } from "../lib/surfaces/ops.ts";
 import { addTask, createFileBackend, taskStoreFile, writeStore } from "../lib/tasks.ts";
 import { busTaskCall } from "../lib/task-route.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const TOKEN = "tok";
 const LABEL = sessionLabel("sandboxed-native");
@@ -198,7 +197,7 @@ test("the task CLI in a sandbox writes the host store through the bus and refuse
   assert.equal(existsSync(taskStoreFile("proj", env)), false, "nothing lands in the sandbox's own store");
 });
 
-test("a sandboxed MCP server with its own HOME sees and changes the host store through the bus", { timeout: scaled(20000) }, async (t) => {
+test("a sandboxed MCP server with its own HOME sees and changes the host store through the bus", { timeout: 20000 }, async (t) => {
   const { url, tasks } = await hostBus(t);
   const sandbox = tempDir(t, "sandbox-mcp-");
   mkdirSync(join(sandbox, "config", "temmo"), { recursive: true });

@@ -8,7 +8,6 @@ import { tempDir } from "./helpers/tmp.mjs";
 import { loadConfig } from "../lib/config.ts";
 import { sendMessage } from "../lib/messaging.ts";
 import { MIN_SECRET_LENGTH, REDACTED, redactSecrets, redactingLog, secretSeeds } from "../lib/redact.ts";
-import { scaled } from "./helpers/time.mjs";
 
 const TOKEN = "tk_seeded_bus_token_0123456789";
 const ENV_SECRET = "sk-seeded-env-secret-abcdef";
@@ -56,7 +55,7 @@ test("a file-path variable named like a secret is not a seed", () => {
   assert.deepEqual(seeds, []);
 });
 
-test("the bus token from the config is masked in a sent body", { timeout: scaled(10000) }, async (t) => {
+test("the bus token from the config is masked in a sent body", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "alice", TEMMO_PEERS: "alice,bob", TEMMO_TOKEN: TOKEN });
@@ -67,7 +66,7 @@ test("the bus token from the config is masked in a sent body", { timeout: scaled
   assert.ok(posted.every((m) => !m.includes(TOKEN)), "the bus token must not reach the bus");
 });
 
-test("a bus message body carrying a seeded env secret is posted masked", { timeout: scaled(10000) }, async (t) => {
+test("a bus message body carrying a seeded env secret is posted masked", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const prior = process.env.TEMMO_TEST_API_KEY;

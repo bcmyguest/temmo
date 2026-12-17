@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { activityTopic } from "../lib/config.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const FINAL = "You picked D · Threads for the reply fix, run: sh land-reply.sh";
 
@@ -36,7 +35,7 @@ test("a reply to a session's final text links it by id and shows a quote card", 
   await fixture.claim();
   await page.reload();
   const quote = page.locator(`[data-quote="${said.id}"]`);
-  await quote.waitFor({ timeout: scaled(10_000) });
+  await quote.waitFor({ timeout: 10_000 });
   assert.match(await quote.innerText(), /You picked D · Threads/);
   assert.equal(await page.getByText(/Replying to/).count(), 0, "no raw quote prefix in the bubble");
   if (process.env.TEMMO_REPLY_SCREENSHOT) await page.screenshot({ path: process.env.TEMMO_REPLY_SCREENSHOT });
@@ -54,7 +53,7 @@ test("a reply sent earlier as quoted text shows the same quote card", {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.goto(fixture.url + "/#project=" + fixture.project + "&level=session&session=" + fixture.address);
   const quote = page.locator("[data-quote]");
-  await quote.waitFor({ timeout: scaled(10_000) });
+  await quote.waitFor({ timeout: 10_000 });
   assert.match(await quote.innerText(), /You picked D · Threads/);
   assert.equal(await page.getByText(/Replying to/).count(), 0, "no raw quote prefix in the bubble");
   if (process.env.TEMMO_LEGACY_SCREENSHOT) await page.screenshot({ path: process.env.TEMMO_LEGACY_SCREENSHOT });

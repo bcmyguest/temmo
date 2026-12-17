@@ -19,7 +19,6 @@ delete process.env.TEMMO_WAKE;
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { sse } from "./helpers/ui-stream.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
 const base = "http://127.0.0.1:8795";
@@ -181,7 +180,7 @@ test("claimInbox never reads the activity topic and ignores activity envelopes e
   assert.ok(fake.state.polls.every((p) => p.topic !== TOPIC));
 });
 
-test("UI streams activity per session and as a project overview, never as chat, and serves a large result's attachment", { timeout: scaled(10000) }, async (t) => {
+test("UI streams activity per session and as a project overview, never as chat, and serves a large result's attachment", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator" });

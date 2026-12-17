@@ -7,9 +7,8 @@ import { loadConfig, sessionLabel } from "../lib/config.ts";
 import { listSessions, recordSession } from "../lib/sessions/registry.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
-import { scaled } from "./helpers/time.mjs";
 
-test("MCP interrupt rejects unknown sessions and reports Claude sessions unsupported", { timeout: scaled(10000) }, async (t) => {
+test("MCP interrupt rejects unknown sessions and reports Claude sessions unsupported", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "alice", TEMMO_PEERS: "alice,claude" });

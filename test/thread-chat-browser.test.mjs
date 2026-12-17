@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { inboxTopic } from "../lib/config.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 
@@ -28,7 +27,7 @@ test("a thread row opens the thread chat; an agent's chat is direct and never po
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("Thread view post");
   await page.getByRole("button", { name: "Send · Everyone listening in UI redesign" }).click();
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: 5000 });
   await page.getByText("Thread view post").first().waitFor();
 
   // The child subagent is muted by default. Its chat is a direct chat: the composer names the agent, never the thread,
@@ -39,7 +38,7 @@ test("a thread row opens the thread chat; an agent's chat is direct and never po
   await direct.waitFor();
   assert.equal(await page.getByRole("button", { name: /Everyone listening/ }).count(), 0);
   await direct.click();
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: 5000 });
   const toChild = fixture.messageDeliveries("Direct to the child");
   assert.deepEqual(toChild, [[inboxTopic(fixture.project, "codex"), child.split("#")[1]]]);
 

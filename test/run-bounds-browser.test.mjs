@@ -9,7 +9,6 @@ import { chromium } from "playwright-core";
 import { createRunRequest, runRoot } from "../lib/run-terminal.ts";
 import { productionDistDir } from "../lib/ui-build-output.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 // Without a production build phoneFixture fails in prepare() and leaves its fake bus open, so the run would hang.
@@ -53,7 +52,7 @@ test("a 200-line pending script and a 2000-line output keep the run strip under 
   const pending = request(lines(200, "echo step").trimEnd(), "Run the 200-step migration script against the scratch database, then print a row count per table");
   await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=claude&session=${encodeURIComponent(fixture.address)}`);
   const cards = page.locator("[data-run-requests]");
-  await cards.getByText("matches the bytes shown").waitFor({ timeout: scaled(15_000) });
+  await cards.getByText("matches the bytes shown").waitFor({ timeout: 15_000 });
 
   await shot(page, "pending");
   await bounded(page, "pending");
@@ -98,7 +97,7 @@ test("a 200-line pending script and a 2000-line output keep the run strip under 
   await cards.locator(`[data-run-decided="${long.id}"] > button`).click();
   await summary.click();
   await cards.getByRole("button", { name: "Reject", exact: true }).click();
-  await summary.getByText("1 done · 1 failed · 1 rejected", { exact: true }).waitFor({ timeout: scaled(5000) });
+  await summary.getByText("1 done · 1 failed · 1 rejected", { exact: true }).waitFor({ timeout: 5000 });
   await cards.locator("[data-run-decided]").first().waitFor({ state: "hidden" });
   await cards.locator("[data-surface]").first().waitFor({ state: "hidden" });
   await shot(page, "summary");

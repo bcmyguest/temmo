@@ -7,7 +7,6 @@ import { createPiExtension, hostMcpServer, APPROVAL_TITLE } from "../lib/pi-exte
 import { PI_MCP_SERVER } from "../lib/pi.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const SESSION_ID = "019ad0a1-0000-7000-8000-00000000c0de";
 const LABEL = "aabbccddeeff0123";
@@ -43,7 +42,7 @@ test("the pi extension registers no tools, only the temmo MCP server, declared d
   assert.deepEqual(server.env, { TEMMO_PEER: "pi" });
 });
 
-test("the host MCP entry starts the temmo server, and its send_to_all reaches the bus", { timeout: scaled(20000) }, async (t) => {
+test("the host MCP entry starts the temmo server, and its send_to_all reaches the bus", { timeout: 20000 }, async (t) => {
   const fake = await startFakeNtfy();
   const server = hostMcpServer();
   const child = spawn(server.command, server.args, { env: { ...peerEnv(fake, { peer: "pi" }), ...server.env }, stdio: ["pipe", "pipe", "inherit"] });

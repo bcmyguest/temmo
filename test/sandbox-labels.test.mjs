@@ -10,7 +10,6 @@ import cursorAdapter from "../runner/adapters/cursor.mjs";
 import * as sandbox from "../lib/sandbox.ts";
 import { ensureSandbox, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OPENSHELL = path.join(HERE, "helpers", "fake-openshell.mjs");
@@ -129,7 +128,7 @@ test("a team release deletes an unlabelled sandbox under its name and logs the l
   await adapter.shutdown();
 });
 
-test("a fake cursor agent left idle with its stdin open exits 1 and says why", { timeout: scaled(20000) }, async () => {
+test("a fake cursor agent left idle with its stdin open exits 1 and says why", { timeout: 20000 }, async () => {
   const child = spawn(process.execPath, [CURSOR, "acp"], { env: { ...process.env, FAKE_CURSOR_IDLE_MS: "200" }, stdio: ["pipe", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (chunk) => { stderr += chunk; });

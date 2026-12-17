@@ -6,7 +6,6 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { firstUpdate, stateWhere } from "./helpers/ui-stream.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const base = "http://127.0.0.1:8795";
 const MS = 250;
@@ -20,7 +19,7 @@ async function uiFor(t) {
 }
 
 // Each test caps its own wall time: with the helpers' deadline removed these would hang instead of failing.
-test("stateWhere rejects with a clear error when no state ever passes the check", { timeout: scaled(5_000) }, async (t) => {
+test("stateWhere rejects with a clear error when no state ever passes the check", { timeout: 5_000 }, async (t) => {
   const ui = await uiFor(t);
   const started = Date.now();
   await assert.rejects(
@@ -31,10 +30,10 @@ test("stateWhere rejects with a clear error when no state ever passes the check"
       return true;
     },
   );
-  assert.ok(Date.now() - started < scaled(4_000), "the deadline fires instead of hanging");
+  assert.ok(Date.now() - started < 4_000, "the deadline fires instead of hanging");
 });
 
-test("firstUpdate rejects with a clear error when the event never arrives", { timeout: scaled(5_000) }, async (t) => {
+test("firstUpdate rejects with a clear error when the event never arrives", { timeout: 5_000 }, async (t) => {
   const ui = await uiFor(t);
   const response = ui.events(new Request(`${base}/api/events?view=home`));
   await assert.rejects(

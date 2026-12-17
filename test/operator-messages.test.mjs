@@ -13,7 +13,6 @@ import { peerEnv } from "./helpers/env.mjs";
 delete process.env.TEMMO_WAKE;
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { sse } from "./helpers/ui-stream.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const base = "http://127.0.0.1:8798";
 
@@ -49,7 +48,7 @@ test("an answer message is an operator message to the asker, linked by replyTo",
   });
 });
 
-test("project and session chats show terminal prompts and operator answers once", { timeout: scaled(10000) }, async (t) => {
+test("project and session chats show terminal prompts and operator answers once", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator" });
@@ -85,7 +84,7 @@ test("project and session chats show terminal prompts and operator answers once"
   assert.deepEqual(chat.messages.filter(m => m.terminal).map(m => [m.from, m.to, m.body]), [["operator", target, "typed in terminal"]]);
 });
 
-test("a message the operator sent to all shows once in the project chat", { timeout: scaled(10000) }, async (t) => {
+test("a message the operator sent to all shows once in the project chat", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator" });

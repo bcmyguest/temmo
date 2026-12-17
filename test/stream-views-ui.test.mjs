@@ -11,7 +11,6 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { sse } from "./helpers/ui-stream.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const base = "http://127.0.0.1:8795";
 
@@ -26,7 +25,7 @@ async function collect(stream, send, done) {
   return view;
 }
 
-test("both screens cache from real frames, and a switch back renders each at once", { timeout: scaled(15000) }, async (t) => {
+test("both screens cache from real frames, and a switch back renders each at once", { timeout: 15000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator" });

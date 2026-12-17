@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 
@@ -34,7 +33,7 @@ test("a held terminal draft offers Send anyway when the text has trailing space"
   await page.route("**/api/send", route => route.fulfill({ json: { draftHeld: true } }), { times: 1 });
   await composer.fill("fix it ");
   await page.getByRole("button", { name: /^Send · / }).click();
-  await page.getByRole("button", { name: "Send anyway" }).waitFor({ timeout: scaled(5000) });
+  await page.getByRole("button", { name: "Send anyway" }).waitFor({ timeout: 5000 });
 });
 
 test("a send that fails after a conversation switch keeps the first conversation's draft", browserTest, async (t) => {
@@ -55,6 +54,6 @@ test("a send that fails after a conversation switch keeps the first conversation
   held.resolve();
   await page.waitForFunction(() => !document.getElementById("composer")?.disabled);
   await page.goto(first);
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "Draft that outlives a switch", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "Draft that outlives a switch", undefined, { timeout: 5000 });
   assert.equal(await composer.inputValue(), "Draft that outlives a switch");
 });

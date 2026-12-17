@@ -4,9 +4,8 @@ import { loadConfig } from "../lib/config.ts";
 import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
-import { scaled } from "./helpers/time.mjs";
 
-test("closing the UI ends every open event stream, so the HTTP server can finish its close", { timeout: scaled(10000) }, async (t) => {
+test("closing the UI ends every open event stream, so the HTTP server can finish its close", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator" });

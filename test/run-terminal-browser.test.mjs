@@ -9,7 +9,6 @@ import { chromium } from "playwright-core";
 import { createRunRequest, runRoot } from "../lib/run-terminal.ts";
 import { productionDistDir } from "../lib/ui-build-output.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 // Without a production build phoneFixture fails in prepare() and leaves its fake bus open, so the run would hang.
@@ -43,7 +42,7 @@ test("a decided run sits behind the summary line as one row; expanded, it stays 
   await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=claude&session=${encodeURIComponent(fixture.address)}&subagent=run-live`);
   const cards = page.locator("[data-run-requests]");
   const summary = cards.locator("[data-run-summary] > button");
-  await summary.getByText("1 failed", { exact: true }).waitFor({ timeout: scaled(15_000) });
+  await summary.getByText("1 failed", { exact: true }).waitFor({ timeout: 15_000 });
   await summary.click();
   const row = cards.locator(`[data-run-decided="${id}"] > button`);
   await row.getByText("Exit 125 · 101 s · operator").waitFor();
@@ -70,21 +69,21 @@ test("Run shows running at once and reverts when the server refuses", browserTes
   await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=claude&session=${encodeURIComponent(fixture.address)}`);
   const cards = page.locator("[data-run-requests]");
   const run = cards.getByRole("button", { name: "Run", exact: true });
-  await cards.getByText("matches the bytes shown").waitFor({ timeout: scaled(15_000) });
+  await cards.getByText("matches the bytes shown").waitFor({ timeout: 15_000 });
   const held = Promise.withResolvers();
   const reached = Promise.withResolvers();
   await page.route("**/api/a2ui", async route => { reached.resolve(); await held.promise;
     await route.fulfill({ status: 409, json: { error: "Run refused: in fixture" } }); }, { times: 1 });
   await run.click();
   await reached.promise;
-  await cards.locator("[data-run-summary] > button").getByText("Running 1", { exact: true }).waitFor({ timeout: scaled(1000) });
+  await cards.locator("[data-run-summary] > button").getByText("Running 1", { exact: true }).waitFor({ timeout: 1000 });
   held.resolve();
-  await cards.getByText("waiting", { exact: true }).waitFor({ timeout: scaled(5000) });
-  await page.getByRole("status").filter({ hasText: "in fixture" }).waitFor({ timeout: scaled(5000) });
+  await cards.getByText("waiting", { exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole("status").filter({ hasText: "in fixture" }).waitFor({ timeout: 5000 });
   await run.click();
   const summary = cards.locator("[data-run-summary] > button");
-  await summary.getByText("Running 1", { exact: true }).waitFor({ timeout: scaled(1000) });
+  await summary.getByText("Running 1", { exact: true }).waitFor({ timeout: 1000 });
   await summary.click();
-  await cards.locator("[data-run-decided] > button").getByText("Running · operator").waitFor({ timeout: scaled(5000) });
+  await cards.locator("[data-run-decided] > button").getByText("Running · operator").waitFor({ timeout: 5000 });
   if (process.env.TEMMO_SHOT_DIR) await page.screenshot({ path: join(process.env.TEMMO_SHOT_DIR, "run-card-running-390x844.png") });
 });

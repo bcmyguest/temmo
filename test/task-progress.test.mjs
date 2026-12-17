@@ -9,12 +9,11 @@ import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { addTask, ownTask, readStore, taskStoreFile, writeStore } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const LABEL = "aabbccddeeff0123";
 const OTHER = "1122334455667788";
 
-test("a progress post from the owner session lands on its building task only", { timeout: scaled(15000) }, async (t) => {
+test("a progress post from the owner session lands on its building task only", { timeout: 15000 }, async (t) => {
   const fake = await startFakeNtfy();
   const home = tempDir({ after: afterAll }, "temmo-task-progress-");
   const root = path.join(home, "repo");
@@ -78,7 +77,7 @@ async function waitFor(check, ms = 5000) {
   }
 }
 
-test("a corrupt task store does not fail or repeat a progress post", { timeout: scaled(15000) }, async (t) => {
+test("a corrupt task store does not fail or repeat a progress post", { timeout: 15000 }, async (t) => {
   const fake = await startFakeNtfy();
   const home = tempDir(t, "temmo-task-broken-");
   const root = path.join(home, "repo");

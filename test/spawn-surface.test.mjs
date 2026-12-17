@@ -11,7 +11,6 @@ import { OPS } from "../lib/surfaces/ops.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const LABEL = "aabbccddeeff0123";
 
@@ -45,7 +44,7 @@ test("spawn_agent is an MCP tool only, never a run_code tool", () => {
   assert.ok(!harness.test("vim"));
 });
 
-test("the spawn_agent MCP tool posts a spawn for the calling session", { timeout: scaled(10000) }, async (t) => {
+test("the spawn_agent MCP tool posts a spawn for the calling session", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   const runner = await fakeRunner(t);
   const env = peerEnv(fake, { peer: "claude", TEMMO_RUNNER_SOCKET: runner.socket });
@@ -107,7 +106,7 @@ test("close_agent is an MCP tool the spawn_agent description names", () => {
   assert.match(OPS.find((o) => o.name === "spawn_agent").description, /close_agent/);
 });
 
-test("the close_agent MCP tool asks the runner to close a child of the calling session", { timeout: scaled(10000) }, async (t) => {
+test("the close_agent MCP tool asks the runner to close a child of the calling session", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   const runner = await fakeRunner(t, { status: 200, body: { status: "ended" } });
   const env = peerEnv(fake, { peer: "claude", TEMMO_RUNNER_SOCKET: runner.socket });

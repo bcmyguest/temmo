@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { openDurable, NonDeterminismError } from "../lib/durable.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const dbFile = () => path.join(tempDir({ after }, "temmo-durable-"), "runner.db");
 
@@ -54,7 +53,7 @@ test("a step cut by a close runs its onCut once at recovery and never re-execute
   await second.close();
 });
 
-test("recv-all with timeoutSeconds 0 takes the backlog without waiting", { timeout: scaled(5000) }, async () => {
+test("recv-all with timeoutSeconds 0 takes the backlog without waiting", { timeout: 5000 }, async () => {
   const log = openDurable(":memory:");
   log.register("empty", async (wf) => await wf.recv("in", { all: true, timeoutSeconds: 0 }));
   log.register("full", async (wf) => await wf.recv("in", { all: true, timeoutSeconds: 0 }));

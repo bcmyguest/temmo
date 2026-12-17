@@ -8,9 +8,8 @@ import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
 import { claimInbox, sendMessage } from "../lib/messaging.ts";
 import { loadConfig } from "../lib/config.ts";
-import { scaled } from "./helpers/time.mjs";
 
-test("MCP asks and resumes waiting for a matching phone reply on the broadcast topic", { timeout: scaled(10000) }, async (t) => {
+test("MCP asks and resumes waiting for a matching phone reply on the broadcast topic", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   const env = peerEnv(fake, { peer: "alice" });
   const script = fileURLToPath(new URL("../scripts/temmo-mcp.mjs", import.meta.url));
@@ -60,7 +59,7 @@ test("MCP asks and resumes waiting for a matching phone reply on the broadcast t
   assert.ok(!inbox.some(({ body }) => body === `reply ${question.id} Option B`));
 });
 
-test("MCP reply_to_operator answers an exact-session direct chat in the same thread", { timeout: scaled(10000) }, async (t) => {
+test("MCP reply_to_operator answers an exact-session direct chat in the same thread", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   const session = "aabbccddeeff0123";
   const env = peerEnv(fake, { peer: "alice" });

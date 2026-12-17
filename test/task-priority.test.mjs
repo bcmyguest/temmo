@@ -14,7 +14,6 @@ import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { COLUMNS, columnsOf, statusLabel } from "../web/lib/task-board.js";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const NOW = Date.parse("2026-11-22T00:00:00Z");
 const LABEL = "aabbccddeeff0123";
@@ -104,7 +103,7 @@ test("task CLI adds with --priority, sets priority, and lists sorted with the pr
   assert.equal(JSON.parse((await cli("show", "top")).out).priority, "P0");
 });
 
-test("the MCP task_update takes priority and task_list sorts by it", { timeout: scaled(15000) }, async (t) => {
+test("the MCP task_update takes priority and task_list sorts by it", { timeout: 15000 }, async (t) => {
   const fake = await startFakeNtfy();
   const home = tempDir(t, "temmo-mcp-priority-");
   const root = path.join(home, "repo");

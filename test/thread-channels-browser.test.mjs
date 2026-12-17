@@ -6,7 +6,6 @@ import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { inboxTopic, threadTopic } from "../lib/config.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 // Screenshots go where the operator asked when set, else nowhere.
@@ -38,7 +37,7 @@ test("the composer in an open thread posts to its listeners, and the bell turns 
   }
 
   await send.click();
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: 5000 });
   const topic = threadTopic(fixture.project, thread.id);
   const sessionOf = address => address.split("#")[1];
   // The gone session's worktree was deleted, so it gets no copy.
@@ -55,7 +54,7 @@ test("the composer in an open thread posts to its listeners, and the bell turns 
   await direct.waitFor();
   assert.equal(await page.getByRole("button", { name: /Everyone listening/ }).count(), 0, "a session's chat has no thread destination");
   await direct.click();
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: 5000 });
   await page.getByText("Child only").first().waitFor();
   assert.equal(await page.locator("[data-message-id]").filter({ hasText: "Ship the sidebar today" }).count(), 0, "the thread post stays out of the direct chat");
   assert.deepEqual(fixture.messageDeliveries("Child only"), [[inboxTopic(fixture.project, "codex"), sessionOf(child)]], "a direct message never rides the thread topic");
@@ -70,7 +69,7 @@ test("the composer in an open thread posts to its listeners, and the bell turns 
   if (SHOTS) await page.locator(`ul[aria-label="Sessions in UI redesign"]`).screenshot({ path: SHOTS + "/toggle.png" });
   await composer.fill("Child hears this");
   await send.click();
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: 5000 });
   assert.ok(fixture.messageDeliveries("Child hears this").some(([to, session]) => to === inboxTopic(fixture.project, "codex") && session === sessionOf(child)));
 
   // An @mention of a muted subagent reaches it directly, listening or not.
@@ -79,6 +78,6 @@ test("the composer in an open thread posts to its listeners, and the bell turns 
   await page.waitForFunction(id => document.querySelector(`[data-listen="${id}"]`)?.getAttribute("aria-pressed") === "false", child);
   await composer.fill("@codex check contrast");
   await page.getByRole("button", { name: /^Send · Everyone listening in UI redesign.* · Direct to / }).click();
-  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: scaled(5000) });
+  await page.waitForFunction(() => document.getElementById("composer")?.value === "", undefined, { timeout: 5000 });
   assert.ok(fixture.messageDeliveries("@codex check contrast").some(([to, session]) => to === inboxTopic(fixture.project, "codex") && session === sessionOf(child)));
 });

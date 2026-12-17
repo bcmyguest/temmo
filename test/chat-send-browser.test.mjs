@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 test("the phone composer clears while a tagged team is still starting", {
   skip: process.env.TEMMO_BROWSER_TEST !== "1",
@@ -40,7 +39,7 @@ test("the phone composer clears while a tagged team is still starting", {
   await started.promise;
   assert.deepEqual(fixture.messageDeliveries("@product go"), [fixture.broadcast]);
   await page.waitForFunction(() => document.getElementById("composer")?.value === "" &&
-    !document.getElementById("composer").disabled, undefined, { timeout: scaled(3000) });
+    !document.getElementById("composer").disabled, undefined, { timeout: 3000 });
 
   await composer.fill("Follow-up");
   await send.click();

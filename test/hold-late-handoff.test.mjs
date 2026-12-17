@@ -18,7 +18,6 @@ import { openDurable } from "../lib/durable.ts";
 import { deliveryWorkflow } from "../runner/delivery.ts";
 import { createDispatcher } from "../web/server/dispatch.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const CLAUDE_ID = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d";
 const LABEL = sessionLabel(CLAUDE_ID);
@@ -65,7 +64,7 @@ function handoffMessages(cfg) {
 // How many times the formatted text shows a message body.
 const shown = (text, body) => text.split(`body="${body}"`).length - 1;
 
-test("a reserved message reaches a hold with a 10 s slice within 3 s of the hand-off when the push finds the hold 1 s in", { timeout: scaled(20000) }, async (t) => {
+test("a reserved message reaches a hold with a 10 s slice within 3 s of the hand-off when the push finds the hold 1 s in", { timeout: 20000 }, async (t) => {
   const { bob, target } = await setup(t);
   await sendMessage(bob, ADDRESS, "late for the hold");
   const [message] = await readInbox(target, { peek: true, strict: false });
@@ -113,7 +112,7 @@ test("a reserved message reaches a hold with a 10 s slice within 3 s of the hand
   assert.deepEqual(pushes, [], "nothing was pushed");
 });
 
-test("a message the dispatcher hands to a hold is delivered once, and the inbox does not show it again", { timeout: scaled(20000) }, async (t) => {
+test("a message the dispatcher hands to a hold is delivered once, and the inbox does not show it again", { timeout: 20000 }, async (t) => {
   const { cfg, bob, target, frames, env } = await setup(t);
   let release = null;
   // The Stop hook marks itself between the dispatcher's ready check and its push.
@@ -135,7 +134,7 @@ test("a message the dispatcher hands to a hold is delivered once, and the inbox 
   assert.equal((await claimInbox(target)).length, 0, "no later inbox read shows it");
 });
 
-test("a hand-off that outlives its hold wakes the session once through the next waiter", { timeout: scaled(20000) }, async (t) => {
+test("a hand-off that outlives its hold wakes the session once through the next waiter", { timeout: 20000 }, async (t) => {
   const { cfg, bob, target, env } = await setup(t);
   let release = null;
   const claim = (scfg, opts) => {
@@ -154,7 +153,7 @@ test("a hand-off that outlives its hold wakes the session once through the next 
   assert.equal((await claimInbox(target)).length, 0, "the woken session's next inbox read does not show it again");
 });
 
-test("a hand-off taken before the push releases its reservation is not shown again by the inbox", { timeout: scaled(20000) }, async (t) => {
+test("a hand-off taken before the push releases its reservation is not shown again by the inbox", { timeout: 20000 }, async (t) => {
   const { bob, target } = await setup(t);
   await sendMessage(bob, ADDRESS, "taken early");
   const [message] = await readInbox(target, { peek: true, strict: false });

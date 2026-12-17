@@ -7,12 +7,11 @@ import { loadConfig } from "../lib/config.ts";
 import { claimInbox, sendMessage } from "../lib/messaging.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const SESSION = "aabbccddeeff0123";
 const TOPIC = "temmo-demo--to--all";
 
-test("MCP channel_history returns the channel oldest first without advancing the inbox", { timeout: scaled(10000) }, async (t) => {
+test("MCP channel_history returns the channel oldest first without advancing the inbox", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   const env = peerEnv(fake, { peer: "alice" });
   const script = fileURLToPath(new URL("../scripts/temmo-mcp.mjs", import.meta.url));

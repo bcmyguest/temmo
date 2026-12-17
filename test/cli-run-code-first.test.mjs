@@ -7,7 +7,6 @@ import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runCli } from "../lib/cli.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const CLI = fileURLToPath(new URL("../scripts/temmo.mjs", import.meta.url));
 
@@ -86,7 +85,7 @@ test("writes and help stay direct for agents", async () => {
   assert.equal(added.code, 0, added.err);
 });
 
-test("the CLI detects a harness parent process", { timeout: scaled(10000) }, () => {
+test("the CLI detects a harness parent process", { timeout: 10000 }, () => {
   const env = setupEnv();
   // A parent whose argv[0] is "claude" stands in for Claude Code running the Bash tool.
   const parent = `const r = require("node:child_process").spawnSync(process.execPath, [${JSON.stringify(CLI)}, "task", "list"], { encoding: "utf8" });`

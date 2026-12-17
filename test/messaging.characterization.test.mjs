@@ -14,7 +14,6 @@ import { decideStop } from "../lib/stop.ts";
 import { requestWait } from "../lib/questions.ts";
 import { claimInbox } from "../lib/messaging.ts";
 import { settleReceipts } from "../lib/receipts.ts";
-import { scaled } from "./helpers/time.mjs";
 
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";
 const LABEL = sessionLabel(SESSION_ID);
@@ -39,7 +38,7 @@ function receiptIds(fake) {
     .flatMap((p) => parseWireEnvelope(p.message)?.ids ?? []);
 }
 
-test("waitForMessages rejects with AbortError when the signal aborts mid-wait", { timeout: scaled(10000) }, async (t) => {
+test("waitForMessages rejects with AbortError when the signal aborts mid-wait", { timeout: 10000 }, async (t) => {
   const { bob } = await setup(t);
   bob.stopPollMs = 50;
   const ac = new AbortController();
@@ -47,13 +46,13 @@ test("waitForMessages rejects with AbortError when the signal aborts mid-wait", 
   await assert.rejects(waitForMessages(bob, { seconds: 5, signal: ac.signal }), { name: "AbortError" });
 });
 
-test("waitForMessages times out with no messages at its deadline", { timeout: scaled(10000) }, async (t) => {
+test("waitForMessages times out with no messages at its deadline", { timeout: 10000 }, async (t) => {
   const { bob } = await setup(t);
   const wait = async () => { await delay(10); return "timeout"; };
   assert.deepEqual(await waitForMessages(bob, { seconds: 1, wait }), { status: "timeout", messages: [] });
 });
 
-test("awaitReply returns pending with its note at the deadline and rejects when pre-aborted", { timeout: scaled(10000) }, async (t) => {
+test("awaitReply returns pending with its note at the deadline and rejects when pre-aborted", { timeout: 10000 }, async (t) => {
   const { alice } = await setup(t);
   assert.deepEqual(await awaitReply(alice, "m1234", { awaitSeconds: 1, wait: pause }), {
     status: "pending", note: "No reply yet; call wait to keep listening.",
@@ -63,7 +62,7 @@ test("awaitReply returns pending with its note at the deadline and rejects when 
   await assert.rejects(awaitReply(alice, "m1234", { awaitSeconds: 5, signal: ac.signal }), { name: "AbortError" });
 });
 
-test("waitForIdle rejects with AbortError when aborted during its poll sleep", { timeout: scaled(10000) }, async (t) => {
+test("waitForIdle rejects with AbortError when aborted during its poll sleep", { timeout: 10000 }, async (t) => {
   const { alice } = await setup(t);
   const list = () => [{ id: CODEX, runningJobs: 0, online: true }];
   const idle = async () => "busy";
@@ -72,7 +71,7 @@ test("waitForIdle rejects with AbortError when aborted during its poll sleep", {
   await assert.rejects(waitForIdle(alice, CODEX, { seconds: 5, idle, list, signal: ac.signal }), { name: "AbortError" });
 });
 
-test("waitForReply returns pending at the deadline, retries after an error step, and rejects when pre-aborted", { timeout: scaled(10000) }, async (t) => {
+test("waitForReply returns pending at the deadline, retries after an error step, and rejects when pre-aborted", { timeout: 10000 }, async (t) => {
   const { alice } = await setup(t);
   assert.deepEqual(await waitForReply(alice, "m1234", { awaitSeconds: 0, wait: pause }), { status: "pending" });
   let errors = 0;
@@ -140,7 +139,7 @@ test("the CLI inbox --peek prints the message and leaves it unread for the next 
   assert.equal((await run(["inbox"])).out, "no new messages\n");
 });
 
-test("stop: a message that arrives as the AFK wait times out is delivered with one receipt", { timeout: scaled(10000) }, async (t) => {
+test("stop: a message that arrives as the AFK wait times out is delivered with one receipt", { timeout: 10000 }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const session = "aabbccddeeff0123";

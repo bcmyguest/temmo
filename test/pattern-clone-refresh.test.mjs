@@ -8,7 +8,6 @@ import { ORIGIN_NOTE } from "../lib/pattern-runs.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { makeRunner, setup, until } from "./helpers/runner-ctx.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const TEAM = 'digraph relay { pm [agent=claude, prompt="Plan"]; lane [agent=claude, prompt="Build"]; pm -> lane [on="ready"]; lane -> done [on="built"]; }';
 
@@ -29,7 +28,7 @@ async function fixture(t, adapter) {
   return runner;
 }
 
-test("a handoff fetches origin/main into the run's clone once, before the next role's input", { timeout: scaled(10_000) }, async (t) => {
+test("a handoff fetches origin/main into the run's clone once, before the next role's input", { timeout: 10_000 }, async (t) => {
   const adapter = createFakeAdapter({ harness: "claude", capabilities: { places: ["openshell"] }, fetchOrigin: true });
   const runner = await fixture(t, adapter);
   const started = await runner.startPattern({ project: "demo", name: "relay", task: "Ship it" });
@@ -45,7 +44,7 @@ test("a handoff fetches origin/main into the run's clone once, before the next r
   assert.ok(adapter.calls.filter((call) => call.op === "send").every((call) => call.text.includes(ORIGIN_NOTE)), "each brief says where merged work is");
 });
 
-test("a session with no sandbox clone hands off without a fetch", { timeout: scaled(10_000) }, async (t) => {
+test("a session with no sandbox clone hands off without a fetch", { timeout: 10_000 }, async (t) => {
   const adapter = createFakeAdapter({ harness: "claude", capabilities: { places: ["openshell"] } });
   const runner = await fixture(t, adapter);
   const started = await runner.startPattern({ project: "demo", name: "relay", task: "Ship it" });
