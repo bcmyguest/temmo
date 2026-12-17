@@ -1,7 +1,7 @@
 // An approved PR of an ended run, red on an old base, moves onto main with its approval and gets a fresh verify.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { formatRecord } from "../harness-core/verify.mjs";
@@ -88,4 +88,31 @@ test("a green verify at the head is left alone", async (t) => {
   const h = harness({ host, head, exitCode: 0 });
   assert.deepEqual(await refreshRedVerifies(h.options), []);
   assert.equal(git(origin, "rev-parse", `refs/heads/${BRANCH}`), head);
+});
+
+// A pre-push hook in the host checkout, as prek installs: it needs the checkout's node_modules (tla-tie runs danger).
+function prePush(host, script) {
+  const hooks = join(host, ".git", "hooks");
+  writeFileSync(join(hooks, "pre-push"), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(hooks, "pre-push"), 0o755);
+  git(host, "config", "core.hooksPath", hooks);
+}
+
+test("the rebased push runs the pre-push hooks with the checkout's node_modules, and a refusal names the hook and rule", async (t) => {
+  const ok = repo(t);
+  mkdirSync(join(ok.host, "node_modules"));
+  prePush(ok.host, 'test -d node_modules || { echo "- hook id: tla-tie" >&2; exit 1; }');
+  const h = harness({ host: ok.host, head: ok.head });
+  assert.match((await refreshRedVerifies(h.options)).join("\n"), /moved onto main/);
+  assert.notEqual(git(ok.origin, "rev-parse", `refs/heads/${BRANCH}`), ok.head);
+  assert.ok(existsSync(join(ok.host, "node_modules")), "the checkout keeps its node_modules");
+
+  const gated = repo(t);
+  mkdirSync(join(gated.host, "node_modules"));
+  prePush(gated.host, 'printf "%s\\n" "- hook id: oncebitten-gate-system" "  ui-sdk-in-tsx: web/app/x.jsx:49: move it" >&2; exit 1');
+  const refused = harness({ host: gated.host, head: gated.head });
+  const lines = await refreshRedVerifies(refused.options);
+  assert.equal(git(gated.origin, "rev-parse", `refs/heads/${BRANCH}`), gated.head);
+  assert.deepEqual(refused.verified, []);
+  assert.match(lines.join("\n"), /push of the rebased branch refused: hook oncebitten-gate-system failed; oncebitten ui-sdk-in-tsx at web\/app\/x\.jsx:49/);
 });
