@@ -7,8 +7,8 @@ import { dirname, join } from "node:path";
 import { loadProjects, stateDir, autoDefaults, autoDeployEnabled } from "../lib/config.ts";
 import { autoDeployEntry, readLastDeploy, restartNote } from "../lib/land.ts";
 import { HARNESSES } from "./contract.ts";
-import { openWorkflows } from "../lib/workflows.ts";
-import { pgUrl } from "../lib/postgres.ts";
+import { openWorkflows, resolveWorkflowEngine } from "../lib/workflows.ts";
+import { pgReachable, pgUrl } from "../lib/postgres.ts";
 import { createRunner } from "./runner.ts";
 import { listenControl, runnerSocket } from "./control.ts";
 import { loadSchedules, registerSchedules } from "./schedules.ts";
@@ -56,8 +56,13 @@ export async function main(env = process.env) {
   let runner;
   let control;
   try {
-    // "dbos" runs the workflows on Postgres (temmo postgres up); the sqlite durable log stays the default.
-    const engine = env.TEMMO_WORKFLOW_ENGINE || autoDefaults(env)?.workflowEngine || "sqlite";
+    // "dbos" runs the workflows on Postgres (temmo postgres up), the default; "sqlite" is the local durable log.
+    const engine = resolveWorkflowEngine(env, autoDefaults(env));
+    if (engine === "dbos" && !(await pgReachable(env))) {
+      const error = new Error(`Postgres is not reachable on ${env.TEMMO_PG_HOST || "127.0.0.1"}:${env.TEMMO_PG_PORT || "5432"}: run temmo postgres up, or set TEMMO_WORKFLOW_ENGINE=sqlite`);
+      error.plain = true;
+      throw error;
+    }
     durable = await openWorkflows({ engine, file: db, log, ...(engine === "dbos" ? { pgUrl: pgUrl(env) } : {}) });
     // Registered before boot so PENDING ticks recover with the sessions; invalid entries are reported, not fatal.
     const { entries: configured, errors } = loadSchedules(env);
@@ -86,6 +91,11 @@ export async function main(env = process.env) {
     if (runner) await runner.stop();
     else await durable?.close();
     release();
+    if (error.plain) {
+      log(error.message);
+      process.exitCode = 1;
+      return;
+    }
     throw error;
   }
   let stopping = false;
