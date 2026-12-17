@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 // `npm test`: node --test once the host has free cores, with as many files at once as those cores allow, and the runner
-// and bus timeouts scaled (lib/test-timeouts.ts). Arguments pass to node --test. Importing this file runs nothing.
+// and bus timeouts scaled (lib/test-timeouts.ts). It runs under the env the recorded verify runs in (verifyEnv): a scratch
+// HOME and XDG config, no operator git config, Postgres tests skipped; the scratch HOME is removed when the run ends.
+// Arguments pass to node --test. Importing this file runs nothing.
 import { spawnSync } from "node:child_process";
-import { availableParallelism, loadavg } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { verifyEnv } from "../lib/verify-record.ts";
 import { TEST_TIMEOUT_SCALE, testConcurrency, waitForCores, withoutConcurrency } from "../lib/test-timeouts.ts";
 
 const START_WAIT_MS = 20 * 60_000;
@@ -28,11 +33,16 @@ export async function main(args, env = process.env) {
   const waited = await waitForCores({ cpus, load: () => loadavg()[0], maxWaitMs: Number(env.TEMMO_TEST_START_WAIT_MS ?? START_WAIT_MS), sleep: async (ms) => { await wait(ms); } });
   if (waited >= 1000) console.error(`npm test: waited ${Math.round(waited / 1000)} s for the host's load to fall`);
   const concurrency = testConcurrency({ cpus, load: loadavg()[0], env });
-  const run = spawnSync(process.execPath, nodeTestArgs(concurrency, args), {
-    cwd: root, stdio: "inherit", env: { ...env, TEMMO_TEST_TIMEOUT_SCALE: env.TEMMO_TEST_TIMEOUT_SCALE || TEST_TIMEOUT_SCALE },
-  });
-  if (run.error) throw run.error;
-  return run.status ?? 1;
+  const home = mkdtempSync(join(tmpdir(), "temmo-test-home-"));
+  try {
+    const run = spawnSync(process.execPath, nodeTestArgs(concurrency, args), {
+      cwd: root, stdio: "inherit", env: { ...verifyEnv(home, env), TEMMO_TEST_TIMEOUT_SCALE: env.TEMMO_TEST_TIMEOUT_SCALE || TEST_TIMEOUT_SCALE },
+    });
+    if (run.error) throw run.error;
+    return run.status ?? 1;
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main(process.argv.slice(2));
