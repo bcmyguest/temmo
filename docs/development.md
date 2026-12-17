@@ -22,6 +22,10 @@ npm run build
 
 The full `npm test` inside an OpenShell sandbox needs `libatomic1` and `git` in the image: tests start `node` and `git` with an env that drops `LD_LIBRARY_PATH` and `GIT_EXEC_PATH`, so the uploaded node cannot load and git cannot find `git-upload-pack` (223 failures, last 2026-12-13). Signal a process group with `signalGroup` (`lib/process.ts`): the sandbox refuses `kill(-pgid)` with EPERM.
 
+### Classify failing tests
+
+- **When** `npm test` (or any gate) fails after a change and it is unclear which failures come from the branch and which were already failing on the base commit, **then** classify each failure before reporting it: check out the base commit with `git worktree add --detach <tmp> <sha>`, symlink the branch's `node_modules` into it, and run only the failing test files there. Remove the worktree afterwards. Fix only the failures that are yours; report the rest as pre-existing with the base sha.
+
 ## Publish build
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.
