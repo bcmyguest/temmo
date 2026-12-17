@@ -1,0 +1,9 @@
+{
+  "rule": "web-tsconfig-extends",
+  "dir_sha256": "a2b306335632a96118f062e71aa8e6793a9ca71ea5b9fee5150fcec79cc61be4",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797480400,
+  "result": "proven"
+}

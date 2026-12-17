@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "openshell sandbox upload builder-42 ./stage/home/.config/ /sandbox/home/.config/ --no-git-ignore"}

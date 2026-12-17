@@ -1,0 +1,12 @@
+id = "web-tsconfig-extends"
+description = "web/tsconfig.json keeps extending tsconfig.base.json so Next.js leaves the checked-in config untouched (CLAUDE.md)."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "inform"
+message = "Keep web/tsconfig.json extending ./tsconfig.base.json (CLAUDE.md): Next.js leaves a config that extends the base untouched when it creates a versioned build directory, and rewrites one that does not, so the checked-in file drifts. Put shared compiler options in web/tsconfig.base.json and keep the extends line."
+
+[steer.trigger]
+paths = ["web/tsconfig.json"]

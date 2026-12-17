@@ -1,0 +1,9 @@
+{
+  "rule": "no-node-modules-symlink",
+  "dir_sha256": "193d36678fa8f32371a01524676501c389b552efa94f3982a862d2f9673013b7",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797480407,
+  "result": "proven"
+}

@@ -1,0 +1,6 @@
+id = "ui-sdk-in-tsx"
+description = "UI SDK components in web/ are written in TypeScript (CLAUDE.md): a .jsx or .js file there never imports @ui-sdk/*."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

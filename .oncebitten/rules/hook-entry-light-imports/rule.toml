@@ -1,0 +1,6 @@
+id = "hook-entry-light-imports"
+description = "scripts/temmo-hook.mjs loads only the gate's modules at top level; everything else is imported inside the handler that needs it (docs/CLAUDE.md, 5d2ec3c0)."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "javascript"

@@ -1,0 +1,9 @@
+{
+  "rule": "adr-supersede-not-edit",
+  "dir_sha256": "bd47beedc5de88615167b1029d0a85681ca694d86e3422ad4844efa8896df62b",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797480400,
+  "result": "proven"
+}

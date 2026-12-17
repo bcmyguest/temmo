@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "openshell sandbox upload builder-42 ./auth.json /sandbox/home/.codex/auth.json"}

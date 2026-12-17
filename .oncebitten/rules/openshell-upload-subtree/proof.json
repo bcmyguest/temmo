@@ -1,0 +1,9 @@
+{
+  "rule": "openshell-upload-subtree",
+  "dir_sha256": "90da2d02cb1dfbc7314f484a7e43f6c6453d13de898b28591b756f574e39574c",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797480400,
+  "result": "proven"
+}
