@@ -2,7 +2,7 @@
 // session's activity line and prompt, and an operator rename still freezes it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextTitle, runTitleOf, threadSessionsOf } from "../lib/threads.ts";
+import { nextTitle, runTaskOf, runTitleOf, threadSessionsOf } from "../lib/threads.ts";
 
 const ROOT = "/repo/demo";
 const TREE = `${ROOT}/.claude/worktrees/feature-1`;
@@ -36,4 +36,22 @@ test("threadSessionsOf carries each run session's title, and a session outside a
   });
   assert.equal(rows.find(row => row.address === a).runTitle, "Ship the phone loop");
   assert.equal(rows.find(row => row.address === b).runTitle, "");
+});
+
+test("a run's store task names it: the task its task text names, else the only open one its sessions own; the task text is the fallback", () => {
+  const lane = { id: "r2", pattern: "feature", task: "Build one task from the store, have it reviewed" };
+  const members = ["claude#0000000000000001"];
+  const tasks = [
+    { id: "other", title: "Someone else's task", owner: "claude#0000000000000009", status: "building" },
+    { id: "mine", title: "Title team threads from their task", owner: "claude#0000000000000001", status: "building" },
+  ];
+  assert.equal(runTaskOf(lane, tasks, members)?.id, "mine");
+  assert.equal(runTitleOf(lane, "engineer", runTaskOf(lane, tasks, members)), "Title team threads from their task");
+  assert.equal(runTaskOf({ ...lane, task: "other" }, tasks, members)?.id, "other");
+  assert.equal(runTaskOf(lane, [...tasks, { id: "factory-task", title: "Groomed", run: "r2", status: "open" }], members)?.id, "mine");
+  assert.equal(runTaskOf(lane, [...tasks, { id: "second", title: "Second", owner: members[0], status: "open" }], members), undefined);
+  assert.equal(runTaskOf(lane, [{ ...tasks[1], status: "done" }, { id: "next", title: "Next", owner: members[0], status: "review" }], members)?.id, "next");
+  assert.equal(runTaskOf(lane, [], members), undefined);
+  assert.equal(runTitleOf(lane, "engineer", undefined), "Build one task from the store, have it reviewed");
+  assert.equal(runTitleOf(lane, "engineer", { title: "  " }), "Build one task from the store, have it reviewed");
 });
