@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../lib/config.ts";
@@ -104,9 +104,12 @@ test("a session is not idle while its turn's commits are still landing on the ho
     const { session } = await runner.start({ project: "demo", harness: "claude", prompt: "commit one.txt", place: "openshell", system: false });
     const worktree = readOwned(cfg, session.split("#")[1]).cwd;
     await until(() => gate.started, "the landing to start");
-    // The landing is held open: the turn has ended, but the host worktree does not have its commit yet.
-    await new Promise((r) => setTimeout(r, 200));
-    assert.notEqual(runner.get(session).status, "idle", "idle before the landing finished");
+    // The landing is held open: the turn has ended, but the host worktree does not have its commit yet. Idle must
+    // stay absent for the whole window, so the check runs on every poll rather than once after a fixed wait.
+    for (const end = Date.now() + 200; Date.now() < end;) {
+      assert.notEqual(runner.get(session).status, "idle", "idle before the landing finished");
+      await new Promise((r) => setTimeout(r, 20));
+    }
     assert.equal(existsSync(path.join(worktree, "one.txt")), false);
     release();
     await until(() => runner.get(session).status === "idle", "idle after the landing");
