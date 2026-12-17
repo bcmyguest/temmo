@@ -26,6 +26,7 @@ import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
+import { refreshRedVerifies } from "../lib/verify-refresh.ts";
 import { PR_BODY_MAX, PR_BRANCH_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr, recordSessionProgress } from "../lib/sandbox-pr.ts";
 import { restartPrCiWatch, stopPrCiWatches, type CiWatches } from "../lib/pr-ci.ts";
 import { formatInbox } from "../lib/format.ts";
@@ -220,6 +221,7 @@ const QUEUE_PUMP_MS = 2_000;
 const SWEEP_MS = 60 * 60_000;
 // The verify re-record waits for the restarted runner to settle before it runs the checks.
 const VERIFY_SWEEP_MS = 2 * 60_000;
+const VERIFY_REFRESH_MS = 10 * 60_000;
 
 export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS }: RunnerOptions) {
   // Every runner log line goes out with the known secrets masked (lib/redact.ts).
@@ -2360,15 +2362,25 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     queueTimer = setInterval(() => startQueue.pump(), QUEUE_PUMP_MS);
     queueTimer.unref();
     if (watch) for (const cfg of configs.values()) void watchProject(cfg);
-    // A while after start, once: a team/* PR whose recorded verify failed in the runner's old env is re-recorded hermetically.
+    // A while after start, then every VERIFY_REFRESH_MS, one pass at a time: a team/* PR whose recorded verify failed in the
+    // runner's old env is re-recorded hermetically, and an approved PR of an ended run whose verify is red on an old base
+    // moves onto main and is re-recorded (lib/verify-refresh.ts).
     if (watch && verifySweepMs > 0) {
-      verifySweepTimer = setTimeout(async () => {
+      const sweepVerifies = async () => {
         for (const cfg of configs.values()) {
           let root = "";
           try { root = projectRoot(cfg.project, env); } catch { continue; }
           await rerecordStaleVerifies({ cwd: root, run: landRun, log }).catch((error: Json) => log(`verify re-record failed: ${error.message}`));
+          const runOf = (id: string) => { try { return runStatus(cfg, id); } catch { return undefined; } };
+          const live = (id: string) => ["running", "suspended"].includes(String(runOf(id)?.status));
+          await refreshRedVerifies({ cwd: root, run: landRun, tasks: openTasks(cfg.project, env), runOf, live, log: (line) => log(`verify refresh: ${line}`) })
+            .catch((error: Json) => log(`verify refresh failed: ${error.message}`));
         }
-      }, verifySweepMs);
+      };
+      const pass = async () => {
+        try { await sweepVerifies(); } finally { if (verifySweepTimer) { verifySweepTimer = setTimeout(pass, VERIFY_REFRESH_MS); verifySweepTimer.unref(); } }
+      };
+      verifySweepTimer = setTimeout(pass, verifySweepMs);
       verifySweepTimer.unref();
     }
     if (watch && pumpMs > 0) {
