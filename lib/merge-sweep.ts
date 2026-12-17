@@ -345,6 +345,7 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
         // The lease refuses a branch someone pushed since the PR list was read; that head was never approved here.
         // The PR already exists, so openPr only names it: the record goes onto that PR, at the rebased head.
         try {
+          if (!SHA.test(rebased)) throw new Error(`rebased head is not a sha: ${rebased}`);
           verify = (await pushPrHead({ run, cwd: dir, source: rebased, branch: pr.headRefName, lease: pr.headRefOid, openPr: async () => ({ url: String(pr.number) }) })).verify;
           head = rebased;
         } catch {

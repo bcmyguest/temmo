@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
 import { checkoutBranch, deployLink, dbosVersion, dirty, holdTurns, inFlight, installUnits, pointLink, readLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
-import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
+import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLandRecorded, restartServices, writeLastDeploy } from "./land.ts";
+import type { VerifyRecord } from "./verify-record.ts";
 import { operatorConfigs } from "./mode.ts";
 import { installedServices } from "./names.ts";
 import { pluginUpdateCommands, refreshPluginCopies } from "./plugin-copy.ts";
@@ -36,7 +37,8 @@ export const DRAIN_HOLD_MS = 15 * 60_000;
 const DRAIN_POLL_MS = 5000;
 
 const LAND_USAGE = `Usage: temmo land request <branch> [--proof <file>] [--title "<text>"] [--description <file>]
-Pushes <branch> (never main) and opens its PR into main, or reuses the open one. Prints the PR URL.
+Pushes <branch> (never main) and opens its PR into main, or reuses the open one. Prints the PR URL, then the verify the
+push recorded on it to stderr: passed, failed (with its exit code) or not recorded (with the reason).
 Without flags the title and body come from the commits. --proof adds the commits and proof to the body;
 --title and --description let the author choose the PR title and body (write them; do not settle for the log).
 Usage: temmo land finish <branch> [--proof <file>] [--title "<text>"] [--description <file>] [--landing pr|packet|branch] [--task <id>]
@@ -93,6 +95,13 @@ function landFlags(rest: string[], extra: string[] = []): Record<string, string>
   return flags;
 }
 
+/** The recorded verify, in one line: a failed record is reported, never hidden. */
+function recordLine(verify: VerifyRecord): string {
+  if (verify.ok) return `verify passed at ${verify.sha}`;
+  if (verify.exitCode !== undefined) return `verify failed at ${verify.sha}: exit ${verify.exitCode}, recorded on the PR`;
+  return `verify not recorded: ${verify.error ?? "unknown error"}`;
+}
+
 export async function land(args: string[], { out, err, run = execRun, cwd = process.cwd(), env = process.env, cfg = {} }: {
   env?: NodeJS.ProcessEnv; out: Writer; err: Writer; run?: Run; cwd?: string; cfg?: LandCfg;
 }): Promise<number> {
@@ -110,8 +119,10 @@ export async function land(args: string[], { out, err, run = execRun, cwd = proc
     try {
       const proof = flags.proof === undefined ? undefined : readFileSync(flags.proof, "utf8");
       const description = flags.description === undefined ? undefined : readFileSync(flags.description, "utf8");
-      const { url } = await requestLand(branch, { run, cwd, ...(proof !== undefined ? { proof } : {}), ...(flags.title ? { title: flags.title } : {}), ...(description !== undefined ? { description } : {}) });
-      out.write(`${url}\n`);
+      const { pr, verify } = await requestLandRecorded(branch, { run, cwd, ...(proof !== undefined ? { proof } : {}), ...(flags.title ? { title: flags.title } : {}), ...(description !== undefined ? { description } : {}) });
+      out.write(`${pr.url}\n`);
+      // On stderr, so stdout stays the bare URL that scripts read. A failed record leaves the PR open.
+      err.write(`temmo: land: ${recordLine(verify)}\n`);
       return 0;
     } catch (error) {
       err.write(`temmo: land: ${(error as Error).message}\n`);

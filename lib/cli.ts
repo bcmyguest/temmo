@@ -130,7 +130,7 @@ export const USAGE = `usage: temmo <command>
                               check a signed approval against one exact call (approval --help); burns nothing
   approval take --session S --tool X --input JSON
                               the pre-call gate: allow once if a stored signed approval is bound to this call
-  land request <branch>       push <branch> and open or reuse its PR into main; prints the PR URL
+  land request <branch>       push <branch> and open or reuse its PR into main; prints the PR URL; the recorded verify goes to stderr
                               --proof <file> --title "<text>" --description <file> shape the PR (land --help)
   land finish <branch> [--proof F] [--title T] [--description F] [--landing pr|packet|branch] [--task ID]
                               draft a PR with the proof, or a review packet on the task board (land --help)
