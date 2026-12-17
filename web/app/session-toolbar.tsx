@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import { Box, Check, ChevronDown, Folder, FolderGit2, FolderTree, GitBranch, GitPullRequest, Plus, type LucideIcon } from "lucide-react";
+import { Box, Check, ChevronDown, Folder, FolderGit2, FolderTree, GitBranch, GitCommitHorizontal, GitPullRequest, Plus, type LucideIcon } from "lucide-react";
 import { useAsyncOptions } from "@ui-sdk/react/async-options";
 import { Combobox, ComboboxContent, ComboboxCreate, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxStatus, ComboboxTrigger } from "@ui-sdk/react/combobox";
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { cn } from "@/lib/utils";
-import { EMPTY_PICK, createOption, envOptions, markSegments, prNumber, shortSha, triggerLabel, worktreeMarks, type EnvId, type Pick, type Pr, type Ref, type Worktree } from "@/lib/branch-picker";
+import { EMPTY_PICK, commitOption, createOption, envOptions, markSegments, prNumber, shortSha, triggerLabel, worktreeMarks, type EnvId, type Pick, type Pr, type Ref, type Worktree } from "@/lib/branch-picker";
 
 const ENV_ICONS: Record<EnvId, LucideIcon> = { folder: Folder, worktree: FolderGit2, existing: FolderTree, openshell: Box };
 const CONTROL = "inline-flex h-11 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm sm:h-8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
@@ -98,6 +98,7 @@ function BranchPicker({ project, env, pick, setPick, current, setCurrent, disabl
   const label = triggerLabel(env, pick, current);
   const pr = !worktrees && listing.gh && listing.pr && prNumber(query) === listing.pr.number ? listing.pr : null;
   const create = worktrees ? null : createOption(query, listing.branches, base);
+  const commit = worktrees ? null : commitOption(query, listing.branches);
   const noun = worktrees ? "worktrees" : "branches";
 
   function choose(value: string | null) {
@@ -127,7 +128,7 @@ function BranchPicker({ project, env, pick, setPick, current, setCurrent, disabl
           : listing.truncated ? "Showing the 50 most recent; type to narrow" : ""}
       </ComboboxStatus>
       <ComboboxEmpty className="px-2 py-2 text-sm text-muted-foreground empty:hidden">
-        {state => state.empty && !state.loading && !create && !pr ? (worktrees ? "No worktree matches" : "No branch matches") : null}
+        {state => state.empty && !state.loading && !create && !commit && !pr ? (worktrees ? "No worktree matches" : "No branch matches") : null}
       </ComboboxEmpty>
       <ComboboxList className="max-h-[min(20rem,50dvh)] overflow-y-auto overscroll-contain">
         {pr && <ComboboxItem value={"pr:" + pr.number} label={"#" + pr.number + " " + pr.title} disabled={pr.base === null} className={ITEM}>
@@ -138,6 +139,10 @@ function BranchPicker({ project, env, pick, setPick, current, setCurrent, disabl
           </span>
         </ComboboxItem>}
         {options.items.map(option => option.row ? <WorktreeItem key={option.value} option={option} row={option.row} query={query}/> : <BranchItem key={option.value} option={option} query={query}/>)}
+        {commit && <ComboboxItem value={commit.sha} label={"Start from commit " + commit.sha} className={ITEM}>
+          <GitCommitHorizontal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/>
+          <span className="min-w-0 flex-1 truncate">Start from commit <b className="font-mono font-semibold">{shortSha(commit.sha)}</b></span>
+        </ComboboxItem>}
         {create && <ComboboxCreate onCreate={text => setPick({ ...EMPTY_PICK, base, branch: text.trim() })} className={ITEM}>
           <Plus aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/>
           <span className="min-w-0 flex-1 truncate">Create branch <b className="font-semibold">{create.name}</b> from <b className="font-semibold">{create.base}</b></span>

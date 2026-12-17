@@ -203,7 +203,7 @@ The prompt is one argv element, 1-4000 characters, and may not start with `-`. N
 | In the openshell sandbox (shared) | `TEMMO_OPENSHELL_SANDBOX` is a valid name and `openshell` is on `PATH` | `openshell sandbox exec --name <sandbox> --workdir <root> --no-tty --no-login-shell -- <harness argv>`, the wrapper wake uses (`lib/sessions/control.ts`) |
 | In the openshell sandbox (runner) | no `TEMMO_OPENSHELL_SANDBOX`, a git root, `openshell` on `PATH`, the runner socket present | `POST /v1/sessions` to the runner with `place: "openshell"`: a runner-owned session in the project sandbox `ai-collab-<project>` (see [OpenShell](owned-sessions-contract.md#openshell)) |
 
-The server validates the place against that list; a failed `git worktree add` starts nothing.
+The server validates the place against that list; a failed `git worktree add` starts nothing. The branch picker's new-worktree base is a branch, a pull request typed as `#n`, or a commit: a lowercase hex id of 7 to 64 characters that no local branch is named after. The picker offers it as **Start from commit** and the server resolves it with `git rev-parse`, so a commit the repo lacks is refused before anything starts.
 
 **What each harness needs in the runner's sandbox.** The runner starts a new git worktree, uploads a clone of it, and on close fast-forwards the worktree to the commits made inside (loose edits become one `chore(openshell)` commit). A branch that moved on the host keeps the download under the state directory (`$TEMMO_STATE_DIR/sandbox-back/`) and logs its path; the sandbox copy goes when the sandbox's last claim drops, so that download can be the only copy.
 
