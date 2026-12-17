@@ -303,7 +303,7 @@ The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/a
 
 The Home **Land** panel lists the open PRs into `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
 
-**Merge** sends `POST /api/land {number, headSha}`. It takes the same sign-in and same-origin checks as approvals. The host runs `gh pr merge <n> --rebase --match-head-commit <headSha>`, so a push made after the operator looked returns 409 and merges nothing. After a merge, the UI starts `temmo deploy` as a transient unit with `systemd-run --user --collect`.
+**Merge** sends `POST /api/land {number, headSha}`. It takes the same sign-in and same-origin checks as approvals. The host runs `gh pr merge <n> --rebase --match-head-commit <headSha>`, so a push made after the operator looked returns 409 and merges nothing. The host also returns 409 unless the head is approved under the one rule in `lib/approval.ts`: a reviewer of the branch's run wrote `approved <sha>`, or the operator accepted the build review at that commit. After a merge, the UI starts `temmo deploy` as a transient unit with `systemd-run --user --collect`.
 
 ### `temmo deploy`
 

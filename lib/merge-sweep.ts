@@ -3,6 +3,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { headApproval } from "./approval.ts";
+import { roleAddresses, runOfBranch, runOfPr, taskOfPr, type RunOf } from "./pr-task.ts";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
 import { type GateAnswer, harnessGate } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
@@ -10,10 +12,10 @@ import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
 type Json = any;
 type Tasks = { list(): Json[]; update(id: string, patch: Json): Promise<Json> };
-/** The pattern run file for a run id, or undefined when there is none. */
-type RunOf = (id: string) => Json | undefined;
 /** Sends text to a session address; the factory tick sends it as a temmo system message. */
 type Notify = (address: string, text: string) => Promise<void>;
+
+export { runOfBranch };
 
 const SHA = /^[0-9a-f]{40}$/;
 export const POLICY_PATH = ".temmo/factory/merge-policy.json";
@@ -25,8 +27,6 @@ export const MERGE_OPTION = "Merge";
 export const HOLD_OPTION = "Hold";
 const FINDING = /^finding (low|medium|high|critical) ([\w.-]+):/;
 const RESOLVED = /^resolved ([\w.-]+)\b/;
-// team/<run id>, a lane branch request_pr pushed as team/<run id>--<slug>, or either with a -r<n> rewrite suffix.
-const RUN_BRANCH = /^team\/([a-z0-9]{6,32})(?:[-/][\w.-]+)?$/;
 // How deep reviewersOf follows run:<id> child runs.
 const CHILD_RUN_DEPTH = 3;
 // A run file names a child run as run:<run id> among its role instances.
@@ -87,11 +87,6 @@ export function needsOperator(policy: Policy, changes: Change[]): string[] {
   return [...reasons];
 }
 
-/** The run id a team/* branch belongs to: team/<run id>, team/<run id>--<lane slug>, or a -r<n> rewrite of either; undefined otherwise. */
-export function runOfBranch(branch: string): string | undefined {
-  return RUN_BRANCH.exec(branch)?.[1];
-}
-
 /**
  * Every session that held a reviewer role of the run or of a child run its instances name as run:<id> (followed up to
  * CHILD_RUN_DEPTH levels when runOf is given): instances now and any a failover replaced. Progress from anyone else is not trusted.
@@ -114,8 +109,7 @@ export function reviewersOf(run: Json, runOf?: RunOf, depth = CHILD_RUN_DEPTH, s
 
 /** The run file a team/* PR belongs to; undefined when the branch names no run or the file is missing. */
 function runFor(runOf: RunOf, pr: Json): Json | undefined {
-  const runId = runOfBranch(String(pr.headRefName));
-  return runId ? runOf(runId) : undefined;
+  return runOfPr(runOf, String(pr.headRefName));
 }
 
 /** The reviewers of the run a team/* PR belongs to and of its child runs; none when the branch names no run. */
@@ -123,35 +117,14 @@ function runReviewers(runOf: RunOf, pr: Json): Set<string> {
   return reviewersOf(runFor(runOf, pr), runOf);
 }
 
-/** Every session address a run file names for a role, instances first; run:<id> addresses are child runs, not sessions. */
-function roleAddresses(run: Json, role: string): string[] {
-  return [...(run?.instances?.[role] ?? []), run?.sessions?.[role]].filter((address) => typeof address === "string" && address && !address.startsWith("run:"));
+/** The reviewers trusted for a PR head on this branch, as the sweep reads them; the UI's merge paths pass this to the approval rule. */
+export function branchReviewers(runOf: RunOf): (branch: string) => Set<string> {
+  return (branch) => runReviewers(runOf, { headRefName: branch });
 }
 
-/**
- * The task a team/* PR builds: the task approving its head; else the run file's taskId; else the one task whose progress
- * names the PR's link or branch; else the one task the run's reviewers approved at any head; else the one task a session
- * of the run owns. Undefined when none or several match.
- */
+/** The task a team/* PR builds, under the one PR-to-task map (lib/pr-task.ts). Undefined when none or several match. */
 export function prTask(tasks: Json[], pr: Json, run: Json, by: string, runOf?: RunOf): Json | undefined {
-  const reviewers = reviewersOf(run, runOf);
-  const head = headApproval(tasks, pr.headRefOid, by, reviewers);
-  if (head) return head;
-  if (typeof run?.taskId === "string") {
-    const named = tasks.find((task) => task.id === run.taskId);
-    if (named) return named;
-  }
-  // A factory lane records its feature's PR on the task it claimed; the PR's link or branch names that one task.
-  const link = new RegExp(`/pull/${Number(pr.number)}(?!\\d)`);
-  const names = (text: string) => link.test(text) || text.split(/[\s,;()]+/).includes(String(pr.headRefName));
-  const linked = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => names(String(entry.text ?? ""))));
-  if (linked.length === 1) return linked[0];
-  const approved = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && /\bapproved [0-9a-f]{40}\b/.test(String(entry.text ?? ""))));
-  if (approved.length === 1) return approved[0];
-  if (approved.length > 1) return undefined;
-  const sessions = new Set(Object.keys({ ...run?.instances, ...run?.sessions }).flatMap((role) => roleAddresses(run, role)));
-  const owned = tasks.filter((task) => typeof task.owner === "string" && sessions.has(task.owner));
-  return owned.length === 1 ? owned[0] : undefined;
+  return taskOfPr(tasks, { number: pr.number, branch: String(pr.headRefName ?? ""), head: pr.headRefOid }, { reviewers: reviewersOf(run, runOf), run, runOf, by });
 }
 
 /** Open review findings at or above the policy's severity, from reviewers only. Only the finding's author clears it with "resolved <id>". */
@@ -167,26 +140,6 @@ export function openFindings(task: Json, blockSeverity: Policy["blockSeverity"],
   }
   const floor = SEVERITIES.indexOf(blockSeverity);
   return [...open].filter(([, item]) => SEVERITIES.indexOf(item.severity as Policy["blockSeverity"]) >= floor).map(([id, item]) => `${item.severity} ${id}`);
-}
-
-/** The task whose progress approves this head: "approved <sha>" written by one of the run's reviewers. */
-export function approvedTask(tasks: Json[], headSha: string, reviewers: Set<string>): Json | undefined {
-  return tasks.find((task) => (task.progress ?? []).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && String(entry.text ?? "").split(/\s+/).join(" ").includes(`approved ${headSha}`)));
-}
-
-/**
- * The task approving this head: its own approval, or one the sweep carried over a restack with an unchanged patch-id.
- * A head whose approval the sweep dropped (restack conflicted or changed the diff) has none.
- */
-export function headApproval(tasks: Json[], headSha: string, by: string, reviewers: Set<string>, seen = new Set<string>()): Json | undefined {
-  if (seen.has(headSha)) return undefined;
-  seen.add(headSha);
-  const entries = tasks.flatMap((task) => (task.progress ?? []).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => String(entry.text ?? "")));
-  if (entries.some((text) => text.startsWith(`dropped approval ${headSha}`))) return undefined;
-  const direct = approvedTask(tasks, headSha, reviewers);
-  if (direct) return direct;
-  const carried = entries.map((text) => /^restacked ([0-9a-f]{40}) as ([0-9a-f]{40})\b/.exec(text)).find((match) => match?.[2] === headSha);
-  return carried ? headApproval(tasks, carried[1], by, reviewers, seen) : undefined;
 }
 
 async function git(run: LandRun, cwd: string, argv: string[]) {
@@ -330,7 +283,7 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
     if (pr.number === merged.number || !String(pr.headRefName).startsWith("team/") || !SHA.test(pr.headRefOid)) continue;
     await git(run, cwd, ["fetch", "--quiet", "origin", pr.headRefName]);
     if ((await git(run, cwd, ["merge-base", "--is-ancestor", merged.headRefOid, pr.headRefOid])).status !== 0) continue;
-    const task = headApproval(tasks.list(), pr.headRefOid, by, runReviewers(runOf, pr));
+    const task = headApproval(tasks.list(), { sha: pr.headRefOid, branch: pr.headRefName }, runReviewers(runOf, pr), by);
     const before = await patchId(run, cwd, merged.headRefOid, pr.headRefOid);
     const dir = mkdtempSync(join(tmpdir(), "temmo-restack-"));
     let head = "";
@@ -415,7 +368,7 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
         if (bounced) out.push(bounced);
       }
       const reviewers = runReviewers(runOf, pr);
-      const task = headApproval(tasks.list(), pr.headRefOid, by, reviewers);
+      const task = headApproval(tasks.list(), { sha: pr.headRefOid, branch: pr.headRefName }, reviewers, by);
       if (!task) {
         const asked = await askReview({ tasks, runOf, by, pr, live, ...(notify ? { notify } : {}) });
         if (asked) out.push(asked);
