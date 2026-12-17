@@ -1,9 +1,9 @@
 {
   "rule": "test-fixed-sleep",
   "dir_sha256": "4453f100dd2485accc4ed174d6db602b98b3b34039de3f0c3ba4451f893f8b78",
-  "checker_version": "0.8.1",
-  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
+  "checker_version": "0.8.2",
+  "checker_sha256": "01cb1443ed993ecc746688e8e983ec119bcf6efbb0ed3225fe669c835e5e2223",
   "backend": "openshell",
-  "timestamp": 1797480387,
+  "timestamp": 1797482027,
   "result": "proven"
 }
