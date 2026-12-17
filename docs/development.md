@@ -35,6 +35,8 @@ TEMMO_NEXT_DIST=.next-demo node tools/smoke-ui.mjs --ui-sdk
 
 The browser runs the SDK's `snapshot()` and `act()` against the outcome form, then submits it to a local fixture. The flag exposes `window.temmoTestBridge` for test builds. For deployment, run `npm run build` with the flag unset.
 
+Without the GitHub CLI, `/api/pr-flow` and `/api/land` answer 502. `smoke-ui` notes those responses and does not fail on them; other errors still fail.
+
 ### Chat browser checks
 
 ```sh
