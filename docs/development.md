@@ -8,7 +8,7 @@ npm test                      # all tests; npm test -- test/config.test.mjs runs
 npm run build
 ```
 
-`npm test` runs `scripts/run-tests.mjs`, which runs `node --test` under the env the recorded verify uses (`verifyEnv` in `lib/verify-record.ts`): a scratch HOME, XDG_CONFIG_HOME and CODEX_HOME, removed when the run ends, no `TEMMO_*` variables, and `TEMMO_PG_PORT=1`, so the Postgres tests skip. A test that reads `~/.config/temmo` (such as `projects.json`) sees none of your config through `npm test`. Running `node --test <file>` directly does not isolate; use `npm test -- <file>` for one file. The runner passes the child's exit code through.
+`npm test` runs `scripts/run-tests.mjs`, which runs `node --test` under the env the recorded verify uses (`verifyEnv` in `lib/verify-record.ts`): a scratch HOME, XDG_CONFIG_HOME and CODEX_HOME, removed when the run ends, no `TEMMO_*` variables, and `TEMMO_PG_PORT=1`, so the Postgres tests skip. A test that reads `~/.config/temmo` (such as `projects.json`) sees none of your config through `npm test`. Running `node --test <file>` directly does not isolate; use `npm test -- <file>` for one file. It runs at most 8 test files at a time (`--test-concurrency=8`): at the default of one per CPU, a loaded host times out the runner and spawn tests. The runner passes the child's exit code through.
 
 [Verification](verification.md) covers the model-based tests and `npm run tlc`.
 
