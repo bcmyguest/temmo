@@ -458,7 +458,8 @@ export function Console({ account }) {
       <AfkToggle mode={data.mode || "off"} scope={data.afkScope} disabled={!ready || working} set={(mode, scope) => action("afk", { mode, ...(scope ? { scope } : {}) }, "AFK " + mode + (scope ? " " + scope : ""))}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
       <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
-        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>
+        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}
+        prefs={data.notifyPrefs} project={data.project} setPref={change => action("notify-prefs", change, "Notifications updated")}/>
     </>,
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.
