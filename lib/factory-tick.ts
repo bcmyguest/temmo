@@ -110,12 +110,16 @@ const ORPHANABLE = ["building", "blocked"];
 
 /**
  * Puts each building or blocked task whose run is done or failed back as decided, so the next factory lane can claim it;
- * the note names the old run so the lane picks up its PR branch. Returns one log line per task released.
+ * the note names the old run so the lane picks up its PR branch. A building task whose owner holds a role in a live run
+ * is kept: its owner claimed it after task.run was set, so the run it names is no longer the one building it.
+ * Returns one log line per task released.
  */
 export async function releaseOrphans(cfg: Cfg, tasks: Json, by = "factory-tick"): Promise<string[]> {
   const out: string[] = [];
+  const live = liveSessions(listRuns(cfg));
   for (const task of tasks.list()) {
     if (!ORPHANABLE.includes(task.status) || typeof task.run !== "string" || !task.run) continue;
+    if (task.status === "building" && typeof task.owner === "string" && live.has(task.owner)) continue;
     const run = readRun(cfg, task.run);
     if (run?.status !== "done" && run?.status !== "failed") continue;
     const text = `released: run ${task.run} is ${run.status} while this task was ${task.status} under ${task.owner ?? "no owner"}; claim it and continue from that run's team/${task.run} branch and PR`;
