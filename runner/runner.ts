@@ -483,7 +483,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // The turn is over: its buffered activity reaches the pad in one write, before anything reads the session again.
         flushPadActivity(s);
         // A turn that lands its commits stays running until landTurn has copied them: idle means the host worktree is current.
-        r.status = landsTurn(s) ? "running" : "idle";
+        s.landing = landsTurn(s);
+        r.status = s.landing ? "running" : "idle";
+        if (s.landing) s.lastActivityAt = now();
         r.run = null;
         r.lastTurnAt = now();
         recordTurnUsage(s);
@@ -662,6 +664,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const r = s.record;
     for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
     r.cut = { runId: runId || "unsent", at: now(), reason };
+    s.landing = false;
     r.status = "idle";
     r.run = null;
     save(s);
@@ -756,6 +759,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // The landing ends the turn's running state: a turn that landed, or failed to, is idle from here, unless a run started since.
   function settleLanding(s: Json) {
+    s.landing = false;
     if (s.record.status !== "running" || s.record.run) return;
     s.record.status = "idle";
     save(s);
@@ -764,6 +768,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function landTurn(s: Json) {
     const r = s.record;
     if (!landsTurn(s)) return;
+    s.lastActivityAt = now();
     try {
       const landed = await s.live.syncBack({ commitsOnly: true });
       delete s.landNote;
@@ -1310,6 +1315,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         });
         if (!sent.runId) break;
         await wf.step("wake.wait", () => waitRun(s, sent.runId), { onCut: () => cutRun(s, sent.runId, "runner restarted") });
+        // A woken turn lands nothing (no landTurn), so it settles here instead of staying running.
+        settleLanding(s);
         // Keep the recorded "wake.more" step from before the recv-all change: a wake replaying its
         // second+ batch meets that row at this sequence position, and a recv here threw NonDeterminismError.
         const more = await wf.step("wake.more", async () => (await wf.pending(WAKE_TOPIC)) > 0);
@@ -2097,7 +2104,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A wake reads only its own bus messages and closes after its run: input queued for it would be lost.
     if (s.woken) fail(409, "The session is answering a woken direct message and closes after it; send a direct message");
     if (s.closing) fail(409, "The owned session is closing");
-    if (steer && !s.record.down && s.record.status === "running" && adapterOf(s.record.harness).capabilities.steer) {
+    // A landing holds the session running with no run in flight: a steer there has nothing to steer, so it queues.
+    if (steer && !s.record.down && s.record.status === "running" && !s.landing && adapterOf(s.record.harness).capabilities.steer) {
       const handle = await liveHandle(s);
       if (handle.steer) {
         await handle.steer({ text, messageIds });
@@ -2135,7 +2143,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function interrupt(address: string) {
     const s = find(address);
-    if (s.record.status !== "running") return { status: "idle" };
+    // A landing has no run to interrupt; the run already finished.
+    if (s.record.status !== "running" || s.landing) return { status: "idle" };
     await (await liveHandle(s)).interrupt();
     return { status: "interrupting" };
   }

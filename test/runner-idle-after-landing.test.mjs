@@ -33,7 +33,7 @@ async function until(check, what, ms = 20000) {
 // waits on gate.release, so a test can look at the session while its turn is landing.
 function sandboxedClaude(env, gate) {
   const sandbox = createClaudeSandbox({ env });
-  const adapter = createFakeAdapter({ harness: "claude", capabilities: { places: ["folder", "worktree", "openshell"] } });
+  const adapter = createFakeAdapter({ harness: "claude", capabilities: { places: ["folder", "worktree", "openshell"], steer: true } });
   const open = adapter.open.bind(adapter);
   adapter.open = async (options, ctx) => {
     const handle = await open(options, ctx);
@@ -60,6 +60,9 @@ function sandboxedClaude(env, gate) {
         }
         return box.syncBack(ctx.log, opts);
       },
+      // Like the claude adapter, steer and interrupt fail when no run is in flight; a landing holds the session with none.
+      async steer() { throw new Error("no run to steer"); },
+      async interrupt() { throw new Error("no run to interrupt"); },
       async close() { await handle.close(); await box.close(ctx.log); },
     };
   };
@@ -111,6 +114,27 @@ test("a session is not idle while its turn's commits are still landing on the ho
     assert.equal(git(worktree, "log", "--format=%s", "-1"), "add one.txt");
   } finally {
     // A failed assertion must not leave the landing held, or the runner's teardown waits on it forever.
+    release();
+  }
+});
+
+test("steer and interrupt during a landing do not reach the harness, and the queued input runs after the landing", async (t) => {
+  const gate = { started: false, released: null };
+  let release;
+  gate.released = new Promise((resolve) => { release = resolve; });
+  const { cfg, runner } = await lab(t, gate);
+  try {
+    const { session } = await runner.start({ project: "demo", harness: "claude", prompt: "commit one.txt", place: "openshell", system: false });
+    const worktree = readOwned(cfg, session.split("#")[1]).cwd;
+    await until(() => gate.started, "the landing to start");
+    const steered = await runner.send(session, { text: "commit two.txt", steer: true });
+    assert.equal(steered.status, "queued", "a steer during a landing queues instead of reaching the harness");
+    assert.deepEqual(await runner.interrupt(session), { status: "idle" });
+    release();
+    await until(() => existsSync(path.join(worktree, "two.txt")), "the queued input's commit");
+    await until(() => runner.get(session).status === "idle", "idle after the queued turn");
+    assert.equal(git(worktree, "log", "--format=%s", "-1"), "add two.txt");
+  } finally {
     release();
   }
 });
