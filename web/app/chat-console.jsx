@@ -263,6 +263,7 @@ export function Console({ account }) {
   }
   const project = selected.project || data.project || "";
   const models = useModels(project);
+  const level = selected.level;
   // Opening a thread marks it read: the server records it and this browser shows it read at once. The open thread's new
   // posts and run events read as they arrive, so the mark runs again when its activity changes.
   const openedId = level === "thread" ? selected.thread || "" : "";
@@ -272,9 +273,8 @@ export function Console({ account }) {
     if (!openedId || !ready) return;
     setOpened(current => ({ ...current, [openedId]: Date.now() }));
     api("thread", { project, op: "seen", thread: openedId }).catch(() => {});
-  }, [openedId, openedActivity, ready]);
+  }, [project, openedId, openedActivity, ready]);
   const shownThreads = useMemo(() => (data.threads || []).map(item => opened[item.id] > (item.seenAt || 0) ? { ...item, seenAt: opened[item.id] } : item), [data.threads, opened]);
-  const level = selected.level;
   const tasksView = level === "tasks";
   const composeTask = selected.composeTask || "";
   const taskLinks = useMemo(() => ({ project, ids: new Set(data.tasks?.tasks.map(task => task.id)) }), [project, data.tasks]);
