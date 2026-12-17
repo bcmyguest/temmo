@@ -177,11 +177,25 @@ export function sessionTitle({ activity, prompt }: TitleInput): string {
   return clean(line(activity)) || clean(line(prompt), PROMPT_TITLE_MAX);
 }
 
-/** A team, pattern or factory run's thread title: its task's first line, clipped to 60; else the pattern and role. */
-export function runTitleOf(run: { task?: unknown; pattern?: unknown } | undefined, role?: string): string {
+type RunTask = { id?: unknown; title?: unknown; owner?: unknown; status?: unknown };
+
+/**
+ * A run's store task: the one whose id is the run's task, else the only open task the run's sessions own. A lane a factory
+ * calls carries its responsibility as its task text, so its owner names the task. A task's `run` is not used: a factory's
+ * tasks all carry the factory's run id.
+ */
+export function runTaskOf<T extends RunTask>(run: { id?: unknown; task?: unknown } | undefined, tasks: T[] = [], members: string[] = []): T | undefined {
+  if (!run) return undefined;
+  const mine = new Set(members);
+  const owned = tasks.filter((task) => task.status !== "done" && typeof task.owner === "string" && mine.has(task.owner));
+  return tasks.find((task) => task.id && task.id === run.task) ?? (owned.length === 1 ? owned[0] : undefined);
+}
+
+/** A team, pattern or factory run's thread title: its store task's title, else its task text's first line, clipped to 60; else the pattern and role. */
+export function runTitleOf(run: { task?: unknown; pattern?: unknown } | undefined, role?: string, task?: RunTask): string {
   if (!run) return "";
   const first = String(run.task ?? "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).find(Boolean) || "";
-  return clean(first, PROMPT_TITLE_MAX) || [run.pattern, role].map((part) => clean(part)).filter(Boolean).join(" · ");
+  return clean(flat(task?.title), PROMPT_TITLE_MAX) || clean(first, PROMPT_TITLE_MAX) || [run.pattern, role].map((part) => clean(part)).filter(Boolean).join(" · ");
 }
 
 /** A title when the session has given none: its name, else the worktree folder; never the session address. */
