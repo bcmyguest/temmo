@@ -48,7 +48,7 @@ temmo builder stop <id>
 |---|---|
 | `start` | Checks the task exists, creates `~/.local/state/temmo/worktrees/temmo-wt-<id>` (a builder started before the rename keeps `ai-collab-wt-<id>`) on branch `builder/<id>` (or `--branch`) from `main`, links the repo's `node_modules` into it, writes the brief plus the sandbox notes, and starts the builder. Prints `session or unit, task, sandbox, worktree, branch`. |
 | `list` | Builders started by `start` that are still running: `session or unit, task, sandbox, phase, state`. `--all` adds finished ones. |
-| `stop` | Closes an owned session through the runner or stops the standalone unit and deletes its sandbox. Refuses an id that `start` did not create, so hand-started `builder-*` units are never touched. The worktree and branch stay. |
+| `stop` | Closes an owned session through the runner or stops the standalone unit and deletes its sandbox. Refuses an id that `start` did not create, so hand-started `builder-*` units are never touched. The branch stays; the worktree stays unless the build had already settled as `review` or `done` (see [What the standalone unit does](#what-the-standalone-unit-does)). |
 
 Defaults: Cursor `deepseek-v41-flash-1017-high`, Codex `gpt-6.2-sol`, Claude `haiku` (the alias for the latest Haiku). The id is the task id. State lives in `$XDG_STATE_HOME/temmo/builders/<id>/` (`state.json`, `brief.md`, `policy.yaml`); the unit's output is in `journalctl --user -u builder-<id>`.
 
@@ -79,7 +79,7 @@ flowchart TD
   G --> H[task status; sandbox delete]
 ```
 
-Each builder gets a new sandbox named `b-<first 8 characters of the id>-<6 hex of its hash>`: openshell 0.1.9 refuses names over 19 characters. A sandbox that already has the name is neither reused nor deleted; the run fails and blocks the task. The sandbox is deleted when the agent exits, when the run fails after creating it, and on `builder stop`.
+Each builder gets a new sandbox named `b-<first 8 characters of the id>-<6 hex of its hash>`: openshell 0.1.9 refuses names over 19 characters. A sandbox that already has the name is neither reused nor deleted; the run fails and blocks the task. The sandbox is deleted when the agent exits, when the run fails after creating it, and on `builder stop`. Once it is deleted, a build that landed and settled as `review` or `done` loses its worktree (`git worktree remove`) at the next `cleanBuilders` pass: `builder stop`, `builder clean`, the next `builder start`, or another builder's settlement. This requires a clean `git status`; the branch `builder/<id>` and the state dir stay. Stopped, failed, blocked and unlanded builders keep their worktree, because [Continue a stopped builder](#continue-a-stopped-builder) and recovery resume in it. `run_code` runs inside the builder's worktree and owns none, so its teardown removes no worktree.
 
 Inside the sandbox:
 
