@@ -13,7 +13,7 @@ import { requestPr } from "./pr-card.ts";
 import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
-import { inPrWriteQueue, verifyAt, writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
+import { setPrNote, verifyAt, writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
 
 /** Branches request_pr never pushes: the operator lands them. */
 export const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD"]);
@@ -227,8 +227,8 @@ export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBran
   const body = String(note).trim().slice(0, PR_BODY_MAX);
   const opened = await requestLand(pushed, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
   if (!opened.created && body) {
-    // Queued with the record writes on this PR, so the note does not replace a body another writer is mid-way through.
-    const edited = await inPrWriteQueue(opened.url, () => run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" }));
+    // Queued with the record writes on this PR, and keeps the record block already on the body.
+    const edited = await setPrNote({ url: opened.url, cwd, run, note: body });
     if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
   }
   // After the body edit above, which would otherwise drop the record: the record names the head this push made.

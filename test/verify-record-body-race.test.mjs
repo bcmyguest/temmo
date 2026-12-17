@@ -8,9 +8,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkRecord, parseRecord } from "../harness-core/verify.mjs";
+import { checkRecord, formatRecord, parseRecord } from "../harness-core/verify.mjs";
 import { execRun } from "../lib/land.ts";
-import { writeVerifyRecord } from "../lib/verify-record.ts";
+import { setPrNote, writeVerifyRecord } from "../lib/verify-record.ts";
 
 const PR_URL = "https://github.com/acme/demo/pull/189";
 const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
@@ -48,7 +48,7 @@ function fakeHost({ body = "", delayMs = 0, onVerify = () => {} } = {}) {
     if (file === "gh" && argv[1] === "edit") {
       await pause();
       const i = argv.indexOf("--body-file");
-      state.body = readFileSync(argv[i + 1], "utf8");
+      state.body = i >= 0 ? readFileSync(argv[i + 1], "utf8") : argv[argv.indexOf("--body") + 1];
       state.events.push({ kind: "edit", cwd: options.cwd });
       return ok();
     }
@@ -86,7 +86,11 @@ test("a PR body edit that lands while the checks run is kept next to the record"
 test("two writers of one PR run one after the other, never interleaved", async (t) => {
   const first = repo(t);
   const second = repo(t);
+  writeFileSync(join(second.work, "b.txt"), "b\n");
+  sh(second.work, "add", "b.txt");
+  sh(second.work, "commit", "--quiet", "-m", "add b");
   const sha1 = first.head();
+  assert.notEqual(sha1, second.head());
   const { run, state } = fakeHost({ body: "Ships the widget.\n", delayMs: 15 });
   const [a, b] = await withChecks("sleep 0.2; echo checks-pass", () => Promise.all([
     writeVerifyRecord({ url: PR_URL, cwd: first.work, run }),
@@ -102,4 +106,44 @@ test("two writers of one PR run one after the other, never interleaved", async (
   assert.equal(state.body.split("harness-verify:start").length, 2, "one record, replaced");
   assert.equal(parseRecord(state.body).sha, second.head());
   assert.match(state.body, /Ships the widget\./);
+});
+
+test("a record another writer adds while this one checks is not overwritten", async (t) => {
+  const { work, head } = repo(t);
+  const other = formatRecord({ sha: "1".repeat(40), exitCode: 0, output: "theirs", command: "other" });
+  const { run, state } = fakeHost({
+    body: "Ships the widget.\n",
+    onVerify: (host) => { host.body += `\n${other}\n`; },
+  });
+  const result = await withChecks("sleep 0.1; echo checks-pass", () => writeVerifyRecord({ url: PR_URL, cwd: work, run }));
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.match(result.error, /not overwriting/);
+  assert.equal(parseRecord(state.body).sha, "1".repeat(40), "the other writer's record is still the one on the body");
+  assert.equal(state.body.includes(head()), false, "this writer did not write its record over it");
+});
+
+test("a note edit keeps the record, and a record writer running alongside never drops it", async (t) => {
+  for (const noteFirst of [false, true]) {
+    const { work, head } = repo(t);
+    const sha = head();
+    const { run, state } = fakeHost({ body: "Ships the widget.\n", delayMs: 10 });
+    const seen = [];
+    const host = async (file, argv, options) => {
+      const out = await run(file, argv, options);
+      if (file === "gh" && argv[1] === "edit") seen.push(parseRecord(state.body));
+      return out;
+    };
+    const writer = () => writeVerifyRecord({ url: PR_URL, cwd: work, run: host });
+    const note = () => setPrNote({ url: PR_URL, cwd: work, run: host, note: "npm test: 12 pass" });
+    const [recorded, noted] = await withChecks("sleep 0.1; echo checks-pass", () => (noteFirst
+      ? Promise.all([note(), writer()]).then(([n, r]) => [r, n])
+      : Promise.all([writer(), note()])));
+    assert.equal(recorded.ok, true, JSON.stringify(recorded));
+    assert.equal(noted.status, 0, JSON.stringify(noted));
+    const first = seen.findIndex((r) => r !== null);
+    assert.ok(first >= 0, "a record was written");
+    seen.slice(first).forEach((r, i) => assert.ok(r, `edit ${first + i} (noteFirst=${noteFirst}) dropped the record`));
+    assert.match(state.body, /npm test: 12 pass/, "the note stays on the body");
+    assert.equal(checkRecord(state.body, sha).ok, true);
+  }
 });

@@ -109,7 +109,23 @@ function recordBlock(body: string): string | null {
 async function readBody(url: string, cwd: string, run: LandRun): Promise<{ body: string } | { error: string }> {
   const view = await run("gh", ["pr", "view", url, "--json", "body"], { cwd, encoding: "utf8" }).catch(() => null);
   if (view?.status !== 0) return { error: `gh pr view failed: ${lastLine(view?.stderr ?? "") || "no answer"}` };
-  return { body: String(JSON.parse(view.stdout).body ?? "") };
+  try { return { body: String(JSON.parse(view.stdout).body ?? "") }; } catch { return { error: "gh pr view printed no JSON body" }; }
+}
+
+/**
+ * Replaces the PR body with note, keeping the record block already on it: the body is read and the edit made inside the
+ * PR's write queue, so a record write running at the same time is not dropped. Returns the gh edit's result.
+ */
+export function setPrNote({ url, cwd, run, note }: { url: string; cwd: string; run: LandRun; note: string }): Promise<{ status: number; stderr?: string; stdout?: string }> {
+  return inPrWriteQueue(url, async () => {
+    // Without a readable body the note goes up alone; the record is written again right after it (pushSessionPr).
+    const current = await readBody(url, cwd, run);
+    const block = "error" in current ? null : recordBlock(current.body);
+    const core = await import("../harness-core/verify.mjs");
+    const body = block ? core.upsertRecord(note, block) : note;
+    const edited = await run("gh", ["pr", "edit", url, "--body", body], { cwd, encoding: "utf8" }).catch((error: Error) => ({ status: 1, stdout: "", stderr: error.message }));
+    return { status: edited.status ?? 1, stdout: String(edited.stdout ?? ""), stderr: String(edited.stderr ?? "") };
+  });
 }
 
 /**
@@ -148,11 +164,18 @@ async function recordVerify({ url, cwd, run }: { url: string; cwd: string; run: 
       return { ok: false, sha, error: `harness verify recorded nothing at ${sha}: ${lastLine(verified.stderr || verified.stdout) || `exit ${verified.status}`}` };
     }
     const block = markHermetic(recordBlock(readFileSync(bodyFile, "utf8")) ?? "");
+    const baseSha: string | null = core.parseRecord(first.body)?.sha ?? null;
+    // A record at a sha other than ours and the one already on the body when this write began: another writer recorded
+    // while the checks ran. It is not overwritten.
+    const foreign = (other: { sha: string } | null) => other !== null && other.sha !== sha && other.sha !== baseSha;
+    const clash = (other: string) => ({ ok: false, sha, error: `another verify record at ${other} appeared on the PR while this one ran; not overwriting it` });
     let written = false;
     for (let attempt = 1; attempt <= WRITE_ATTEMPTS && !written; attempt += 1) {
       // The body may have changed while the checks ran: the record goes into the body as it is now, not the copy read above.
       const fresh = await readBody(url, cwd, run);
       if ("error" in fresh) return { ok: false, sha, error: fresh.error };
+      const seenNow = core.parseRecord(fresh.body);
+      if (seenNow && foreign(seenNow)) return clash(seenNow.sha);
       writeFileSync(bodyFile, core.upsertRecord(fresh.body, block));
       const edited = await run("gh", ["pr", "edit", url, "--body-file", bodyFile], { cwd, encoding: "utf8" }).catch(() => null);
       if (edited?.status !== 0) return { ok: false, sha, error: `gh pr edit failed: ${lastLine(edited?.stderr ?? "") || "no answer"}` };
@@ -160,6 +183,8 @@ async function recordVerify({ url, cwd, run }: { url: string; cwd: string; run: 
       const confirm = await readBody(url, cwd, run);
       if ("error" in confirm) return { ok: false, sha, error: confirm.error };
       const kept = core.parseRecord(confirm.body);
+      if (kept && foreign(kept)) return clash(kept.sha);
+      // Only a missing record (or the one that was there before) sends the loop round again.
       written = kept?.sha === sha && kept.exitCode === record.exitCode;
     }
     if (!written) return { ok: false, sha, error: `the PR body changed under the record write ${WRITE_ATTEMPTS} times; the record is not on it` };
