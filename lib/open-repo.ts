@@ -63,7 +63,7 @@ export async function repoChoices({ env = process.env, run = execRun }: { env?: 
   const byRepo = new Map<string, string>(local.flatMap((repo): [string, string][] => githubRepo(repo.origin) ? [[githubRepo(repo.origin), repo.root]] : []));
   let github: RepoChoices["github"] = [];
   let githubError: string | null = null;
-  const listed = await run("gh", ["repo", "list", "--no-archived", "--limit", String(REPO_LIMIT), "--json", "nameWithOwner,pushedAt"], { encoding: "utf8" });
+  const listed = await run("gh", ["repo", "list", "--no-archived", "--limit", String(REPO_LIMIT), "--json", "nameWithOwner,pushedAt"], { encoding: "utf8", env });
   if (listed.status === 0) {
     try {
       github = (JSON.parse(String(listed.stdout)) as Json[])
@@ -118,7 +118,7 @@ export async function openRepo(source: Json, { env = process.env, run = execRun 
     root = existing?.root ?? path.join(home(env), repo.split("/")[1]);
     if (!existing) {
       if (existsSync(root)) throw new OpenRepoError(409, `${root} exists and is not a clone of ${repo}`);
-      const clone = await run("gh", ["repo", "clone", repo, root], { encoding: "utf8" });
+      const clone = await run("gh", ["repo", "clone", repo, root], { encoding: "utf8", env });
       if (clone.status !== 0) throw new OpenRepoError(502, `gh repo clone ${repo}: ${String(clone.stderr || "").trim().split("\n").at(-1) || `exit ${clone.status}`}`);
       cloned = true;
     }

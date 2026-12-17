@@ -65,7 +65,8 @@ export function OpenRepo({ opened }: { opened: (project: string) => void }) {
   return <div className="flex flex-col gap-3 px-4 pb-6">
     <p className="text-sm text-muted-foreground">Opening registers the repo as a project and turns its factory on. A GitHub repo with no clone is cloned to your home folder. The factory starts once the repo has a MISSION.md.</p>
     {result && <p role="status" className={result.ok ? "break-words text-sm" : "break-words text-sm text-destructive"}>{result.text}</p>}
-    <Input aria-label="Filter repos" placeholder="Filter" value={filter} onChange={(event) => setFilter(event.target.value)}/>
+    <Input aria-label="Filter repos" placeholder="Filter" value={filter} onChange={(event) => setFilter(event.target.value)}
+      className="min-h-9 min-w-0 rounded-md border bg-background px-2 text-sm max-md:min-h-11"/>
     <section aria-labelledby="open-repo-github" className="flex flex-col gap-1">
       <h3 id="open-repo-github" className="text-sm font-medium">GitHub</h3>
       {loaded.choices.githubError ? <p className="text-xs text-destructive">gh could not list repos: {loaded.choices.githubError}</p>
