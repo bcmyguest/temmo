@@ -3,6 +3,7 @@ import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
+import { branchReviewers } from "../../lib/merge-sweep.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
@@ -1892,6 +1893,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   // Every project's task store: a PR's linked build review gives its approval and risk.
   const allTasks = (): TaskLike[] => [...projects.values()].flatMap((project: Json) => (project.tasks ? project.tasks.list() : []));
+  // The reviewers of the pattern run a team/* branch names, across every project: the approval rule's trusted authors.
+  const reviewersOfBranch = branchReviewers((id: string) => [...projects.values()]
+    .flatMap((project: Json) => (project.cfg ? listRuns(project.cfg) : [])).find((run: Json) => run.id === id));
 
   // The task whose build review was accepted at headSha, with the backend that holds it.
   const taskReviewedAt = (headSha: string) => {
@@ -1914,7 +1918,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     try {
       caller(request);
       if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      return json(200, { ...(await prFlow.flow(allTasks(), env)), enabled: forgeEnabled(env) });
+      return json(200, { ...(await prFlow.flow(allTasks(), env, reviewersOfBranch)), enabled: forgeEnabled(env) });
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });
     }
@@ -2161,7 +2165,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
         let outcome: Json;
         try {
-          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha));
+          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha), reviewersOfBranch);
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
@@ -2176,7 +2180,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // A high-risk PR blocks its reviewed task on the Merge/Hold ask once per head; only the task's Merge answer to
         // the ask held at this head merges it. The request body carries no answer.
         try {
-          await land.merge(number, headSha, mergeGateAt(number, headSha));
+          await land.merge(number, headSha, { ...mergeGateAt(number, headSha), approval: { tasks: allTasks(), reviewers: reviewersOfBranch } });
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
