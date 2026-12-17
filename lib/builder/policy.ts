@@ -28,7 +28,7 @@ export const CODE_MCP = "scripts/temmo-code-mcp.mjs";
 // the account's remote plugin skills, both on by default in codex 0.171 (measured with app-server mcpServerStatus/list and skills/list, 2026-12-04).
 // `browser_use`, `computer_use` and `image_generation` are Codex's built-in browser, desktop control and image tools, which a builder
 // sandbox has no use for. `tool_suggest` is off too: it proposes installing connectors and plugins this lockdown has already switched off.
-// The four keys come from the task detail and are UNVERIFIED: no codex 0.171 binary or upstream source was checked for them.
+// The four keys are in the FEATURES registry of codex-rs/features/src/lib.rs (openai/codex main, checked 2026-12-17); no codex 0.171 binary was at hand to confirm that release.
 export const CODEX_SANDBOX_FEATURES = { apps: false, plugins: false, browser_use: false, computer_use: false, image_generation: false, tool_suggest: false };
 
 // API hosts per harness; Cursor's and Claude's api host were measured on 2026-11-22, Codex's are UNVERIFIED; Claude's OAuth hosts come from the network-config docs.

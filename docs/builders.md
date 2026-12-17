@@ -187,7 +187,7 @@ Kept: the project's `CLAUDE.md` (builders follow repo rules), the temmo MCP mess
 
 The temmo MCP server runs from a copy of this checkout's `package.json`, `scripts/`, `lib/` and `web/lib/` under `/sandbox/tools/temmo`, with the uploaded node, `TEMMO_PEER=claude`, and a sandbox `defaults.json` that points at `http://host.openshell.internal:8794`.
 
-A Codex builder's `config.toml` sets `[features]` `apps`, `plugins`, `browser_use`, `computer_use`, `image_generation` and `tool_suggest` to false beside `hooks = true`, so it loads no ChatGPT connectors (`codex_apps`), remote plugin skills, built-in browser, computer use or image generation, and no tool suggestions ([What a sandboxed session loads](owned-sessions-contract.md)). The four added keys are UNVERIFIED: the task detail names them, and no codex 0.171 binary or upstream source was checked for them.
+A Codex builder's `config.toml` sets `[features]` `apps`, `plugins`, `browser_use`, `computer_use`, `image_generation` and `tool_suggest` to false beside `hooks = true`, so it loads no ChatGPT connectors (`codex_apps`), remote plugin skills, built-in browser, computer use or image generation, and no tool suggestions ([What a sandboxed session loads](owned-sessions-contract.md)). The four added keys are in the `FEATURES` registry of `codex-rs/features/src/lib.rs` on openai/codex main, checked 2026-12-17; no codex 0.171 binary was at hand to confirm that release has them.
 
 ### First-turn input tokens
 
