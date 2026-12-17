@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ALERT_LEVELS, AlertLevelItems } from "./alert-level";
+import { bellBadge } from "@/lib/thread-unread";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel, subscriptionUsesKey } from "@/lib/alert-level";
 
 const STATES = {
@@ -49,7 +50,7 @@ function decisionText(item) {
 }
 
 /** The one bell: pending decisions from every project with their count, then this browser's push and alert controls. */
-export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], now = 0, openInbox }) {
+export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], unread = 0, now = 0, openInbox }) {
   const [state, setState] = useState("loading");
   const [busy, setBusy] = useState(false);
 
@@ -148,16 +149,19 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   const alerts = ALERT_LEVELS.find(([id]) => id === shown)?.[1] || "All";
   const pending = decisions.filter(item => !(item.expiresAt && item.expiresAt < now));
   const count = pending.length;
-  const summary = (count ? count + (count === 1 ? " decision waits" : " decisions wait") + " on you · " : "") + "Notifications: " + label + " · phone alerts " + alerts;
+  // Unread threads (docs/threads.md "Unread") count beside the decisions, capped at 99+.
+  const unreadText = unread ? unread + (unread === 1 ? " unread thread" : " unread threads") + " · " : "";
+  const summary = (count ? count + (count === 1 ? " decision waits" : " decisions wait") + " on you · " : "") + unreadText + "Notifications: " + label + " · phone alerts " + alerts;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size={count ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
-        className={cn(count > 0 && "gap-1 px-2 text-primary")}>
-        <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}
+      <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
+        className={cn((count > 0 || unread > 0) && "gap-1 px-2", count > 0 && "text-primary")}>
+        <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}{unread > 0 && <span data-unread-threads className="text-xs font-semibold tabular-nums" aria-hidden>{bellBadge(unread)}</span>}
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]">
       <DropdownMenuLabel>{count ? "Waiting on you · " + count : "No decisions waiting"}</DropdownMenuLabel>
+      {unread > 0 && <DropdownMenuLabel>{bellBadge(unread) + (unread === 1 ? " unread thread" : " unread threads")}</DropdownMenuLabel>}
       {pending.slice(0, BELL_ITEMS).map(item => <DropdownMenuItem key={item.project + ":" + item.key} onSelect={() => openInbox?.()} className="flex-col items-start gap-0.5">
         <span className="line-clamp-2 w-full text-sm [overflow-wrap:anywhere]">{decisionText(item)}</span>
         <span className="text-xs text-muted-foreground">{item.project} · {item.agentName || item.from}</span>

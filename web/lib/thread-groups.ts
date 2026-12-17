@@ -2,6 +2,7 @@
 import { sessionState } from "./session-state.js";
 import { threadStatus } from "./threads.js";
 import { isCrashed } from "./attention.js";
+import { isUnread } from "./thread-unread.js";
 
 export type Agent = {
   id: string; peer?: string; name?: string; identityName?: string; generatedName?: boolean; gone?: boolean;
@@ -12,8 +13,10 @@ export type Thread = {
   id: string; title?: string; branch?: string; worktree?: string; baseRef?: string; status?: string; pinned?: boolean;
   leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
   place?: string; titleSource?: string | null; patternRun?: string | null;
+  // The operator's last-opened time and the newest post another peer wrote (lib/thread-seen.ts, web/server/threads.ts).
+  seenAt?: number | null; lastPostAt?: number | null;
 };
-export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string };
+export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string; unread?: boolean };
 export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };
 // A pattern run as the snapshot lists it (the last 20 runs); team and factory runs are pattern runs too.
 export type PatternRun = { id: string; pattern?: string; status?: string; task?: string };
@@ -58,7 +61,7 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
     const harnesses = [...new Set((thread.sessions || []).map(id => byId.get(id)?.peer || id.split("#")[0]).filter(Boolean))];
     // A crashed run is Failed with its reason, never Needs you.
     const failed = sessions.find(agent => isCrashed(agent))?.offlineReason as string | undefined;
-    const row = { ...thread, shown, agents: sessions, harnesses, ...(failed ? { failed } : {}) };
+    const row = { ...thread, shown, agents: sessions, harnesses, unread: isUnread(thread, sessions), ...(failed ? { failed } : {}) };
     const group: GroupId = shown === "waiting" || shown === "archived" || shown === "snoozed" ? shown : thread.pinned ? "pinned"
       : (GROUPS.some(([id]) => id === shown) ? shown : "active") as GroupId;
     groups[group].push(row);

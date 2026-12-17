@@ -95,6 +95,7 @@ import { prAnswer, prSurfaceOf } from "../lib/a2ui-pr.js";
 import { runTerminalUi } from "./run-terminal.ts";
 import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal.ts";
 import { projectThreads } from "./threads.ts";
+import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
@@ -658,7 +659,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // A registry change may be a new session: it gets a thread at the next sync (docs/threads.md).
     let named: Json = null;
     // First prompts name a thread until its lead sets an activity line (docs/threads.md "Naming").
-    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
+    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}), seen: threadSeen(seenFile(item.stateDir, item.project), "operator") });
     const watcher = watch(registry, () => { threads?.sync(); broadcast(); });
     watcher.unref();
     // A run file write (a start, a handoff, a finish) reaches an open run view in the next snapshot.

@@ -1,0 +1,31 @@
+// The operator's last-opened time per thread (docs/threads.md "Unread"): one JSON file per project, kept per operator, so
+// it survives a restart. A mark only moves forward.
+import fs from "node:fs";
+import path from "node:path";
+import { readJson, updateJson } from "./store.ts";
+
+export const SEEN_FILE = "thread-seen.json";
+
+/** The UI server's view of one project's last-opened times. */
+export type ThreadSeen = { read(): Record<string, number>; mark(thread: string, at: number): number };
+type Seen = Record<string, Record<string, number>>;
+
+export function seenFile(stateDir: string, project: string): string {
+  return path.join(stateDir, project, SEEN_FILE);
+}
+
+/** The operator's last-opened times, thread id to ms; mark keeps the newest time it has been given and returns it. */
+export function threadSeen(file: string, operator: string): ThreadSeen {
+  return {
+    read: () => readJson<Seen>(file)?.[operator] ?? {},
+    mark(thread, at) {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      const next = updateJson<Seen>(file, current => {
+        const all = current && typeof current === "object" ? current : {};
+        const mine = all[operator] ?? {};
+        return { ...all, [operator]: { ...mine, [thread]: Math.max(mine[thread] ?? 0, at) } };
+      });
+      return next[operator][thread];
+    },
+  };
+}

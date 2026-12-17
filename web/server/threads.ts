@@ -7,10 +7,12 @@ import { THREAD_ID, UNTITLED, leadOf, nextTitle, sessionTitle, threadPlace, thre
 import { channelClient, type ChannelClient } from "../../lib/thread-channel-store.ts";
 import { parseEnvelope } from "../../lib/messaging.ts";
 import { attachmentOf } from "../../lib/attachment-cache.ts";
+import type { ThreadSeen } from "../../lib/thread-seen.ts";
 
 const SYNC_DELAY_MS = 1000;
-const OPS = ["list", "get", "create", "rename", "status", "pin", "archive", "attach-pr", "detach-pr", "move-session", "listen", "messages"];
+const OPS = ["list", "get", "create", "rename", "status", "pin", "archive", "attach-pr", "detach-pr", "move-session", "listen", "messages", "seen"];
 const ARCHIVE_MAX = 500;
+const NO_SEEN: ThreadSeen = { read: () => ({}), mark: (_thread, at) => at };
 
 // oxlint-disable-next-line typescript/no-explicit-any -- threads and op inputs are JSON from the bus and the browser
 type Json = any;
@@ -49,14 +51,27 @@ function withListeners(threads: Json[], listeners: Json[] | null | undefined): J
 }
 
 /** Threads of one project: list() is the cached snapshot value; sync() posts unassigned sessions to the bus. */
-export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast = () => {}, client = { ...threadClient(cfg), ...channelClient(cfg) }, delayMs = SYNC_DELAY_MS, prompts = () => new Map() }: {
-  env?: NodeJS.ProcessEnv; broadcast?: () => void; client?: ThreadClient; delayMs?: number; prompts?: () => Map<string, string>;
+export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast = () => {}, client = { ...threadClient(cfg), ...channelClient(cfg) }, delayMs = SYNC_DELAY_MS, prompts = () => new Map(), seen = NO_SEEN }: {
+  env?: NodeJS.ProcessEnv; broadcast?: () => void; client?: ThreadClient; delayMs?: number; prompts?: () => Map<string, string>; seen?: ThreadSeen;
 } = {}) {
   let threads: Json[] = [];
   let available = true;
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | null = null;
   const root = (): string => listProjects(env).find(entry => entry.project === cfg.project)?.root || cfg.root || "";
+
+  /** The newest post's time when another peer wrote it, else null: the operator's own posts count as read (docs/threads.md "Unread"). */
+  async function newestPost(id: string): Promise<number | null> {
+    if (!client.messages) return null;
+    try {
+      const page = await client.messages(id, { limit: 1 });
+      const ev = page.events?.at(-1);
+      const item = ev ? postMessage(ev) : null;
+      return item && String(item.from).split("#")[0] !== "operator" ? item.time : null;
+    } catch {
+      return null;
+    }
+  }
 
   async function refresh(): Promise<void> {
     try {
@@ -65,7 +80,11 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
       if (!Array.isArray(listed)) return;
       available = true;
       const base = root();
-      const placed = listed.map(thread => ({ ...thread, place: threadPlace(thread.worktree, base) }));
+      const seenAt = seen.read();
+      const placed = await Promise.all(listed.map(async thread => ({
+        ...thread, place: threadPlace(thread.worktree, base), seenAt: seenAt[thread.id] ?? null,
+        lastPostAt: thread.status === "archived" ? null : await newestPost(thread.id),
+      })));
       const next = withListeners(placed, await client.listeners?.(cfg.project).catch(() => null));
       if (JSON.stringify(next) !== JSON.stringify(threads)) {
         threads = next;
@@ -185,6 +204,8 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
           reject(404, "Unknown session");
         }
         result = await client.setListening(id, input.session, input.on);
+      } else if (op === "seen") {
+        result = { thread: id, seenAt: seen.mark(id, Date.now()) };
       }
     }
     await refresh();
