@@ -1,0 +1,9 @@
+{
+  "rule": "signal-group-helper",
+  "dir_sha256": "941c05aca3902e2e846a654ce518857cd2ac66735406a2f9df23d61a1034daff",
+  "checker_version": "0.8.1",
+  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
+  "backend": "openshell",
+  "timestamp": 1797480565,
+  "result": "proven"
+}
