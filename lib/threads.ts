@@ -169,12 +169,19 @@ export async function migrateThreads(client: Queryable, schema: string): Promise
   await client.query(`ALTER TABLE ${schema}.threads ADD COLUMN IF NOT EXISTS title_source TEXT CHECK (title_source IN (${sources}))`);
 }
 
-type TitleInput = { activity?: unknown; prompt?: unknown; name?: unknown };
+type TitleInput = { activity?: unknown; prompt?: unknown; name?: unknown; runTitle?: unknown };
 
 /** The title a lead session gives its thread: its set_identity activity line, else its first prompt's first line, clipped to 60. */
 export function sessionTitle({ activity, prompt }: TitleInput): string {
   const line = (value: unknown) => String(value ?? "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).find(Boolean) || "";
   return clean(line(activity)) || clean(line(prompt), PROMPT_TITLE_MAX);
+}
+
+/** A team, pattern or factory run's thread title: its task's first line, clipped to 60; else the pattern and role. */
+export function runTitleOf(run: { task?: unknown; pattern?: unknown } | undefined, role?: string): string {
+  if (!run) return "";
+  const first = String(run.task ?? "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).find(Boolean) || "";
+  return clean(first, PROMPT_TITLE_MAX) || [run.pattern, role].map((part) => clean(part)).filter(Boolean).join(" · ");
 }
 
 /** A title when the session has given none: its name, else the worktree folder; never the session address. */
@@ -197,6 +204,9 @@ const flat = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim()
  */
 export function nextTitle(thread: { title: string; titleSource?: string | null; worktree?: string }, lead: TitleInput, base = ""): string | null {
   if (thread.titleSource === "operator") return null;
+  // A run's thread takes the run's title over the lead's activity line and brief, and that replaces any title it has.
+  const run = typeof lead.runTitle === "string" ? lead.runTitle : "";
+  if (run) return run !== thread.title ? run : null;
   const worktree = thread.worktree || "";
   const own = sessionTitle(lead);
   const stale = placeholder(thread.title, worktree);
@@ -405,7 +415,7 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
         if (parent) return open({ ...titled, title: titleOf(s, where), parentThreadId: parent.id });
         if (typeof s.patternRun === "string" && s.patternRun) {
           const run = [...threads.values()].find((t) => t.patternRun === s.patternRun && t.status !== "archived");
-          return run || open({ ...titled, title: sessionTitle(s) || `run ${s.patternRun}`, patternRun: s.patternRun });
+          return run || open({ ...titled, title: s.runTitle || sessionTitle(s) || `run ${s.patternRun}`, patternRun: s.patternRun });
         }
         if (where !== base) {
           // An archived thread stays archived: a new session in its worktree starts a new thread.
@@ -464,7 +474,7 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
 }
 
 /** The sync input for one project: registry sessions and owned records merged by address, owned fields first. */
-export function threadSessionsOf({ sessions = [], owned = [], root = "", prompts }: { sessions?: Json[]; owned?: Json[]; root?: string; prompts?: Map<string, string> }) {
+export function threadSessionsOf({ sessions = [], owned = [], root = "", prompts, runTitles }: { sessions?: Json[]; owned?: Json[]; root?: string; prompts?: Map<string, string>; runTitles?: Map<string, string> }) {
   const byAddress = new Map<string, Json>();
   for (const s of sessions) {
     if (!s || typeof s.id !== "string") continue;
@@ -487,5 +497,6 @@ export function threadSessionsOf({ sessions = [], owned = [], root = "", prompts
       branch: typeof s.branch === "string" ? s.branch : "",
       activity: typeof s.activity === "string" ? s.activity : "",
       prompt: prompts?.get(s.address) || "",
+      runTitle: runTitles?.get(s.address) || "",
     }));
 }

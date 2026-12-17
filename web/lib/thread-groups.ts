@@ -127,6 +127,11 @@ export function threadSession(thread: Thread, agents: Agent[] = []): string {
   return (thread.sessions || []).find(id => known.has(id)) || thread.leadSession || thread.sessions?.[0] || "";
 }
 
+/** The threads the Start in picker offers: operator threads only; a team, pattern or factory run's threads are left out. */
+export function startableThreads(threads: Thread[] = []): Thread[] {
+  return threads.filter(thread => !thread.patternRun);
+}
+
 /** Compact elapsed time: 45s, 12m, 3h, 2d. */
 export function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));

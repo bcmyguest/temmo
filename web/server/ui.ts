@@ -658,7 +658,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // A registry change may be a new session: it gets a thread at the next sync (docs/threads.md).
     let named: Json = null;
     // First prompts name a thread until its lead sets an activity line (docs/threads.md "Naming").
-    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
+    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), runs: () => listRuns(item), ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
     const watcher = watch(registry, () => { threads?.sync(); broadcast(); });
     watcher.unref();
     // A run file write (a start, a handoff, a finish) reaches an open run view in the next snapshot.
