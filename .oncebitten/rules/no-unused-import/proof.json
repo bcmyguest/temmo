@@ -1,0 +1,9 @@
+{
+  "rule": "no-unused-import",
+  "dir_sha256": "2958619dc6fca2def289c8b49c014d7c1ce14ff7d56ec29ba761d24ad1085753",
+  "checker_version": "0.8.1",
+  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
+  "backend": "openshell",
+  "timestamp": 1797478633,
+  "result": "proven"
+}

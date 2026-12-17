@@ -1,0 +1,6 @@
+id = "home-from-env"
+description = "A function that is handed an env (or a home) reads the home directory from it, never from os.homedir(), so a scratch HOME in a test or sandbox is honoured."
+mode = "block"
+status = "active"
+engine = "ast-grep"
+language = "typescript"

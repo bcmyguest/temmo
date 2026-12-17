@@ -1,0 +1,13 @@
+id = "no-force-push"
+description = "Agents never force-push without a lease: a plain --force overwrites a branch a peer or the operator pushed to."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "deny"
+message = "A plain force push overwrites whatever is on the remote branch, including commits a peer or the operator pushed since your last fetch. Use git push --force-with-lease (optionally --force-if-includes) so the push fails when the remote moved; never force-push main."
+
+[steer.trigger]
+tool = "{bash,shell,run_shell_command}"
+command = '^git\s+(\S+\s+)*push\b(.*\s)?(--force(\s|$)|-[a-zA-Z]*f[a-zA-Z]*(\s|$)|\+\S+)'

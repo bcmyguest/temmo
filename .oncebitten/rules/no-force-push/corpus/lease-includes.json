@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "git push --force-with-lease --force-if-includes origin feat/rules"}

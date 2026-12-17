@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "node harness-core/bin/harness.mjs ci 351", "input": {"run_in_background": true}}

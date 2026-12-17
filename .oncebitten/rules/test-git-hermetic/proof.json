@@ -1,9 +1,9 @@
 {
   "rule": "test-git-hermetic",
   "dir_sha256": "9679778700bf53b13dd3bc1eabb4800357de731ce2f1dc7147bd3d44664dba59",
-  "checker_version": "0.6.0",
-  "checker_sha256": "0d819e9cca850e0467c7b8668cc54b86bbd3bb0d17ba64a38bf97b0726005e4c",
+  "checker_version": "0.8.1",
+  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
   "backend": "openshell",
-  "timestamp": 1797309593,
+  "timestamp": 1797478734,
   "result": "proven"
 }
