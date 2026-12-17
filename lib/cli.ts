@@ -47,7 +47,7 @@ import { approvalCli } from "./approval-cli.ts";
 
 export const USAGE = `usage: temmo <command>
   setup [--agent claude,codex,cursor,opencode] [--port N] [--no-ui] [--force]
-                              install the local message bus, the plugin for each agent (default: every one on PATH) and the UI service;
+                              install the local message bus (--port N sets the bus port, not the UI's), the plugin for each agent (default: every one on PATH) and the UI service;
                               moves an ai-collab install to temmo (--force: even while runner turns run)
   postgres <up|down|status>   manage the local Postgres the message bus and the DBOS workflow engine use (docker compose, loopback only)
   peers                       list TEMMO_PEERS with the last status each reported

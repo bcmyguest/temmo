@@ -99,7 +99,13 @@ export function pushFailure(branch: string, result: { status: number | null; std
 export function execRun(file: string, argv: string[], options: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     execFile(file, argv, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
-      if (error && typeof error.code === "string") return reject(error);
+      if (error && typeof error.code === "string") {
+        // Node reports a missing working directory as ENOENT too: name it, so it is not read as a missing binary.
+        if (error.code === "ENOENT" && options.cwd && !existsSync(options.cwd)) {
+          return reject(new Error(`cannot run ${file}: the working directory ${options.cwd} does not exist`));
+        }
+        return reject(error);
+      }
       resolve({ status: error ? (error.code as number | undefined) ?? null : 0, stdout, stderr });
     });
   });
