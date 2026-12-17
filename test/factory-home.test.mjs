@@ -9,12 +9,15 @@ const YESTERDAY = new Date(2026, 11, 16, 23, 0).getTime();
 const SELF = "claude#aaaaaaaaaaaaaaaa";
 const LEAD = "claude#bbbbbbbbbbbbbbbb";
 
-test("needs you lists only the merge sweep's and land's open questions, with their options", () => {
+test("needs you lists only the merge sweep's and land's unanswered questions, with their options", () => {
+  // The task store keeps an operator question in task.question (lib/tasks.ts askTask); an answer moves into question.answer.
   const tasks = [
-    { id: "a", title: "A", status: "review", ask: { text: "Merge #12 (abc)? It touches auth.", by: "merge-sweep", options: ["Merge", "Hold"] } },
-    { id: "b", title: "B", status: "review", ask: { text: "Merge #13? risk high", by: "land", options: ["Merge", "Hold"] } },
-    { id: "c", title: "C", status: "building", ask: { text: "Which schema?", by: "claude#cccccccccccccccc", options: ["x", "y"] } },
+    { id: "a", title: "A", status: "review", question: { text: "Merge #12 (abc)? It touches auth.", by: "merge-sweep", at: TODAY, options: ["Merge", "Hold"] } },
+    { id: "b", title: "B", status: "review", question: { text: "Merge #13? risk high", by: "land", at: TODAY, options: ["Merge", "Hold"] } },
+    { id: "c", title: "C", status: "building", question: { text: "Which schema?", by: "claude#cccccccccccccccc", at: TODAY, options: ["x", "y"] } },
     { id: "d", title: "D", status: "decided" },
+    { id: "e", title: "E", status: "review", question: { text: "Merge #14?", by: "merge-sweep", at: TODAY, options: ["Merge", "Hold"], answer: { text: "Merge", by: "operator", at: NOW } } },
+    { id: "f", title: "F", status: "done", question: { text: "Merge #15?", by: "land", at: TODAY, options: ["Merge", "Hold"] } },
   ];
   const home = factoryHome({ tasks, runs: [], schedules: [], now: NOW });
   assert.deepEqual(home.needsYou.map((item) => item.id), ["a", "b"]);

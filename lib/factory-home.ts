@@ -18,11 +18,14 @@ export type FactoryHome = { needsYou: NeedsYou[]; inProgress: InProgress[]; toda
 
 const clip = (value: unknown): string => String(value ?? "").slice(0, TEXT_MAX);
 
-// A merge question the merge sweep or land still has open (an unanswered ask; an answer moves to question.answer).
+// A merge question the merge sweep or land still has open on an unfinished task (lib/tasks.ts askTask; an answer moves to question.answer).
 function needsYou(tasks: Json[]): NeedsYou[] {
   return tasks
-    .filter((task) => MERGE_ASKERS.includes(task.ask?.by) && Array.isArray(task.ask.options) && task.ask.options.length > 0)
-    .map((task) => ({ id: task.id, title: clip(task.title), question: clip(task.ask.text), options: task.ask.options.map(String) }));
+    .filter((task) => {
+      const question = task.question;
+      return task.status !== "done" && MERGE_ASKERS.includes(question?.by) && !question.answer && Array.isArray(question.options) && question.options.length > 0;
+    })
+    .map((task) => ({ id: task.id, title: clip(task.title), question: clip(task.question.text), options: task.question.options.map(String) }));
 }
 
 // The session addresses a run holds: its instances and its role sessions, without child runs (run:<id>).
