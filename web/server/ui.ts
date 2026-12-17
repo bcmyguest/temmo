@@ -16,6 +16,7 @@ import { mkdirSync, watch } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { buzzes, readAlertLevel, writeAlertLevel } from "../../lib/alerts.ts";
+import { pushWanted, readNotifyPrefs, writeNotifyPrefs } from "../../lib/notify-prefs.ts";
 import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
 import { stripControl } from "../../lib/format.ts";
@@ -120,7 +121,7 @@ export { mentionedNames, mentionedTeams, startOnlyMentions };
 
 const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "notify-prefs", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -629,7 +630,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }, Math.max(PUSH_DELAY_MS, pushCost * PUSH_COST_FACTOR));
     pushTimer.unref?.();
   }
-  const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
+  const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question") && pushWanted(readNotifyPrefs(env), project, "approval")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
 
   // Adds a project once; a hub new to this instance gets its listener, and push keeps its topics open.
@@ -701,6 +702,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // The phone alert level decides which pushes go out; the message itself stays in the chat.
     const send = (id: Json, fields: Json) => {
       if (!buzzes(readAlertLevel(env), fields.kind === "message" ? "direct" : "question")) return;
+      // The operator's per-type switches and per-project mutes (lib/notify-prefs.ts) apply on top of the level.
+      if (!pushWanted(readNotifyPrefs(env), name, fields.kind)) return;
       (notifier as Push).notify(name + ":" + id, notice({ project: name, id, ...fields })).catch(() => {});
     };
     if (topic === project.topic) {
@@ -1663,7 +1666,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       : item.failed ? 0 : attentionOf(item, placed(agentsOf(item)))]));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     return {
-      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
+      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env), notifyPrefs: readNotifyPrefs(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
@@ -2226,6 +2229,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // some later message to refresh it. Without this, the choice looks lost until the next unrelated event.
         broadcast();
         return json(200, { status: "Alerts " + alertLevel, detail: alertLevel });
+      }
+      // One push switch: {type, on} turns a notification type on or off, {project, mute} mutes or unmutes a project.
+      if (action === "notify-prefs") {
+        const change = input.type !== undefined ? { type: input.type, on: input.on } : { project: projectFor(name).cfg.project, mute: input.mute };
+        writeNotifyPrefs(env, change);
+        broadcast();
+        const detail = input.type !== undefined ? `${input.type} ${input.on ? "on" : "off"}` : `${change.project} ${input.mute ? "muted" : "unmuted"}`;
+        return json(200, { status: "Notifications updated", detail });
       }
       if (action === "delete") {
         removeProject(env, name);

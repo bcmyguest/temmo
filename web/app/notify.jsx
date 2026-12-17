@@ -4,7 +4,7 @@ import { Bell, BellOff, BellRing } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ALERT_LEVELS, AlertLevelItems } from "./alert-level";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel, subscriptionUsesKey } from "@/lib/alert-level";
 
@@ -17,6 +17,9 @@ const HINTS = {
   unsupported: "This browser cannot receive push notifications here. Use Chrome or Firefox over the HTTPS address.",
   install: "On iPhone or iPad, add Temmo to the Home Screen and open it from there.",
 };
+
+// The push switches lib/notify-prefs.ts stores; run failed, PR merged and agent finished get theirs when they have emitters.
+const PUSH_TYPES = [["decision", "Decisions needed"], ["message", "Messages to you"]];
 
 // Decisions the bell lists before pointing at the inbox.
 const BELL_ITEMS = 5;
@@ -49,7 +52,7 @@ function decisionText(item) {
 }
 
 /** The one bell: pending decisions from every project with their count, then this browser's push and alert controls. */
-export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], now = 0, openInbox }) {
+export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], now = 0, openInbox, prefs, project, setPref }) {
   const [state, setState] = useState("loading");
   const [busy, setBusy] = useState(false);
 
@@ -175,6 +178,14 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
       </>}
       {HINTS[state] && <p className="px-2 py-1.5 text-xs text-muted-foreground">{HINTS[state]}</p>}
       <AlertLevelItems level={shown} set={choose}/>
+      {prefs && setPref && <>
+        <DropdownMenuSeparator/>
+        <DropdownMenuLabel>Push types</DropdownMenuLabel>
+        {PUSH_TYPES.map(([type, text]) => <DropdownMenuCheckboxItem key={type} checked={!prefs.off?.includes(type)}
+          onCheckedChange={on => setPref({ type, on })}>{text}</DropdownMenuCheckboxItem>)}
+        {project && <DropdownMenuCheckboxItem checked={prefs.muted?.includes(project) === true}
+          onCheckedChange={mute => setPref({ project, mute })} className="[overflow-wrap:anywhere]">Mute {project}</DropdownMenuCheckboxItem>}
+      </>}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
