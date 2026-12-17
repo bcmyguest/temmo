@@ -79,11 +79,65 @@ function markHermetic(body: string): string {
   return body.replace(/^(<!-- harness-verify:start -->[\s\S]*?^- command: .*)$/m, `$1\n${HERMETIC_LINE}`);
 }
 
+// Writers of one PR's body run one at a time in this process: each runs its read, checks and write before the next starts.
+// Keyed by the PR URL; the queue entry is dropped once its last writer settles.
+const prWriters = new Map<string, Promise<unknown>>();
+
+/** Runs task after the writers already queued for the PR at url have settled. */
+export function inPrWriteQueue<T>(url: string, task: () => Promise<T>): Promise<T> {
+  const previous = prWriters.get(url) ?? Promise.resolve();
+  const current = previous.then(task, task);
+  const settled = current.then(() => undefined, () => undefined);
+  prWriters.set(url, settled);
+  void settled.then(() => { if (prWriters.get(url) === settled) prWriters.delete(url); });
+  return current;
+}
+
+// A writer re-reads the body and splices its record in; a body that changes again before the record is confirmed
+// is read and spliced once more, so an edit that lands during a write is not lost.
+const WRITE_ATTEMPTS = 3;
+const RECORD_START = "<!-- harness-verify:start -->";
+const RECORD_END = "<!-- harness-verify:end -->";
+
+// The record block in body, markers included, or null.
+function recordBlock(body: string): string | null {
+  const start = body.indexOf(RECORD_START);
+  const end = start < 0 ? -1 : body.indexOf(RECORD_END, start);
+  return end < 0 ? null : body.slice(start, end + RECORD_END.length);
+}
+
+async function readBody(url: string, cwd: string, run: LandRun): Promise<{ body: string } | { error: string }> {
+  const view = await run("gh", ["pr", "view", url, "--json", "body"], { cwd, encoding: "utf8" }).catch(() => null);
+  if (view?.status !== 0) return { error: `gh pr view failed: ${lastLine(view?.stderr ?? "") || "no answer"}` };
+  try { return { body: String(JSON.parse(view.stdout).body ?? "") }; } catch { return { error: "gh pr view printed no JSON body" }; }
+}
+
+/**
+ * Replaces the PR body with note, keeping the record block already on it: the body is read and the edit made inside the
+ * PR's write queue, so a record write running at the same time is not dropped. Returns the gh edit's result.
+ */
+export function setPrNote({ url, cwd, run, note }: { url: string; cwd: string; run: LandRun; note: string }): Promise<{ status: number; stderr?: string; stdout?: string }> {
+  return inPrWriteQueue(url, async () => {
+    // Without a readable body the note goes up alone; the record is written again right after it (pushSessionPr).
+    const current = await readBody(url, cwd, run);
+    const block = "error" in current ? null : recordBlock(current.body);
+    const core = await import("../harness-core/verify.mjs");
+    const body = block ? core.upsertRecord(note, block) : note;
+    const edited = await run("gh", ["pr", "edit", url, "--body", body], { cwd, encoding: "utf8" }).catch((error: Error) => ({ status: 1, stdout: "", stderr: error.message }));
+    return { status: edited.status ?? 1, stdout: String(edited.stdout ?? ""), stderr: String(edited.stderr ?? "") };
+  });
+}
+
 /**
  * Records the verify for the PR at url on the checkout cwd, whose HEAD is the PR head. Failures do not throw: the PR
- * stays open and the record says why it is missing, so the author sees it instead of a refused push.
+ * stays open and the record says why it is missing, so the author sees it instead of a refused push. Writers of the
+ * same PR run in turn (inPrWriteQueue), so a record never starts from a body another writer is about to replace.
  */
-export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: string; run: LandRun }): Promise<VerifyRecord> {
+export function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: string; run: LandRun }): Promise<VerifyRecord> {
+  return inPrWriteQueue(url, () => recordVerify({ url, cwd, run }));
+}
+
+async function recordVerify({ url, cwd, run }: { url: string; cwd: string; run: LandRun }): Promise<VerifyRecord> {
   const head = await run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).catch(() => null);
   const sha = head?.status === 0 ? head.stdout.trim() : "";
   if (!sha) return { ok: false, error: `no HEAD to verify in ${cwd}` };
@@ -97,9 +151,9 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     mkdirSync(join(home, ".config"), { recursive: true });
     const env = verifyEnv(home);
     const bodyFile = join(dir, "body.md");
-    const view = await run("gh", ["pr", "view", url, "--json", "body"], { cwd, encoding: "utf8" }).catch(() => null);
-    if (view?.status !== 0) return { ok: false, sha, error: `gh pr view failed: ${lastLine(view?.stderr ?? "") || "no answer"}` };
-    writeFileSync(bodyFile, String(JSON.parse(view.stdout).body ?? ""));
+    const first = await readBody(url, cwd, run);
+    if ("error" in first) return { ok: false, sha, error: first.error };
+    writeFileSync(bodyFile, first.body);
     const deps = await prepareNodeModules(cwd, run, env);
     undo = deps.undo;
     if (deps.error) return { ok: false, sha, error: deps.error };
@@ -109,9 +163,31 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     if (record?.sha !== sha) {
       return { ok: false, sha, error: `harness verify recorded nothing at ${sha}: ${lastLine(verified.stderr || verified.stdout) || `exit ${verified.status}`}` };
     }
-    writeFileSync(bodyFile, markHermetic(readFileSync(bodyFile, "utf8")));
-    const edited = await run("gh", ["pr", "edit", url, "--body-file", bodyFile], { cwd, encoding: "utf8" }).catch(() => null);
-    if (edited?.status !== 0) return { ok: false, sha, error: `gh pr edit failed: ${lastLine(edited?.stderr ?? "") || "no answer"}` };
+    const block = markHermetic(recordBlock(readFileSync(bodyFile, "utf8")) ?? "");
+    const baseSha: string | null = core.parseRecord(first.body)?.sha ?? null;
+    // A record at a sha other than ours and the one already on the body when this write began: another writer recorded
+    // while the checks ran. It is not overwritten.
+    const foreign = (other: { sha: string } | null) => other !== null && other.sha !== sha && other.sha !== baseSha;
+    const clash = (other: string) => ({ ok: false, sha, error: `another verify record at ${other} appeared on the PR while this one ran; not overwriting it` });
+    let written = false;
+    for (let attempt = 1; attempt <= WRITE_ATTEMPTS && !written; attempt += 1) {
+      // The body may have changed while the checks ran: the record goes into the body as it is now, not the copy read above.
+      const fresh = await readBody(url, cwd, run);
+      if ("error" in fresh) return { ok: false, sha, error: fresh.error };
+      const seenNow = core.parseRecord(fresh.body);
+      if (seenNow && foreign(seenNow)) return clash(seenNow.sha);
+      writeFileSync(bodyFile, core.upsertRecord(fresh.body, block));
+      const edited = await run("gh", ["pr", "edit", url, "--body-file", bodyFile], { cwd, encoding: "utf8" }).catch(() => null);
+      if (edited?.status !== 0) return { ok: false, sha, error: `gh pr edit failed: ${lastLine(edited?.stderr ?? "") || "no answer"}` };
+      // Confirm the record is on the body: a writer outside this process may have replaced the body after our write.
+      const confirm = await readBody(url, cwd, run);
+      if ("error" in confirm) return { ok: false, sha, error: confirm.error };
+      const kept = core.parseRecord(confirm.body);
+      if (kept && foreign(kept)) return clash(kept.sha);
+      // Only a missing record (or the one that was there before) sends the loop round again.
+      written = kept?.sha === sha && kept.exitCode === record.exitCode;
+    }
+    if (!written) return { ok: false, sha, error: `the PR body changed under the record write ${WRITE_ATTEMPTS} times; the record is not on it` };
     return record.exitCode === 0 ? { ok: true, sha, exitCode: 0 } : { ok: false, sha, exitCode: record.exitCode, error: `recorded verify failed with exit ${record.exitCode}` };
   } catch (error) {
     return { ok: false, sha, error: `verify record failed: ${(error as Error).message}` };
