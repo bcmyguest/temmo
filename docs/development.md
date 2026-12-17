@@ -9,7 +9,7 @@ npm test -- test/config.test.mjs   # arguments go to node --test
 npm run build
 ```
 
-`npm test` sets its own scratch `HOME`, `XDG_CONFIG_HOME` and `CODEX_HOME` and drops the operator's git config and `TEMMO_*` variables, the same env the recorded verify runs in (`verifyEnv` in `lib/verify-record.ts`). Postgres tests skip there (`TEMMO_PG_PORT=1`). It also sets `TEMMO_TEST_TIMEOUT_SCALE=3` (`lib/test-timeouts.ts`): the runner's session-open timeout (`startTimeoutMs`, and the builder start) is multiplied by it, so a loaded host does not fail those waits. Set the variable yourself to change the factor; the fence wait in `test/notifications.model.test.mjs` is not scaled.
+`npm test` sets its own scratch `HOME`, `XDG_CONFIG_HOME` and `CODEX_HOME` and drops the operator's git config and `TEMMO_*` variables, the same env the recorded verify runs in (`verifyEnv` in `lib/verify-record.ts`). Postgres tests skip there (`TEMMO_PG_PORT=1`). It also sets `TEMMO_TEST_TIMEOUT_SCALE=3` (`lib/test-timeouts.ts`): the runner's session-open timeout (`startTimeoutMs`, and the builder start) is multiplied by it, so a loaded host does not fail those waits. Set the variable yourself to change the factor; the fence wait in `test/notifications.model.test.mjs` is not scaled. Waits written into test files are not scaled either, so `npm test` also runs fewer files at once on a loaded host: a quarter of the cores, capped at the cores left after the 1-minute load average, at least 2 (`testConcurrency`). `TEMMO_TEST_CONCURRENCY=<n>` sets the count.
 
 [Verification](verification.md) covers the model-based tests and `npm run tlc`.
 
