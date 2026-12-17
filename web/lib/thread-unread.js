@@ -21,17 +21,31 @@ export function writeThreadSeen(storage, seen) {
   } catch { /* private mode or quota: the sidebar just shows read state until the next open */ }
 }
 
-/** Unread: the thread has a record and changed after it. No record means it was never sighted here, so it is read. */
+/**
+ * When the thread last had agent activity: the latest message or turn of any member session. The thread's own updated_at is
+ * not used, because the operator's pin, snooze, rename and move bump it, and those are not news.
+ */
+export function threadActivityAt(row) {
+  return Math.max(0, ...(row?.agents || []).map(agent => Math.max(Number(agent.lastMessageAt) || 0, Number(agent.lastActivityAt) || 0)));
+}
+
+/** Each thread with the session cards it lists, matched by address the way the sidebar matches them. */
+export function withThreadAgents(threads, agents) {
+  const byId = new Map((agents || []).map(agent => [agent.id, agent]));
+  return (threads || []).map(thread => ({ ...thread, agents: (thread.sessions || []).map(id => byId.get(id)).filter(Boolean) }));
+}
+
+/** Unread: the thread has a record and a member acted after it. No record means it was never sighted here, so it is read. */
 export function isThreadUnread(row, seen, openId) {
   if (!row || row.id === openId) return false;
   const at = seen[row.id];
-  return at !== undefined && (row.updatedAt || 0) > at;
+  return at !== undefined && threadActivityAt(row) > at;
 }
 
 /**
  * The record after this render: a thread with no record takes its activity time as its first sight, and the open thread
- * takes its latest activity time. Both are the server's updatedAt, so a browser clock ahead of the server cannot hide a later
- * change. Returns the same object when nothing changes, so a React state holding it does not re-render or rewrite storage.
+ * takes its latest activity time. Both come from the server's agent timestamps, so a browser clock ahead of the server cannot
+ * hide a later reply. Returns the same object when nothing changes, so a React state does not re-render or rewrite storage.
  */
 export function markThreadsSeen(seen, rows, openId) {
   let next = seen;
@@ -40,7 +54,7 @@ export function markThreadsSeen(seen, rows, openId) {
     next[id] = at;
   };
   for (const row of rows || []) {
-    const at = row.updatedAt || 0;
+    const at = threadActivityAt(row);
     if (row.id === openId) {
       if (!(seen[row.id] >= at)) set(row.id, at);
     } else if (seen[row.id] === undefined) {

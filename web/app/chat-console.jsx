@@ -50,7 +50,7 @@ import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
 import { ThreadAgents } from "./thread-agents";
 import { ThreadPlace } from "./thread-place";
-import { markThreadsSeen, readThreadSeen, unreadThreadCount, writeThreadSeen } from "@/lib/thread-unread";
+import { markThreadsSeen, readThreadSeen, unreadThreadCount, withThreadAgents, writeThreadSeen } from "@/lib/thread-unread";
 import { AgentName } from "./agent-mark";
 import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
@@ -448,7 +448,7 @@ export function Console({ account }) {
   // Unread threads: one that changed after this browser last opened it. The open thread is read; a thread this browser has never shown is read until it changes.
   const [threadSeen, setThreadSeen] = useState(() => readThreadSeen(globalThis.localStorage));
   const openThread = level === "thread" ? selected.thread || "" : currentThread?.id || "";
-  const threadRows = data.threads;
+  const threadRows = useMemo(() => withThreadAgents(data.threads, data.agents), [data.threads, data.agents]);
   useEffect(() => {
     setThreadSeen(prev => {
       const next = markThreadsSeen(prev, threadRows || [], openThread);
