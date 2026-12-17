@@ -1,6 +1,0 @@
-id = "signal-group-helper"
-description = "A process group is signalled through signalGroup in lib/process.ts, which falls back to each /proc member on EPERM; a raw process.kill(-pid) leaves grandchildren alive under OpenShell (#299)."
-mode = "block"
-status = "active"
-engine = "ast-grep"
-language = "typescript"

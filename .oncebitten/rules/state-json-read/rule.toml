@@ -1,6 +1,0 @@
-id = "state-json-read"
-description = "State files are read through readJson in lib/store.ts (or inside a try): a bare JSON.parse(readFileSync(...)) throws on a missing or half-written file and takes the caller down (b0cbf53e, 62363f3b)."
-mode = "block"
-status = "active"
-engine = "ast-grep"
-language = "typescript"

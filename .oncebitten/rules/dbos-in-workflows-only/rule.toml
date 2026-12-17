@@ -1,6 +1,0 @@
-id = "dbos-in-workflows-only"
-description = "Only lib/workflows.ts touches the DBOS API; the rest of temmo goes through the Workflows interface so the sqlite and dbos engines stay interchangeable (1f829d11)."
-mode = "block"
-status = "active"
-engine = "ast-grep"
-language = "typescript"

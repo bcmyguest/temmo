@@ -181,41 +181,6 @@
       "sha256": "46b0e89f7bc8edb417ec1ac2ec755343323205c38896668f55836462e21ec50f"
     },
     {
-      "rule": "sandbox-env-tool-list",
-      "path": "runner/adapters/opencode-sandbox.ts",
-      "sha256": "438961c5fdea026a7a1fa543d5d42d15c8b4c6ba9cec6235dcac6213f3e12873"
-    },
-    {
-      "rule": "signal-group-helper",
-      "path": "lib/code-run.ts",
-      "sha256": "8a9338912f8ad0698593404f8617c802c4f8aa581c71f34eaf45434fd6a4005f"
-    },
-    {
-      "rule": "state-json-read",
-      "path": "harness-core/bin/harness.mjs",
-      "sha256": "e976b7c242b19a168e6608d8185df4fadeb5a058f6d99d3b50932a4ae94b7eeb"
-    },
-    {
-      "rule": "state-json-read",
-      "path": "lib/builder/state.ts",
-      "sha256": "86decfd79ca6a28c5403bb2e880360504fec997080f113f4e47d85fe49fd7498"
-    },
-    {
-      "rule": "state-json-read",
-      "path": "lib/factory-tick.ts",
-      "sha256": "82a3d5de8decb3e7b868eff5786d9361149c9e0ba5aa0ac1221432679af4f356"
-    },
-    {
-      "rule": "state-json-read",
-      "path": "lib/sessions/registry.ts",
-      "sha256": "82a3d5de8decb3e7b868eff5786d9361149c9e0ba5aa0ac1221432679af4f356"
-    },
-    {
-      "rule": "state-json-read",
-      "path": "scripts/demo/encode.mjs",
-      "sha256": "1b2440b4d2cb77b01f1ae6dcd1e9dc69b5b80cd5e522a01cdde08e8ecba57fb0"
-    },
-    {
       "rule": "test-fixed-sleep",
       "path": "test/agents.test.mjs",
       "sha256": "ec03803658fbfb54649a597a7b9677ef293518ae0e93eefffceb4b1daeca2041"

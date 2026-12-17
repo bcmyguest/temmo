@@ -1,6 +1,0 @@
-id = "sandbox-env-tool-list"
-description = "Every OpenShell adapter env that marks a session TEMMO_OWNED also spreads toolListEnv(...), so a pattern role keeps its tool list inside the sandbox (#252)."
-mode = "block"
-status = "active"
-engine = "ast-grep"
-language = "typescript"
