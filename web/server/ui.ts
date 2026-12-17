@@ -1680,6 +1680,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // One attention count per project, and the total the switcher, Home and Needs you show.
     // Each project's waiting inputs, read once and shared by its attention count and its palette rows.
     const listOf = (item: Json) => item === project ? list : agentsOf(item);
+    // The palette groups threads from sessions with their card fields (turn start, open call), so a working thread reads Working.
+    const withCards = (item: Json) => {
+      const byId = item === project ? cardsById : new Map<string, Json>(cardsOf(item).map((card: Json) => [card.id, card]));
+      return listOf(item).map((agent: Json) => ({ ...agent, ...byId.get(agent.id) }));
+    };
     const needsByProject = new Map<Json, Needs>(shown.filter(item => !item.failed).map(item => [item, needsOf(item, listOf(item))]));
     const attentionByProject = new Map<Json, number>(shown.map(item => [item, item.failed ? 0 : attentionOf(item, placed(listOf(item)), needsByProject.get(item))]));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
@@ -1747,7 +1752,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       startable: startable(project),
       threads: project.threads?.list() || [],
       // Every shown project's threads with their groups, for the Cmd-J palette (web/app/quick-open.tsx).
-      quickOpen: shown.flatMap(item => item.failed ? [] : paletteRows(item, listOf(item), needsByProject.get(item))),
+      quickOpen: shown.flatMap(item => item.failed ? [] : paletteRows(item, withCards(item), needsByProject.get(item))),
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.

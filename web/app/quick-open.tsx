@@ -27,13 +27,13 @@ export function QuickOpen({ rows, open, setOpen, attention, pick }: {
         {attention > 0 ? attention + " waiting on you across projects" : "Threads across every project"}
       </DialogDescription>
       <Command filter={false} query={query} onQueryChange={setQuery} onAction={value => { const row = byKey.get(value); if (row) pick(row); }}
-        className="mt-3 flex min-h-0 flex-col gap-2">
+        className="mt-3 flex min-h-0 flex-col">
         <div data-slot="row" className="flex min-h-9 items-center gap-2 rounded-md border px-2">
           <Search aria-hidden className="size-4 shrink-0 text-muted-foreground"/>
           <CommandInput aria-label="Search threads" placeholder="Project, thread, branch or #PR" className="min-w-0 flex-1 bg-transparent py-2 outline-none max-sm:py-3"/>
         </div>
-        <CommandEmpty className="px-2 py-4 text-muted-foreground">{rows.length ? "No thread matches." : "No threads yet. Start one with New thread."}</CommandEmpty>
-        <CommandList className="min-h-0 overflow-y-auto">
+        <CommandEmpty className="px-2 py-4 text-muted-foreground empty:p-0">{rows.length ? "No thread matches." : "No threads yet. Start one with New thread."}</CommandEmpty>
+        <CommandList className="mt-2 min-h-0 overflow-y-auto">
           {shown.map(row => <CommandItem key={keyOf(row)} value={keyOf(row)} className={ROW} data-quick-open-row={row.id}>
             <span className="min-w-0 flex-1 truncate">{row.title || row.branch || row.id}</span>
             <span className="shrink-0 truncate text-xs text-muted-foreground">{row.project}</span>
