@@ -43,6 +43,13 @@ test("a --help after -- is an argument for the command, not a request for help",
   assert.doesNotMatch(result.out, /^ {2}job run/m);
 });
 
+test("before setup a --help after -- does not turn a config command into its usage", async (t) => {
+  const result = await run(t, ["send", "alice", "--", "--help"]);
+  assert.equal(result.code, 2);
+  assert.equal(result.out, "");
+  assert.match(result.err, /^temmo: disabled: /);
+});
+
 test("before setup a known command that needs the config still says it is disabled", async (t) => {
   const result = await run(t, ["peers"]);
   assert.equal(result.code, 2);

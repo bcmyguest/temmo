@@ -518,14 +518,10 @@ function asksForHelp(args: string[]): boolean {
 }
 
 /**
- * A command run with no project set (before setup): its usage for "<command> --help", a pointer to temmo help for
- * an unknown command, and the disabled note for a known command that needs the config.
+ * A command run with no project set (before setup): a pointer to temmo help for an unknown command, and the disabled
+ * note for a known command that needs the config. "<command> --help" was answered before the config check.
  */
-function unconfiguredCli(cmd: string, rest: string[], { out, err, reason }: { out: { write: (s: string) => void }; err: { write: (s: string) => void }; reason: string }): number {
-  if (rest.includes("--help") || rest.includes("-h")) {
-    const text = usageOf(cmd);
-    if (text) { out.write(text); return 0; }
-  }
+function unconfiguredCli(cmd: string, { err, reason }: { err: { write: (s: string) => void }; reason: string }): number {
   if (!commandNames().includes(cmd)) {
     err.write(`temmo: unknown command "${cmd}"; run temmo help for the commands\n`);
     return 1;
@@ -585,7 +581,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   if (cmd === "harness-surface") return harnessSurfaceCli(rest, { env, cfg: configOf(env), out, err, readStdin: io.readStdin || readStdinDefault });
 
   const cfg: Json = loadConfig(env);
-  if (!cfg.enabled) return unconfiguredCli(cmd, rest, { out, err, reason: cfg.reason });
+  if (!cfg.enabled) return unconfiguredCli(cmd, { err, reason: cfg.reason });
   if (cfg.peers.length && !cfg.peers.includes(cfg.peer)) {
     err.write(`temmo: warning: ${cfg.peer} is not listed in TEMMO_PEERS\n`);
   }
