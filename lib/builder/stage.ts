@@ -101,8 +101,8 @@ export function toolSources(state: BuilderState, env: Env) {
     cursorTree: pick("TEMMO_CURSOR_TREE", () => { const r = real(cursorBin); return r && existsSync(join(dirname(r), "node")) ? dirname(r) : ""; }),
     codexTree: pick("TEMMO_CODEX_TREE", () => { const r = real(codexBin); return r ? dirname(dirname(r)) : ""; }),
     cursorAuth: [join(configHome, "cursor", "auth.json"), join(home, ".cursor", "auth.json")].find((p) => existsSync(p)) || "",
-    // A CODEX_HOME without a login (a test shell's temp dir, say) falls back to the user's own ~/.codex login.
-    codexAuth: [join(codexHome, "auth.json"), join(homedir(), ".codex", "auth.json")].find((p) => existsSync(p)) || "",
+    // A CODEX_HOME without a login (a test shell's temp dir, say) falls back to the ~/.codex login under the env's HOME.
+    codexAuth: [join(codexHome, "auth.json"), join(home, ".codex", "auth.json")].find((p) => existsSync(p)) || "",
     opencodeBin: pick("TEMMO_OPENCODE_BIN", () => real(findExecutable("opencode", path))),
     opencodeAuth: pick("TEMMO_BUILDER_OPENCODE_AUTH", () => {
       const file = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode", "auth.json");
