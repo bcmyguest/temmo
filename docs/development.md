@@ -9,7 +9,7 @@ npm test -- test/config.test.mjs   # arguments go to node --test
 npm run build
 ```
 
-`npm test` sets its own scratch `HOME`, `XDG_CONFIG_HOME` and `CODEX_HOME` and drops the operator's git config and `TEMMO_*` variables, the same env the recorded verify runs in (`verifyEnv` in `lib/verify-record.ts`). Postgres tests skip there (`TEMMO_PG_PORT=1`).
+`npm test` sets its own scratch `HOME`, `XDG_CONFIG_HOME` and `CODEX_HOME` and drops the operator's git config and `TEMMO_*` variables, the same env the recorded verify runs in (`verifyEnv` in `lib/verify-record.ts`). It keeps `CI` and the caller's `TEMMO_PG_*`. When the caller's config dir (`$XDG_CONFIG_HOME`, else `~/.config`) has `temmo/pg-password`, as CI's `tests.yml` writes it beside its Postgres, `npm test` passes it as `TEMMO_PG_PASSWORD_FILE` and the Postgres tests run against the `ai_collab_test` database; without one they skip (`TEMMO_PG_PORT=1`). The recorded verify runs `npm test` from a scratch `HOME`, so it skips them.
 
 [Verification](verification.md) covers the model-based tests and `npm run tlc`.
 
