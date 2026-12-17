@@ -20,6 +20,8 @@
 
 CLI exit codes: 0 success, 1 error (for example a peer not in `TEMMO_PEERS`, an empty body, or an outage), 2 disabled.
 
+Before `temmo setup` has written a config, `temmo <command> --help` prints that command's usage, and an unknown command exits 1 with `unknown command <name>`. Other commands still exit 2 with `disabled` until `TEMMO_PROJECT` and `TEMMO_PEER` are set.
+
 ## Usage-limit cards
 
 | Symptom | Fix |
