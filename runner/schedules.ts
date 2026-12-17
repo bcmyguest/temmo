@@ -26,8 +26,8 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 // oxlint-disable-next-line typescript/no-explicit-any -- schedules.json entries are user JSON checked field by field
 type Json = any;
-export type ScheduleEntry = { name: string; everyMs: number; cwd: string; command: string[]; timeoutMs: number; wakeOnTasks?: string; sandbox?: true; workspace?: string; reportsOutcome?: true };
-export type CommandResult = { ok: boolean; exitCode: number | null; signal: NodeJS.Signals | null; timedOut: boolean; durationMs: number; tail: string; cut?: string };
+export type ScheduleEntry = { name: string; everyMs: number; cwd: string; command: string[]; timeoutMs: number; wakeOnTasks?: string; sandbox?: true; workspace?: string; reportsOutcome?: true; precheck?: string[]; disabled?: true };
+export type CommandResult = { ok: boolean; exitCode: number | null; signal: NodeJS.Signals | null; timedOut: boolean; durationMs: number; tail: string; cut?: string; skipped?: string };
 export type RunOptions = { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; signal?: AbortSignal; graceMs?: number; scope?: { env?: NodeJS.ProcessEnv; label?: string; description?: string } | null };
 /** The durable workflow context a tick runs in (lib/durable). */
 type TickWf = {
@@ -40,7 +40,7 @@ export type TickOptions = { env?: NodeJS.ProcessEnv; log?: Log; graceMs?: number
 type ScheduleHost = { scheduled(name: string, opts: { everyMs: number; firstStep: string }, fn: (scheduledTime: Date, actualTime: Date, wf: TickWf) => Promise<TickResult>): void };
 export type TickResult = CommandResult & { scheduledTime: string; actualTime: string };
 export type LoadedSchedules = { entries: ScheduleEntry[]; errors: string[] };
-const KEYS = ["name", "everyMinutes", "cwd", "command", "timeoutSec", "wakeOnTasks", "sandbox", "workspace"];
+const KEYS = ["name", "everyMinutes", "cwd", "command", "timeoutSec", "wakeOnTasks", "sandbox", "workspace", "precheck", "disabled"];
 // Runs a "sandbox": true entry's agent command inside a fresh OpenShell sandbox (runner/sandbox-run.mjs).
 export const SANDBOX_RUN = fileURLToPath(new URL("./sandbox-run.mjs", import.meta.url));
 // Host settings for the sandbox helper, which builds its own environment for the harness.
@@ -82,7 +82,13 @@ function checkEntry(entry: Json, index: number): ScheduleEntry {
   if (entry.sandbox && !agentHarness(entry.command)) invalid(index, "sandbox: true needs a command that runs claude, codex, cursor-agent or opencode");
   // The directory need not exist yet: a pm tick clones it. cwd stays the registered project.
   if (entry.workspace !== undefined && (typeof entry.workspace !== "string" || !isAbsolute(entry.workspace))) invalid(index, "workspace must be an absolute path");
-  return { name: entry.name, everyMs: entry.everyMinutes * 60_000, cwd: entry.cwd, command: entry.command, timeoutMs: timeoutSec * 1000, ...(entry.wakeOnTasks ? { wakeOnTasks: entry.wakeOnTasks } : {}), ...(entry.sandbox ? { sandbox: true } : {}), ...(entry.workspace ? { workspace: entry.workspace } : {}) };
+  // precheck is a host command in the tick's directory; a non-zero exit skips the tick before the command starts.
+  if (entry.precheck !== undefined && (!Array.isArray(entry.precheck) || !entry.precheck.length || !entry.precheck.every((arg: unknown) => typeof arg === "string") || !entry.precheck[0])) {
+    invalid(index, "precheck must be a non-empty array of strings");
+  }
+  // disabled: true loads the entry but does not schedule it, so a new schedule can start paused.
+  if (entry.disabled !== undefined && typeof entry.disabled !== "boolean") invalid(index, "disabled must be true or false");
+  return { name: entry.name, everyMs: entry.everyMinutes * 60_000, cwd: entry.cwd, command: entry.command, timeoutMs: timeoutSec * 1000, ...(entry.wakeOnTasks ? { wakeOnTasks: entry.wakeOnTasks } : {}), ...(entry.sandbox ? { sandbox: true } : {}), ...(entry.workspace ? { workspace: entry.workspace } : {}), ...(entry.precheck ? { precheck: entry.precheck } : {}), ...(entry.disabled ? { disabled: true } : {}) };
 }
 
 /**
@@ -190,6 +196,14 @@ export function runCommand(command: string[], { cwd, env = process.env, timeoutM
   });
 }
 
+// Why a failed precheck skips the tick: the journal line and the run's error say which.
+function precheckSkip(check: CommandResult): string {
+  if (check.timedOut) return "precheck timed out";
+  if (check.signal) return `precheck ${check.signal}`;
+  if (check.exitCode === null) return "precheck did not start";
+  return `precheck exit ${check.exitCode}`;
+}
+
 /** The argv a sandboxed entry's tick runs: the sandbox runner, then the agent command after "--". */
 export function sandboxRunCommand(entry: { name: string; cwd: string }, command: string[], project: string = ""): string[] {
   return [process.execPath, SANDBOX_RUN, "--name", entry.name, "--cwd", entry.cwd, ...(project ? ["--project", project] : []), "--", ...command];
@@ -222,7 +236,11 @@ export function tickFn(entry: ScheduleEntry, { env = process.env, log = () => {}
     const reviewedCommand = withReview(command, { project });
     // The command runs in its own scope, so a runner restart does not kill an agent a tick started; it also outlives
     // the tick's own timeout only if the scope cannot be made, where the group kill still applies.
-    const result = await wf.step(TICK_STEP, (): CommandResult | Promise<CommandResult> => {
+    const result = await wf.step(TICK_STEP, async (): Promise<CommandResult> => {
+      if (entry.precheck) {
+        const check = await runCommand(entry.precheck, { cwd: runCwd, env: childEnv(env), timeoutMs: entry.timeoutMs, signal: wf.signal, graceMs });
+        if (!check.ok) return { ...check, ok: false, skipped: precheckSkip(check) };
+      }
       if (project && harnessOfCommand(entry.command) && !sessionOfCommand(entry.command) && isProjectPaused({ project, stateDir: stateDir(env) })) {
         return { ok: false, exitCode: null, signal: null, timedOut: false, durationMs: 0, tail: PROJECT_PAUSED };
       }
@@ -247,7 +265,8 @@ export function tickFn(entry: ScheduleEntry, { env = process.env, log = () => {}
         // A command whose exit 0 covers several outcomes (auto-deploy: unchanged, deferred, deployed) names the one it had.
         : result.ok && entry.reportsOutcome ? (lines.at(-1) ?? "no outcome printed").slice(0, 160) : "";
       const how = result.timedOut ? " (timed out)" : result.signal ? ` (${result.signal})` : reason ? ` (${reason})` : "";
-      log(`${entry.name}: ${result.ok ? "ok" : "failed"}${how} in ${result.durationMs} ms`);
+      const status = result.skipped ? `skipped (${result.skipped})` : `${result.ok ? "ok" : "failed"}${how}`;
+      log(`${entry.name}: ${status} in ${result.durationMs} ms`);
     }
     return { ...result, scheduledTime: scheduledTime.toISOString(), actualTime: actualTime.toISOString() };
   };
@@ -255,8 +274,14 @@ export function tickFn(entry: ScheduleEntry, { env = process.env, log = () => {}
 
 /** Registers each entry with the durable log as a scheduled workflow; returns the names. */
 export function registerSchedules(durable: ScheduleHost, entries: ScheduleEntry[], { env = process.env, log = () => {}, projects }: { env?: NodeJS.ProcessEnv; log?: Log; projects?: Json[] } = {}): string[] {
+  const names: string[] = [];
   for (const entry of entries) {
+    if (entry.disabled) {
+      log(`${entry.name}: paused (disabled in schedules.json)`);
+      continue;
+    }
     durable.scheduled(entry.name, { everyMs: entry.everyMs, firstStep: TICK_STEP }, tickFn(entry, { env, log, projects }));
+    names.push(entry.name);
   }
-  return entries.map((entry) => entry.name);
+  return names;
 }
