@@ -94,23 +94,22 @@ test("a blocked task whose blockers are all done goes back to decided, unless a 
   assert.deepEqual(await unblockTasks(tasks, "factory-tick"), []);
 });
 
-test("an open PR whose task is done with a merged PR, or that a newer PR for the same task replaced, closes with a comment; a done task with nothing merged keeps its PR", async (t) => {
+test("an open PR whose task is done, or that a newer PR for the same task replaced, closes with a comment", async (t) => {
   const tasks = await store(t, [
     { id: "finished", status: "done", notes: [`PR ${URL_OF(20)}`] },
     { id: "redone", status: "review", notes: [`first ${URL_OF(21)}`, `again PR #22`] },
     { id: "active", status: "review", notes: [`PR ${URL_OF(23)}`] },
     { id: "merged-later", status: "done", notes: [`try ${URL_OF(24)}`, `landed ${URL_OF(25)}`] },
-    { id: "merged-first", status: "done", notes: [`landed ${URL_OF(26)}`, `follow-up ${URL_OF(27)}`] },
   ]);
-  const prs = [20, 21, 22, 23, 24, 27].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}` }));
-  prs.push({ number: 25, url: URL_OF(25), state: "MERGED", headRefName: "land/y" }, { number: 26, url: URL_OF(26), state: "MERGED", headRefName: "land/z" });
+  const prs = [20, 21, 22, 23, 24].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}` }));
+  prs.push({ number: 25, url: URL_OF(25), state: "MERGED", headRefName: "land/y" });
   const calls = [];
-  const expected = ["#21: superseded by #22 for task redone", "#24: superseded by #25 for task merged-later", "#27: task merged-first is done; #26 merged"];
+  const expected = ["#20: task finished is done", "#21: superseded by #22 for task redone", "#24: superseded by #25 for task merged-later"];
   assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun(calls) }), expected.map((line) => `would close ${line}`));
   assert.equal(calls.length, 0, "shadow writes nothing");
   assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: true, run: ghRun(calls) }), expected.map((line) => `closed ${line}`));
-  assert.deepEqual(calls.map((call) => call[3]), ["21", "24", "27"]);
-  assert.match(calls[0][5], /superseded by #22.*branch team\/x21 stays/);
+  assert.deepEqual(calls.map((call) => call[3]), ["20", "21", "24"]);
+  assert.match(calls[1][5], /superseded by #22.*branch team\/x21 stays/);
 });
 
 test("the board line lists open work and says no question waits on the operator", async (t) => {

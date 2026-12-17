@@ -150,9 +150,8 @@ export async function unblockTasks(tasks: Tasks, by: string): Promise<string[]> 
 }
 
 /**
- * Closes each open PR a task names that no longer carries work: the task names a newer PR (open or merged) after it, or
- * the task is done and another PR it names merged. A done task with no merged PR keeps its open PR: its work never
- * landed. The branch stays. In shadow, logs only.
+ * Closes each open PR a task names that no longer carries work: its task is done, or the task names a newer PR (open
+ * or merged) after it. The branch stays. In shadow, logs only.
  */
 export async function closeObsoletePrs({ prs, tasks, cwd, live, run = execRun }: { prs: Json[]; tasks: Tasks; cwd: string; live: boolean; run?: LandRun }): Promise<string[]> {
   const out: string[] = [];
@@ -162,8 +161,7 @@ export async function closeObsoletePrs({ prs, tasks, cwd, live, run = execRun }:
     for (const [at, pr] of linked.entries()) {
       if (pr.state !== "OPEN" || closed.has(pr.number)) continue;
       const newer = linked.slice(at + 1).find((other) => other.number > pr.number && (other.state === "OPEN" || other.state === "MERGED"));
-      const landed = linked.find((other) => other.state === "MERGED");
-      const why = newer ? `superseded by #${newer.number} for task ${task.id}` : task.status === "done" && landed ? `task ${task.id} is done; #${landed.number} merged` : "";
+      const why = task.status === "done" && !newer ? `task ${task.id} is done` : newer ? `superseded by #${newer.number} for task ${task.id}` : "";
       if (!why) continue;
       closed.add(pr.number);
       if (!live) { out.push(`would close #${pr.number}: ${why}`); continue; }
