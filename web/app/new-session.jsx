@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, ShieldCheck, X } from "lucide-react";
+import { ArrowUp, Check, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo } from "./logos";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelG
 import { RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
+import { MenuLabel, Pill, ThreadPill } from "./composer-pills";
 import { initialChoice } from "@/lib/start-default";
 
 export const PROMPT_PLACEHOLDER = "Plan, search, build anything";
@@ -28,28 +29,11 @@ function useCoarsePointer() {
   return coarse;
 }
 
-/** The round button at a pill row's start; the popover it opens carries the choices. */
-function Pill({ open, label, className, children, ...props }) {
-  return <PopoverTrigger asChild>
-    <button type="button" aria-label={label} title={label} {...props}
-      className={cn("flex h-7 min-w-0 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground disabled:pointer-events-none disabled:opacity-50",
-        open && "bg-muted text-foreground", className)}>
-      {children}
-      <ChevronDown className="size-3 shrink-0 opacity-60"/>
-    </button>
-  </PopoverTrigger>;
-}
-
 /** A harness logo in a small disc, so a model row reads as its harness at a glance. */
 function Mark({ harness }) {
   return <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-md bg-muted">
     <HarnessLogo peer={harness} className="size-2.5 text-foreground/70"/>
   </span>;
-}
-
-/** A menu heading above a run of rows. */
-function MenuLabel({ children }) {
-  return <p className="px-2 pb-0.5 pt-1.5 text-xs font-medium text-muted-foreground">{children}</p>;
 }
 
 function ModePill({ mode, harness, set }) {
@@ -101,30 +85,6 @@ function PermissionPill({ choice, set }) {
             <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
           </span>
           {mode === choice.current && <Check className="size-3.5 shrink-0 text-primary"/>}
-        </button>)}
-      </div>
-    </PopoverContent>
-  </Popover>;
-}
-
-/** Where the start goes: a new thread, or one of the project's threads (the agent joins its worktree). */
-function ThreadPill({ threads, thread, set }) {
-  const [open, setOpen] = useState(false);
-  const current = threads.find(item => item.id === thread);
-  const label = current ? current.title || "Untitled" : "New thread";
-  const options = [{ id: "", title: "New thread" }, ...threads];
-  return <Popover open={open} onOpenChange={setOpen}>
-    <Pill open={open} label={"Thread: " + label} className="min-w-0 shrink">
-      <span className="min-w-0 max-w-48 truncate font-medium text-foreground sm:max-w-72">{label}</span>
-    </Pill>
-    <PopoverContent className="max-h-80 w-72 overflow-y-auto">
-      <MenuLabel>Start in</MenuLabel>
-      <div role="listbox" aria-label="Thread">
-        {options.map(option => <button type="button" role="option" aria-selected={option.id === thread} key={option.id || "new"}
-          onClick={() => { set(option.id); setOpen(false); }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
-          <span className={cn("min-w-0 flex-1 truncate", !option.id && "font-medium")}>{option.id ? option.title || "Untitled" : "New thread"}</span>
-          {option.id === thread && <Check className="size-3.5 shrink-0 text-primary"/>}
         </button>)}
       </div>
     </PopoverContent>
