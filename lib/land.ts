@@ -126,9 +126,25 @@ export function checkOutcome(check: Json): string {
   return check.state === "PENDING" || check.state === "EXPECTED" ? "pending" : "failure";
 }
 
-/** success only when every check that ran succeeded; none when the PR reports no checks or only skipped ones. */
+// The rollup keeps every run on the head, so a check that ran again (recorded-verify fails on "opened", before the
+// record is written, and passes on "edited") appears twice. Only the latest run per workflow and check name counts, as
+// in gh pr checks; a run with no name is kept as it is.
+function latestRuns(rollup: Json[]): Json[] {
+  const latest = new Map<string, Json>();
+  const out: Json[] = [];
+  for (const check of rollup) {
+    const name = check.context ?? check.name;
+    if (!name) { out.push(check); continue; }
+    const key = `${check.workflowName ?? ""}\0${name}`;
+    const seen = latest.get(key);
+    if (!seen || String(check.startedAt ?? "") >= String(seen.startedAt ?? "")) latest.set(key, check);
+  }
+  return [...out, ...latest.values()];
+}
+
+/** success only when the latest run of every check that ran succeeded; none when the PR reports no checks or only skipped ones. */
 export function checkState(rollup: Json[] = []): string {
-  const outcomes = rollup.map(checkOutcome).filter((outcome) => outcome !== "skipped");
+  const outcomes = latestRuns(rollup).map(checkOutcome).filter((outcome) => outcome !== "skipped");
   if (!outcomes.length) return "none";
   if (outcomes.includes("failure")) return "failure";
   return outcomes.includes("pending") ? "pending" : "success";
