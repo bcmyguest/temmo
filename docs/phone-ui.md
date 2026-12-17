@@ -319,7 +319,7 @@ Runs in the host checkout (`/home/b/ai-collab`):
 | `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
 | Pull moved HEAD and the deploy succeeds | `deployed <old>..<new>` |
 
-A deploy builds with `npm run build`, checks again for in-flight turns and a DBOS app-version change, points the deploy link at the tree, restarts `temmo-ui` once, and runs `deploy/verify-ui.mjs` against it. Then the CLI publishes the line to each operator's broadcast topic and writes it to `deploy-last.json` in the state directory. Last, it restarts `temmo-bus` and `temmo-runner` in one transient unit, so each service restarts once. The Land panel shows the last line. Only a deploy that moved HEAD restarts services.
+A deploy builds with `npm run build`, checks again for in-flight turns and a DBOS app-version change, points the deploy link at the tree, restarts `temmo-ui` once, and runs `deploy/verify-ui.mjs` against it. Then the CLI publishes the line to each operator's broadcast topic and writes it to `deploy-last.json` in the state directory. Last, it restarts `temmo-bus` and `temmo-runner` in one transient unit that runs `temmo deploy --settle`, so each service restarts once. That unit checks both answer, and a failed UI, bus or runner check rolls back to the last good `main` and posts the failure (docs/deploy-drain.md#rollback). The Land panel shows the last line. Only a deploy that moved HEAD restarts services.
 
 The in-flight check asks the runner socket for sessions in status `running`; a runner that does not answer counts as idle. The DBOS check compares `DBOS_APP_VERSION` in `lib/workflows.ts` of the running tree and the new tree; it reads files only, never Postgres. `--force` skips both checks.
 

@@ -230,6 +230,11 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
 export function createBusServer({ store, token = "", operatorToken = "", baseUrl = "", hooks = {}, directory = null, tasks = null }: { store: BusStore; token?: string; operatorToken?: string; baseUrl?: string; hooks?: BusHooks; directory?: AgentDirectory | null; tasks?: TaskHost | null }) {
   const server = http.createServer(async (req, res) => {
     await hooks.onRequest?.(req);
+    // Liveness for the deploy's restart check (lib/deploy-verify.ts): answered before the token check, and it reads nothing.
+    if (req.method === "GET" && req.url?.split("?")[0] === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ ok: true }));
+    }
     const operator = isOperatorCredential(req.headers.authorization, operatorToken);
     if (token && !operator && req.headers.authorization !== `Bearer ${token}`) {
       res.writeHead(401);

@@ -5,8 +5,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
-import { checkoutBranch, deployLink, dbosVersion, dirty, holdTurns, inFlight, installUnits, pointLink, readLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
-import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
+import { checkoutBranch, checkoutSha, deployLink, dbosVersion, dirty, holdTurns, inFlight, installUnits, pointLink, readLink, releaseTurns, resolveSource, rollbackTree, unitsInstalled } from "./deploy-tree.ts";
+import { type Probe, probeService, waitHealthy } from "./deploy-verify.ts";
+import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, writeLastDeploy } from "./land.ts";
 import { operatorConfigs } from "./mode.ts";
 import { installedServices } from "./names.ts";
 import { pluginUpdateCommands, refreshPluginCopies } from "./plugin-copy.ts";
@@ -20,7 +21,7 @@ import type { Cfg } from "./messaging.ts";
 type Writer = { write: (chunk: string) => void };
 type Run = typeof execRun;
 type Publish = (line: string, env: NodeJS.ProcessEnv) => Promise<void>;
-type DeployResult = { status: string; line?: string; to?: string; tree?: string; ref?: string; sha?: string; deferredSince?: string; drainingSince?: string };
+type DeployResult = { status: string; line?: string; to?: string; tree?: string; ref?: string; sha?: string; deferredSince?: string; drainingSince?: string; rejected?: string };
 type LandCfg = { project?: string; peer?: string; session?: string };
 type InFlight = (env: NodeJS.ProcessEnv) => Promise<string[]>;
 /** The runner's turn hold, injected so tests can fake the socket. */
@@ -45,12 +46,14 @@ review packet on the project's task board; never pushes main.
 `;
 const DEPLOY_USAGE = `Usage: temmo deploy [--if-moved] [--force]
        temmo deploy --main [--force]
+       temmo deploy --settle
        temmo deploy --from <worktree-path|branch> [--allow-dirty] [--force]
        temmo deploy --install-units
 Runs on the PM host (Linux, systemd user units). Plain deploy uses ${HOST_CHECKOUT}: refuses a dirty checkout or one
 not on main, pulls --ff-only, and when HEAD moved runs npm ci --include=dev and npm run build. Every deploy then
 points the deploy link at the tree, restarts temmo-ui once, verifies it, publishes one result line to the operator
-channel, and restarts temmo-bus and temmo-runner in a transient unit.
+channel, and restarts temmo-bus and temmo-runner in a transient unit. That unit runs deploy --settle: it checks both answer,
+and when the UI, the bus or the runner fails its check it rolls back to the last good main and posts the failure (docs/deploy-drain.md#rollback).
 --if-moved   do nothing unless origin/main differs from the last deployed main (the auto-deploy schedule uses it);
              with turns in flight it defers up to 10 minutes, then holds new turns until the running ones end
              (docs/deploy-drain.md). Prints unchanged: | deferred: | deferred: draining, | deployed ...
@@ -60,11 +63,12 @@ channel, and restarts temmo-bus and temmo-runner in a transient unit.
 --allow-dirty  deploy a --from tree with tracked changes
 --force      restart despite in-flight runner turns or a DBOS app-version change
 --install-units  one-time: write deploy-tree.conf drop-ins so the units run through the deploy link, then daemon-reload
+--settle     run by the restart unit after a deploy: checks temmo-bus and temmo-runner answer, and rolls back when one does not
 Prints: deployed <old>..<new> | deployed <ref> <sha> | skipped: <reason> | failed: <reason>
 `;
 const DEPLOY_OPTIONS = {
   from: { type: "string" }, main: { type: "boolean" }, "if-moved": { type: "boolean" }, force: { type: "boolean" },
-  "allow-dirty": { type: "boolean" }, "install-units": { type: "boolean" }, help: { type: "boolean" },
+  "allow-dirty": { type: "boolean" }, "install-units": { type: "boolean" }, settle: { type: "boolean" }, help: { type: "boolean" },
 } as const;
 // The UI restarts in-process before its verify; the bus and runner restart last, in a transient unit.
 const SHORT = 12;
@@ -146,7 +150,7 @@ export async function land(args: string[], { out, err, run = execRun, cwd = proc
   }
 }
 
-type Flags = { from?: string; main?: boolean; "if-moved"?: boolean; force?: boolean; "allow-dirty"?: boolean; "install-units"?: boolean; help?: boolean };
+type Flags = { from?: string; main?: boolean; "if-moved"?: boolean; force?: boolean; "allow-dirty"?: boolean; "install-units"?: boolean; settle?: boolean; help?: boolean };
 
 // Flags on success; on a refusal, message is the parseArgs text to print before the usage, absent for a rejected combination.
 type DeployParse = { flags: Flags | null; message?: string };
@@ -160,6 +164,7 @@ function parseDeploy(args: string[]): DeployParse {
   } catch (error) {
     return { flags: null, message: (error as Error).message };
   }
+  if (flags.settle && (flags.from !== undefined || flags.main || flags["install-units"] || flags["if-moved"] || flags.force || flags["allow-dirty"])) return { flags: null };
   const modes = [flags.from !== undefined, Boolean(flags.main), Boolean(flags["install-units"])].filter(Boolean).length;
   if (modes > 1 || (flags["if-moved"] && (flags.from !== undefined || flags.main))) return { flags: null };
   if (flags["install-units"] && (flags.force || flags["allow-dirty"] || flags["if-moved"])) return { flags: null };
@@ -169,11 +174,11 @@ function parseDeploy(args: string[]): DeployParse {
 
 export async function deploy(args: string[], {
   env = process.env, out, err, run = execRun, hostCheckout = HOST_CHECKOUT, npm, nodePath = process.execPath,
-  publish: send = publishToOperators, cwd = process.cwd(), inflight = inFlight,
+  publish: send = publishToOperators, cwd = process.cwd(), inflight = inFlight, probe,
   drain = { hold: holdTurns, release: releaseTurns }, now = Date.now, wait = async (ms: number): Promise<void> => { await delay(ms); },
 }: {
   env?: NodeJS.ProcessEnv; out: Writer; err: Writer; run?: Run; hostCheckout?: string; npm?: string[]; nodePath?: string;
-  publish?: Publish; cwd?: string; inflight?: InFlight; drain?: Drain; now?: () => number; wait?: (ms: number) => Promise<void>;
+  publish?: Publish; cwd?: string; inflight?: InFlight; drain?: Drain; now?: () => number; wait?: (ms: number) => Promise<void>; probe?: Probe;
 }): Promise<number> {
   const { flags, message } = parseDeploy(args);
   if (flags?.help) {
@@ -190,6 +195,8 @@ export async function deploy(args: string[], {
     err.write(DEPLOY_USAGE);
     return 1;
   }
+  // The restart unit's check after a deploy. It takes no deploy lock: the deploy that started it has returned.
+  if (flags.settle) return settleRestart({ env, run, hostCheckout, npm, nodePath, send, err, probe, now, wait });
   if (flags["install-units"]) {
     try {
       const services = installedServices(env);
@@ -243,15 +250,19 @@ export async function deploy(args: string[], {
     ? { deferredSince: result.deferredSince, ...(result.drainingSince ? { drainingSince: result.drainingSince } : {}) } : {};
   // restartAt lets the restarted runner log "restarted at <sha>" (restartNote in lib/land.ts).
   const restarting = result.status === "deployed" ? { restartAt: at } : {};
+  // A rejected build waits until main moves; a deploy that ships main records the main it replaced, for a rollback.
+  const rejection = result.status === "deployed" ? {} : { rejected: result.rejected ?? last?.rejected };
+  const previous = result.status === "deployed" ? { previousDeployed: last?.deployed } : {};
   writeLastDeploy(env, {
     at, status: result.status, line: result.line, by: flags["if-moved"] ? "auto-deploy" : "deploy", ...(shipped ? { deployed: shipped } : {}),
-    ...(live.ref ? live : {}), ...deferral, ...restarting,
+    ...(live.ref ? live : {}), ...deferral, ...restarting, ...rejection, ...previous,
   });
   if (result.status === "failed") return 1;
   if (result.status !== "deployed") return 0;
-  // Last: the restart stops the runner, so everything else is recorded first.
-  // The UI restarted with the build; the bus and runner restart here, under whichever names are installed.
-  const restart = await restartServices({ run, services: installedServices(env, ["bus", "runner"]) });
+  // Last: the restart stops the runner, so everything else is recorded first. The bus and runner restart in a transient
+  // unit that runs `deploy --settle`, so the check, and any rollback, outlive the runner's restart.
+  const settleFlags = [`--unit=temmo-settle-${now()}`, ...(env.TEMMO_STATE_DIR ? [`--setenv=TEMMO_STATE_DIR=${env.TEMMO_STATE_DIR}`] : [])];
+  const restart = await run("systemd-run", ["--user", "--collect", ...settleFlags, nodePath, join(result.tree ?? hostCheckout, "scripts", "temmo.mjs"), "deploy", "--settle"], { encoding: "utf8" });
   if (restart.status !== 0) {
     if (drained.holding) await drain.release(env);
     err.write(`temmo: deploy: restart failed: ${lastLine(restart.stderr) || `exit ${restart.status}`}\n`);
@@ -260,14 +271,75 @@ export async function deploy(args: string[], {
   return 0;
 }
 
+/** Puts the last good main back: builds it in the rollback tree, points the link there and restarts the units once. */
+async function rollBack({ env, run, hostCheckout, npm, nodePath, good, units }: {
+  env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; npm?: string[]; nodePath: string; good: string; units: string[];
+}): Promise<string> {
+  const tree = rollbackTree(env);
+  await checkoutSha({ run, hostCheckout, tree, sha: good });
+  const [npmFile, ...npmArgs] = npm ?? npmCommand(mergeNode(nodePath, tree, env), env.PATH);
+  const npmRun = (argv: string[]) => run(npmFile, [...npmArgs, ...argv], { cwd: tree, env, encoding: "utf8" });
+  const ci = await npmRun(["ci", "--include=dev"]);
+  if (ci.status !== 0) throw new Error(`npm ci --include=dev exited ${ci.status}`);
+  const build = await npmRun(["run", "build"]);
+  if (build.status !== 0) throw new Error(`UI build exited ${build.status}`);
+  pointLink(env, tree);
+  const restart = await run("systemctl", ["--user", "restart", ...units], { encoding: "utf8" });
+  if (restart.status !== 0) throw new Error(`restart exited ${restart.status}`);
+  return tree;
+}
+
+/** A build that failed its check: the last good main goes back, and the failed sha waits until main moves on (docs/deploy-drain.md#rollback). */
+async function rollBackFailed({ env, run, hostCheckout, npm, nodePath, good, failedSha, failedTree, reason, units }: {
+  env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; npm?: string[]; nodePath: string;
+  good: string | undefined; failedSha: string; failedTree: string; reason: string; units: string[];
+}): Promise<DeployResult & { rolledBack: boolean }> {
+  if (typeof good !== "string" || good === "") {
+    return { status: "failed", line: `failed: ${reason}; no earlier main to roll back to`, tree: failedTree, ref: "main", sha: failedSha, rejected: failedSha, rolledBack: false };
+  }
+  try {
+    const tree = await rollBack({ env, run, hostCheckout, npm, nodePath, good, units });
+    return { status: "failed", line: `failed: ${reason}; rolled back to ${good.slice(0, SHORT)}`, tree, ref: "main", sha: good, rejected: failedSha, rolledBack: true };
+  } catch (error) {
+    return { status: "failed", line: `failed: ${reason}; rollback to ${good.slice(0, SHORT)} failed: ${(error as Error).message}`, tree: failedTree, ref: "main", sha: failedSha, rejected: failedSha, rolledBack: false };
+  }
+}
+
+/** Run by the restart unit after a deploy (`deploy --settle`): restarts temmo-bus and temmo-runner and checks both answer.
+ * A failed check rolls back to the last good main and posts the failing sha and reason to the operator channel. */
+async function settleRestart({ env, run, hostCheckout, npm, nodePath, send, err, probe, now, wait }: {
+  env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; npm?: string[]; nodePath: string; send: Publish; err: Writer;
+  probe?: Probe; now: () => number; wait: (ms: number) => Promise<void>;
+}): Promise<number> {
+  const last = readLastDeploy(env);
+  const services = installedServices(env, ["bus", "runner"]);
+  const restart = await run("systemctl", ["--user", "restart", ...services], { encoding: "utf8" });
+  const reason = restart.status !== 0
+    ? `systemctl restart ${services.join(" ")} exited ${restart.status}`
+    : await waitHealthy({ probe: probe ?? ((role) => probeService(env, role)), now, wait });
+  if (!reason) return 0;
+  const result = await rollBackFailed({
+    env, run, hostCheckout, npm, nodePath, good: last?.previousDeployed, failedSha: last?.sha, failedTree: last?.tree,
+    reason, units: [`${installedServices(env, ["ui"])[0]}.service`, ...services],
+  });
+  writeLastDeploy(env, {
+    at: new Date(now()).toISOString(), status: result.status, line: result.line, by: "deploy",
+    deployed: result.rolledBack ? result.sha : last?.sha, ref: result.ref, tree: result.tree, sha: result.sha, rejected: result.rejected,
+  });
+  await send(result.line ?? "", env).catch((error: Error) => err.write(`temmo: deploy: publish failed: ${error.message}\n`));
+  return 1;
+}
+
 /** Builds the chosen tree, then points the link at it, restarts the UI once and verifies it. */
 async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath, cwd, inflight, drain, drained, now, wait }: {
   env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; npm?: string[]; nodePath: string; cwd: string; inflight: InFlight;
   drain: Drain; drained: DrainState; now: () => number; wait: (ms: number) => Promise<void>;
 }): Promise<DeployResult> {
   const linked = readLink(env);
-  const held = linked !== null && linked !== hostCheckout;
   const last = readLastDeploy(env);
+  // A link left on the rollback tree by a rejected build is no hold for auto-deploy: the next main deploys (docs/deploy-drain.md#rollback).
+  const rolledBack = last?.rejected !== undefined && linked === last?.tree;
+  const held = linked !== null && linked !== hostCheckout && !(flags["if-moved"] && rolledBack);
   if (held && flags.from === undefined && !flags.main) {
     if (flags["if-moved"]) return { status: "unchanged" };
     return skipped(`${last?.ref ?? linked} is deployed; run temmo deploy --main to return`);
@@ -323,7 +395,7 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   let built: DeployResult & { tree: string; ref: string; sha: string };
   if (flags.from === undefined) {
     const result: DeployResult = await deployHost(passJs({
-      run, hostCheckout, env, ifMoved: Boolean(flags["if-moved"]), nodePath, npm, deployed: last?.deployed,
+      run, hostCheckout, env, ifMoved: Boolean(flags["if-moved"]), nodePath, npm, deployed: last?.deployed, rejected: flags.force ? undefined : last?.rejected,
       build: ["run", "build"], returning: Boolean(flags.main) && held, check: () => preflight(hostCheckout),
     }));
     if (result.status === "skipped" && deferred) return deferred;
@@ -349,11 +421,14 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   // Turns may have started during the build.
   const late = await preflight(built.tree, true);
   if (late) return deferred ?? skipped(late);
+  // The link moves to the new build, then the UI restarts onto it. A failed UI check rolls back to the last good main.
   pointLink(env, built.tree);
-  const restart = await run("systemctl", ["--user", "restart", `${installedServices(env, ["ui"])[0]}.service`], { encoding: "utf8" });
-  if (restart.status !== 0) return { ...built, ...failed(`UI restart exited ${restart.status}`) };
+  const ui = `${installedServices(env, ["ui"])[0]}.service`;
+  const rollBackUi = (reason: string) => rollBackFailed({ env, run, hostCheckout, npm, nodePath, good: last?.deployed, failedSha: built.sha, failedTree: built.tree, reason, units: [ui] });
+  const restart = await run("systemctl", ["--user", "restart", ui], { encoding: "utf8" });
+  if (restart.status !== 0) return rollBackUi(`UI restart exited ${restart.status}`);
   const verify = await run(nodePath, [join(built.tree, "deploy", "verify-ui.mjs")], { cwd: built.tree, env, encoding: "utf8" });
-  if (verify.status !== 0) return { ...built, ...failed(`UI verify exited ${verify.status}`) };
+  if (verify.status !== 0) return rollBackUi(`UI verify exited ${verify.status}`);
   // Without this, installed plugin copies keep the code from the last temmo setup.
   if (!env.HOME) return built;
   try {
