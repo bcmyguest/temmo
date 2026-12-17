@@ -28,6 +28,10 @@ The full `npm test` inside an OpenShell sandbox needs `libatomic1` and `git` in 
 
 Tests use an in-process bus (`test/helpers/fake-ntfy.mjs`: the production `lib/bus.ts` server on the memory store, the file keeps its old name) and need no network or API access. The empty `HOME` keeps them away from your agent configs, as CI does.
 
+### Phone UI smoke test
+
+`node tools/smoke-ui.mjs --decisions`, `--home-sessions`, `--inactive` and `--kanban` run against `npm run build` with `CHROME_PATH` set; `--ui-sdk` needs the test-bridge build below. Without the `gh` CLI, `/api/pr-flow` answers 502; smoke-ui prints that as a note and does not fail on it.
+
 ### UI SDK smoke test
 
 ```sh
