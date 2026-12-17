@@ -38,13 +38,7 @@ test("a sandbox's mcp.json runs the staged server under the staged node, for the
   assert.equal(PI_AGENT_IN, "/sandbox/home/.pi/agent");
 });
 
-test("a host loopback provider points at host.openshell.internal and the policy opens only its port and the remote hosts", (t) => {
-  // piPolicy merges the operator's sandbox-hosts.json, so the test reads a scratch HOME instead.
-  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
-  const home = tempDir(t, "temmo-pi-home-");
-  process.env.HOME = home;
-  process.env.XDG_CONFIG_HOME = path.join(home, ".config");
-  t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+test("a host loopback provider points at host.openshell.internal and the policy opens only its port and the remote hosts", () => {
   const { models, ports, hosts } = sandboxPiModels(HALOGEN);
   assert.equal(models.providers.halogen.baseUrl, "http://host.openshell.internal:8731/v1");
   assert.equal(models.providers.remote.baseUrl, "https://api.example.com/v1");
