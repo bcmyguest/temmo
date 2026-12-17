@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 import { createRunRequest, runRoot } from "../lib/run-terminal.ts";
 import { productionDistDir } from "../lib/ui-build-output.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 // Without a production build phoneFixture fails in prepare() and leaves its fake bus open, so the run would hang.
@@ -39,7 +40,7 @@ test("finished runs fold into one line; the waiting run keeps Run and Reject in 
   request("git status\n", "Show the tree state");
   await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=claude&session=${encodeURIComponent(fixture.address)}`);
   const cards = page.locator("[data-run-requests]");
-  await cards.getByText("matches the bytes shown").waitFor({ timeout: 15_000 });
+  await cards.getByText("matches the bytes shown").waitFor({ timeout: scaled(15_000) });
   assert.ok(await cards.getByRole("button", { name: "Run", exact: true }).isVisible(), "the waiting run shows Run without expanding");
   assert.ok(await cards.getByRole("button", { name: "Reject", exact: true }).isVisible(), "the waiting run shows Reject without expanding");
   const summary = cards.locator("[data-run-summary] > button");

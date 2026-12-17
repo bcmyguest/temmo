@@ -11,6 +11,7 @@ import { respond, sendAndAwait, waitForMessages } from "../lib/agents.ts";
 import { agentDirectory, recordSession, setIdentity } from "../lib/sessions/registry.ts";
 import { formatInbox } from "../lib/format.ts";
 import { runCli } from "../lib/cli.ts";
+import { scaled } from "./helpers/time.mjs";
 
 const A = sessionLabel("session-a");
 const B = sessionLabel("session-b");
@@ -40,7 +41,7 @@ test("urgent message skips the hook poll throttle once; a normal one waits for i
   assert.deepEqual(await claimInbox(bob, { throttle: true }), []); // the marker is spent
 });
 
-test("respond answers a peer message in its sender's inbox; send await_reply returns the answer", { timeout: 10000 }, async (t) => {
+test("respond answers a peer message in its sender's inbox; send await_reply returns the answer", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const { alice, bob } = pair(fake);
@@ -62,7 +63,7 @@ test("respond answers a peer message in its sender's inbox; send await_reply ret
   await assert.rejects(respond(bob, question.id, "maybe"), /state must be/);
 });
 
-test("wait blocks until a message arrives and times out when none does", { timeout: 10000 }, async (t) => {
+test("wait blocks until a message arrives and times out when none does", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const { alice, bob } = pair(fake);
@@ -112,7 +113,7 @@ test("CLI send --urgent, respond and identity", async (t) => {
   assert.deepEqual(JSON.parse(c.out.join("")), { activity: "fixing tests", tags: ["pr:7"] });
 });
 
-test("MCP set_identity, list_agents, send and inbox", { timeout: 10000 }, async (t) => {
+test("MCP set_identity, list_agents, send and inbox", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   const { envA, bob } = pair(fake);
   await recordSession(loadConfig(envA), { id: "session-a", cwd: "/tmp", harness: "claude", event: "SessionStart" });

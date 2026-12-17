@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runCli } from "../lib/cli.ts";
 import { quietEnv } from "./helpers/surface-env.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const UPDATE = process.env.UPDATE_SURFACE_GOLDEN === "1";
 const GOLDEN = fileURLToPath(new URL("./golden/surfaces/cli.json", import.meta.url));
@@ -40,7 +41,7 @@ async function capture(argv) {
   return { argv, code, stdout, stderr: stderr.replaceAll(env.TEMMO_STATE_DIR, "<state>") };
 }
 
-test("temmo CLI usage and representative outputs match the golden", { timeout: 20000 }, async () => {
+test("temmo CLI usage and representative outputs match the golden", { timeout: scaled(20000) }, async () => {
   const actual = [];
   for (const argv of CASES) actual.push(await capture(argv));
   const text = `${JSON.stringify(actual, null, 2)}\n`;

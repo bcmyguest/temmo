@@ -10,6 +10,7 @@ import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { openDurable } from "../lib/durable.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { makeRunner, setup, until } from "./helpers/runner-ctx.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const definition = {
   name: "handoff",
@@ -36,7 +37,7 @@ async function fixture(t) {
   return ctx;
 }
 
-test("each concurrent advance receives its own outcome", { timeout: 5000 }, async (t) => {
+test("each concurrent advance receives its own outcome", { timeout: scaled(5000) }, async (t) => {
   const ctx = await fixture(t);
   const git = (...args) => execFileSync("git", ["-C", ctx.root, ...args], { env: ctx.env, stdio: "ignore" });
   git("init");
@@ -60,7 +61,7 @@ test("each concurrent advance receives its own outcome", { timeout: 5000 }, asyn
   }
 });
 
-test("runner replays a pending pattern from the previous workflow format", { timeout: 5000 }, async (t) => {
+test("runner replays a pending pattern from the previous workflow format", { timeout: scaled(5000) }, async (t) => {
   const ctx = await fixture(t);
   const legacyDefinition = {
     ...definition,

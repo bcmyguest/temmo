@@ -13,6 +13,7 @@ import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
 import { sse } from "./helpers/ui-stream.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 async function loadLandReviews() {
   await swc.loadBindings();
@@ -26,7 +27,7 @@ async function loadLandReviews() {
   return components.LandReviews;
 }
 
-test("one Home request opens PRs for authorized reviews in order and streams each receipt", { timeout: 10_000 }, async (t) => {
+test("one Home request opens PRs for authorized reviews in order and streams each receipt", { timeout: scaled(10_000) }, async (t) => {
   const root = realpathSync(tempDir(t, "land-reviews-ui-"));
   const genv = {
     PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "gitconfig"),

@@ -10,6 +10,7 @@ import { checkTeamText, createPattern, listPatterns, saveTeamText, teamTemplates
 import { projectTeamsDir, teamFilePath } from "../lib/catalog/team-files.ts";
 import { renameTeam, sourceLine } from "../web/lib/team-editor.js";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const MODELS = { claude: ["claude-haiku-5-5"], codex: ["gpt-5"], cursor: ["deepseek-v41-flash-1017-high"] };
 const execFileAsync = promisify(execFile);
@@ -115,7 +116,7 @@ test("a team save whose team file stays locked fails busy within a second and re
   mkdirSync(`${file}.lock`, { recursive: true });
   const started = Date.now();
   await assert.rejects(saveTeamText(cfg, "pipe", TEXT, env, MODELS), /busy/);
-  assert.ok(Date.now() - started < 1000, `waited ${Date.now() - started} ms`);
+  assert.ok(Date.now() - started < scaled(1000), `waited ${Date.now() - started} ms`);
   assert.equal(existsSync(path.join(env.XDG_CONFIG_HOME, "temmo", "projects.json.lock")), false, "the projects.json lock is released");
   rmSync(`${file}.lock`, { recursive: true, force: true });
 });

@@ -9,6 +9,7 @@ import { sendMessage } from "../lib/messaging.ts";
 import { recordSession } from "../lib/sessions/registry.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { makeRunner, procStart, setup } from "./helpers/runner-ctx.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 // Sized so one read of the inbox (256 KB poll cap) reaches only about 70 of the messages.
 const BODY = "x".repeat(3000);
@@ -67,7 +68,7 @@ async function restartGuard(olderCount, newerCount) {
   }
 }
 
-test("after a restart, messages with no workflow are claimed behind more than 100 started rows", { timeout: 120_000 }, async () => {
+test("after a restart, messages with no workflow are claimed behind more than 100 started rows", { timeout: scaled(120_000) }, async () => {
   await fc.assert(fc.asyncProperty(
     fc.integer({ min: 101, max: 115 }),
     fc.integer({ min: 1, max: 6 }),

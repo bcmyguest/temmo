@@ -29,6 +29,7 @@ import { startTaskWakes } from "../runner/task-wake.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { firstUpdate } from "./helpers/ui-stream.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OPENSHELL = path.join(HERE, "helpers", "fake-openshell.mjs");
@@ -101,7 +102,7 @@ test("builder start leaves a paused project’s task and worktree untouched", as
   assert.equal(existsSync(builderPaths("smoke-task", l.env).worktree), false);
 });
 
-test("MCP builder_start runs the agent in its own sandbox and lands its commit on the host branch", { timeout: 15000 }, async (t) => {
+test("MCP builder_start runs the agent in its own sandbox and lands its commit on the host branch", { timeout: scaled(15000) }, async (t) => {
   const l = lab();
   await withTask(l);
   const session = "0123456789abcdef";
@@ -266,7 +267,7 @@ test("an agent that fails with no work leaves the task blocked and the sandbox d
   assert.deepEqual(JSON.parse(readFileSync(l.env.FAKE_OPENSHELL_STATE, "utf8")).sandboxes, []);
 });
 
-test("a firing oncebitten check publishes one blocked PM wake", { timeout: 15_000 }, async (t) => {
+test("a firing oncebitten check publishes one blocked PM wake", { timeout: scaled(15_000) }, async (t) => {
   const l = lab({ FAKE_ONCEBITTEN_CHECK: "1" });
   l.env.FAKE_ONCEBITTEN_TASK_STORE = taskStoreFile("demo", l.env);
   await withTask(l);
@@ -598,7 +599,7 @@ async function ownedBuilderTest(t, prompt, { restart = false, restartFallback = 
 
 test("Codex builder links its task before sending the brief", (t) => ownedBuilderTest(t, "hang"));
 test("runner restart resumes a Codex builder in its original sandbox", (t) => ownedBuilderTest(t, "hang", { restart: true }));
-test("runner restart resumes the usage-limit fallback with its pending edits", { timeout: 20000 }, (t) => ownedBuilderTest(t, "limit", { restartFallback: true }));
+test("runner restart resumes the usage-limit fallback with its pending edits", { timeout: scaled(20000) }, (t) => ownedBuilderTest(t, "limit", { restartFallback: true }));
 test("runner-owned Codex retries a usage limit with Cursor", (t) => ownedBuilderTest(t, "limit"));
 
 test("Codex builder uses the standalone unit when the control socket is absent", async () => {

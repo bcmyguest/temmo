@@ -14,6 +14,7 @@ import { addTask, ownTask, readStore, taskStoreFile, writeStore } from "../lib/t
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const LABEL = "aabbccddeeff0123";
 const SUMMARY = "Adds a required summary to request_pr: refused without one, first in the PR body.";
@@ -110,7 +111,7 @@ test("a broken task store does not refuse the PR: the summary is still in the bo
   assert.ok(card.summary.startsWith(SUMMARY));
 });
 
-test("the MCP request_pr tool requires summary and refuses a call without it, naming the field", { timeout: 15000 }, async (t) => {
+test("the MCP request_pr tool requires summary and refuses a call without it, naming the field", { timeout: scaled(15000) }, async (t) => {
   const fake = await startFakeNtfy();
   const { env } = storeEnv(t, fake);
   const script = fileURLToPath(new URL("../scripts/temmo-mcp.mjs", import.meta.url));

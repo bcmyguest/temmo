@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/temmo-mcp.mjs", import.meta.url));
 
@@ -35,7 +36,7 @@ async function server(t, { setting, openshell }) {
   return call;
 }
 
-test("with readsThroughRunCode on and OpenShell present, a direct read tool answers with the run_code recipe", { timeout: 10000 }, async (t) => {
+test("with readsThroughRunCode on and OpenShell present, a direct read tool answers with the run_code recipe", { timeout: scaled(10000) }, async (t) => {
   const call = await server(t, { setting: true, openshell: true });
   const result = await call("channel_history", { limit: 1 });
   assert.equal(result.isError, true);
@@ -49,7 +50,7 @@ test("with readsThroughRunCode on and OpenShell present, a direct read tool answ
   assert.doesNotMatch(write.content[0].text, /run_code/, "tools run_code cannot call stay direct");
 });
 
-test("without the setting, or without OpenShell, read tools stay direct", { timeout: 10000 }, async (t) => {
+test("without the setting, or without OpenShell, read tools stay direct", { timeout: scaled(10000) }, async (t) => {
   for (const opts of [{ setting: undefined, openshell: true }, { setting: true, openshell: false }]) {
     const call = await server(t, opts);
     const result = await call("channel_history", { limit: 1 });

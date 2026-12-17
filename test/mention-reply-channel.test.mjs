@@ -8,6 +8,7 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { sse } from "./helpers/ui-stream.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const base = "http://127.0.0.1:8798";
 
@@ -37,19 +38,19 @@ async function chats(t, fields) {
   return { target, project: await state(""), session: await state(`session=${encodeURIComponent(target)}`) };
 }
 
-test("an agent's reply to a project-chat mention shows in the project chat and once in the session chat", { timeout: 10000 }, async (t) => {
+test("an agent's reply to a project-chat mention shows in the project chat and once in the session chat", { timeout: scaled(10000) }, async (t) => {
   const { target, project, session } = await chats(t, () => ({ mentionedIn: "all" }));
   assert.deepEqual(project.map(m => [m.from, m.to, m.quote?.body]), [[target, "operator", `@${target} status?`]]);
   assert.equal(session.length, 1, "the session chat shows the reply once");
 });
 
-test("a plain DM reply stays out of the project chat", { timeout: 10000 }, async (t) => {
+test("a plain DM reply stays out of the project chat", { timeout: scaled(10000) }, async (t) => {
   const { project, session } = await chats(t, () => ({}));
   assert.equal(project.length, 0);
   assert.equal(session.length, 1);
 });
 
-test("a reply to a project-chat mention from another session stays out of the project chat", { timeout: 10000 }, async (t) => {
+test("a reply to a project-chat mention from another session stays out of the project chat", { timeout: scaled(10000) }, async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const cfg = loadConfig(peerEnv(fake, { peer: "operator" }));
@@ -74,7 +75,7 @@ test("a reply to a project-chat mention from another session stays out of the pr
   }
 });
 
-test("a reply to a mention made in a session chat stays out of the project chat", { timeout: 10000 }, async (t) => {
+test("a reply to a mention made in a session chat stays out of the project chat", { timeout: scaled(10000) }, async (t) => {
   const { project, session } = await chats(t, target => ({ mentionedIn: target }));
   assert.equal(project.length, 0);
   assert.equal(session.length, 1);

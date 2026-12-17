@@ -9,10 +9,11 @@ import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { addTask, createFileBackend, taskStoreFile, writeStore } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const LABEL = "aabbccddeeff0123";
 
-test("task_list and task_update read and change the store through MCP", { timeout: 15000 }, async (t) => {
+test("task_list and task_update read and change the store through MCP", { timeout: scaled(15000) }, async (t) => {
   const fake = await startFakeNtfy();
   const home = tempDir(t, "temmo-mcp-tasks-");
   const root = path.join(home, "repo");

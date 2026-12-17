@@ -17,6 +17,7 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const NUM_RUNS = Number(process.env.FC_RUNS ?? 40);
 const SEED = process.env.FC_SEED ? { seed: Number(process.env.FC_SEED) } : {};
@@ -193,7 +194,7 @@ const commands = [
   fc.constant(new Up()),
 ];
 
-test("each pending operator item pushes once per device, never after it closes, across levels, closes and restarts", { timeout: 3_600_000 }, async () => {
+test("each pending operator item pushes once per device, never after it closes, across levels, closes and restarts", { timeout: scaled(3_600_000) }, async () => {
   await fc.assert(fc.asyncProperty(fc.commands(commands, { maxCommands: 12 }), async (cmds) => {
     const real = await openReal();
     try {

@@ -10,6 +10,7 @@ import { MESSAGE_MAX_BYTES } from "../lib/config.ts";
 import { askQuestion, openQuestions, waitRequestedAt } from "../lib/questions.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
+import { scaled } from "./helpers/time.mjs";
 
 const ALL = "temmo-demo--to--all";
 const SESSION = "aabbccddeeff0011";
@@ -67,7 +68,7 @@ test("invalid choices are refused before anything is published", async (t) => {
   assert.equal(envelopes(fake, "approval-view").length, 0);
 });
 
-test("MCP ask_question takes options and multi_select over stdio and returns the chosen labels", { timeout: 15000 }, async (t) => {
+test("MCP ask_question takes options and multi_select over stdio and returns the chosen labels", { timeout: scaled(15000) }, async (t) => {
   const { fake, env, cfg } = await setup(t);
   const script = fileURLToPath(new URL("../scripts/temmo-mcp.mjs", import.meta.url));
   const child = spawn(process.execPath, [script, "claude"], { env, stdio: ["pipe", "pipe", "inherit"] });

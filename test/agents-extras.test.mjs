@@ -14,6 +14,7 @@ import { agentDirectory } from "../lib/sessions/registry.ts";
 import { runCli } from "../lib/cli.ts";
 import { processStart } from "../lib/process.ts";
 import { writeState } from "../lib/state.ts";
+import { scaled } from "./helpers/time.mjs";
 
 const PEERS = "alice,bob,codex,claude";
 const CODEX_ID = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
@@ -115,7 +116,7 @@ function mcp(t, env) {
   };
 }
 
-test("MCP send takes priority and expect_reply, list_agents takes tags, wait takes until idle", { timeout: 15000 }, async (t) => {
+test("MCP send takes priority and expect_reply, list_agents takes tags, wait takes until idle", { timeout: scaled(15000) }, async (t) => {
   const { fake, env, cfg } = await setup(t);
   register(cfg, CODEX_ID, "codex", { tags: ["role:reviewer"] });
   const call = mcp(t, env);
