@@ -13,8 +13,7 @@ const PHASE_RANK = { finished: 0, failed: 1, stopped: 2 } as const;
 export const PROTECTED_CHECKOUTS = [hostCheckout(), `${hostCheckout()}-serving`];
 
 type Env = NodeJS.ProcessEnv;
-type Settlement = { status?: string; landed?: boolean };
-type Row = { id: string; phase: string; mtime: number; root?: string; worktree?: string; sandboxCreated?: boolean; sandboxDeleted?: boolean; settlement?: Settlement };
+type Row = { id: string; phase: string; mtime: number; root?: string; worktree?: string };
 
 function covers(base: string, candidate: string) {
   const root = path.resolve(base);
@@ -87,10 +86,7 @@ function listBuilders(env: Env): Row[] {
     try {
       const st = statSync(file);
       const data = JSON.parse(readFileSync(file, "utf8"));
-      rows.push({
-        id, phase: data.phase, mtime: st.mtimeMs, root: data.root, worktree: data.worktree,
-        sandboxCreated: data.sandboxCreated, sandboxDeleted: data.sandboxDeleted, settlement: data.settlement,
-      });
+      rows.push({ id, phase: data.phase, mtime: st.mtimeMs, root: data.root, worktree: data.worktree });
     } catch {
       rows.push({ id, phase: "unreadable", mtime: info.mtimeMs });
     }
@@ -155,27 +151,6 @@ async function removeWorktree(row: Row, env: Env) {
   return existsSync(expected) ? "fail" : "removed";
 }
 
-// Only a landed build waiting for review or done: handoff and recovery resume a stopped, failed or blocked builder in its worktree.
-function released(row: Row) {
-  return row.phase === "finished" && row.sandboxDeleted === true && !row.sandboxCreated
-    && row.settlement?.landed === true && (row.settlement.status === "review" || row.settlement.status === "done");
-}
-
-async function worktreeClean(worktree: string, env: Env) {
-  try { return (await git(worktree, ["status", "--porcelain"], env)).trim() === ""; } catch { return false; }
-}
-
-/** Remove the worktree of each finished build whose sandbox is deleted and whose task is in review or done; the branch and state dir stay. */
-export async function releaseFinishedWorktrees(env: Env = process.env) {
-  const removed: string[] = [];
-  for (const row of listBuilders(env)) {
-    if (!released(row) || !row.worktree || !existsSync(row.worktree)) continue;
-    if (!await worktreeClean(row.worktree, env)) continue;
-    if (await removeWorktree(row, env) === "removed") removed.push(row.id);
-  }
-  return removed;
-}
-
 function removeState(env: Env, id: string) {
   if (!safeId(id)) return false;
   const root = buildersRoot(env);
@@ -191,9 +166,8 @@ function removeState(env: Env, id: string) {
   return true;
 }
 
-/** Release finished worktrees, then delete oldest finished, then failed, then stopped state dirs until `cap` remain. Returns removed state ids. */
+/** Delete oldest finished, then failed, then stopped state dirs until `cap` remain. Returns removed ids. */
 export async function cleanBuilders(env: Env = process.env, { cap = BUILDER_DIR_CAP }: { cap?: number } = {}) {
-  await releaseFinishedWorktrees(env);
   const removed: string[] = [];
   for (const id of buildersToRemove(listBuilders(env), cap)) {
     const rows = listBuilders(env);
