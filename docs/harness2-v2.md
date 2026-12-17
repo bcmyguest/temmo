@@ -84,7 +84,7 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    the declared checks are the `manual` hooks in `.pre-commit-config.yaml`; CI: `.github/workflows/recorded-verify.yml`,
    on unless the repo variable `HARNESS_VERIFY_REQUIRED` is `false` (an unset variable counts as on). Now: `request_pr` and
    `temmo land` write the record on the head they push (lib/verify-record.ts; the runner runs it, since sandboxes have no gh),
-   and a failing verify is recorded as failing and reported to the author. Each push replaces the record.
+   and a failing verify is recorded as failing and reported to the author. Each push replaces the record. Every push to a PR head goes through `pushPrHead` in lib/pr-head.ts (request_pr, `temmo land` and the merge sweep's restack), which writes the record after the PR is opened or its body set; a push elsewhere in lib/ fails test/pr-head-single-path.test.mjs. A failed record never stops a restack or closes the PR: the task's progress says why.
    The checks run as CI's test job does: a checkout without `node_modules` links the main checkout's when the lockfiles
    match, else runs `npm ci`; the env keeps only PATH and locale, with a scratch HOME, XDG_CONFIG_HOME and CODEX_HOME,
    `GIT_CONFIG_GLOBAL=/dev/null` and `TEMMO_PG_PORT=1` (Postgres tests skip). mise keeps its dirs under the real HOME and the runner's node directory leads PATH. Such a record carries an `- env: hermetic v2`

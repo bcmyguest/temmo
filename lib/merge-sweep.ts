@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
+import { pushPrHead } from "./pr-head.ts";
+import type { VerifyRecord } from "./verify-record.ts";
 import { type GateAnswer, harnessGate } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 
@@ -335,14 +337,20 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
     const dir = mkdtempSync(join(tmpdir(), "temmo-restack-"));
     let head = "";
     let why = "rebase onto main conflicts";
+    let verify: VerifyRecord | undefined;
     try {
       await git(run, cwd, ["worktree", "add", "--quiet", "--detach", dir, pr.headRefOid]);
       if ((await git(run, dir, ["rebase", "--quiet", "--onto", "origin/main", merged.headRefOid])).status === 0) {
         const rebased = String((await git(run, dir, ["rev-parse", "HEAD"])).stdout).trim();
         // The lease refuses a branch someone pushed since the PR list was read; that head was never approved here.
-        const pushed = await git(run, dir, ["push", "--quiet", `--force-with-lease=refs/heads/${pr.headRefName}:${pr.headRefOid}`, "origin", `HEAD:refs/heads/${pr.headRefName}`]);
-        if (pushed.status === 0 && SHA.test(rebased)) head = rebased;
-        else why = "push of the rebased branch refused";
+        // The PR already exists, so openPr only names it: the record goes onto that PR, at the rebased head.
+        try {
+          if (!SHA.test(rebased)) throw new Error(`rebased head is not a sha: ${rebased}`);
+          verify = (await pushPrHead({ run, cwd: dir, source: rebased, branch: pr.headRefName, lease: pr.headRefOid, openPr: async () => ({ url: String(pr.number) }) })).verify;
+          head = rebased;
+        } catch {
+          why = "push of the rebased branch refused";
+        }
       } else await git(run, dir, ["rebase", "--abort"]);
     } finally {
       await git(run, cwd, ["worktree", "remove", "--force", dir]);
@@ -351,7 +359,9 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
     const kept = head !== "" && before !== "" && before === await patchId(run, cwd, "origin/main", head);
     if (head) why = kept ? "patch-id unchanged" : "rebased diff changed";
     if (task) {
-      const text = kept ? `restacked ${pr.headRefOid} as ${head} after #${merged.number} merged: ${why}` : `dropped approval ${pr.headRefOid} after #${merged.number} merged: ${why}`;
+      // A failed record does not stop the restack: the PR stays open, and the task says why its record is missing.
+      const recordNote = verify && !verify.ok ? `; verify not recorded: ${verify.error ?? `exit ${verify.exitCode}`}` : "";
+      const text = (kept ? `restacked ${pr.headRefOid} as ${head} after #${merged.number} merged: ${why}` : `dropped approval ${pr.headRefOid} after #${merged.number} merged: ${why}`) + recordNote;
       await tasks.update(task.id, kept ? { progress: { by, text } } : { status: "blocked", progress: { by, text } });
     }
     out.push({ pr: pr.number, ...(task ? { task: task.id } : {}), action: kept ? "restacked" : "dropped", detail: why });
