@@ -71,6 +71,7 @@ import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/acti
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount } from "../lib/attention.js";
+import { threadGroups } from "../lib/thread-groups.ts";
 import { createHostedUi } from "./hosted.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
@@ -1127,12 +1128,33 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   // The attention count of a project's placed sessions (web/lib/attention.js): open approvals, unanswered questions and
   // unanswered task questions, a crashed run left out. The sidebar, Home and the tab badge show this number, sent with the snapshot.
-  function attentionOf(project: Json, list: Json) {
-    const pending = pendingBySender(project, list);
-    const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
-    const now = Date.now();
-    const taskQuestions = projectTaskQuestions(project, listRuns(project.cfg), list).map((item: Json) => ({ by: item.from, owner: item.taskRow?.owner }));
-    return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now, taskQuestions);
+  // needs: what makes the project's sessions wait (needsOf); a snapshot reads it once and shares it with paletteRows.
+  function attentionOf(project: Json, list: Json, needs = needsOf(project, list)) {
+    const taskQuestions = needs.taskQuestions.map((item: Json) => ({ by: item.from, owner: item.taskRow?.owner }));
+    return attentionCount(withNeeds(list, needs), Date.now(), taskQuestions);
+  }
+
+  // What makes a project's sessions wait on the operator: open approvals and questions per sender, run requests still
+  // waiting for their click, and unanswered task questions. Only senders and tasks matter, so one read serves any subset of list.
+  function needsOf(project: Json, list: Json) {
+    return {
+      pending: pendingBySender(project, list),
+      asking: !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>(),
+      taskQuestions: projectTaskQuestions(project, listRuns(project.cfg), list),
+    };
+  }
+  type Needs = ReturnType<typeof needsOf>;
+  const withNeeds = (list: Json, needs: Needs) => list.map((agent: Json) => ({ ...agent, pending: needs.pending.get(agent.id), waiting: needs.asking.has(agent.id) }));
+
+  // A project's threads grouped as the sidebar groups them (web/lib/thread-groups.ts), for the Cmd-J palette (web/lib/quick-open.ts).
+  function paletteRows(project: Json, list: Json, needs = needsOf(project, list)) {
+    const tasks = needs.taskQuestions.map((item: Json) => item.taskRow);
+    const groups = threadGroups(project.threads?.list() || [], withNeeds(list, needs), now(), tasks);
+    return Object.entries(groups).flatMap(([group, rows]) => rows.map(row => ({
+      project: project.cfg.project, id: row.id, title: row.title, branch: row.branch, group, shown: row.shown, updatedAt: row.updatedAt,
+      ...(row.prs?.length ? { prs: row.prs.map(pr => ({ number: pr.number, state: pr.state })) } : {}),
+      ...(row.failed ? { failed: row.failed } : {}),
+    })));
   }
 
   // Sessions that still have a place to run: an offline one whose worktree was deleted is left out of cards and counts.
@@ -1656,8 +1678,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
     // One attention count per project, and the total the switcher, Home and Needs you show.
-    const attentionByProject = new Map<Json, number>(shown.map(item => [item, item === project ? attentionOf(project, placed(list))
-      : item.failed ? 0 : attentionOf(item, placed(agentsOf(item)))]));
+    // Each project's waiting inputs, read once and shared by its attention count and its palette rows.
+    const listOf = (item: Json) => item === project ? list : agentsOf(item);
+    // The palette groups threads from sessions with their card fields (turn start, open call), so a working thread reads Working.
+    const withCards = (item: Json) => {
+      const byId = item === project ? cardsById : new Map<string, Json>(cardsOf(item).map((card: Json) => [card.id, card]));
+      return listOf(item).map((agent: Json) => ({ ...agent, ...byId.get(agent.id) }));
+    };
+    const needsByProject = new Map<Json, Needs>(shown.filter(item => !item.failed).map(item => [item, needsOf(item, listOf(item))]));
+    const attentionByProject = new Map<Json, number>(shown.map(item => [item, item.failed ? 0 : attentionOf(item, placed(listOf(item)), needsByProject.get(item))]));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
@@ -1722,6 +1751,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       ...(hosted ? {} : deployedField(env)),
       startable: startable(project),
       threads: project.threads?.list() || [],
+      // Every shown project's threads with their groups, for the Cmd-J palette (web/app/quick-open.tsx).
+      quickOpen: shown.flatMap(item => item.failed ? [] : paletteRows(item, withCards(item), needsByProject.get(item))),
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.

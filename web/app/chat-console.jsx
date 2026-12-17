@@ -45,6 +45,8 @@ import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { AfkToggle } from "./chat-sidebar";
 import { ThreadSidebar } from "./thread-sidebar";
+import { QuickOpen } from "./quick-open";
+import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
@@ -132,6 +134,9 @@ export function Console({ account }) {
   const [outcomeError, setOutcomeError] = useState("");
   // A deep link lands on its content; the header back button opens the thread list.
   const [navOpen, setNavOpen] = useState(false);
+  // Cmd-J (Ctrl-J) and the phone's Search tab open the palette over every project's threads.
+  const [quickOpen, setQuickOpen] = useState(false);
+  useShortcut("mod+j", () => setQuickOpen(true), { description: "Jump to a thread" });
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const [concurrencyOpen, setConcurrencyOpen] = useState(false);
@@ -465,6 +470,8 @@ export function Console({ account }) {
   const sessionName = level === "session" ? identity || shortName(agent, currentThread?.title) || short(selected.session) : "";
   // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
   const listScreen = !wide && navOpen;
+  // Picking a thread from the palette opens it, from any project, and closes the thread list on a phone.
+  const pickThread = row => { setQuickOpen(false); setNavOpen(false); navigate({ project: row.project, level: "thread", thread: row.id }); };
   const asideRef = useRef(null);
   const headerRef = useRef(null);
   const barRef = useRef(null);
@@ -482,6 +489,7 @@ export function Console({ account }) {
     <aside ref={asideRef} aria-label="Projects and threads" className={cn("shrink-0 bg-sidebar text-sidebar-foreground", listScreen ? "flex w-full" : "hidden w-72 md:flex")}>
       <div className="min-w-0 flex-1"><ThreadSidebar {...threadProps}/></div>
     </aside>
+    <QuickOpen rows={data.quickOpen || []} open={quickOpen} setOpen={setQuickOpen} attention={data.attention ?? 0} pick={pickThread}/>
     <Sheet open={schedulesOpen} onOpenChange={setSchedulesOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <SheetTitle className="sr-only">Scheduled jobs</SheetTitle>
@@ -731,6 +739,6 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} threadsOpen={listScreen} openThreads={() => setNavOpen(true)} waiting={anyWaiting}/></div>
+    <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} threadsOpen={listScreen} openThreads={() => setNavOpen(true)} openSearch={() => setQuickOpen(true)} waiting={anyWaiting}/></div>
   </div></SurfaceContext.Provider>;
 }
