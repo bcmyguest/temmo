@@ -4,9 +4,12 @@
 
 ```sh
 npm ci
-H=$(mktemp -d); HOME=$H CODEX_HOME=$H/.codex npm test
+npm test                 # scripts/run-tests.mjs: node --test under a scratch HOME, removed after the run
+npm test -- test/config.test.mjs   # arguments go to node --test
 npm run build
 ```
+
+`npm test` sets its own scratch `HOME`, `XDG_CONFIG_HOME` and `CODEX_HOME` and drops the operator's git config and `TEMMO_*` variables, the same env the recorded verify runs in (`verifyEnv` in `lib/verify-record.ts`). Postgres tests skip there (`TEMMO_PG_PORT=1`).
 
 [Verification](verification.md) covers the model-based tests and `npm run tlc`.
 
