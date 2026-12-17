@@ -520,6 +520,8 @@ in the accent (`--ring` is `--primary`). When a phone swaps the thread list and 
 control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the Menu's keyboard
 behaviour.
 
+**Jump to a thread** (Ctrl J, or Cmd J on a Mac, or the button under the project switcher) opens a dialog, a sheet on a phone, that lists every project's threads, not only the open project's. Rows are grouped **Needs you** (the thread's sessions have a server attention count above 0), **Failed** (a session crashed), **Done** (archived or settled) and **Idle**, and each group is ordered by match and then by the last update. Typing matches the project, the thread title, the branch, and `#123` for a PR; Up and Down move through the list, and Enter opens the thread in its own project. The snapshot's `jump` field carries each project's threads with their counts (`jumpRows` in `web/server/ui.ts`, `jumpRowsOf` and the ranking in `web/lib/jump-palette.ts`).
+
 The **Menu** button at the foot of the sidebar holds everything that is not a thread:
 
 | Group | Items |

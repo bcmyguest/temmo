@@ -1,8 +1,8 @@
 "use client";
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
 // Rendered beside the chat on a desktop and as the whole screen on a phone.
-import { useState, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Search, Settings2 } from "lucide-react";
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
@@ -20,6 +20,8 @@ import { Dot, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
+import { JumpPalette } from "./jump-palette";
+import type { JumpRow } from "@/lib/jump-palette";
 
 // factory is present only for a project with a scheduled factory tick: whether that factory starts new runs.
 type Project = { id: string; waiting?: number; paused?: boolean; factory?: boolean };
@@ -32,6 +34,8 @@ type Data = {
   attention?: number;
   // This project's count: the Needs you header and the tab badge show it.
   projectAttention?: number;
+  // Every project's threads with their attention count: the jump palette lists them.
+  jump?: JumpRow[];
 };
 export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
@@ -374,6 +378,18 @@ function FactorySwitch({ project, on, disabled, set }: { project: string; on: bo
 
 export function ThreadSidebar(props: SidebarProps) {
   const { data, selected, now, navigate, newThread, disabled, controls } = props;
+  const [jumpOpen, setJumpOpen] = useState(false);
+  // Ctrl or Cmd J opens the jump palette from anywhere in the app.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        setJumpOpen(open => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
   const current = sidebarProject(data, selected);
   const all = home ? [] : data.agents || [];
@@ -395,6 +411,10 @@ export function ThreadSidebar(props: SidebarProps) {
         <div data-slot="deploy-banner" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground empty:hidden"/>
       </div>
       <ProjectSwitcher data={data} current={current} navigate={navigate}/>
+      <button type="button" onClick={() => setJumpOpen(true)} title="Jump to a thread (Ctrl or Cmd J)" aria-keyshortcuts="Control+J Meta+J"
+        className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11">
+        <Search aria-hidden className="size-4 text-muted-foreground"/><span className="flex-1">Jump to a thread</span>
+      </button>
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
     </header>
     {!home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
@@ -442,5 +462,7 @@ export function ThreadSidebar(props: SidebarProps) {
       {controls}
     </footer>
     <RenameDialog thread={renaming} close={() => setRenaming(null)} act={props.threadAction}/>
+    <JumpPalette rows={data.jump || []} now={now} open={jumpOpen} onOpenChange={setJumpOpen}
+      choose={row => { setJumpOpen(false); navigate({ project: row.project, level: "thread", thread: row.thread.id }); }}/>
   </div>;
 }
