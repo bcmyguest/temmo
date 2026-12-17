@@ -482,7 +482,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       case EventType.RUN_ERROR:
         // The turn is over: its buffered activity reaches the pad in one write, before anything reads the session again.
         flushPadActivity(s);
-        r.status = "idle";
+        // A turn that lands its commits stays running until landTurn has copied them: idle means the host worktree is current.
+        r.status = landsTurn(s) ? "running" : "idle";
         r.run = null;
         r.lastTurnAt = now();
         recordTurnUsage(s);
@@ -748,9 +749,21 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // by name like any worktree session's, or the agent opens its PR with request_pr. Pattern members (land finish), builders
   // and spawned children with a merge target (mergeChild) land their own way; a child on its own branch lands here.
   // Uncommitted work stays in the sandbox; a failure is noted once per distinct reason.
+  function landsTurn(s: Json) {
+    const r = s.record;
+    return r.place === "openshell" && !r.builder && !r.patternRun && !r.spawn?.mergeInto && Boolean(s.live?.syncBack);
+  }
+
+  // The landing ends the turn's running state: a turn that landed, or failed to, is idle from here, unless a run started since.
+  function settleLanding(s: Json) {
+    if (s.record.status !== "running" || s.record.run) return;
+    s.record.status = "idle";
+    save(s);
+  }
+
   async function landTurn(s: Json) {
     const r = s.record;
-    if (r.place !== "openshell" || r.builder || r.patternRun || r.spawn?.mergeInto || !s.live?.syncBack) return;
+    if (!landsTurn(s)) return;
     try {
       const landed = await s.live.syncBack({ commitsOnly: true });
       delete s.landNote;
@@ -1101,7 +1114,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const done = builder && !s.live ? await interrupted() : await waitRun(s, sent.runId);
         // Inside run.wait, so the recorded op sequence is unchanged; before the handoff, so the next role finds the PR or packet.
         if (patternRun && done?.landFinish) await finishSandboxedMember(s, staged, done.landFinish);
-        if (done && !done.cut) await landTurn(s);
+        if (done && !done.cut) {
+          await landTurn(s);
+          settleLanding(s);
+        }
         if (reports && done?.outcome === "success" && s.record.spawn?.mergeInto) done.merge = await mergeChild(s);
         if (reports) await reportToParent(s, done);
         // Piece 5: the threshold restart is decided inside this step, so a replay answers from the recorded result.
