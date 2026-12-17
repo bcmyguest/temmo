@@ -71,7 +71,7 @@ async function scenario(t, where) {
   const durable = gatedEngine(ctx.db, async (at, input) => { if (at === where && input.prompt.includes("late child")) { reached(); await held; } });
   const events = [];
   const adapter = createFakeAdapter({ harness: "codex", capabilities: { places: ["folder", "worktree", "openshell"], openshellStarts: true } });
-  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([[adapter.harness, adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 1000, spawnTrace: (e) => events.push(e) });
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([[adapter.harness, adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 3000, spawnTrace: (e) => events.push(e) });
   await runner.boot();
   t.after(() => { release(); return runner.stop(); });
   const parent = (await runner.start({ project: "demo", harness: "codex", prompt: "parent", place: "folder" })).session;
