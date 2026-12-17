@@ -4,9 +4,11 @@
 
 ```sh
 npm ci
-H=$(mktemp -d); HOME=$H CODEX_HOME=$H/.codex npm test
+npm test                      # all tests; npm test -- test/config.test.mjs runs one file
 npm run build
 ```
+
+`npm test` runs `scripts/run-tests.mjs`, which runs `node --test` under the env the recorded verify uses (`verifyEnv` in `lib/verify-record.ts`): a scratch HOME, XDG_CONFIG_HOME and CODEX_HOME, removed when the run ends, no `TEMMO_*` variables, and `TEMMO_PG_PORT=1`, so the Postgres tests skip. A test that reads `~/.config/temmo` (such as `projects.json`) sees none of your config through `npm test`. Running `node --test <file>` directly does not isolate; use `npm test -- <file>` for one file. The runner passes the child's exit code through.
 
 [Verification](verification.md) covers the model-based tests and `npm run tlc`.
 
@@ -24,7 +26,7 @@ The full `npm test` inside an OpenShell sandbox needs `libatomic1` and `git` in 
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.
 
-Tests use an in-process bus (`test/helpers/fake-ntfy.mjs`: the production `lib/bus.ts` server on the memory store, the file keeps its old name) and need no network or API access. The empty `HOME` keeps them away from your agent configs, as CI does.
+Tests use an in-process bus (`test/helpers/fake-ntfy.mjs`: the production `lib/bus.ts` server on the memory store, the file keeps its old name) and need no network or API access. The scratch HOME that `npm test` sets keeps them away from your agent configs, as CI's empty `HOME` does.
 
 ### UI SDK smoke test
 
