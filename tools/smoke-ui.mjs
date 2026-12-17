@@ -500,9 +500,10 @@ async function checkUiSdk(phonePage, fixture) {
 
 async function checkKanban(page, fixture) {
   await page.goto(fixture.url + "/#project=decision-first&level=tasks");
-  // The board sometimes does not render on the first load: reload once rather than wait out the whole check.
+  // The board sometimes renders as a blank page on the first load, and a reload left it blank with the hash dropped:
+  // open the board's URL again rather than wait out the whole check.
   const firstRail = page.getByLabel("Status columns");
-  if (!await firstRail.waitFor({ timeout: 20000 }).then(() => true, () => false)) await page.reload();
+  if (!await firstRail.waitFor({ timeout: 20000 }).then(() => true, () => false)) await page.goto(fixture.url + "/#project=decision-first&level=tasks");
   const rail = page.getByLabel("Status columns");
   const column = status => rail.locator(`[data-task-column="${status}"]`);
   const open = column("open");
