@@ -1,0 +1,16 @@
+id: ui-sdk-in-tsx
+language: javascript
+severity: error
+message: >-
+  UI SDK components in web/ are written in TypeScript (CLAUDE.md). Move this component to a .tsx file (git mv, then
+  type its props) before it imports @ui-sdk/*, and read node_modules/@ui-sdk/react/docs/llms.txt first.
+files:
+  - web/**/*.jsx
+  - web/**/*.js
+  - "**/fixtures/*.jsx"
+  - "**/corpus/*.jsx"
+rule:
+  kind: import_statement
+  has:
+    field: source
+    regex: ^["']@ui-sdk/

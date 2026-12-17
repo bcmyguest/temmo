@@ -1,0 +1,31 @@
+id: hook-entry-light-imports
+language: javascript
+severity: error
+message: >-
+  Every Claude tool call starts this hook three times, so each module the entry loads at top level costs start-up time
+  on every call (5d2ec3c0 cut the gate from 81 modules to 4; docs/CLAUDE.md). At top level the entry imports only
+  ../lib/names.ts, config.ts, subagent-guard.ts, format.ts and store-read.ts. Import anything else with await import(...)
+  inside the function that needs it, or in lib/hook.mjs.
+files:
+  - scripts/temmo-hook.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+rule:
+  any:
+    - all:
+        - kind: import_statement
+        - has: { field: source, regex: '^["'']\.\./lib/' }
+        - not: { has: { field: source, regex: '^["'']\.\./lib/names\.ts["'']$' } }
+    - all:
+        - kind: call_expression
+        - has: { field: function, kind: import }
+        - has: { field: arguments, has: { kind: string, regex: '^["'']\.\./lib/' } }
+        - not: { has: { field: arguments, has: { kind: string, regex: '^["'']\.\./lib/(config|subagent-guard|format|store-read)\.ts["'']$' } } }
+        - not:
+            inside:
+              stopBy: end
+              any:
+                - kind: function_declaration
+                - kind: function_expression
+                - kind: arrow_function
+                - kind: method_definition

@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "docker exec -i ai-collab-postgres-postgres-1 psql -U ai_collab -d ai_collab_pilotdump -c \"DROP TABLE x\""}

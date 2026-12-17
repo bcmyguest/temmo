@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "ln -s ../shared/fixture.json test/fixtures/fixture.json"}

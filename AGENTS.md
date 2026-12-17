@@ -28,6 +28,11 @@ Hard rules. The oncebitten rules in `.oncebitten/rules/` enforce these for every
 - Code that takes an `env` or `home` resolves the home directory from it, not `os.homedir()` (`home-from-env`)
 - Never run `sudo`, `--no-verify` or a plain `git push --force`; ask the operator, fix what the hook reports, use `--force-with-lease` (`no-sudo`, `no-verify-bypass`, `no-force-push`)
 - Run CI watches, poll loops and long sleeps in the background, or wait on the bus (`no-foreground-wait`)
+- Tests wait for async work by polling a completion invariant until a deadline, never a bare fixed sleep (`test-fixed-sleep`)
+- UI SDK components in `web/` are `.tsx` (`ui-sdk-in-tsx`); keep `web/tsconfig.json` extending the base (`web-tsconfig-extends`)
+- `scripts/temmo-hook.mjs` imports only the gate's modules at top level (`hook-entry-light-imports`)
+- Upload only temmo's own sandbox subtrees, never `/sandbox/home` or `/sandbox/tools` (`openshell-upload-subtree`); never write to the live `ai_collab` database or its `dbos` schema (`no-live-db-write`); run `npm ci` in a worktree instead of linking `node_modules` (`no-node-modules-symlink`)
+- Supersede an ADR, never edit a merged one (`adr-supersede-not-edit`)
 
 Working with the operator:
 

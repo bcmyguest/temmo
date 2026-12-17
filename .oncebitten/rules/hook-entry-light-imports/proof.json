@@ -1,0 +1,9 @@
+{
+  "rule": "hook-entry-light-imports",
+  "dir_sha256": "cd0d370ebb1efcd2adc057470a0ab6c1f30286ec5a0e991e437b37362f0b9c14",
+  "checker_version": "0.8.1",
+  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
+  "backend": "openshell",
+  "timestamp": 1797480400,
+  "result": "proven"
+}

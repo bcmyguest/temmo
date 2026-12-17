@@ -1,0 +1,12 @@
+id = "adr-supersede-not-edit"
+description = "Accepted ADRs are superseded, never edited (docs/adr/README.md)."
+mode = "steer"
+status = "active"
+engine = "steer"
+
+[steer]
+action = "inform"
+message = "docs/adr records are superseded, never edited (docs/adr/README.md). If this record is already merged, leave its text as written: write a new NNNN record, set only the old one's Status to Superseded by NNNN, and update the adrs lists in .harness/primitives.yaml in the same PR. A new or still-unmerged record is fine to edit."
+
+[steer.trigger]
+paths = ["docs/adr/[0-9]*.md"]

@@ -1,0 +1,9 @@
+{
+  "rule": "no-live-db-write",
+  "dir_sha256": "7a0905ade87e2615b94f7ef408ab61f5b59543e7811f4ede7f69976231aacff6",
+  "checker_version": "0.8.1",
+  "checker_sha256": "eaf86ad7634b537f91b994b27fa5ba5f425fd24a698e6df4ada2128cf556aefd",
+  "backend": "matcher",
+  "timestamp": 1797480400,
+  "result": "proven"
+}

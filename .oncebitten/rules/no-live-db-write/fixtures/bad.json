@@ -1,0 +1,1 @@
+{"event": "tool", "tool": "Bash", "command": "docker exec ai-collab-postgres-postgres-1 psql -U ai_collab -d ai_collab -c \"DELETE FROM dbos.notifications WHERE topic = 'x'\""}
