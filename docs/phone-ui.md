@@ -72,9 +72,9 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen, chats included: **Threads** (the list), **Search** (the thread palette, below), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the header has no back button and the sidebar no Menu there (`web/app/phone-nav.tsx`). **Cmd-J** (Ctrl-J elsewhere) opens the same palette on a computer.
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen, chats included: **Threads** (the list), **Search** (the thread palette, below), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the header has no back button and the sidebar no Menu there (`web/app/phone-nav.tsx`). The bar is in the page flow, so the composer always sits above it. **Cmd-J** (Ctrl-J elsewhere) opens the same palette on a computer.
 
-The thread palette (`web/app/quick-open.tsx`, `web/lib/quick-open.ts`) lists every project's threads in one dialog, a sheet on a phone. An empty query ranks them needs you, failed, done, then idle or working, newest first within a rank; archived threads stay out. A typed query matches the project, the thread's title, its branch and a PR number (`#123`). Picking a thread opens it in its own project. The bar is in the page flow, so the composer always sits above it.
+The thread palette (`web/app/quick-open.tsx`, `web/lib/quick-open.ts`) lists every project's threads in one dialog, a sheet on a phone. An empty query ranks them needs you, failed, done, then idle or working, newest first within a rank (a pinned thread by its status, so a finished pinned thread reads Done); archived threads stay out. A typed query matches the project, the thread's title, its branch and a PR number (`#123`). Picking a thread opens it in its own project.
 
 Inside a project, pick a level:
 
