@@ -69,7 +69,6 @@ import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/s
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
-import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
@@ -1612,7 +1611,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const lessons = lessonsNote(configs.get(project)?.stateDir, project, harness, env);
     const claimed = claims.take(workflowId);
     const timer = new AbortController();
-    const timeout = scaleTimeout(builder ? BUILDER_START_TIMEOUT_MS : startTimeoutMs);
+    const timeout = builder ? BUILDER_START_TIMEOUT_MS : startTimeoutMs;
     let run = null;
     let cancelled = false;
     let outcome = "OpenFail";

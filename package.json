@@ -44,7 +44,7 @@
     "lint": "oxlint .",
     "typecheck": "tsc -p tsconfig.core.json",
     "build:package": "node tools/build-package.mjs",
-    "test": "node scripts/run-tests.mjs",
+    "test": "node --test --test-timeout=300000 --test-global-setup=test/helpers/global-setup.mjs",
     "land": "node tools/land.mjs",
     "tlc": "node tools/tlc.mjs",
     "tla-tie": "danger local --base origin/main --text-only --failOnErrors",

@@ -19,7 +19,6 @@ import { attachmentOf, cacheAttachmentsWithin, cacheUploadedAttachment, localize
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
 import { sendReceipts, settleReceipts } from "./receipts.ts";
 import { reconnectBackoff } from "./operator.ts";
-import { scaleTimeout } from "./test-timeouts.ts";
 
 export { MESSAGE_MAX_BYTES, SEND_MAX_BYTES } from "./config.ts";
 
@@ -170,10 +169,9 @@ export function querySafe(message: string): string {
   return message.replace(/\\(\\|n)/g, (_, c: string) => (c === "n" ? "\\u000a" : "\\u005c"));
 }
 
-// The request timeout (scaled under npm test, lib/test-timeouts.ts), or the caller's deadline when that ends sooner.
+// The request timeout, or the caller's deadline when that ends sooner.
 function withSignal(signal: AbortSignal | undefined, ms: number): AbortSignal {
-  const timeout = AbortSignal.timeout(scaleTimeout(ms));
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  return signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
 }
 
 // operatorToken is set only in the UI server's configs (lib/operator-token.ts withOperatorToken).
@@ -285,7 +283,8 @@ async function readTail(res: Response, keepBytes: number): Promise<string> {
  */
 export async function pollCached(cfg: Cfg, topic: string, since: string, signal?: AbortSignal, { tailBytes = 0 }: { tailBytes?: number } = {}): Promise<TransportEvent[]> {
   const url = `${cfg.url}/${encodeURIComponent(topic)}/json?poll=1&since=${encodeURIComponent(since)}`;
-  const res = await fetch(url, { headers: headers(cfg), signal: withSignal(signal, cfg.timeoutMs) });
+  const timeout = AbortSignal.timeout(cfg.timeoutMs);
+  const res = await fetch(url, { headers: headers(cfg), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) {
     logNtfyErrorOnce(res.status, await res.text().catch(() => ""));
     throw Object.assign(new Error(`poll failed: HTTP ${res.status}`), { ntfyStatus: res.status });
@@ -340,7 +339,7 @@ export async function* streamEvents(cfg: Cfg, topics: string[], { since = "", si
   const ctrl = new AbortController();
   const abort = () => ctrl.abort(signal?.reason);
   signal?.addEventListener("abort", abort, { once: true });
-  let timer = setTimeout(() => ctrl.abort(new Error("subscribe timed out")), scaleTimeout(cfg.timeoutMs));
+  let timer = setTimeout(() => ctrl.abort(new Error("subscribe timed out")), cfg.timeoutMs);
   const arm = () => {
     clearTimeout(timer);
     timer = setTimeout(() => ctrl.abort(new Error("subscription idle")), STREAM_IDLE_MS);
