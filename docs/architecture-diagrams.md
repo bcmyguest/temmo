@@ -77,7 +77,7 @@ flowchart LR
   class team own
 ```
 
-Read it from the phone: the only door onto the host is Tailscale to the UI server. The bus binds loopback only; the token in `~/.config/temmo/bus-token` is the trust boundary. The bus stores events in Postgres (`lib/bus-postgres.ts`). The runner is the only thing that spawns agents, and it checkpoints every step in its durable log: `runner.db` (SQLite) by default, or DBOS tables in the same Postgres with `"workflowEngine": "dbos"`. Sandboxes reach the bus through `host.openshell.internal` routing only.
+Read it from the phone: the only door onto the host is Tailscale to the UI server. The bus binds loopback only; the token in `~/.config/temmo/bus-token` is the trust boundary. The bus stores events in Postgres (`lib/bus-postgres.ts`). The runner is the only thing that spawns agents, and it checkpoints every step in its durable log: DBOS tables in the same Postgres by default, or `runner.db` (SQLite) with `"workflowEngine": "sqlite"`. Sandboxes reach the bus through `host.openshell.internal` routing only.
 
 ## Message path: phone to agent and back
 
@@ -143,7 +143,7 @@ flowchart TD
   class runs own
 ```
 
-The durable core is the interesting amber-blue boundary. `lib/workflows.ts` offers one interface on two engines: the home-grown, DBOS-shaped log (`lib/durable.ts`: workflows, checkpointed steps, deduplicated messages) on `node:sqlite`, the default, or DBOS Transact on Postgres (`"workflowEngine": "dbos"`). A crash replays pending workflows from the log, so a restart never double-launches an agent. The prose version, including the restart rules, is in [Owned sessions: durable execution](owned-sessions-contract.md#durable-execution) and [DBOS workflow engine](configuration.md#dbos-workflow-engine).
+The durable core is the interesting amber-blue boundary. `lib/workflows.ts` offers one interface on two engines: the home-grown, DBOS-shaped log (`lib/durable.ts`: workflows, checkpointed steps, deduplicated messages) on `node:sqlite` (`"workflowEngine": "sqlite"`), or DBOS Transact on Postgres, the default (`"workflowEngine": "dbos"`). A crash replays pending workflows from the log, so a restart never double-launches an agent. The prose version, including the restart rules, is in [Owned sessions: durable execution](owned-sessions-contract.md#durable-execution) and [DBOS workflow engine](configuration.md#dbos-workflow-engine).
 
 ## What is robust, what is ours
 
@@ -152,7 +152,7 @@ The durable core is the interesting amber-blue boundary. `lib/workflows.ts` offe
 | Message bus | Home-grown (`lib/bus.ts`), ntfy wire-compatible | Loopback bind, token-only; Postgres schema `bus` with 7-day retention |
 | Postgres | Off-the-shelf database in Docker (`deploy/postgres/compose.yaml`, `temmo postgres up`) | Holds the bus store and the DBOS engine's tables; loopback only |
 | DBOS Transact | Off-the-shelf workflow SDK (`@dbos-inc/dbos-sdk`, pinned 5.7.0) | Runner workflows with `"workflowEngine": "dbos"` |
-| SQLite | Off-the-shelf engine (`node:sqlite`, WAL) | The default workflow engine's `runner.db`; schema and recovery logic are ours |
+| SQLite | Off-the-shelf engine (`node:sqlite`, WAL) | The sqlite workflow engine's `runner.db`; schema and recovery logic are ours |
 | Next.js, React, ui-sdk | Off-the-shelf framework | Pages, server routes, and phone behaviour are ours |
 | Tailscale, systemd, Docker, OpenShell | Off-the-shelf plumbing | Tailscale is the only inbound path; systemd owns process lifetimes |
 | Harness CLIs | Third-party (claude, codex, cursor-agent, opencode) | Adapters normalize their output; we never patch them |
