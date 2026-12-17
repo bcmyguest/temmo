@@ -5,7 +5,7 @@ import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRu
 import { forgeEnabled, githubForge, landPr, verdict, type ForgePr, type Landed, type Verdict } from "./forge.ts";
 import type { GateOptions } from "./merge-gate.ts";
 import { approvedAt } from "./approval.ts";
-import { taskOfPr } from "./pr-task.ts";
+import { runOfPr, taskOfPr, type RunOf } from "./pr-task.ts";
 
 const NO_RISK = "risk is unknown";
 const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
@@ -42,23 +42,24 @@ function gateOf(forge: ForgePr, enabled: boolean): Verdict {
 }
 
 /** The PR's task under the one PR-to-task map (lib/pr-task.ts), and whether the approval rule approves its head. */
-function prTaskOf(pr: Json, tasks: TaskLike[], reviewers: Reviewers): PrTask {
+function prTaskOf(pr: Json, tasks: TaskLike[], reviewers: Reviewers, runOf?: RunOf): PrTask {
   const branch = String(pr.headRefName ?? "");
-  const scope = { reviewers: reviewers(branch) };
-  return { task: taskOfPr(tasks, { number: pr.number, branch, head: pr.headRefOid }, scope), approved: approvedAt(tasks, { sha: pr.headRefOid, branch }, scope.reviewers) };
+  const trusted = reviewers(branch);
+  const run = runOfPr(runOf, branch);
+  return { task: taskOfPr(tasks, { number: pr.number, branch, head: pr.headRefOid }, { reviewers: trusted, run, runOf }), approved: approvedAt(tasks, { sha: pr.headRefOid, branch }, trusted) };
 }
 
 /** The forge's view of one PR: approved only when the approval rule approves this exact head. */
-export function forgePrOf(pr: Json, tasks: TaskLike[], reviewers: Reviewers = NO_REVIEWERS): ForgePr {
-  const { task, approved } = prTaskOf(pr, tasks, reviewers);
+export function forgePrOf(pr: Json, tasks: TaskLike[], reviewers: Reviewers = NO_REVIEWERS, runOf?: RunOf): ForgePr {
+  const { task, approved } = prTaskOf(pr, tasks, reviewers, runOf);
   return { number: pr.number, headSha: pr.headRefOid, approved, risk: task?.risk, checks: pr.statusCheckRollup ?? [] };
 }
 
 /** One row of the phone list: title, branch, linked task, approval, CI state, and the gate with the reason it refuses. */
-export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean, reviewers: Reviewers = NO_REVIEWERS) {
+export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean, reviewers: Reviewers = NO_REVIEWERS, runOf?: RunOf) {
   return prs.map(pr => {
-    const forge = forgePrOf(pr, tasks, reviewers);
-    const { task } = prTaskOf(pr, tasks, reviewers);
+    const forge = forgePrOf(pr, tasks, reviewers, runOf);
+    const { task } = prTaskOf(pr, tasks, reviewers, runOf);
     return {
       number: pr.number, title: pr.title, url: pr.url, branch: pr.headRefName, headSha: pr.headRefOid,
       additions: pr.additions, deletions: pr.deletions, task: task ? task.id : null,
@@ -72,18 +73,18 @@ const LIST_FIELDS = PR_FIELDS;
 const VIEW_FIELDS = "number,title,url,headRefName,headRefOid,additions,deletions,state,statusCheckRollup";
 
 /** The open PRs into main, with the gate for each. */
-export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT }: Scope, tasks: TaskLike[], env: NodeJS.ProcessEnv, reviewers: Reviewers = NO_REVIEWERS) {
+export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT }: Scope, tasks: TaskLike[], env: NodeJS.ProcessEnv, reviewers: Reviewers = NO_REVIEWERS, runOf?: RunOf) {
   const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", "main", "--limit", "50", "--json", LIST_FIELDS]));
-  return { prs: prRows(prs, tasks, forgeEnabled(env), reviewers) };
+  return { prs: prRows(prs, tasks, forgeEnabled(env), reviewers, runOf) };
 }
 
 /** Approve and land: re-reads the PR, refuses a head that moved, then asks the forge provider. A refused PR makes no merge call. */
-export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Scope, number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, forgeGate: GateOptions = {}, reviewers: Reviewers = NO_REVIEWERS): Promise<Landed> {
+export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Scope, number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, forgeGate: GateOptions = {}, reviewers: Reviewers = NO_REVIEWERS, runOf?: RunOf): Promise<Landed> {
   if (!Number.isInteger(number) || number < 1 || !SHA.test(headSha)) throw new LandRefused("Give the PR number and its head commit");
   const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", VIEW_FIELDS]));
   if (pr.state !== "OPEN") throw new LandRefused(`#${number} is ${String(pr.state).toLowerCase()}`);
   if (pr.headRefOid !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
-  const forge = forgePrOf(pr, tasks, reviewers);
+  const forge = forgePrOf(pr, tasks, reviewers, runOf);
   const gate = gateOf(forge, forgeEnabled(env));
   if (!gate.merge) throw new LandRefused(gate.reason);
   const outcome = await landPr(githubForge(run, cwd, forgeGate), forge, forgeEnabled(env));
@@ -118,7 +119,7 @@ export async function prDiff({ run = execRun, cwd = HOST_CHECKOUT }: Scope, numb
 
 /** The host's adapter: gh in the host checkout, with the flag read from the environment. */
 export const hostPrFlow = {
-  flow: (tasks: TaskLike[], env: NodeJS.ProcessEnv, reviewers?: Reviewers) => listFlow({}, tasks, env, reviewers),
+  flow: (tasks: TaskLike[], env: NodeJS.ProcessEnv, reviewers?: Reviewers, runOf?: RunOf) => listFlow({}, tasks, env, reviewers, runOf),
   diff: (number: number) => prDiff({}, number),
-  approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, gate?: GateOptions, reviewers?: Reviewers) => approveAndLand({}, number, headSha, tasks, env, gate, reviewers),
+  approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, gate?: GateOptions, reviewers?: Reviewers, runOf?: RunOf) => approveAndLand({}, number, headSha, tasks, env, gate, reviewers, runOf),
 };

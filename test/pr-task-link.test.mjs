@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadProjects } from "../lib/config.ts";
 import { LandRefused } from "../lib/land.ts";
+import { prRows } from "../lib/pr-flow.ts";
 import { taskOfPr } from "../lib/pr-task.ts";
 import { createFileBackend, taskStoreFile } from "../lib/tasks.ts";
 import { createUi } from "../web/server/ui.ts";
@@ -21,6 +22,24 @@ test("a PR's task is the one whose progress links the PR or its branch, unless t
   const other = { id: "b", progress: [{ by: "claude#b2", text: "opened https://github.com/o/r/pull/70 from team/run70xx" }] };
   assert.equal(taskOfPr([other, built], pr)?.id, "a");
   assert.equal(taskOfPr([built, { ...other, progress: [{ by: "x", text: "also built team/run7xx" }] }], pr), undefined);
+});
+
+test("several tasks name the branch: the one a reviewer approved at another head is the PR's", () => {
+  const named = { id: "a", progress: [{ by: "claude#b1", text: "built team/run7xx" }] };
+  const approved = { id: "c", progress: [{ by: "claude#b2", text: "built team/run7xx" }, { by: REVIEWER, text: `approved ${OTHER}` }] };
+  assert.equal(taskOfPr([named, approved], pr, { reviewers: new Set([REVIEWER]) })?.id, "c");
+  assert.equal(taskOfPr([named, approved], pr), undefined, "with no reviewer in scope the link alone is ambiguous");
+});
+
+test("the phone list uses the run's taskId to pick between tasks that name the branch", () => {
+  const prs = [{ number: 7, title: "t", url: "u", headRefName: "team/run7xx", headRefOid: SHA, additions: 1, deletions: 1, statusCheckRollup: [] }];
+  const tasks = [
+    { id: "a", progress: [{ by: "claude#b1", text: "built team/run7xx" }] },
+    { id: "b", progress: [{ by: "claude#b2", text: "built team/run7xx" }] },
+  ];
+  const runOf = (id) => (id === "run7xx" ? { id, taskId: "b" } : undefined);
+  assert.equal(prRows(prs, tasks, false, () => new Set(), runOf)[0].task, "b");
+  assert.equal(prRows(prs, tasks, false)[0].task, null, "without the run, two links name no task");
 });
 
 test("a reviewer's approval at this head names the task over a progress link", () => {

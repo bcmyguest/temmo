@@ -1929,7 +1929,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     try {
       caller(request);
       if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      return json(200, { ...(await prFlow.flow(allTasks(), env, reviewersOfBranch)), enabled: forgeEnabled(env) });
+      return json(200, { ...(await prFlow.flow(allTasks(), env, reviewersOfBranch, runOfId)), enabled: forgeEnabled(env) });
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });
     }
@@ -2176,7 +2176,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
         let outcome: Json;
         try {
-          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, await mergeGateAt(number, headSha), reviewersOfBranch);
+          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, await mergeGateAt(number, headSha), reviewersOfBranch, runOfId);
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }

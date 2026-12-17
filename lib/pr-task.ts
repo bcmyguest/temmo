@@ -60,7 +60,6 @@ export function taskOfPr(tasks: Json[], pr: PrRef, scope: PrScope = {}): Json | 
   const names = (text: string) => link.test(text) || (Boolean(pr.branch) && text.split(/[\s,;()]+/).includes(pr.branch));
   const linked = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => names(String(entry.text ?? ""))));
   if (linked.length === 1) return linked[0];
-  if (linked.length > 1) return undefined;
   const approved = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && /\bapproved [0-9a-f]{40}\b/.test(String(entry.text ?? ""))));
   if (approved.length === 1) return approved[0];
   if (approved.length > 1) return undefined;
