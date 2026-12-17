@@ -55,6 +55,7 @@ import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
 import { ConcurrencyLimits } from "./concurrency";
 import { FallbacksSettings } from "./settings";
+import { PushPrefsSettings } from "./push-prefs-settings";
 import { shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
 import { Composer, modelsOf, useModels } from "./chat-composer";
@@ -508,7 +509,8 @@ export function Console({ account }) {
     <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle>Settings</SheetTitle>
-        <SheetDescription>Fallback models for every team, in the order they are tried</SheetDescription></div>
+        <SheetDescription>Push notifications and fallback models for every team</SheetDescription></div>
+        <div className="pt-3">{settingsOpen && <PushPrefsSettings prefs={data.notifyPrefs} project={data.project} setPref={change => action("notify-prefs", change, "Notifications updated")}/>}</div>
         <div className="pt-3">{settingsOpen && <FallbacksSettings/>}</div>
       </SheetContent>
     </Sheet>
