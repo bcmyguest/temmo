@@ -12,6 +12,7 @@ import { writeVerifyRecord } from "./verify-record.ts";
 import { reviewPacket, TITLE_MAX } from "./tasks.ts";
 import type { RunResult } from "./deploy-tree.ts";
 import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
+import { approvedAt } from "./approval.ts";
 
 export { LandRefused };
 
@@ -287,14 +288,23 @@ export function heldAnswer(task: Json, number: number, headSha: string): "waitin
   return answer === "Merge" ? "merge" : answer ? "hold" : "waiting";
 }
 
-export type MergeOptions = RunScope & GateOptions;
+/** The task store and the reviewers of a PR's branch, for the approval rule (lib/approval.ts). */
+export type ApprovalContext = { tasks: Json[]; reviewers: (branch: string) => Set<string> };
+export type MergeOptions = RunScope & GateOptions & { approval?: ApprovalContext };
 
-/** Merges PR number at headSha when every check succeeded and the harness gate allows it; --match-head-commit refuses a head pushed since the operator looked. */
-export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
+/**
+ * Merges PR number at headSha when the head is approved (given an approval context), every check succeeded and the harness
+ * gate allows it; --match-head-commit refuses a head pushed since the operator looked. Callers without an approval context
+ * (no task store) skip the approval check, so they must go through hostLand.merge, which always passes one.
+ */
+export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold, approval }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
   if (!Number.isInteger(number) || number < 1 || !SHA.test(headSha)) throw new LandRefused("Give the PR number and its head commit");
-  const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", "state,headRefOid,statusCheckRollup"]));
+  const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", "state,headRefName,headRefOid,statusCheckRollup"]));
   if (pr.state !== "OPEN") throw new LandRefused(`#${number} is ${pr.state.toLowerCase()}`);
   if (pr.headRefOid !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
+  if (approval && !approvedAt(approval.tasks, { sha: headSha, branch: String(pr.headRefName ?? "") }, approval.reviewers(String(pr.headRefName ?? "")))) {
+    throw new LandRefused(`#${number} has no approval at ${headSha.slice(0, SHORT)}: a reviewer of its run or the operator approves this head first`);
+  }
   const checks = checkState(pr.statusCheckRollup);
   if (checks !== "success") throw new LandRefused(`#${number} checks are ${CHECK_WORDS[checks]}`);
   await gateMerge(run, cwd, number, headSha, { operatorMerge, hold });
@@ -408,7 +418,11 @@ export function deployedField(env: Env = process.env): DeployedField {
 /** The UI's adapter: the host's gh and systemd calls. */
 export const hostLand = {
   list: () => listOpenPrs(),
-  merge: (number: number, headSha: string, options?: MergeOptions) => mergePr(number, headSha, options),
+  // The UI's merge always reads the approval rule; a call without the task store is refused, not merged unchecked.
+  merge: async (number: number, headSha: string, options: MergeOptions = {}) => {
+    if (!options.approval) throw new LandRefused(`#${number}: refusing to merge without the approval rule's task store`);
+    return mergePr(number, headSha, options);
+  },
   open: (branch: string, cwd: string, proof: string) => requestLand(branch, { cwd, proof }),
   startDeploy: () => startDeploy(),
   lastDeploy: (env?: Env) => readLastDeploy(env),
