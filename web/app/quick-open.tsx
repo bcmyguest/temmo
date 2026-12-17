@@ -4,21 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Search } from "lucide-react";
-import { quickOpenRank, quickOpenRows, type QuickOpenRow } from "@/lib/quick-open";
+import { quickOpenRows, quickOpenStatus, type QuickOpenRow } from "@/lib/quick-open";
 
 const PANEL = "inset-0 m-auto h-fit max-h-[85dvh] w-[min(34rem,calc(100vw-2rem))] flex-col rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
 const ROW = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 data-highlighted:bg-accent max-sm:min-h-11";
 
 const keyOf = (row: QuickOpenRow) => row.project + "\n" + row.id;
-
-/** What a row shows about its state: its rank's name, or Working for a thread a session is running in. */
-function statusOf(row: QuickOpenRow) {
-  const rank = quickOpenRank(row);
-  if (rank === 0) return "Needs you";
-  if (rank === 1) return "Failed";
-  if (rank === 2) return "Done";
-  return row.group === "working" ? "Working" : "Idle";
-}
 
 export function QuickOpen({ rows, open, setOpen, attention, pick }: {
   rows: QuickOpenRow[]; open: boolean; setOpen: (open: boolean) => void; attention: number; pick: (row: QuickOpenRow) => void;
@@ -46,7 +37,7 @@ export function QuickOpen({ rows, open, setOpen, attention, pick }: {
           {shown.map(row => <CommandItem key={keyOf(row)} value={keyOf(row)} className={ROW} data-quick-open-row={row.id}>
             <span className="min-w-0 flex-1 truncate">{row.title || row.branch || row.id}</span>
             <span className="shrink-0 truncate text-xs text-muted-foreground">{row.project}</span>
-            <span className="shrink-0 text-xs font-medium text-muted-foreground" data-status={statusOf(row)}>{statusOf(row)}</span>
+            <span className="shrink-0 text-xs font-medium text-muted-foreground" data-status={quickOpenStatus(row)}>{quickOpenStatus(row)}</span>
           </CommandItem>)}
         </CommandList>
       </Command>
