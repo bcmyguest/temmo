@@ -1,9 +1,9 @@
 {
   "rule": "home-from-env",
   "dir_sha256": "60c16ac5d45a8ec7a7397fda8908d7b51fc832b181d6c6699d37565526646279",
-  "checker_version": "0.8.1",
-  "checker_sha256": "cf895368253ffe4b53b45338749a5976988fc8f762e4adb611889d0a84e54b50",
+  "checker_version": "0.8.2",
+  "checker_sha256": "01cb1443ed993ecc746688e8e983ec119bcf6efbb0ed3225fe669c835e5e2223",
   "backend": "openshell",
-  "timestamp": 1797478644,
+  "timestamp": 1797481902,
   "result": "proven"
 }
