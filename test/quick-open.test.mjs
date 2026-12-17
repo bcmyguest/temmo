@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { quickOpenRank, quickOpenRows } from "../web/lib/quick-open.ts";
+import { quickOpenRank, quickOpenRows, quickOpenStatus } from "../web/lib/quick-open.ts";
 
 const row = (fields) => ({ project: "temmo", group: "active", updatedAt: 1, ...fields });
 
@@ -29,6 +29,14 @@ test("a typed query matches the project, the thread title, the branch and a PR n
   assert.deepEqual(quickOpenRows(rows, "#289").map(item => item.id), ["b"]);
   assert.deepEqual(quickOpenRows(rows, "289").map(item => item.id), ["b"]);
   assert.deepEqual(quickOpenRows(rows, "zzz"), []);
+});
+
+test("a pinned thread ranks and reads by its shown status, not its Pinned group", () => {
+  const done = row({ id: "pinned-done", group: "pinned", shown: "settled", updatedAt: 1 });
+  const working = row({ id: "pinned-working", group: "pinned", shown: "working", updatedAt: 9 });
+  const idle = row({ id: "idle", updatedAt: 5 });
+  assert.deepEqual(quickOpenRows([working, idle, done], "").map(item => item.id), ["pinned-done", "pinned-working", "idle"]);
+  assert.deepEqual([done, working, idle].map(quickOpenStatus), ["Done", "Working", "Idle"]);
 });
 
 test("the list is capped, and archived threads never show", () => {
