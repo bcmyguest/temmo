@@ -90,6 +90,7 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.2.0",
+    "@j178/prek": "^0.5.12",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/node": "22.20.5",
     "@types/pg": "^8.23.1",

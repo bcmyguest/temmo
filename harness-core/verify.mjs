@@ -6,6 +6,8 @@
  * checkRecord is the CI side, failing when the recorded sha is not the PR head or the checks failed.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 export const VERIFY_ARGV = ["prek", "run", "--hook-stage", "manual", "--all-files"];
 export const RECORD_START = "<!-- harness-verify:start -->";
@@ -20,11 +22,15 @@ function defaultExec(cmd, args, { cwd, env } = {}) {
 }
 
 /**
- * The command the checks run as: $HARNESS_VERIFY_CMD through sh when set, else the prek manual stage.
+ * The command the checks run as: $HARNESS_VERIFY_CMD through sh when set, else the prek manual stage. prek is the
+ * repo's own devDependency (@j178/prek, installed by npm ci), so the tree's node_modules/.bin/prek runs when it is
+ * there; a checkout or sandbox without it falls back to prek on PATH.
  */
-export function verifyCommand(env = process.env) {
+export function verifyCommand(env = process.env, cwd = process.cwd()) {
   const custom = env.HARNESS_VERIFY_CMD;
-  return custom ? { cmd: "sh", args: ["-c", custom], label: custom } : { cmd: VERIFY_ARGV[0], args: VERIFY_ARGV.slice(1), label: VERIFY_ARGV.join(" ") };
+  if (custom) return { cmd: "sh", args: ["-c", custom], label: custom };
+  const local = join(cwd, "node_modules", ".bin", VERIFY_ARGV[0]);
+  return { cmd: existsSync(local) ? local : VERIFY_ARGV[0], args: VERIFY_ARGV.slice(1), label: VERIFY_ARGV.join(" ") };
 }
 
 /**
@@ -42,7 +48,7 @@ export function runVerify({ cwd = process.cwd(), env = process.env, exec = defau
   const status = exec("git", ["status", "--porcelain"], { cwd, env });
   if (status.status !== 0) return { error: "harness verify: git status failed" };
   if (status.stdout.trim()) return { error: "harness verify: uncommitted changes; commit them so the recorded sha names what ran" };
-  const { cmd, args, label } = verifyCommand(env);
+  const { cmd, args, label } = verifyCommand(env, cwd);
   const run = exec(cmd, args, { cwd, env });
   const after = head();
   if (after !== sha) return { error: `harness verify: HEAD moved during the run (${sha} -> ${after || "none"}); run it again` };
