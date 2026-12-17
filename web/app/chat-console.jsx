@@ -451,7 +451,7 @@ export function Console({ account }) {
   const threadRows = data.threads;
   useEffect(() => {
     setThreadSeen(prev => {
-      const next = markThreadsSeen(prev, threadRows || [], openThread, Date.now());
+      const next = markThreadsSeen(prev, threadRows || [], openThread);
       if (next !== prev) writeThreadSeen(globalThis.localStorage, next);
       return next;
     });

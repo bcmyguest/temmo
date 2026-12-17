@@ -30,20 +30,21 @@ export function isThreadUnread(row, seen, openId) {
 
 /**
  * The record after this render: a thread with no record takes its activity time as its first sight, and the open thread
- * takes now. Returns the same object when nothing changes, so a React state holding it does not re-render.
+ * takes its latest activity time. Both are the server's updatedAt, so a browser clock ahead of the server cannot hide a later
+ * change. Returns the same object when nothing changes, so a React state holding it does not re-render or rewrite storage.
  */
-export function markThreadsSeen(seen, rows, openId, now) {
+export function markThreadsSeen(seen, rows, openId) {
   let next = seen;
   const set = (id, at) => {
     if (next === seen) next = { ...seen };
     next[id] = at;
   };
   for (const row of rows || []) {
+    const at = row.updatedAt || 0;
     if (row.id === openId) {
-      const at = Math.max(now, row.updatedAt || 0);
-      if (seen[row.id] !== at) set(row.id, at);
+      if (!(seen[row.id] >= at)) set(row.id, at);
     } else if (seen[row.id] === undefined) {
-      set(row.id, row.updatedAt || 0);
+      set(row.id, at);
     }
   }
   return next;

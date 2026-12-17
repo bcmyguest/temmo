@@ -21,20 +21,29 @@ test("a thread is unread only when it changed after the operator last opened it"
   assert.equal(isThreadUnread({ id: "a" }, { a: 100 }, ""), false, "a thread with no updatedAt is read");
 });
 
-test("markThreadsSeen records a first sight at the thread's activity and the open thread at now", () => {
+test("markThreadsSeen records a first sight, and the open thread, at the thread's own activity time", () => {
   const seen = { a: 100 };
   const rows = [row("a", 150), row("b", 300)];
-  const next = markThreadsSeen(seen, rows, "a", 500);
-  assert.deepEqual(next, { a: 500, b: 300 });
+  const next = markThreadsSeen(seen, rows, "a");
+  assert.deepEqual(next, { a: 150, b: 300 });
   assert.equal(seen.a, 100, "the input is not mutated");
-  assert.equal(markThreadsSeen(next, rows, "", 500), next, "nothing to change returns the same object");
+  assert.equal(markThreadsSeen(next, rows, ""), next, "nothing to change returns the same object");
+});
+
+test("the open thread's record follows the server's activity time, not the browser clock", () => {
+  // The browser clock runs a minute ahead of the server: a change the server stamps after the operator left must still be unread.
+  const browserNow = 10_000 + 60_000;
+  const seen = markThreadsSeen({}, [row("a", 10_000)], "a");
+  assert.equal(seen.a, 10_000);
+  assert.equal(isThreadUnread(row("a", 10_500), seen, ""), true, "a change after leaving is unread despite the skewed clock");
+  assert.equal(markThreadsSeen(seen, [row("a", 10_000)], "a"), seen, "a later frame with no change keeps the same record, so nothing is written");
 });
 
 test("a thread that changes after first sight, and is not open, counts as unread", () => {
-  const seen = markThreadsSeen({}, [row("a", 100), row("b", 100)], "a", 100);
+  const seen = markThreadsSeen({}, [row("a", 100), row("b", 100)], "a");
   assert.deepEqual(seen, { a: 100, b: 100 });
   assert.equal(isThreadUnread(row("b", 400), seen, "a"), true);
-  assert.equal(isThreadUnread(row("a", 400), markThreadsSeen(seen, [row("a", 400)], "a", 450), "a"), false, "open threads stay read");
+  assert.equal(isThreadUnread(row("a", 400), markThreadsSeen(seen, [row("a", 400)], "a"), "a"), false, "open threads stay read");
 });
 
 test("unreadThreadCount counts unread, non-archived threads and ignores the open one", () => {
