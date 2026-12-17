@@ -1126,23 +1126,20 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return new Set(list.filter((agent: Json) => waitingOn(pending.get(agent.id), Date.now()) || asking.has(agent.id)).map((agent: Json) => agent.id));
   }
 
-  // The attention count of a project's placed sessions (web/lib/attention.js): open approvals, unanswered questions and
-  // unanswered task questions, a crashed run left out. The sidebar, Home and the tab badge show this number, sent with the snapshot.
-  // One row per thread of a project, with the attention count attentionOf uses for the same sessions (web/lib/jump-palette.ts).
-  function jumpRows(project: Json, list: Json) {
+  // What a project's attention count is read from, read once per snapshot: its placed sessions with their open pending
+  // items and run-in-terminal waits, and its unanswered task questions. attentionOf and the jump rows both count from it.
+  function attentionInputs(project: Json, list: Json) {
     const pending = pendingBySender(project, list);
     const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
     const taskQuestions = projectTaskQuestions(project, listRuns(project.cfg), list).map((item: Json) => ({ by: item.from, owner: item.taskRow?.owner }));
     const agents = list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) }));
-    return jumpRowsOf(project.cfg.project, project.threads?.list() || [], agents, taskQuestions, Date.now());
+    return { agents, taskQuestions, now: Date.now() };
   }
 
-  function attentionOf(project: Json, list: Json) {
-    const pending = pendingBySender(project, list);
-    const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
-    const now = Date.now();
-    const taskQuestions = projectTaskQuestions(project, listRuns(project.cfg), list).map((item: Json) => ({ by: item.from, owner: item.taskRow?.owner }));
-    return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now, taskQuestions);
+  // The attention count of a project's placed sessions (web/lib/attention.js): open approvals, unanswered questions and
+  // unanswered task questions, a crashed run left out. The sidebar, Home and the tab badge show this number, sent with the snapshot.
+  function attentionOf(inputs: { agents: Json[]; taskQuestions: Json[]; now: number }) {
+    return attentionCount(inputs.agents, inputs.now, inputs.taskQuestions);
   }
 
   // Sessions that still have a place to run: an offline one whose worktree was deleted is left out of cards and counts.
@@ -1666,11 +1663,18 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
     // One attention count per project, and the total the switcher, Home and Needs you show.
-    const attentionByProject = new Map<Json, number>(shown.map(item => [item, item === project ? attentionOf(project, placed(list))
-      : item.failed ? 0 : attentionOf(item, placed(agentsOf(item)))]));
+    const inputsByProject = new Map<Json, ReturnType<typeof attentionInputs>>(shown.flatMap(item => item === project ? [[item, attentionInputs(project, placed(list))]]
+      : item.failed ? [] : [[item, attentionInputs(item, placed(agentsOf(item)))]]));
+    const attentionByProject = new Map<Json, number>(shown.map(item => {
+      const inputs = inputsByProject.get(item);
+      return [item, inputs ? attentionOf(inputs) : 0];
+    }));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
-    // Every shown project's threads with their attention count, so the jump palette lists threads across projects.
-    const jump = shown.flatMap(item => item.failed ? [] : jumpRows(item, item === project ? list : agentsOf(item)));
+    // Every shown project's threads for the jump palette, counted from the same reads as that project's attention.
+    const jump = shown.flatMap(item => {
+      const inputs = inputsByProject.get(item);
+      return item.failed || !inputs ? [] : jumpRowsOf(item.cfg.project, item.threads?.list() || [], inputs.agents, inputs.taskQuestions, inputs.now);
+    });
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session

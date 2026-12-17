@@ -34,7 +34,7 @@ type Data = {
   attention?: number;
   // This project's count: the Needs you header and the tab badge show it.
   projectAttention?: number;
-  // Every project's threads with their attention count: the jump palette lists them.
+  // Every project's threads with their attention count and group, worked out on the server: the jump palette lists them.
   jump?: JumpRow[];
 };
 export type SidebarProps = {
@@ -411,10 +411,6 @@ export function ThreadSidebar(props: SidebarProps) {
         <div data-slot="deploy-banner" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground empty:hidden"/>
       </div>
       <ProjectSwitcher data={data} current={current} navigate={navigate}/>
-      <button type="button" onClick={() => setJumpOpen(true)} title="Jump to a thread (Ctrl or Cmd J)" aria-keyshortcuts="Control+J Meta+J"
-        className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11">
-        <Search aria-hidden className="size-4 text-muted-foreground"/><span className="flex-1">Jump to a thread</span>
-      </button>
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
     </header>
     {!home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
@@ -459,10 +455,15 @@ export function ThreadSidebar(props: SidebarProps) {
       {/* Below md the bottom bar carries Menu. */}
       <div className="max-md:hidden"><SidebarMenu {...props}/></div>
       <span className="flex-1"/>
+      {/* In the footer, after New thread, so the header keeps its Tab stops; Ctrl or Cmd J opens it from anywhere. */}
+      <button type="button" onClick={() => setJumpOpen(true)} aria-label="Jump to a thread" title="Jump to a thread (Ctrl or Cmd J)" aria-keyshortcuts="Control+J Meta+J"
+        className="flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11">
+        <Search aria-hidden className="size-4 text-muted-foreground"/><span>Jump</span>
+      </button>
       {controls}
     </footer>
     <RenameDialog thread={renaming} close={() => setRenaming(null)} act={props.threadAction}/>
-    <JumpPalette rows={data.jump || []} now={now} open={jumpOpen} onOpenChange={setJumpOpen}
-      choose={row => { setJumpOpen(false); navigate({ project: row.project, level: "thread", thread: row.thread.id }); }}/>
+    <JumpPalette rows={data.jump || []} open={jumpOpen} onOpenChange={setJumpOpen}
+      choose={row => { setJumpOpen(false); navigate({ project: row.project, level: "thread", thread: row.id }); }}/>
   </div>;
 }

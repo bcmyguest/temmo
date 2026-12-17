@@ -4,27 +4,27 @@ import { attentionCount, isCrashed } from "./attention.js";
 import { threadStatus } from "./threads.js";
 import type { Agent, Thread } from "./thread-groups.js";
 
-// One thread of one project with its sessions and the server's attention count for them (ui.ts jumpRows).
-export type JumpRow = { project: string; thread: Thread; sessions: Agent[]; attention: number };
 export type JumpGroup = "needs" | "failed" | "done" | "idle";
+// One thread as the snapshot sends it: what the palette shows and matches, the server's attention count for the thread's
+// sessions, and the group worked out from them (ui.ts builds these with jumpRowsOf).
+export type JumpRow = { project: string; id: string; title: string; branch?: string; prs: number[]; updatedAt: number; attention: number; group: JumpGroup };
 // The order the palette lists the groups in: the operator's next action first.
 export const JUMP_GROUPS: [JumpGroup, string][] = [["needs", "Needs you"], ["failed", "Failed"], ["done", "Done"], ["idle", "Idle"]];
 
-/** One row per thread of a project: its sessions, and the attention count the server's attentionCount gives for them. */
+/**
+ * One row per thread of a project. attention is attentionCount over the thread's own sessions; the group is needs you when
+ * that is above 0, then failed for a crashed session, then done for an archived or settled thread, else idle.
+ */
 export function jumpRowsOf(project: string, threads: Thread[], agents: Agent[], taskQuestions: { by?: string; owner?: string }[], now: number): JumpRow[] {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   return threads.map(thread => {
     const sessions = (thread.sessions || []).map(id => byId.get(id)).filter((agent): agent is Agent => Boolean(agent));
-    return { project, thread, sessions, attention: attentionCount(sessions, now, taskQuestions) };
+    const attention = attentionCount(sessions, now, taskQuestions);
+    const status = threadStatus(thread.status, sessions, now, (thread.sessions || []).length);
+    const group: JumpGroup = attention > 0 ? "needs" : sessions.some(isCrashed) ? "failed" : status === "archived" || status === "settled" ? "done" : "idle";
+    const prs = (thread.prs || []).flatMap(pr => typeof pr.number === "number" ? [pr.number] : []);
+    return { project, id: thread.id, title: thread.title || "", ...(thread.branch ? { branch: thread.branch } : {}), prs, updatedAt: thread.updatedAt || 0, attention, group };
   });
-}
-
-/** The group a thread is listed in: the server's attention count first, then a crashed session, then finished work, else idle. */
-export function jumpGroup(row: JumpRow, now: number): JumpGroup {
-  if (row.attention > 0) return "needs";
-  if (row.sessions.some(isCrashed)) return "failed";
-  const status = threadStatus(row.thread.status, row.sessions, now, (row.thread.sessions || []).length);
-  return status === "archived" || status === "settled" ? "done" : "idle";
 }
 
 /** How well a query matches a row: 0 for no match. A #123 query matches the thread's PR number; other text matches the project, title or branch. */
@@ -33,18 +33,18 @@ export function jumpMatch(query: string, row: JumpRow): number {
   if (!q) return 1;
   if (q.startsWith("#")) {
     const digits = q.slice(1);
-    return (row.thread.prs || []).some(pr => pr.number !== undefined && String(pr.number).startsWith(digits)) && /^\d+$/.test(digits) ? 3 : 0;
+    return /^\d+$/.test(digits) && row.prs.some(number => String(number).startsWith(digits)) ? 3 : 0;
   }
-  return Math.max(fuzzyScore(q, row.project), fuzzyScore(q, row.thread.title || ""), fuzzyScore(q, row.thread.branch || ""));
+  return Math.max(fuzzyScore(q, row.project), fuzzyScore(q, row.title), fuzzyScore(q, row.branch || ""));
 }
 
 /** The matching rows, most urgent group first, then the best match, then the most recently updated. */
-export function jumpRank(query: string, rows: JumpRow[], now: number, limit = 50): { row: JumpRow; group: JumpGroup }[] {
+export function jumpRank(query: string, rows: JumpRow[], limit = 50): JumpRow[] {
   const order = new Map(JUMP_GROUPS.map(([id], index) => [id, index]));
   return rows
-    .map(row => ({ row, group: jumpGroup(row, now), score: jumpMatch(query, row) }))
+    .map(row => ({ row, score: jumpMatch(query, row) }))
     .filter(item => item.score > 0)
-    .sort((a, b) => (order.get(a.group) ?? 0) - (order.get(b.group) ?? 0) || b.score - a.score || (b.row.thread.updatedAt || 0) - (a.row.thread.updatedAt || 0))
+    .sort((a, b) => (order.get(a.row.group) ?? 0) - (order.get(b.row.group) ?? 0) || b.score - a.score || b.row.updatedAt - a.row.updatedAt)
     .slice(0, limit)
-    .map(({ row, group }) => ({ row, group }));
+    .map(item => item.row);
 }
