@@ -20,12 +20,27 @@ test("before setup an unknown command names itself and points at temmo help", as
 });
 
 test("before setup <command> --help prints that command's usage with no project set", async (t) => {
-  for (const cmd of ["peers", "send", "inbox", "wait"]) {
+  for (const cmd of ["peers", "send", "inbox", "wait", "agents", "pattern", "team", "setup"]) {
     const result = await run(t, [cmd, "--help"]);
     assert.equal(result.code, 0, cmd);
     assert.match(result.out, new RegExp(`^  ${cmd}`, "m"), cmd);
+    assert.doesNotMatch(result.out, /disabled|Unknown option/, cmd);
     assert.equal(result.err, "", cmd);
   }
+});
+
+test("before setup a command's --help lists every usage entry for it", async (t) => {
+  const result = await run(t, ["wait", "-h"]);
+  assert.equal(result.code, 0);
+  assert.match(result.out, /^ {2}wait \[SECONDS\]/m);
+  assert.match(result.out, /^ {2}wait idle:/m);
+  assert.match(result.out, /^ {2}wait reply:/m);
+});
+
+test("a --help after -- is an argument for the command, not a request for help", async (t) => {
+  const result = await run(t, ["job", "run", "--", "node", "--help"]);
+  assert.doesNotMatch(result.out, /^usage: temmo/m);
+  assert.doesNotMatch(result.out, /^ {2}job run/m);
 });
 
 test("before setup a known command that needs the config still says it is disabled", async (t) => {
@@ -34,8 +49,9 @@ test("before setup a known command that needs the config still says it is disabl
   assert.match(result.err, /^temmo: disabled: /);
 });
 
-test("temmo help says setup needs neither variable", async (t) => {
+test("temmo help says setup writes the config and needs neither variable", async (t) => {
   const result = await run(t, ["help"]);
   assert.equal(result.code, 0);
-  assert.match(result.out, /Required for every command but setup, which needs neither: TEMMO_PROJECT, TEMMO_PEER\./);
+  assert.match(result.out, /Setup writes the config and needs neither variable\. Every other command needs\nTEMMO_PROJECT and TEMMO_PEER\./);
+  for (const line of result.out.slice(result.out.indexOf("Setup writes")).split("\n")) assert.ok(line.length <= 100, line);
 });

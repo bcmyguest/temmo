@@ -166,7 +166,8 @@ export const USAGE = `usage: temmo <command>
                               (docs/harness-improvement.md)
   help
 
-Required for every command but setup, which needs neither: TEMMO_PROJECT, TEMMO_PEER. Optional: TEMMO_URL (default http://127.0.0.1:8794),
+Setup writes the config and needs neither variable. Every other command needs
+TEMMO_PROJECT and TEMMO_PEER. Optional: TEMMO_URL (default http://127.0.0.1:8794),
 TEMMO_TOKEN, TEMMO_PEERS. See README.md.`;
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the config and sub-command results are passed through to modules that check them
@@ -495,14 +496,25 @@ function commandNames(): string[] {
   });
 }
 
-/** A command's own usage lines from USAGE (its first line and the indented lines under it), or null when it has none. */
+/** Every usage entry for a command in USAGE: each line that starts with it, with the indented lines under that line. Null when it has none. */
 function usageOf(cmd: string): string | null {
   const lines = USAGE.split("\n");
-  const start = lines.findIndex((line) => line === `  ${cmd}` || line.startsWith(`  ${cmd} `));
-  if (start < 0) return null;
-  const block = [lines[start]];
-  for (let i = start + 1; i < lines.length && lines[i].startsWith(" ".repeat(30)); i++) block.push(lines[i]);
-  return `${block.join("\n")}\n`;
+  const block: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!(lines[i] === `  ${cmd}` || lines[i].startsWith(`  ${cmd} `))) continue;
+    block.push(lines[i]);
+    for (let j = i + 1; j < lines.length && lines[j].startsWith(" ".repeat(30)); j++) block.push(lines[j]);
+  }
+  return block.length ? `${block.join("\n")}\n` : null;
+}
+
+/** Commands whose handler prints its own help for --help; every other command prints its USAGE entry. */
+const OWN_HELP = new Set(["task", "mission", "land", "approval", "sandbox", "probe", "analyze"]);
+
+/** True when a command's own arguments (before any "--") ask for help. */
+function asksForHelp(args: string[]): boolean {
+  const end = args.indexOf("--");
+  return (end < 0 ? args : args.slice(0, end)).some((arg) => arg === "--help" || arg === "-h");
 }
 
 /**
@@ -541,6 +553,11 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     return 3;
   }
 
+  // Command help needs no project: a command's usage lines, except for commands that print their own help.
+  if (!OWN_HELP.has(cmd) && asksForHelp(rest)) {
+    const text = usageOf(cmd);
+    if (text && commandNames().includes(cmd)) { out.write(text); return 0; }
+  }
   if (cmd === "setup") return setup(rest, { env, out });
   if (cmd === "approval") return approvalCli(rest, { env, out, err });
   if (cmd === "postgres") return postgresCommand(rest, { env });
