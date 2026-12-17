@@ -294,7 +294,8 @@ export type MergeOptions = RunScope & GateOptions & { approval?: ApprovalContext
 
 /**
  * Merges PR number at headSha when the head is approved (given an approval context), every check succeeded and the harness
- * gate allows it; --match-head-commit refuses a head pushed since the operator looked.
+ * gate allows it; --match-head-commit refuses a head pushed since the operator looked. Callers without an approval context
+ * (no task store) skip the approval check, so they must go through hostLand.merge, which always passes one.
  */
 export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold, approval }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
   if (!Number.isInteger(number) || number < 1 || !SHA.test(headSha)) throw new LandRefused("Give the PR number and its head commit");
