@@ -1,5 +1,5 @@
-// Factory Home's data: what one project's factory needs from the operator, which runs are unsettled, what today's runs and
-// done tasks were, and the schedules. Pure: callers pass the task store, the runs and the runner's schedules.
+// Factory Home's data: what one project's factory needs from the operator, which runs are unsettled, what merged, bounced,
+// released or failed today, which approved PRs are next to merge, and the schedules. Pure: callers pass the task store, the runs and the runner's schedules.
 // oxlint-disable-next-line typescript/no-explicit-any -- task, run and schedule records are JSON from their stores
 type Json = any;
 
@@ -12,9 +12,10 @@ const MINUTE_MS = 60_000;
 
 export type NeedsYou = { id: string; title: string; question: string; options: string[] };
 export type InProgress = { id: string; pattern: string; task: string; status: string; startedAt: number | null; sessions: string[]; tasks: { id: string; title: string; status: string }[] };
-export type Today = { runs: { done: number; failed: number; running: number; suspended: number }; tasksDone: number };
+export type Today = { merged: number; bounced: number; released: number; failed: number };
+export type NextToMerge = { id: string; title: string; head: string; pr: number | null; url: string | null };
 export type Automation = { name: string; everyMinutes: number; last: { status: string; at: unknown } | null; next: unknown };
-export type FactoryHome = { needsYou: NeedsYou[]; inProgress: InProgress[]; today: Today; automations: Automation[] };
+export type FactoryHome = { needsYou: NeedsYou[]; inProgress: InProgress[]; today: Today; nextToMerge: NextToMerge[]; automations: Automation[] };
 
 const clip = (value: unknown): string => String(value ?? "").slice(0, TEXT_MAX);
 
@@ -54,15 +55,46 @@ function inProgress(runs: Json[], tasks: Json[]): InProgress[] {
 // Local midnight of the day `now` falls on: what "today" means for the counts.
 const startOfDay = (now: number): number => { const day = new Date(now); day.setHours(0, 0, 0, 0); return day.getTime(); };
 
-function today(runs: Json[], tasks: Json[], now: number): Today {
+// The progress lines the tick and the merge sweep write, by prefix; each counts once, on the day its entry was written.
+const OUTCOMES: [keyof Today, RegExp][] = [
+  ["merged", /^merged #\d+ at |^reconciled: \S+ merged$/],
+  ["bounced", /^bounced #\d+ at /],
+  ["released", /^released: /],
+  ["failed", /^merge refused #\d+ at /],
+];
+
+function today(tasks: Json[], now: number): Today {
   const from = startOfDay(now);
-  const counts = { done: 0, failed: 0, running: 0, suspended: 0 };
-  for (const run of runs) {
-    if (!(run?.startedAt >= from) || !(run.status in counts)) continue;
-    counts[run.status as keyof typeof counts] += 1;
+  const counts: Today = { merged: 0, bounced: 0, released: 0, failed: 0 };
+  for (const task of tasks) {
+    for (const entry of task.progress ?? []) {
+      if (!(entry?.at >= from)) continue;
+      const text = String(entry.text ?? "");
+      const outcome = OUTCOMES.find(([, pattern]) => pattern.test(text));
+      if (outcome) counts[outcome[0]] += 1;
+    }
   }
-  const tasksDone = tasks.filter((task) => task.status === "done" && task.updated >= from).length;
-  return { runs: counts, tasksDone };
+  return counts;
+}
+
+// The latest approved head and PR of each review task: "approved <sha>" on the task (lib/merge-sweep.ts headApproval),
+// the PR its newest link or "PR #N" names. A task with no approval, or not in review, is not next to merge.
+const APPROVED = /\bapproved ([0-9a-f]{40})\b/;
+const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/;
+const PR_REF = /\bPR #(\d+)\b/;
+
+function nextToMerge(tasks: Json[]): NextToMerge[] {
+  return tasks
+    .filter((task) => task.status === "review")
+    .flatMap((task) => {
+      const entries: string[] = (task.progress ?? []).map((entry: Json) => String(entry?.text ?? ""));
+      const head = [...entries].reverse().map((text) => APPROVED.exec(text)?.[1]).find(Boolean);
+      if (!head) return [];
+      const link = [...entries].reverse().map((text) => PR_LINK.exec(text)).find(Boolean);
+      const ref = [...entries].reverse().map((text) => PR_REF.exec(text)).find(Boolean);
+      const pr = link ? Number(link[1]) : ref ? Number(ref[1]) : null;
+      return [{ id: task.id, title: clip(task.title), head, pr, url: link ? link[0] : null }];
+    });
 }
 
 function automations(schedules: Json[] | undefined): Automation[] {
@@ -74,12 +106,13 @@ function automations(schedules: Json[] | undefined): Automation[] {
   }));
 }
 
-/** The Factory Home sections for one project. `now` is epoch ms; `today` counts runs started since local midnight. */
+/** The Factory Home sections for one project. `now` is epoch ms; `today` counts progress lines written since local midnight. */
 export function factoryHome({ tasks = [], runs = [], schedules, now }: { tasks?: Json[]; runs?: Json[]; schedules?: Json[]; now: number }): FactoryHome {
   return {
     needsYou: needsYou(tasks),
     inProgress: inProgress(runs, tasks),
-    today: today(runs, tasks, now),
+    today: today(tasks, now),
+    nextToMerge: nextToMerge(tasks),
     automations: automations(schedules),
   };
 }

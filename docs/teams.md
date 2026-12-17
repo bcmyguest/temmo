@@ -294,6 +294,10 @@ When `release.yml` has published, its `smoke` job installs `@temmo/cli@X.Y.Z` fr
 
 `node tools/release-revert.mjs vX.Y.Z --dry-run` prints the revert path (the commits, the push and the `gh pr create`) and changes nothing. `node --test test/release-revert.test.mjs` runs that path against a scratch origin with a fake `gh`.
 
+### Factory Home
+
+`GET /api/factory-home?project=<name>` (`lib/factory-home.ts`, served by `web/server/ui.ts`) returns one project's Factory Home data: `needsYou` (open merge questions from the merge sweep or `land`, with their options), `inProgress` (running or suspended runs with their sessions and unsettled tasks), `today` (merged, bounced, released and failed counts from today's progress lines: `merged #n at`, `reconciled: <url> merged`, `bounced #n at`, `released:`, and `merge refused #n at` for a failed merge), `nextToMerge` (review tasks whose latest `approved <sha>` names the PR to merge) and `automations` (each schedule's interval, last and next run). The schedules come from the runner; `runner` says `offline` when it does not answer, and the task sections still return. The phone page and its Merge/Hold buttons are not built yet.
+
 ## Verify a pattern without launching agents
 
 The graph declares the available moves. A trace supplies the events agents would emit. The product team trace below reaches `done` after the three required handoffs fire.
