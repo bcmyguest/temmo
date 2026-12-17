@@ -255,3 +255,35 @@ test("the worktree picker's dirty check leaves each index untouched, so prune's 
   assert.equal(worktrees[0].dirty, false);
   assert.equal(statSync(index).mtimeMs, old.getTime());
 });
+
+// Claude Code agent worktrees sit inside the main checkout, at .claude/worktrees/agent-<id>.
+test("Claude agent worktrees under .claude/worktrees: clean merged ones go, dirty ones stay", async (t) => {
+  const s = scene(t);
+  const agentDir = path.join(s.repo, ".claude", "worktrees");
+  mkdirSync(agentDir, { recursive: true });
+  appendFileSync(path.join(s.repo, ".git", "info", "exclude"), ".claude/worktrees/\n");
+  const agent = (name) => {
+    const p = path.join(agentDir, name);
+    git(s.repo, ["worktree", "add", "-q", "-b", name, p, "main"]);
+    commit(p, `${name}.txt`);
+    git(s.repo, ["merge", "-q", "--ff-only", name]);
+    return p;
+  };
+  const clean = agent("agent-clean");
+  const dirty = agent("agent-dirty");
+  writeFileSync(path.join(dirty, "wip.txt"), "unsaved\n");
+  const unmerged = path.join(agentDir, "agent-unmerged");
+  git(s.repo, ["worktree", "add", "-q", "-b", "agent-unmerged", unmerged, "main"]);
+  commit(unmerged, "agent-unmerged.txt");
+  publish(s.repo);
+  const summary = await pruneRepo(soon(s, { apply: true }));
+  const out = outcomes(summary);
+  assert.equal(out["agent-clean"], "remove", JSON.stringify(summary.skipped));
+  assert.match(out["agent-dirty"], /^dirty: 1 changed or untracked file/);
+  assert.equal(out["agent-unmerged"], "newer than cutoff");
+  assert.ok(!existsSync(clean));
+  assert.ok(existsSync(path.join(dirty, "wip.txt")));
+  assert.ok(existsSync(unmerged));
+  assert.ok(existsSync(s.repo));
+  assert.ok(git(s.repo, ["rev-parse", "--verify", "agent-clean"]));
+});
