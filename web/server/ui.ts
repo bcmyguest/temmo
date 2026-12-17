@@ -658,7 +658,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // A registry change may be a new session: it gets a thread at the next sync (docs/threads.md).
     let named: Json = null;
     // First prompts name a thread until its lead sets an activity line (docs/threads.md "Naming").
-    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}), seen: threadSeen(seenFile(item.stateDir, item.project), "operator") });
+    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}), seen: threadSeen(seenFile(item.stateDir, item.project)) });
     const watcher = watch(registry, () => { threads?.sync(); broadcast(); });
     watcher.unref();
     // A run file write (a start, a handoff, a finish) reaches an open run view in the next snapshot.
@@ -1632,7 +1632,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return stdout;
   }
 
-  function snapshot({ project, harness, session, scope, thread, history: wantHistory, progress: wantProgress }: { project: Json; harness: string; session: string; scope?: string; thread?: string; history?: boolean; progress?: boolean }) {
+  function snapshot({ project, harness, session, scope, thread, history: wantHistory, progress: wantProgress, operator }: { project: Json; harness: string; session: string; scope?: string; thread?: string; history?: boolean; progress?: boolean; operator?: string }) {
     const last = lastMessages(project);
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
@@ -1724,7 +1724,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
       startable: startable(project),
-      threads: project.threads?.list() || [],
+      threads: project.threads?.list(operator) || [],
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.
@@ -1809,7 +1809,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
   function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.history]);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.history, client.operator]);
     const current = views?.get(key) ?? snapshot(client);
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
@@ -1965,7 +1965,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const body = new ReadableStream({
       start(controller) {
         client = {
-          ...selected, ready: false, last: "", surfaces: new Map(),
+          ...selected, ready: false, last: "", surfaces: new Map(), operator: auth?.user(request)?.login || "operator",
           ...(hosted ? {
             authorized: () => Boolean((auth as Auth).user(request)),
             disconnect() { if (clients.has(client)) client.end(); },
@@ -2268,7 +2268,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       if (action === "thread") {
         if (!project.threads) reject(403, "Threads are unavailable here");
-        return json(200, await project.threads.handle(input));
+        return json(200, await project.threads.handle(input, { operator: by || "operator" }));
       }
       if (action === "project-pause") {
         if (!projects.has(name)) reject(400, "Select a project");

@@ -15,9 +15,11 @@ export function lastActivityOf(thread, agents = []) {
   return Math.max(time(thread.lastPostAt), ...agents.filter(agent => ids.has(agent.id)).map(agent => time(agent.lastActivityAt)));
 }
 
-/** True when the thread has activity newer than its last-opened time (seenAt); with none recorded, its creation is the baseline. */
+/** True when the thread has activity newer than its last-opened time (seenAt), its creation, or the operator's own newest post. */
 export function isUnread(thread, agents = []) {
-  const seen = typeof thread.seenAt === "number" ? thread.seenAt : time(thread.createdAt);
+  // The operator's own newest post raises the baseline: what was posted before it reads.
+  const floor = Math.max(time(thread.createdAt), time(thread.ownPostAt));
+  const seen = typeof thread.seenAt === "number" ? Math.max(thread.seenAt, floor) : floor;
   return lastActivityOf(thread, agents) > seen;
 }
 
