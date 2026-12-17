@@ -89,7 +89,9 @@ function register(env: NodeJS.ProcessEnv, entry: Json): void {
   const file = path.join(configDir(env), "projects.json");
   let list: Json[] = [];
   if (existsSync(file)) {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    // A corrupt projects.json is refused, not overwritten: it holds the operator's other projects.
+    let parsed: unknown;
+    try { parsed = JSON.parse(readFileSync(file, "utf8")); } catch (error) { throw new OpenRepoError(500, `${file} is unreadable: ${(error as Error).message}`); }
     if (!Array.isArray(parsed)) throw new OpenRepoError(500, `${file} is not a JSON array`);
     list = parsed;
   }
