@@ -1,0 +1,53 @@
+id: dbos-in-workflows-only
+language: typescript
+severity: error
+message: >-
+  Only lib/workflows.ts talks to DBOS. Go through the Workflows interface it exports (openWorkflows, then result,
+  status, send, steps, ...), and add a method there if one is missing: DBOS rules such as "no retrieveWorkflow inside a
+  step" (1f829d11) are handled once in that module, and the sqlite engine must offer the same call.
+files:
+  - lib/**/*.ts
+  - runner/**/*.ts
+  - web/server/**/*.ts
+  - scripts/**/*.ts
+  - harness-core/**/*.ts
+  - "**/fixtures/*.ts"
+  - "**/corpus/*.ts"
+ignores:
+  - lib/workflows.ts
+
+rule:
+  any:
+    - all:
+        - kind: import_statement
+        - has: { field: source, regex: '^["'']@dbos-inc/' }
+    - all:
+        - kind: member_expression
+        - has: { field: object, regex: ^DBOS$ }
+---
+id: dbos-in-workflows-only
+language: javascript
+severity: error
+message: >-
+  Only lib/workflows.ts talks to DBOS. Go through the Workflows interface it exports (openWorkflows, then result,
+  status, send, steps, ...), and add a method there if one is missing: DBOS rules such as "no retrieveWorkflow inside a
+  step" (1f829d11) are handled once in that module, and the sqlite engine must offer the same call.
+files:
+  - lib/**/*.mjs
+  - runner/**/*.mjs
+  - web/server/**/*.mjs
+  - scripts/**/*.mjs
+  - harness-core/**/*.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+ignores:
+  - lib/workflows.ts
+
+rule:
+  any:
+    - all:
+        - kind: import_statement
+        - has: { field: source, regex: '^["'']@dbos-inc/' }
+    - all:
+        - kind: member_expression
+        - has: { field: object, regex: ^DBOS$ }

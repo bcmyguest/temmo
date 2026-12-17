@@ -33,6 +33,8 @@ Hard rules. The oncebitten rules in `.oncebitten/rules/` enforce these for every
 - `scripts/temmo-hook.mjs` imports only the gate's modules at top level (`hook-entry-light-imports`)
 - Upload only temmo's own sandbox subtrees, never `/sandbox/home` or `/sandbox/tools` (`openshell-upload-subtree`); never write to the live `ai_collab` database or its `dbos` schema (`no-live-db-write`); run `npm ci` in a worktree instead of linking `node_modules` (`no-node-modules-symlink`)
 - Supersede an ADR, never edit a merged one (`adr-supersede-not-edit`)
+- Signal a process group with `signalGroup` from `lib/process.ts` (`signal-group-helper`); read state JSON with `readJson` from `lib/store.ts` or inside a `try` (`state-json-read`)
+- Every sandbox env that sets `TEMMO_OWNED` spreads `toolListEnv(...)` (`sandbox-env-tool-list`); only `lib/workflows.ts` touches DBOS (`dbos-in-workflows-only`)
 
 Working with the operator:
 

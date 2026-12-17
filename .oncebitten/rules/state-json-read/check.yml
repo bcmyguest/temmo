@@ -1,0 +1,65 @@
+id: state-json-read
+language: typescript
+severity: error
+message: >-
+  JSON.parse(readFileSync(...)) throws when the file is missing, empty or half-written, and the exception ends the
+  caller: a corrupt builder record broke its reader (b0cbf53e) and a half-written deploy-last.json broke
+  deploy --if-moved (62363f3b). Read it with readJson(file) from lib/store.ts, which returns undefined for a missing or
+  bad file, and handle that case; or wrap the read in try/catch with an explicit fallback.
+files:
+  - lib/**/*.ts
+  - runner/**/*.ts
+  - web/server/**/*.ts
+  - scripts/**/*.ts
+  - harness-core/**/*.ts
+  - "**/fixtures/*.ts"
+  - "**/corpus/*.ts"
+ignores:
+  - lib/store.ts
+
+rule:
+  all:
+    - any:
+        - pattern: JSON.parse(readFileSync($$$))
+        - pattern: JSON.parse($FS.readFileSync($$$))
+    - not:
+        inside:
+          kind: try_statement
+          stopBy: end
+    - not:
+        has:
+          regex: package\.json
+          stopBy: end
+---
+id: state-json-read
+language: javascript
+severity: error
+message: >-
+  JSON.parse(readFileSync(...)) throws when the file is missing, empty or half-written, and the exception ends the
+  caller: a corrupt builder record broke its reader (b0cbf53e) and a half-written deploy-last.json broke
+  deploy --if-moved (62363f3b). Read it with readJson(file) from lib/store.ts, which returns undefined for a missing or
+  bad file, and handle that case; or wrap the read in try/catch with an explicit fallback.
+files:
+  - lib/**/*.mjs
+  - runner/**/*.mjs
+  - web/server/**/*.mjs
+  - scripts/**/*.mjs
+  - harness-core/**/*.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+ignores:
+  - lib/store.ts
+
+rule:
+  all:
+    - any:
+        - pattern: JSON.parse(readFileSync($$$))
+        - pattern: JSON.parse($FS.readFileSync($$$))
+    - not:
+        inside:
+          kind: try_statement
+          stopBy: end
+    - not:
+        has:
+          regex: package\.json
+          stopBy: end

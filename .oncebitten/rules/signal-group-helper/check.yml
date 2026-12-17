@@ -1,0 +1,45 @@
+id: signal-group-helper
+language: typescript
+severity: error
+message: >-
+  Signal a process group with signalGroup(pid, sig) from lib/process.ts. A raw process.kill(-pid, sig) throws EPERM
+  under some OpenShell policies, and the usual fallback (child.kill) reaches only the group leader, so the group's
+  grandchildren keep running (#299 fixed three copies of this).
+files:
+  - lib/**/*.ts
+  - runner/**/*.ts
+  - web/server/**/*.ts
+  - scripts/**/*.ts
+  - harness-core/**/*.ts
+  - "**/fixtures/*.ts"
+  - "**/corpus/*.ts"
+ignores:
+  - lib/process.ts
+
+rule:
+  any:
+    - pattern: process.kill(-$P, $$$)
+    - pattern: process.kill(-$P)
+---
+id: signal-group-helper
+language: javascript
+severity: error
+message: >-
+  Signal a process group with signalGroup(pid, sig) from lib/process.ts. A raw process.kill(-pid, sig) throws EPERM
+  under some OpenShell policies, and the usual fallback (child.kill) reaches only the group leader, so the group's
+  grandchildren keep running (#299 fixed three copies of this).
+files:
+  - lib/**/*.mjs
+  - runner/**/*.mjs
+  - web/server/**/*.mjs
+  - scripts/**/*.mjs
+  - harness-core/**/*.mjs
+  - "**/fixtures/*.mjs"
+  - "**/corpus/*.mjs"
+ignores:
+  - lib/process.ts
+
+rule:
+  any:
+    - pattern: process.kill(-$P, $$$)
+    - pattern: process.kill(-$P)
