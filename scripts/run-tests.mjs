@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // `npm test`: node --test once the host has free cores, with as many files at once as those cores allow, and the runner
 // and bus timeouts scaled (lib/test-timeouts.ts). It runs under the env the recorded verify runs in (verifyEnv): a scratch
-// HOME and XDG config, no operator git config, Postgres tests skipped; the scratch HOME is removed when the run ends.
+// HOME and XDG config, no operator git config; the scratch HOME is removed when the run ends. Postgres tests skip unless
+// the caller has a Postgres password (testEnv).
 // Arguments pass to node --test. Importing this file runs nothing.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { availableParallelism, loadavg, tmpdir } from "node:os";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { availableParallelism, homedir, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,6 +15,22 @@ import { TEST_TIMEOUT_SCALE, testConcurrency, waitForCores, withoutConcurrency }
 
 const START_WAIT_MS = 20 * 60_000;
 const root = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * The tests' env: verifyEnv in the scratch home, plus CI and the caller's TEMMO_PG_*. A pg-password in the caller's config
+ * dir (CI's tests.yml writes one beside its Postgres) is passed as TEMMO_PG_PASSWORD_FILE and the Postgres tests run;
+ * without one TEMMO_PG_PORT=1 keeps them skipped. The recorded verify calls npm test with a scratch HOME, so it skips them.
+ */
+export function testEnv(home, env = process.env) {
+  const out = { ...verifyEnv(home, env), TEMMO_TEST_TIMEOUT_SCALE: env.TEMMO_TEST_TIMEOUT_SCALE || TEST_TIMEOUT_SCALE };
+  const password = join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "temmo", "pg-password");
+  if (!env.TEMMO_PG_PASSWORD_FILE && existsSync(password)) {
+    delete out.TEMMO_PG_PORT;
+    out.TEMMO_PG_PASSWORD_FILE = password;
+  }
+  for (const [key, value] of Object.entries(env)) if (value !== undefined && (key === "CI" || key.startsWith("TEMMO_PG_"))) out[key] = value;
+  return out;
+}
 
 /** Runs node --test with args; returns the exit code (1 when node was killed by a signal). */
 export async function main(args, env = process.env) {
@@ -24,7 +41,7 @@ export async function main(args, env = process.env) {
   const home = mkdtempSync(join(tmpdir(), "temmo-test-home-"));
   try {
     const run = spawnSync(process.execPath, ["--test", "--test-timeout=300000", `--test-concurrency=${concurrency}`, "--test-global-setup=test/helpers/global-setup.mjs", ...withoutConcurrency(args)], {
-      cwd: root, stdio: "inherit", env: { ...verifyEnv(home, env), TEMMO_TEST_TIMEOUT_SCALE: env.TEMMO_TEST_TIMEOUT_SCALE || TEST_TIMEOUT_SCALE },
+      cwd: root, stdio: "inherit", env: testEnv(home, env),
     });
     if (run.error) throw run.error;
     return run.status ?? 1;
