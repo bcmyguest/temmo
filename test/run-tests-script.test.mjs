@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "./helpers/tmp.mjs";
+import { testEnv } from "../scripts/run-tests.mjs";
 
 // scripts/run-tests.mjs is what `npm test` runs: it runs node --test under a scratch HOME and removes it afterwards.
 const RUNNER = fileURLToPath(new URL("../scripts/run-tests.mjs", import.meta.url));
@@ -60,28 +61,15 @@ test("a failing run passes its nonzero exit code through and still removes the s
 });
 
 // CI's tests.yml starts Postgres and writes <XDG_CONFIG_HOME>/temmo/pg-password; npm test must pass it on, and keep CI and
-// the caller's TEMMO_PG_*, or the bus, DBOS and model tests skip there without a word.
-const PG_PROBE = `import { test } from "node:test";
-import { writeFileSync } from "node:fs";
-test("probe", () => {
-  const keys = ["CI", "TEMMO_PG_PORT", "TEMMO_PG_HOST", "TEMMO_PG_PASSWORD_FILE"];
-  writeFileSync(new URL("./pg.json", import.meta.url), JSON.stringify(Object.fromEntries(keys.map((k) => [k, process.env[k] ?? null]))));
-});
-`;
-
-function pgRun(dir, extra) {
-  writeFileSync(join(dir, "pg.test.mjs"), PG_PROBE);
-  const env = { ...process.env, HOME: dir, XDG_CONFIG_HOME: join(dir, ".config"), ...extra };
-  for (const key of Object.keys(env)) if ((key === "CI" || key.startsWith("TEMMO_PG_")) && !(key in extra)) delete env[key];
-  const r = spawnSync(process.execPath, [RUNNER, join(dir, "pg.test.mjs")], { cwd: ROOT, encoding: "utf8", timeout: 600_000, env });
-  assert.equal(r.error, undefined, String(r.error));
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  return JSON.parse(readFileSync(join(dir, "pg.json"), "utf8"));
-}
+// the caller's TEMMO_PG_*, or the bus, DBOS and model tests skip there without a word. These call testEnv in-process:
+// a nested npm test would reach whatever Postgres listens on this host with the made-up password.
+const PG_KEYS = ["CI", "TEMMO_PG_PORT", "TEMMO_PG_HOST", "TEMMO_PG_PASSWORD_FILE"];
+const pgSeen = (env) => Object.fromEntries(PG_KEYS.map((k) => [k, env[k] ?? null]));
+const callerEnv = (dir, extra = {}) => ({ PATH: process.env.PATH, HOME: dir, XDG_CONFIG_HOME: join(dir, ".config"), ...extra });
 
 test("without a Postgres password in the caller's config, npm test skips the Postgres tests", (t) => {
   const dir = tempDir(t, "temmo-run-tests-pg-");
-  assert.deepEqual(pgRun(dir, {}), { CI: null, TEMMO_PG_PORT: "1", TEMMO_PG_HOST: null, TEMMO_PG_PASSWORD_FILE: null });
+  assert.deepEqual(pgSeen(testEnv(join(dir, "scratch"), callerEnv(dir))), { CI: null, TEMMO_PG_PORT: "1", TEMMO_PG_HOST: null, TEMMO_PG_PASSWORD_FILE: null });
 });
 
 test("with the caller's pg-password, as CI writes it, npm test passes it on and does not force the Postgres tests off", (t) => {
@@ -90,11 +78,20 @@ test("with the caller's pg-password, as CI writes it, npm test passes it on and 
   mkdirSync(join(dir, ".config", "temmo"), { recursive: true });
   writeFileSync(password, "ci-only");
   chmodSync(password, 0o600);
-  assert.deepEqual(pgRun(dir, { CI: "true" }), { CI: "true", TEMMO_PG_PORT: null, TEMMO_PG_HOST: null, TEMMO_PG_PASSWORD_FILE: password });
+  const env = testEnv(join(dir, "scratch"), callerEnv(dir, { CI: "true" }));
+  assert.deepEqual(pgSeen(env), { CI: "true", TEMMO_PG_PORT: null, TEMMO_PG_HOST: null, TEMMO_PG_PASSWORD_FILE: password });
+  assert.equal(env.HOME, join(dir, "scratch"));
 });
 
 test("CI and the caller's TEMMO_PG_* settings reach the tests", (t) => {
   const dir = tempDir(t, "temmo-run-tests-pg-");
-  const seen = pgRun(dir, { CI: "1", TEMMO_PG_PORT: "6543", TEMMO_PG_HOST: "127.0.0.2", TEMMO_PG_PASSWORD_FILE: join(dir, "pw") });
-  assert.deepEqual(seen, { CI: "1", TEMMO_PG_PORT: "6543", TEMMO_PG_HOST: "127.0.0.2", TEMMO_PG_PASSWORD_FILE: join(dir, "pw") });
+  const extra = { CI: "1", TEMMO_PG_PORT: "6543", TEMMO_PG_HOST: "127.0.0.2", TEMMO_PG_PASSWORD_FILE: join(dir, "pw") };
+  assert.deepEqual(pgSeen(testEnv(join(dir, "scratch"), callerEnv(dir, extra))), extra);
+});
+
+test("the recorded verify's env (TEMMO_PG_PORT=1) keeps the Postgres tests off even with a pg-password", (t) => {
+  const dir = tempDir(t, "temmo-run-tests-pg-");
+  mkdirSync(join(dir, ".config", "temmo"), { recursive: true });
+  writeFileSync(join(dir, ".config", "temmo", "pg-password"), "x");
+  assert.equal(testEnv(join(dir, "scratch"), callerEnv(dir, { TEMMO_PG_PORT: "1" })).TEMMO_PG_PORT, "1");
 });
