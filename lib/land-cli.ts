@@ -48,7 +48,7 @@ const DEPLOY_USAGE = `Usage: temmo deploy [--if-moved] [--force]
        temmo deploy --from <worktree-path|branch> [--allow-dirty] [--force]
        temmo deploy --install-units
 Runs on the PM host (Linux, systemd user units). Plain deploy uses ${HOST_CHECKOUT}: refuses a dirty checkout or one
-not on main, fast-forwards to origin/main, and when HEAD moved runs npm ci --include=dev and npm run build. Every deploy then
+not on main, pulls --ff-only, and when HEAD moved runs npm ci --include=dev and npm run build. Every deploy then
 points the deploy link at the tree, restarts temmo-ui once, verifies it, publishes one result line to the operator
 channel, and restarts temmo-bus and temmo-runner in a transient unit.
 --if-moved   do nothing unless origin/main differs from the last deployed main (the auto-deploy schedule uses it);

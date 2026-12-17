@@ -19,7 +19,7 @@ function pulledHost(head, pulled = head) {
     calls.push({ file, argv, options });
     if (file !== "git") return ok();
     if (argv[0] === "symbolic-ref") return ok("main\n");
-    if (argv[0] === "merge") current = pulled;
+    if (argv[0] === "pull") current = pulled;
     if (argv[0] === "rev-parse") return ok(`${argv[1] === "HEAD" ? current : pulled}\n`);
     return ok();
   };

@@ -42,7 +42,7 @@ function fakeRun({ host, head = OLD, pulled = NEW, branches = { "feat/x": BRANCH
     if (cmd === "check-ref-format") return /\.\.|^-|\s|[~^:?*[\\]|@\{/.test(rest.at(-1)) ? { status: 1, stdout: "", stderr: "" } : ok();
     if (cmd === "symbolic-ref") return ok(options.cwd === host ? "main\n" : "feat/path\n");
     if (cmd === "status") return ok(dirtyTrees.includes(options.cwd) ? " M lib/x.mjs\n" : "");
-    if (cmd === "merge") { current = pulled; return ok(); }
+    if (cmd === "pull") { current = pulled; return ok(); }
     if (cmd === "worktree" && rest[0] === "add") {
       const tree = rest.at(-2);
       mkdirSync(join(tree, "lib"), { recursive: true });
@@ -184,7 +184,7 @@ test("while a branch is deployed, auto deploy does nothing and a plain deploy sa
   const plain = fakeRun({ host });
   const skipped = await runDeploy([], { env, host, run: plain });
   assert.match(skipped.output, /^skipped: feat\/x is deployed; run temmo deploy --main/);
-  assert.equal(plain.calls.some((c) => c.argv[0] === "merge"), false);
+  assert.equal(plain.calls.some((c) => c.argv[0] === "pull"), false);
   assert.equal(last(env).ref, "feat/x");
 });
 

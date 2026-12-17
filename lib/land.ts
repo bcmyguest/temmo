@@ -325,11 +325,8 @@ export async function deployHost({
   if (branch !== "main") return skip(`the host checkout is on ${branch || "no branch"}, not on main`);
   if ((await git("status", "--porcelain", "--untracked-files=no")).stdout.trim()) return skip("the host checkout has local changes");
   const before = deployed ?? await revParse("HEAD");
-  // Not git pull: it merges FETCH_HEAD, which another fetch in this checkout can rewrite mid-pull ("Cannot fast-forward to multiple branches").
-  const fetched = await git("fetch", "--quiet", "--no-write-fetch-head", "origin", "+refs/heads/main:refs/remotes/origin/main");
-  if (fetched.status !== 0) return skip(`git fetch origin main: ${lastLine(fetched.stderr || fetched.stdout) || `exit ${fetched.status}`}`);
-  const pull = await git("merge", "--ff-only", "--quiet", "refs/remotes/origin/main");
-  if (pull.status !== 0) return skip(`git merge --ff-only origin/main: ${lastLine(pull.stderr || pull.stdout) || `exit ${pull.status}`}`);
+  const pull = await git("pull", "--ff-only");
+  if (pull.status !== 0) return skip(`git pull --ff-only: ${lastLine(pull.stderr || pull.stdout) || `exit ${pull.status}`}`);
   const after = await revParse("HEAD");
   // Returning from another tree with main already built: point back without a rebuild.
   if (returning && after === deployed) return { status: "deployed", built: false, from: before, to: after, line: `deployed main ${after.slice(0, SHORT)}` };
