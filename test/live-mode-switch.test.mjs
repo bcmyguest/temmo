@@ -45,10 +45,10 @@ test("a Claude query opened with allowFullAccess can switch to full-access live;
   await Promise.all([allowed.close(), plain.close(), resumed.close()]);
 });
 
-test("the runner opens a session with allowFullAccess only where it allows full-access", async (t) => {
+test("the runner opens a host session with allowFullAccess so the operator's /mode can switch it", async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
-  for (const [extra, allowed] of [[{}, false], [{ TEMMO_ALLOW_HOST_AGENT: "1" }, true]]) {
+  for (const [extra, allowed] of [[{}, true], [{ TEMMO_ALLOW_HOST_AGENT: "1" }, true]]) {
     const ctx = setup(fake);
     ctx.env = { ...ctx.env, ...extra };
     const adapter = createFakeAdapter({ harness: "claude" });

@@ -10,7 +10,6 @@ import { nativeSessionId } from "./sessions/control.ts";
 import { opencodeRequest } from "./opencode-api.ts";
 import { commandSupport } from "../web/lib/slash-commands.js";
 import { CLAUDE_CLI_MODES, RUNNER_PERMISSION_MODES } from "../web/lib/permission-modes.js";
-import { ALLOW_HOST_AGENT_ENV } from "./agent-guard.ts";
 import { claudePermissionError } from "./harness.ts";
 import { bypassRefusal } from "./sessions/launch.ts";
 
@@ -65,21 +64,20 @@ function permissionArg(value: unknown, { sandboxed = false }: { sandboxed?: bool
   return refusal ? { error: refusal } : { mode };
 }
 
-/** A /permission argument as a runner mode or auto-afk; full-access is refused outside OpenShell unless the host allows it. */
-export function runnerPermissionArg(value: unknown, { sandboxed = false, env = process.env }: { sandboxed?: boolean; env?: NodeJS.ProcessEnv } = {}): { error: string; mode?: undefined } | { mode: string; error?: undefined } {
+/** A /permission argument as a runner mode or auto-afk; the operator may pick full-access on the host too. */
+export function runnerPermissionArg(value: unknown): { error: string; mode?: undefined } | { mode: string; error?: undefined } {
   const named = String(value ?? "").trim();
   if (!named) return { error: "Give a permission mode, for example /permission auto." };
   const mode = PERMISSION_VALUES.includes(named) ? named : Object.hasOwn(CLAUDE_CLI_MODES, named) ? (CLAUDE_CLI_MODES as Record<string, string>)[named] : "";
   if (!mode) {
     return { error: `/permission takes ${PERMISSION_VALUES.join(", ")} (Claude's default, acceptEdits and bypassPermissions also work); got ${JSON.stringify(named)}` };
   }
-  if (mode === "full-access" && !sandboxed && env[ALLOW_HOST_AGENT_ENV] !== "1") return { error: `full-access runs only in OpenShell; set ${ALLOW_HOST_AGENT_ENV}=1 to allow it on the host` };
   return { mode };
 }
 
 /** /permission <mode>: a runner-owned session changes now; a terminal Claude session stores it for its next start or wake. */
 async function permissionCommand(peer: SlashPeer, args: string, { setPermission }: SlashDeps): Promise<SlashResult> {
-  const checked = runnerPermissionArg(args, { sandboxed: peer.sandbox === true || peer.place === "openshell" });
+  const checked = runnerPermissionArg(args);
   if (checked.error) return { status: "failed", detail: checked.error };
   if (!setPermission) return { status: "unsupported", detail: "No store for the session's permission mode." };
   try {

@@ -69,16 +69,15 @@ test("/permission stores a valid mode and reports where it went", async () => {
   assert.deepEqual(seen, [[ID, "accept-edits"]]);
 });
 
-test("/permission refuses an invalid mode and bypassPermissions outside OpenShell, and runs nothing", async () => {
+test("/permission refuses an invalid mode and runs nothing; the operator may take bypassPermissions on the host", async () => {
   let called = false;
   const setPermission = async () => { called = true; return "registry"; };
   const bad = await slashCommand(peer(), { name: "permission", args: "yolo" }, { setPermission });
   assert.equal(bad.status, "failed");
   assert.match(bad.detail, /\/permission takes supervised, accept-edits, auto, full-access, auto-afk/);
-  const bypass = await slashCommand(peer(), { name: "permission", args: "bypassPermissions" }, { setPermission });
-  assert.equal(bypass.status, "failed");
-  assert.match(bypass.detail, /full-access runs only in OpenShell; set TEMMO_ALLOW_HOST_AGENT=1/);
   assert.equal(called, false);
+  const bypass = await slashCommand(peer(), { name: "permission", args: "bypassPermissions" }, { setPermission });
+  assert.equal(bypass.status, "succeeded", "the operator may take bypassPermissions on the host");
   const inBox = await slashCommand(peer({ sandbox: true }), { name: "permission", args: "bypassPermissions" }, { setPermission });
   assert.equal(inBox.status, "succeeded", "an OpenShell session may take bypassPermissions");
 });

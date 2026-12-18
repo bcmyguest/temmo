@@ -133,10 +133,10 @@ test("temmo mode posts to the runner's mode route and prints the new mode", asyn
   assert.equal(seen.length, 2, "an agent's request never reaches the runner");
 });
 
-test("full access stays refused on the host for a member start and for a mode change by Claude name", async () => {
+test("full access stays refused on the host for a member start; the operator's mode change by Claude name sets it", async () => {
   const runner = await bootRunner();
   await assert.rejects(runner.start({ project: "demo", harness: "codex", prompt: "hi", managed: true, claudePermission: "bypassPermissions" }), /full-access runs only in openshell/);
   const { session } = await runner.start({ project: "demo", harness: "codex", prompt: "hi", managed: true });
-  await assert.rejects(runner.setMode(session, "bypassPermissions"), /full-access runs only in openshell/);
-  await assert.rejects(runner.setMode(session, "full-access"), /full-access runs only in openshell/);
+  await runner.setMode(session, "bypassPermissions");
+  await runner.setMode(session, "full-access");
 });
