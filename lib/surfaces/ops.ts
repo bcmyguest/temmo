@@ -7,7 +7,6 @@ import { VERIFIED_SOURCE, VERIFIED_TAG } from "../format.ts";
 import { messageView, respond, sendAndAwait, waitForIdle, waitForMessages } from "../agents.ts";
 import { readInbox, type InboxMessage } from "../messaging.ts";
 import { askQuestion, requestWait, waitForAnswer } from "../questions.ts";
-import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { PR_BRANCH_MAX, PR_SUMMARY_MAX, requestPullRequest } from "../sandbox-pr.ts";
 import { SIGNED_TOOL_MAX, SIGNED_WAIT_DEFAULT_S, SIGNED_WAIT_MAX_S, requestSignedApproval } from "../approval-request.ts";
 import { requestFetchOrigin, waitForFetchOrigin, FETCH_REF_DEFAULT } from "../fetch-origin.ts";
@@ -101,7 +100,7 @@ async function waitForOperator(cfg: SurfaceConfig) {
 export const OPS: Op[] = [
   {
     name: "ask_question",
-    description: "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped. In AFK mode AUTO, or from a pattern run, it may return status auto at once: choose your recommended option and proceed.",
+    description: "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped. In AFK mode AUTO it may return status auto at once: choose your recommended option and proceed.",
     inputSchema: {
       type: "object", required: ["question"], additionalProperties: false,
       properties: {
@@ -117,7 +116,6 @@ export const OPS: Op[] = [
     handler: (args, { cfg, signal, host }) => askQuestion(cfg, passJs(args.question), passJs({
       seconds: args.wait_seconds, signal, important: args.important === true,
       choices: args.options, multiSelect: args.multi_select === true, harness: host, agent: true, kind: args.kind,
-      patternRun: Boolean(process.env[PATTERN_ROLE_ENV]),
     })),
   },
   {

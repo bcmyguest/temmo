@@ -134,7 +134,7 @@
       "list"
     ],
     "code": 0,
-    "stdout": "antimemetics\tbuilt-in\t2 roles, 4 handoffs\nblitz\tbuilt-in\t2 roles, 3 handoffs\ndocs\tbuilt-in\t2 roles, 5 handoffs\nfactory\tbuilt-in\t10 roles, 26 handoffs\nfeature\tbuilt-in\t3 roles, 7 handoffs\nfix-and-review\tbuilt-in\t3 roles, 5 handoffs\nproduct\tbuilt-in\t4 roles, 7 handoffs\nrelease\tbuilt-in\t1 roles, 2 handoffs\nreview\tbuilt-in\t1 roles, 1 handoffs\nscout\tbuilt-in\t2 roles, 4 handoffs\nux\tbuilt-in\t2 roles, 5 handoffs\n",
+    "stdout": "antimemetics\tbuilt-in\t2 roles, 4 handoffs\nblitz\tbuilt-in\t2 roles, 3 handoffs\ndocs\tbuilt-in\t2 roles, 5 handoffs\nfactory\tbuilt-in\t10 roles, 26 handoffs\nfeature\tbuilt-in\t3 roles, 6 handoffs\nfix-and-review\tbuilt-in\t3 roles, 5 handoffs\nproduct\tbuilt-in\t4 roles, 7 handoffs\nrelease\tbuilt-in\t1 roles, 2 handoffs\nreview\tbuilt-in\t1 roles, 1 handoffs\nscout\tbuilt-in\t2 roles, 4 handoffs\nux\tbuilt-in\t2 roles, 5 handoffs\n",
     "stderr": ""
   }
 ]
