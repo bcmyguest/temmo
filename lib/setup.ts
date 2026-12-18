@@ -28,7 +28,7 @@ interface RunOptions { env?: NodeJS.ProcessEnv; cwd?: string; stdio?: "inherit" 
 type Run = (cmd: string, args: string[], opts?: RunOptions) => RunResult
 type Which = (bin: string, env: NodeJS.ProcessEnv) => string
 interface Defaults { url?: string; tokenFile?: string; peers?: string }
-interface Flags { port?: string; "no-ui"?: boolean; agent?: string[]; force?: boolean }
+interface Flags { port?: string; "no-ui"?: boolean; agent?: string[]; force?: boolean; help?: boolean }
 interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]> }
 
 const BUS_PORT = 8794;
@@ -38,7 +38,14 @@ const APP_DIR = [".local", "share", "temmo", "app"];
 // Claude and Codex copy their marketplace folder; a checkout with worktrees once made a 42 GB plugin cache.
 const SHARE_DIR = [".local", "share", "temmo"];
 const SKIP_COPY = new Set(["node_modules", ".git", path.join("web", ".next"), path.join("web", ".next-demo"), path.join("web", ".next-builds"), "site"]);
-const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
+const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" }, help: { type: "boolean", short: "h" } } as const;
+// The usage `temmo setup --help` prints; it says --port is the bus port, not the UI's (the UI keeps 8795).
+const SETUP_USAGE = `usage: temmo setup [--agent claude,codex,cursor,opencode] [--port N] [--no-ui] [--force]
+  --agent LIST   install the plugin for these harnesses only (default: every one on PATH)
+  --port N       publish the message bus on 127.0.0.1:N (default 8794); this is the bus port, not the UI's
+  --no-ui        skip the UI user service
+  --force        move an ai-collab install to temmo even while runner turns run
+  -h, --help     print this usage and change nothing`;
 const HARNESSES = [
   { peer: "claude", bin: "claude" },
   { peer: "codex", bin: "codex" },
@@ -298,6 +305,8 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   const say = (line: string) => out.write(`${line}\n`);
   let flags: Flags;
   try { flags = parseArgs({ args: argv, options: OPTIONS, strict: true }).values; } catch (err) { say(`setup: ${(err as Error).message}`); return 2; }
+  // Help answers before any rename, install or write, so it changes nothing.
+  if (flags.help) { say(SETUP_USAGE); return 0; }
   // The rename stops the old units before it moves their dirs: a running service could recreate an old dir between the
   // move and its symlink and split the state. It runs before the npx relocation, which then lands in the new share dir.
   const homeEnv = { ...env, HOME: home };
