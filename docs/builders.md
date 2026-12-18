@@ -187,7 +187,7 @@ Kept: the project's `CLAUDE.md` (builders follow repo rules), the temmo MCP mess
 
 The temmo MCP server runs from a copy of this checkout's `package.json`, `scripts/`, `lib/` and `web/lib/` under `/sandbox/tools/temmo`, with the uploaded node, `TEMMO_PEER=claude`, and a sandbox `defaults.json` that points at `http://host.openshell.internal:8794`.
 
-A Codex builder's `config.toml` sets `[features] apps = false` and `plugins = false` beside `hooks = true`, so it loads no ChatGPT connectors (`codex_apps`) or remote plugin skills ([What a sandboxed session loads](owned-sessions-contract.md)).
+A Codex builder's `config.toml` sets `[features] apps = false`, `plugins = false`, `browser_use = false`, `computer_use = false`, `image_generation = false` and `tool_suggest = false` beside `hooks = true`, so it loads no ChatGPT connectors (`codex_apps`), remote plugin skills, browser or desktop control, image generation or tool suggestions ([What a sandboxed session loads](owned-sessions-contract.md)).
 
 ### First-turn input tokens
 
