@@ -473,9 +473,15 @@ async function checkFactory(page, { project, stateDir }) {
   const menu = page.getByRole("button", { name: "Menu" });
   for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 1280, height: 900 }].entries()) {
     await page.setViewportSize(viewport);
-    await page.goto(new URL("/#project=" + project + "&level=project", page.url()).href);
+    // A hash change before hydration is lost and the app opens Home, so load the project view as a new document.
+    const target = new URL("/#project=" + project + "&level=project", page.url()).href;
+    await page.goto("about:blank");
+    await page.goto(target);
     const want = index === 0 ? "on" : "off";
+    // Before the app hydrates and loads projects the menu has no Factory item, so wait for the project view first.
+    await page.getByText("Project · " + project, { exact: true }).waitFor();
     await menu.click();
+    await page.getByRole("menu").evaluate(menu => Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished)));
     await page.getByRole("menuitem", { name: /^Factory/ }).click();
     const confirm = page.getByRole("alertdialog").getByRole("button", { name: new RegExp("^Turn " + want) });
     await confirm.waitFor();
@@ -484,6 +490,8 @@ async function checkFactory(page, { project, stateDir }) {
     await page.getByRole("status").filter({ hasText: new RegExp("^Factory " + want + "$") }).waitFor();
     assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want + "\n");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    // Let the menu sheet finish closing so the screenshot shows the view and its status line.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
     await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
   }
 }

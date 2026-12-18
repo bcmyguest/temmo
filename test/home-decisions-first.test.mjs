@@ -37,7 +37,9 @@ test("the bulk land queue names the authorized reviews in the order landing open
   assert.deepEqual(opened, queue.map(item => item.id), "the confirm names exactly the reviews that run");
 });
 
-test("the Home snapshot lists the landing queue and opens nothing until a land request", async (t) => {
+// The landing checkout registered as names[0]; each other name gets its own checkout, which the UI cannot land from.
+// reviews(name) lists [at, id, answered] for that project's reviews; answered ones say "Merge when green".
+async function landingFixture(t, names, reviews) {
   const root = realpathSync(tempDir(t, "home-decisions-"));
   const genv = {
     PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "gitconfig"),
@@ -54,19 +56,23 @@ test("the Home snapshot lists the landing queue and opens nothing until a land r
   const ntfy = await startFakeNtfy();
   t.after(() => ntfy.close());
   mkdirSync(join(root, ".config", "temmo"), { recursive: true });
-  writeFileSync(join(root, ".config/temmo/projects.json"), JSON.stringify([{ root: host, project: "demo", url: ntfy.url, peers: "claude" }]));
+  const rootOf = name => name === names[0] ? host : join(root, name);
+  for (const name of names.slice(1)) mkdirSync(rootOf(name));
+  writeFileSync(join(root, ".config/temmo/projects.json"), JSON.stringify(names.map(project => ({ root: rootOf(project), project, url: ntfy.url, peers: "claude" }))));
   const env = { HOME: root, PATH: process.env.PATH, XDG_CONFIG_HOME: join(root, ".config"), XDG_DATA_HOME: join(root, "data"), TEMMO_STATE_DIR: join(root, "state") };
-  const tasks = createFileBackend(taskStoreFile("demo", env));
-  for (const [at, id, answered] of [[1, "ordinary", true], [2, "pm-merge-gate", true], [3, "unanswered", false]]) {
-    git("switch", "-q", "-c", "builder/" + id, "main");
-    writeFileSync(join(host, id + ".txt"), id + "\n");
-    git("add", id + ".txt");
-    git("commit", "-q", "-m", id);
-    const tip = git("rev-parse", "HEAD");
-    await tasks.add({ id, title: id });
-    await tasks.update(id, { ask: { text: "When should this land?", by: "pm" } });
-    if (answered) await tasks.update(id, { answer: { text: "Merge when green", by: "operator:tester" } });
-    await tasks.submitReview(id, reviewPacket({ branch: "builder/" + id, commit: tip, base, check: { code: 0 }, submission: id, at }));
+  for (const name of names) {
+    const tasks = createFileBackend(taskStoreFile(name, env));
+    for (const [at, id, answered] of reviews(name)) {
+      git("switch", "-q", "-c", "builder/" + id, "main");
+      writeFileSync(join(host, id + ".txt"), id + "\n");
+      git("add", id + ".txt");
+      git("commit", "-q", "-m", id);
+      const tip = git("rev-parse", "HEAD");
+      await tasks.add({ id, title: id });
+      await tasks.update(id, { ask: { text: "When should this land?", by: "pm" } });
+      if (answered) await tasks.update(id, { answer: { text: "Merge when green", by: "operator:tester" } });
+      await tasks.submitReview(id, reviewPacket({ branch: "builder/" + id, commit: tip, base, check: { code: 0 }, submission: id, at }));
+    }
   }
   git("switch", "-q", "main");
   const opened = [];
@@ -76,17 +82,45 @@ test("the Home snapshot lists the landing queue and opens nothing until a land r
     runMergeReview(review) { opened.push(review.branch); return { landed: false, opened: true, detail: "PR" }; },
   });
   t.after(() => ui.close());
-  const ctrl = new AbortController();
-  t.after(() => ctrl.abort());
-  const updates = sse(ui.events(new Request(origin + "/api/events?view=home", { signal: ctrl.signal })));
-  try {
-    const first = (await updates.next()).value;
-    assert.deepEqual(first.data.landQueue, [
-      { project: "demo", id: "pm-merge-gate", title: "pm-merge-gate" },
-      { project: "demo", id: "ordinary", title: "ordinary" },
-    ]);
-    assert.deepEqual(opened, [], "viewing the queue lands nothing");
-  } finally {
-    await updates.return();
+  // The first snapshot the events stream sends for `query`.
+  const snapshot = async (query) => {
+    const ctrl = new AbortController();
+    const updates = sse(ui.events(new Request(origin + "/api/events?" + query, { signal: ctrl.signal })));
+    try {
+      return (await updates.next()).value.data;
+    } finally {
+      await updates.return();
+      ctrl.abort();
+    }
+  };
+  const land = (project) => ui.handle(new Request(origin + "/api/land-reviews", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ project }),
+  }), "land-reviews");
+  return { opened, snapshot, land };
+}
+
+test("the Home snapshot lists the landing queue and opens nothing until a land request", async (t) => {
+  const { opened, snapshot } = await landingFixture(t, ["demo"], () => [[1, "ordinary", true], [2, "pm-merge-gate", true], [3, "unanswered", false]]);
+  assert.deepEqual((await snapshot("view=home")).landQueue, [
+    { project: "demo", id: "pm-merge-gate", title: "pm-merge-gate" },
+    { project: "demo", id: "ordinary", title: "ordinary" },
+  ]);
+  assert.deepEqual(opened, [], "viewing the queue lands nothing");
+});
+
+// Only the project checked out at the landing checkout can land, so another project's answered review never joins a queue.
+test("a project view's landing queue holds only the reviews that view can land", async (t) => {
+  const { opened, snapshot, land } = await landingFixture(t, ["demo", "other"], name => [[name === "demo" ? 1 : 2, name + "-review", true]]);
+  assert.deepEqual((await snapshot("project=demo")).landQueue, [{ project: "demo", id: "demo-review", title: "demo-review" }]);
+  assert.equal((await snapshot("project=other")).landQueue, undefined, "a project the UI cannot land from has no queue");
+  assert.deepEqual((await snapshot("view=home")).landQueue, [{ project: "demo", id: "demo-review", title: "demo-review" }]);
+  assert.deepEqual(opened, []);
+  assert.equal((await land("other")).status, 403, "the project view with no queue lands nothing");
+  assert.equal((await land("demo")).status, 202);
+  const deadline = Date.now() + 5_000;
+  while (!(await snapshot("project=demo")).landing.finished) {
+    assert.ok(Date.now() < deadline, "the land run finishes");
+    await new Promise(resolve => setImmediate(resolve));
   }
+  assert.deepEqual(opened, ["builder/demo-review"], "the project's land run opens exactly the queue its confirm named");
 });
