@@ -32,7 +32,7 @@ export function factoryConfig(root: string): string {
 }
 export const DEFAULT_MISSION = "MISSION.md";
 // The team the merge sweep starts to review a PR whose own run ended.
-export const REVIEW_PATTERN = "review";
+export const REVIEW_PATTERN = "pr-review";
 
 /** The repo's mission file, repo-relative: factory.json "mission", else MISSION.md. Throws on a path that leaves the repo. */
 export function missionPath(root: string): string {
