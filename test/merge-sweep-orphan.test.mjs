@@ -18,9 +18,9 @@ const featureRun = (status) => (id) => ({
   definition: { roles: [{ id: "engineer", harness: "claude", model: "claude-haiku-5-5" }, { id: "reviewer", harness: "claude", model: "claude-opus-5-5" }] },
 });
 const reviewRun = { id: "revrun01", status: "running", pattern: "review", instances: { reviewer: ["cursor#grok"] }, definition: { roles: [{ id: "reviewer", harness: "cursor", model: "grok-4.7-high" }] } };
-const runs = (status) => (id) => (id === reviewRun.id ? reviewRun : featureRun(status)(id));
+const runs = (status, review = reviewRun) => (id) => (id === reviewRun.id ? review : featureRun(status)(id));
 
-function fakes({ prs, policy = live, list, status = "done", gate }) {
+function fakes({ prs, policy = live, list, status = "done", gate, review, factoryOn }) {
   const calls = [];
   const updates = [];
   const started = [];
@@ -37,11 +37,18 @@ function fakes({ prs, policy = live, list, status = "done", gate }) {
     if (file === "gh" && argv[0] === "api") return { status: 0, stdout: JSON.stringify({ filename: "lib/foo.ts", status: "modified", additions: 3, deletions: 0 }), stderr: "" };
     return { status: 0, stdout: "", stderr: "" };
   };
-  const tasks = { list: () => list, update: async (id, patch) => { updates.push([id, patch]); if (patch.progress) list.find((task) => task.id === id).progress.push(patch.progress); return {}; } };
+  const tasks = { list: () => list, update: async (id, patch) => {
+    updates.push([id, patch]);
+    const task = list.find((item) => item.id === id);
+    if (patch.progress) task.progress.push(patch.progress);
+    if (patch.status) task.status = patch.status;
+    if (patch.owner === null) delete task.owner;
+    return {};
+  } };
   const startReview = async (task, brief) => { started.push([task.id, brief]); return reviewRun.id; };
   const told = [];
   const notify = async (address, text) => { told.push([address, text]); };
-  const sweep = (extra = {}) => mergeSweep({ cwd: "/repo", tasks, runOf: runs(status), run, notify, startReview, ...extra });
+  const sweep = (extra = {}) => mergeSweep({ cwd: "/repo", tasks, runOf: runs(status, review), run, notify, startReview, ...(factoryOn ? { factoryOn } : {}), ...extra });
   return { calls, updates, started, told, sweep, tasks };
 }
 const pr = (n, c) => ({ number: n, headRefName: `team/featrun${n}`, headRefOid: sha(c), isDraft: true, statusCheckRollup: green });
@@ -124,4 +131,65 @@ test("a review run that fails to start reports why and writes no marker, so the 
   assert.match(out[0].detail, /could not start a review run: 4 team runs are unsettled/);
   assert.deepEqual(f.updates, []);
   assert.deepEqual((await f.sweep()).map((item) => item.action), ["review started", "skipped"]);
+});
+
+// A review run that ended without approving the head hands the task back to the factory once per (head, run).
+const CHANGES = "changes requested on b9ca48b7: f5 Waiting order unproven, f6 stale Home Merge docs";
+const ended = (handoffs) => ({ ...reviewRun, status: "done", handoffs });
+const reviewing = (extra = []) => [{ id: "foo", status: "review", progress: [{ by: "claude#rev2", text: `approved ${sha("a")}` }, { by: "merge-sweep", text: `review started #7 at ${sha("b")}: run ${reviewRun.id}` }, ...extra] }];
+const on = () => true;
+
+test("an ended review run's changes-requested handoff is recorded and the task goes back to a lane on the PR's branch, once", async () => {
+  const list = reviewing();
+  const f = fakes({ prs: [pr(7, "b")], list, review: ended([{ seq: 1, from: "reviewer", to: "done", on: "reviewed", note: CHANGES }]), factoryOn: on });
+  const out = await f.sweep();
+  assert.deepEqual(out.map((item) => item.action), ["handed back", "skipped"]);
+  assert.match(out[0].detail, /changes requested/);
+  assert.equal(f.updates.length, 1);
+  const [id, patch] = f.updates[0];
+  assert.equal(id, "foo");
+  assert.equal(patch.status, "decided");
+  assert.equal(patch.owner, null);
+  assert.equal(patch.progress.by, "merge-sweep");
+  assert.ok(patch.progress.text.startsWith(`review result #7 at ${sha("b")}: run ${reviewRun.id}: ${CHANGES}`));
+  assert.match(patch.progress.text, /continue on branch team\/featrun7 \(PR #7, do not open a new PR\)/);
+  assert.match(patch.progress.text, /open findings/);
+  assert.match(patch.progress.text, /push, then ask for review/);
+  assert.deepEqual([list[0].status, list[0].owner], ["decided", undefined]);
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["skipped"]);
+  assert.equal(f.updates.length, 1);
+  assert.equal(f.started.length, 0);
+});
+
+test("an ended review run with no handoffs is recorded as ended without a verdict and handed back", async () => {
+  const f = fakes({ prs: [pr(7, "b")], list: reviewing(), review: ended([]), factoryOn: on });
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["handed back", "skipped"]);
+  assert.match(f.updates[0][1].progress.text, new RegExp(`^review result #7 at ${sha("b")}: run ${reviewRun.id}: ended without a verdict`));
+  assert.equal(f.updates[0][1].status, "decided");
+});
+
+test("a review run still running hands nothing back", async () => {
+  const f = fakes({ prs: [pr(7, "b")], list: reviewing(), factoryOn: on });
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["skipped"]);
+  assert.deepEqual(f.updates, []);
+});
+
+test("an ended review run that approved the head merges and hands nothing back", async () => {
+  const f = fakes({ prs: [pr(7, "b")], list: reviewing([{ by: "cursor#grok", text: `approved ${sha("b")}` }]), review: ended([{ seq: 1, from: "reviewer", to: "done", on: "reviewed", note: "approved" }]), factoryOn: on, gate: true });
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["reviewed", "merged"]);
+  assert.ok(f.updates.every(([, patch]) => !String(patch.progress?.text ?? "").startsWith("review result")));
+});
+
+test("shadow mode says it would hand back and writes nothing", async () => {
+  const f = fakes({ policy: shadow, prs: [pr(7, "b")], list: reviewing(), review: ended([{ seq: 1, from: "reviewer", to: "done", on: "reviewed", note: CHANGES }]), factoryOn: on });
+  const out = await f.sweep();
+  assert.deepEqual(out.map((item) => item.action), ["would hand back", "skipped"]);
+  assert.match(out[0].detail, /changes requested/);
+  assert.deepEqual(f.updates, []);
+});
+
+test("with the factory off an ended review run hands nothing back", async () => {
+  const f = fakes({ prs: [pr(7, "b")], list: reviewing(), review: ended([]), factoryOn: () => false });
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["skipped"]);
+  assert.deepEqual(f.updates, []);
 });
