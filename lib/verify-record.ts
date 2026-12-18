@@ -52,21 +52,6 @@ const lastLine = (text: string): string => text.trim().split("\n").pop() ?? "";
 const readText = (file: string): string | null => { try { return readFileSync(file, "utf8"); } catch { return null; } };
 
 /**
- * Whether node_modules, by npm's own record of it (node_modules/.package-lock.json), lacks a package version that
- * package-lock.json names. Optional packages are skipped (platform builds are absent by design); a lockfile without
- * packages, or one that does not parse, counts as current.
- */
-export function staleNodeModules(lock: string, installed: string | null): boolean {
-  let wanted: Record<string, { version?: string; optional?: boolean; link?: boolean }>;
-  try { wanted = JSON.parse(lock).packages ?? {}; } catch { return false; }
-  const entries = Object.entries(wanted).filter(([key, meta]) => key.startsWith("node_modules/") && meta?.version && !meta.optional && !meta.link);
-  if (!entries.length) return false;
-  let have: Record<string, { version?: string }>;
-  try { have = JSON.parse(installed ?? "").packages ?? {}; } catch { return true; }
-  return entries.some(([key, meta]) => have[key]?.version !== meta.version);
-}
-
-/**
  * Gives a checkout without node_modules the dependencies its lockfile names, as CI's `npm ci` does: a link to the main
  * checkout's node_modules when the lockfiles match, else `npm ci` in the tree. Returns what to undo, or an error.
  */
@@ -75,14 +60,7 @@ export async function prepareNodeModules(cwd: string, run: LandRun, env: NodeJS.
   const lock = readText(join(cwd, "package-lock.json"));
   const target = join(cwd, "node_modules");
   if (lock === null) return none;
-  let present = false;
-  try { lstatSync(target); present = true; } catch { /* missing: install below */ }
-  if (present) {
-    if (!staleNodeModules(lock, readText(join(target, ".package-lock.json")))) return none;
-    // An install from an older lockfile lacks the branch's new dependencies; refresh it in place, as the branch needs it anyway.
-    const refreshed = await run("npm", ["ci", "--no-audit", "--no-fund"], { cwd, env, encoding: "utf8" }).catch((error: Error) => ({ status: 1, stdout: "", stderr: error.message }));
-    return refreshed.status === 0 ? none : { undo: () => {}, error: `npm ci failed in ${cwd} (its node_modules did not match package-lock.json): ${lastLine(refreshed.stderr || refreshed.stdout) || `exit ${refreshed.status}`}` };
-  }
+  try { lstatSync(target); return none; } catch { /* missing: install below */ }
   const common = await run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" }).catch(() => null);
   const main = common?.status === 0 ? dirname(common.stdout.trim()) : "";
   if (main && main !== cwd && existsSync(join(main, "node_modules")) && readText(join(main, "package-lock.json")) === lock) {

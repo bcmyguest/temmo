@@ -334,29 +334,3 @@ test("a failing record from the v1 hermetic env, which broke mise shims, is re-r
   assert.deepEqual(lines, [`re-recorded verify on #9 at ${sha.slice(0, 12)}: passed`]);
   assert.ok(host.state.body.includes(HERMETIC_LINE));
 });
-
-// PR #431's verify: the run's worktree kept a node_modules installed before the branch added @dbos-inc/dbos-sdk, so
-// npm test failed on the missing package while the agent blamed prek.
-test("a node_modules installed from an older lockfile is refreshed with npm ci before the checks", async (t) => {
-  const { work, head } = npmRepo(t);
-  const lock = { lockfileVersion: 3, packages: { "": {}, "node_modules/dep": { version: "2.0.0" }, "node_modules/fsevents": { version: "1.0.0", optional: true } } };
-  writeFileSync(join(work, "package-lock.json"), JSON.stringify(lock));
-  sh(work, "commit", "--quiet", "-am", "dep 2");
-  writeFileSync(join(work, "node_modules", ".package-lock.json"), JSON.stringify({ packages: { "node_modules/dep": { version: "1.0.0" } } }));
-  const host = fakeHost();
-  const calls = [];
-  const run = async (file, argv, options = {}) => {
-    if (file !== "npm") return host.run(file, argv, options);
-    calls.push(options.cwd);
-    writeFileSync(join(options.cwd, "node_modules", ".package-lock.json"), JSON.stringify({ packages: { "node_modules/dep": { version: "2.0.0" } } }));
-    return ok();
-  };
-  const result = await withChecks(TOOL_CHECK, () => writeVerifyRecord({ url: PR_URL, cwd: work, run }));
-  assert.equal(result.ok, true, host.state.body);
-  assert.deepEqual(calls, [work], "npm ci ran once, in the checkout");
-  assert.equal(result.sha, head());
-
-  calls.length = 0;
-  assert.equal((await withChecks(TOOL_CHECK, () => writeVerifyRecord({ url: PR_URL, cwd: work, run }))).ok, true);
-  assert.deepEqual(calls, [], "a current node_modules is used as it is");
-});
