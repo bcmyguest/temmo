@@ -22,6 +22,7 @@ const dependencies = {
   "./chat-image": { ChatImage: () => null },
   "./cards": { QuestionCard: card("question"), ApprovalCard: card("approval") },
   "./quote": { Quote: () => null },
+  "./seen-by": { SeenBy: () => null },
   "./chat-shared": { Avatar: () => null, ago: () => "now", clock: { format: () => "" }, short: id => id.slice(0, 15) },
 };
 await swc.loadBindings();

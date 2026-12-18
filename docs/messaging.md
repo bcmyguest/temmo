@@ -90,7 +90,7 @@ Six MCP tools (plus the options below) follow the agent-messaging interface of t
 | `send` | To a session (`peer#label`), a peer name, or `all` / `*`. `await_reply: N` blocks up to N s (max 45) for a `reply`, `done` or `declined` answer to this message. It finds the reply behind any amount of other unread mail and returns every message it claimed; when a push takes the reply first, it answers `pending` with the other messages. `priority` (`normal`, `urgent`, `fyi`), `expect_reply`, `urgent`, `reply_to`, `attachment` optional. | `sendMessage`, the Stop hook's bus stream waiter | `temmo send <to> [msg] [--urgent] [--priority P] [--expect-reply] [--await N]` |
 | `respond` | Answers a message id with `state` `working`, `reply`, `done` or `declined` and an optional body: an operator direct message in its chat, a broadcast on the shared channel, a peer message to its sender's session. | msg envelope with `replyTo` and `state` | `temmo respond <id> <state> [msg]` |
 | `wait` | Blocks up to `seconds` (max 45) for a new message to this session; returns it marked read. `until: "idle:<address>"` blocks until that agent has no turn running (`idle`), its process ended (`ended`) or the timeout. | stream waiter + `claimInbox`; `lib/idle.ts` | `temmo wait [N]`, `temmo wait idle:<address> [N]`, `temmo wait reply:<id> [N]` |
-| `inbox` | Reads new messages and marks them delivered; publishes read receipts. `peek: true` leaves them unread. | `claimInbox`, `lib/receipts.ts` | `temmo inbox [--peek]` |
+| `inbox` | Reads new messages and marks them delivered; publishes read receipts. `peek: true` leaves them unread and publishes no receipt. | `claimInbox`, `lib/receipts.ts` | `temmo inbox [--peek]` |
 | `history` | Lists the last `limit` (default 30, max 100) project-channel messages, oldest first; read-only, no cursor or receipts. | `channelHistory` | `temmo history [--limit N]` |
 | `set_identity` | Stores `name`, `activity` (one line, at most 200 characters) and `tags` (at most 10, e.g. `pr:12`, `role:reviewer`) in this session's registry entry. | session registry | `temmo identity [--name N] [--activity T] [--tag T]...` |
 
@@ -198,7 +198,7 @@ Tested with fake hook payloads, not with real harness runs.
 
 ## Receipts
 
-An agent publishes a read receipt the moment a message reaches it: when a hook injects it (SessionStart, UserPromptSubmit, PostToolUse, or a Stop continuation), when `temmo inbox` prints it (with or without `--peek`), or when `wait_for_answer` (or the Stop hook's important-question check) returns a phone reply. One delivery is one publish to `temmo-<project>--receipts`, split only to stay within 4095 bytes:
+An agent publishes a read receipt the moment a message reaches it: when a hook injects it (SessionStart, UserPromptSubmit, PostToolUse, or a Stop continuation), when `temmo inbox` prints it (not with `--peek`, which leaves the message unread and publishes none), or when `wait_for_answer` (or the Stop hook's important-question check) returns a phone reply. One delivery is one publish to `temmo-<project>--receipts`, split only to stay within 4095 bytes:
 
 ```json
 {"v":1,"kind":"receipt","from":"claude","session":"<16-hex label>","ids":["<message id>","…"],"state":"read","ts":"<ISO time>"}

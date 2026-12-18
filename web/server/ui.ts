@@ -32,6 +32,7 @@ import { PR_TOOL } from "../../lib/pr-card.ts";
 import { disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
 import { readState, statePath } from "../../lib/state.ts";
 import { readReceipts } from "../../lib/receipts.ts";
+import { seenBy } from "../lib/listening.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
 import { interruptSession } from "../../lib/sessions/control.ts";
 import { slashCommand } from "../../lib/slash.ts";
@@ -1341,7 +1342,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         if (item.kind === "Question" && ends.get(item.question) === "skipped") return { ...item, skipped: true };
         const stated = item.from === "operator" && item.kind === "Message" && item.to && !item.terminal && !item.replyTo ? { ...item, receipt: receiptOf(project, item, agentList, reads) } : item;
-        return quoted(stated);
+        // A project-chat message names every session that read it (docs/phone-ui.md "Listening and seen by").
+        const shown = item.kind === "Message" && item.to === "all" && !item.startOnly ? { ...stated, seenBy: seenBy(reads, item.id) } : stated;
+        return quoted(shown);
       });
   }
 

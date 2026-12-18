@@ -14,6 +14,7 @@ import { ChatImage } from "./chat-image";
 import { ApprovalCard, PrCard, QuestionCard } from "./cards";
 import { Quote } from "./quote";
 import { Avatar, ago, clock, short } from "./chat-shared";
+import { SeenBy } from "./seen-by";
 
 const RECEIPTS = { sent: ["Sent", Check], delivered: ["Read by some sessions", CheckCheck], read: ["Read", CheckCheck] };
 
@@ -99,6 +100,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
         message.kind === "Question" && "border-primary/50")}><MessagePrimitive.Content components={{ Text: BubbleText }}/></div>
         </BubbleContext.Provider>}
       {message.attachment && <ChatImage attachment={message.attachment}/>}
+      {message.seenBy && <SeenBy readers={message.seenBy}/>}
     </div>
   </MessagePrimitive.Root>;
 }

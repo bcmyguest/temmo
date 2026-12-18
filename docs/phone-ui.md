@@ -103,6 +103,15 @@ Use **Attach image** in the chat composer to preview and send a PNG, JPEG, GIF, 
 
 `/api/file/<name>` serves a `text/plain` file only when an activity event in memory references it; chat topics still serve images only. Each file is downloaded into a local cache once and then read from disk, so reloads and extra devices cost no refetch ([one download per attachment](messaging.md#one-download-per-attachment)).
 
+### Listening and seen by
+
+The project chat lists the agents that hear it and shows, under each message, how many agents have read it.
+
+- **Listening.** The list at the top of the project chat (**Listening to the project chat**, with its count) names every online session with a session label. Expanding it shows each session's address. A session that hears the channel reads it through its hook or its inbox. With none, the chat says **No agent is listening to the project chat.**
+- **Seen by N.** Each project-chat message reads **Seen by N**. Expanding it lists the sessions that read it. A count comes only from a read receipt: a hook delivery or `temmo inbox` counts; `temmo inbox --peek` does not. A session that reads the same message twice counts once. A message nobody has read reads **Seen by 0**.
+
+Slice 1 covers these two. A composer warning before a send to zero listeners, and an @-mention counting as listening, come with the next slice.
+
 ### Clear chat
 
 The project header's eraser button and a session's ⋯ menu **Clear chat** hide the chat before now, after a confirm, on every device. Messages and turns stay on the bus and in the UI archive, and agents still see them. A **Chat cleared** strip above the chat offers **Show earlier**, which brings the earlier chat back. The `clear-history` action stores one marker per project or session chat in the UI history database (`cleared` in `web/server/history.ts`); the snapshot's `cleared` field carries it and `afterClear` in `web/lib/project-feed.js` filters messages and activity rows by time.
