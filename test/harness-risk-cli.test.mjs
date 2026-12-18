@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatRecord } from "../harness-core/verify.mjs";
+import { tempDir } from "./helpers/tmp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BIN = path.join(ROOT, "harness-core/bin/harness.mjs");
@@ -116,4 +117,17 @@ test("harness gate waits when the recorded verify does not match the head", () =
   const lowReview = harness(below, ["gate", "7", "--json"]);
   assert.equal(lowReview.status, 20);
   assert.match(JSON.parse(lowReview.stdout).reason, /below the floor/);
+});
+
+// jev-debugger has no .harness/risk.yaml, so every gate there failed with exit 2 and its PRs never merged.
+test("a repo without .harness/risk.yaml gets the default floor: workflows high, other paths low", (t) => {
+  const repo = tempDir(t, "harness-norisk-");
+  spawnSync("git", ["init", "-q"], { cwd: repo });
+  const run = (dir) => spawnSync("node", [BIN, "risk", "7", "--json"], { cwd: repo, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  const low = run(fakeGh({ "view.json": view(["src/a.ts"]), "checks.json": green }));
+  assert.equal(low.status, 0, low.stderr);
+  assert.equal(JSON.parse(low.stdout).level, "low");
+  const high = run(fakeGh({ "view.json": view([".github/workflows/ci.yml"]), "checks.json": green }));
+  assert.equal(high.status, 0, high.stderr);
+  assert.equal(JSON.parse(high.stdout).level, "high");
 });
