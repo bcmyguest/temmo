@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, landing = false } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -52,6 +52,15 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   // openRepo: defaults.json gives opened repos their bus settings (lib/open-repo.ts).
   if (openRepo) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ url: fake.url, peers }));
   const projects = loadProjects(env, { host: "operator" });
+  // landing: the first project is a PM checkout (the UI's landing checkout) with one review answered "merge when green", so Home and its board show the bulk land button.
+  if (landing) {
+    const { createFileBackend, reviewPacket } = await import("../lib/tasks.ts");
+    const backend = createFileBackend(taskStoreFile(names[0], env));
+    await backend.add({ id: "green-review", title: "Green review" });
+    await backend.update("green-review", { ask: { text: "When should this land?", by: "pm" } });
+    await backend.update("green-review", { answer: { text: "Merge when green", by: "operator:tester" } });
+    await backend.submitReview("green-review", reviewPacket({ branch: "builder/green-review", commit: "a".repeat(40), base: "b".repeat(40), check: { code: 0 }, submission: "green-review", at: 1 }));
+  }
   // attention: the attention fixture (test/attention-browser.test.mjs) injects its own items below, from live sessions only.
   if (!attention) {
     fake.inject(broadcastTopic(names[0]), `Question from claude\n\nIMPORTANT, the agent waits for this answer: Use the new layout for #decision-first?\n\nReply in this topic: reply ${ids[0]} YOUR ANSWER`);
@@ -124,7 +133,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   }
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
-  const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
+  const ui = installUi(createUi({ projects, env, ...(landing ? { landingCheckout: projectsConfig[0].root } : {}), start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }) }));
   const next = createRequire(import.meta.url)("next");
   const app = next({ dir: fileURLToPath(new URL("../web", import.meta.url)), dev: false, hostname: "127.0.0.1" });

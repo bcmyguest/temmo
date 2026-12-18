@@ -37,7 +37,7 @@ test("the bulk land queue names the authorized reviews in the order landing open
   assert.deepEqual(opened, queue.map(item => item.id), "the confirm names exactly the reviews that run");
 });
 
-test("the Home snapshot lists the landing queue and opens nothing until a land request", async (t) => {
+test("the Home and project snapshots list the queue their land run opens, and viewing opens nothing", async (t) => {
   const root = realpathSync(tempDir(t, "home-decisions-"));
   const genv = {
     PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "gitconfig"),
@@ -54,21 +54,26 @@ test("the Home snapshot lists the landing queue and opens nothing until a land r
   const ntfy = await startFakeNtfy();
   t.after(() => ntfy.close());
   mkdirSync(join(root, ".config", "temmo"), { recursive: true });
+  // Only the project whose root is the landing checkout can land, and loadProjects keeps one project per root.
   writeFileSync(join(root, ".config/temmo/projects.json"), JSON.stringify([{ root: host, project: "demo", url: ntfy.url, peers: "claude" }]));
   const env = { HOME: root, PATH: process.env.PATH, XDG_CONFIG_HOME: join(root, ".config"), XDG_DATA_HOME: join(root, "data"), TEMMO_STATE_DIR: join(root, "state") };
-  const tasks = createFileBackend(taskStoreFile("demo", env));
-  for (const [at, id, answered] of [[1, "ordinary", true], [2, "pm-merge-gate", true], [3, "unanswered", false]]) {
+  const review = async (store, id, at, answered) => {
     git("switch", "-q", "-c", "builder/" + id, "main");
     writeFileSync(join(host, id + ".txt"), id + "\n");
     git("add", id + ".txt");
     git("commit", "-q", "-m", id);
     const tip = git("rev-parse", "HEAD");
-    await tasks.add({ id, title: id });
-    await tasks.update(id, { ask: { text: "When should this land?", by: "pm" } });
-    if (answered) await tasks.update(id, { answer: { text: "Merge when green", by: "operator:tester" } });
-    await tasks.submitReview(id, reviewPacket({ branch: "builder/" + id, commit: tip, base, check: { code: 0 }, submission: id, at }));
-  }
+    await store.add({ id, title: id });
+    await store.update(id, { ask: { text: "When should this land?", by: "pm" } });
+    if (answered) await store.update(id, { answer: { text: "Merge when green", by: "operator:tester" } });
+    await store.submitReview(id, reviewPacket({ branch: "builder/" + id, commit: tip, base, check: { code: 0 }, submission: id, at }));
+  };
+  const demo = createFileBackend(taskStoreFile("demo", env));
+  await review(demo, "ordinary", 1, true);
+  await review(demo, "pm-merge-gate", 2, true);
+  await review(demo, "unanswered", 3, false);
   git("switch", "-q", "main");
+
   const opened = [];
   const origin = "https://operator.example";
   const ui = createUi({
@@ -78,15 +83,23 @@ test("the Home snapshot lists the landing queue and opens nothing until a land r
   t.after(() => ui.close());
   const ctrl = new AbortController();
   t.after(() => ctrl.abort());
-  const updates = sse(ui.events(new Request(origin + "/api/events?view=home", { signal: ctrl.signal })));
-  try {
-    const first = (await updates.next()).value;
-    assert.deepEqual(first.data.landQueue, [
-      { project: "demo", id: "pm-merge-gate", title: "pm-merge-gate" },
-      { project: "demo", id: "ordinary", title: "ordinary" },
-    ]);
-    assert.deepEqual(opened, [], "viewing the queue lands nothing");
-  } finally {
-    await updates.return();
-  }
+  const firstSnapshot = async (query) => {
+    const updates = sse(ui.events(new Request(origin + "/api/events" + query, { signal: ctrl.signal })));
+    try {
+      return (await updates.next()).value;
+    } finally {
+      await updates.return();
+    }
+  };
+  const home = await firstSnapshot("?view=home");
+  assert.deepEqual(home.data.landQueue, [
+    { project: "demo", id: "pm-merge-gate", title: "pm-merge-gate" },
+    { project: "demo", id: "ordinary", title: "ordinary" },
+  ]);
+  const demoBoard = await firstSnapshot("?project=demo");
+  assert.deepEqual(demoBoard.data.landQueue, [
+    { project: "demo", id: "pm-merge-gate", title: "pm-merge-gate" },
+    { project: "demo", id: "ordinary", title: "ordinary" },
+  ], "a project board names the reviews its run opens: the project's own, scoped by the same landTargets");
+  assert.deepEqual(opened, [], "viewing the queue lands nothing");
 });
