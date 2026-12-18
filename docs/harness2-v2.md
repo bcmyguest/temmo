@@ -116,9 +116,7 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    On each: low and medium merge; high is held for the operator, so no merge happens and the task is blocked on a
    Merge/Hold ask, asked once per head (`mergePr` gets the `hold` callback; the sweep and the phone's approve-and-land
    write the same ask); an operator's Merge answer at that head passes it; a head that moved, a wait or a gate error
-   refuses, failing closed. Nothing else posts `harness review`, so when the gate waits on no status at an approved head,
-   the sweep posts it: the risk the approval names (`approved <sha> risk high: <why>`) or the floor, author the run's
-   engineer model, reviewer the approving role's model; equal or unknown models post nothing and wait. The forge path gates once, when it enables auto-merge. `--match-head-commit` pins that
+   refuses, failing closed. The forge path gates once, when it enables auto-merge. `--match-head-commit` pins that
    enable to the head the gate read, but a later push is not re-gated by the forge path, so auto-merge already
    enabled on a PR is the one gap. Not yet built: the status is not yet a required branch-protection check (the
    operator's call).
