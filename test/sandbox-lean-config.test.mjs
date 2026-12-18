@@ -16,8 +16,8 @@ test("a sandboxed Codex turns off ChatGPT connectors and remote plugins and decl
 });
 
 test("a Codex builder's features keep the lockdown beside its hooks", () => {
-  assert.deepEqual(CODEX_SANDBOX_FEATURES, { apps: false, plugins: false });
-  assert.equal(codexFeaturesToml({ hooks: true }), "[features]\napps = false\nplugins = false\nhooks = true\n");
+  assert.deepEqual(CODEX_SANDBOX_FEATURES, { apps: false, plugins: false, browser_use: false, computer_use: false, image_generation: false, tool_suggest: false });
+  assert.equal(codexFeaturesToml({ hooks: true }), "[features]\napps = false\nplugins = false\nbrowser_use = false\ncomputer_use = false\nimage_generation = false\ntool_suggest = false\nhooks = true\n");
 });
 
 test("a sandboxed Claude gets only the temmo servers", () => {

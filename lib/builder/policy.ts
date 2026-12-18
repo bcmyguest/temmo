@@ -26,7 +26,17 @@ export const CODE_MCP = "scripts/temmo-code-mcp.mjs";
 
 // Codex feature switches a sandbox home sets: `apps` adds the ChatGPT connectors server (codex_apps, 26 tools) and `plugins`
 // the account's remote plugin skills, both on by default in codex 0.171 (measured with app-server mcpServerStatus/list and skills/list, 2026-12-04).
-export const CODEX_SANDBOX_FEATURES = { apps: false, plugins: false };
+// `browser_use`, `computer_use` and `image_generation` give a sandboxed session the host's browser, desktop and image tools; they are
+// off in the sandbox. Feature names checked as keys in the codex 0.171.0 linux-x64 binary (@openai/codex-linux-x64); no docs page was read.
+// `tool_suggest` is off too: it suggests connectors and plugins that `apps` and `plugins` already hide, so it has no use in the box.
+export const CODEX_SANDBOX_FEATURES = {
+  apps: false,
+  plugins: false,
+  browser_use: false,
+  computer_use: false,
+  image_generation: false,
+  tool_suggest: false,
+};
 
 // API hosts per harness; Cursor's and Claude's api host were measured on 2026-11-22, Codex's are UNVERIFIED; Claude's OAuth hosts come from the network-config docs.
 const API_HOSTS = {
