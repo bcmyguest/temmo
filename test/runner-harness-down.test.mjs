@@ -106,3 +106,20 @@ test("restart of a live harness changes nothing", (t) => withSession(t, "hello",
   assert.equal(adapter.calls.filter((c) => c.op === "close").length, 0);
   assert.equal(listed().online, true);
 }));
+
+test("restart closes the old handle keeping the session's sandbox work; ending the session does not keep it", (t) => withSession(t, "hang please", async ({ runner, address, handles, sent, advance }) => {
+  await until(() => runner.get(address).status === "running", "turn to start");
+  const seen = [];
+  const spy = (handle) => { const close = handle.close.bind(handle); handle.close = (opts) => { seen.push(opts ?? {}); return close(opts); }; };
+  spy(handles[0]);
+  advance(30 * 60_000 + 1);
+  await runner.pump();
+  await runner.send(address, { text: "status?" });
+  assert.deepEqual(await runner.restart(address), { status: "restarted" });
+  assert.deepEqual(seen, [{ keepWork: true }]);
+  await until(() => sent("status?").length === 1 && runner.get(address).status === "idle", "restarted turn to finish");
+  spy(handles[1]);
+  await runner.close(address);
+  await until(() => seen.length === 2, "the end closes the handle");
+  assert.deepEqual(seen[1], {});
+}));

@@ -16,7 +16,7 @@ import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { createPiSandbox, PI_EXTENSION_IN, piSandboxEnv } from "./pi-sandbox.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, PERMISSION_TABLE } from "../contract.ts";
 
-import type { Decision, SessionContext, UserInput } from "../types.d.ts";
+import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- rpc frames and session records are JSON
 type Json = any;
@@ -303,7 +303,7 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
       resumeData: () => (s.sessionFile ? { sessionFile: s.sessionFile } : {}),
       // A boxed session lands its work on the host worktree and releases the sandbox once pi has exited.
       ...(s.box ? { syncBack: (opts?: SyncBackOpts) => s.box.syncBack(s.ctx.log, opts), fetchOrigin: (ref: string) => s.box.fetchOrigin(ref) } : {}),
-      close: async () => { await stop(s); await s.box?.close(s.ctx.log); },
+      close: async (opts?: CloseOptions) => { await stop(s); await s.box?.close(s.ctx.log, opts); },
     };
   }
 
@@ -328,7 +328,7 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
       return [];
     },
     restore: (record: Json) => sandbox?.restore(record),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void) => sandbox?.reapplyPolicy(projects, log) ?? Promise.resolve(),
+    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
     release: (record: Json) => (sandbox ? sandbox.release(record) : Promise.resolve(true)),
     // Sandboxes outlive the runner, so boxed sessions resume after a restart.
     async shutdown() {
