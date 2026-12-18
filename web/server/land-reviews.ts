@@ -35,12 +35,22 @@ export async function mergeReview(review: Json, env: unknown, { run = execRun, c
   }
 }
 
+/** The reviews a land run opens, in the order it opens them: PM merge gates, then answer syncs, then oldest review first. */
+function queuedReviews(projects: ReviewProject[]): { project: ReviewProject; task: Json }[] {
+  const queue = projects.flatMap(project =>
+    project.tasks.list().filter(authorized).map((task: Json) => ({ project, task })));
+  return queue.sort((a, b) => rank(a.task.id) - rank(b.task.id) || a.task.review.at - b.task.review.at);
+}
+
+/** The queue as the operator confirms it: project and task id per review, in run order. */
+export function reviewQueue(projects: ReviewProject[]): { project: string; id: string; title: string }[] {
+  return queuedReviews(projects).map(({ project, task }) => ({ project: project.name, id: task.id, title: task.title }));
+}
+
 export async function landReviews(projects: ReviewProject[], { merge, by, onReceipt = () => {} }: {
   merge: (review: Json) => Promise<MergeResult>; by: string; onReceipt?: (receipt: Receipt) => void;
 }): Promise<Receipt[]> {
-  const queue = projects.flatMap(project =>
-    project.tasks.list().filter(authorized).map((task: Json) => ({ project, task })));
-  queue.sort((a, b) => rank(a.task.id) - rank(b.task.id) || a.task.review.at - b.task.review.at);
+  const queue = queuedReviews(projects);
   const receipts: Receipt[] = [];
   let prerequisite: string | undefined;
   for (const { project, task } of queue) {

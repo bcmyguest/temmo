@@ -64,7 +64,7 @@ sequenceDiagram
 | [Phone UI](https://bcmyguest.github.io/temmo/phone-ui/) | Home, chat, task tags, activity, starting sessions, push |
 | [AFK mode](https://bcmyguest.github.io/temmo/afk/) | Progress posts and phone questions while you are away |
 | [Approvals and questions](https://bcmyguest.github.io/temmo/approvals/) | Permission prompts answered from the phone |
-| [Landing from the phone](docs/phone-ui.md#landing-from-the-phone) | `temmo land finish` opens a draft PR with proof, or a review packet without GitHub; the Land panel merges green PRs; `temmo deploy` updates the host; `deploy --from <branch>` serves a branch on the phone before landing |
+| [Landing from the phone](docs/phone-ui.md#landing-from-the-phone) | `temmo land finish` opens a draft PR with proof, or a review packet without GitHub; Home's PR list approves and lands PRs the forge gate allows; `temmo deploy` updates the host; `deploy --from <branch>` serves a branch on the phone before landing |
 | [Landing policy](docs/teams.md#landing-policy) | A team's `landing` attribute picks PR, packet or branch; agents never push `main` |
 | [Builders](docs/builders.md) | One agent per task in OpenShell, with `oncebitten` checks when installed on the host |
 | [Teams and patterns](docs/teams.md) | Define roles and handoffs in DOT and verify their transitions with local traces |
