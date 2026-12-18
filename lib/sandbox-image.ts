@@ -17,10 +17,10 @@ const INSPECT_TIMEOUT_MS = 30_000;
 // One build per tag at a time: a second create for the same tag waits on the first build.
 const inFlight = new Map<string, Promise<void>>();
 
-/** The local tag for a project's Dockerfile: localhost/temmo-sandbox-<project>:<first 12 hex of sha1(bytes)>. */
-export function sandboxImageTag(project: string, dockerfile: string): string {
+/** The local tag for a project's Dockerfile on a base: localhost/temmo-sandbox-<project>:<first 12 hex of sha1(base, bytes)>. */
+export function sandboxImageTag(project: string, dockerfile: string, base = ""): string {
   const slug = project.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "") || "project";
-  return `localhost/temmo-sandbox-${slug}:${createHash("sha1").update(dockerfile).digest("hex").slice(0, 12)}`;
+  return `localhost/temmo-sandbox-${slug}:${createHash("sha1").update(base ? `${base}\n${dockerfile}` : dockerfile).digest("hex").slice(0, 12)}`;
 }
 
 /** `[openshell.drivers.docker] default_image` from the gateway config; "" when the file or key is missing. */
@@ -45,9 +45,8 @@ function tail(out: Run): string {
 }
 
 /** Builds the tag from the Dockerfile on stdin (no build context), unless docker already has it. */
-async function buildOnce({ run, env, docker, tag, dockerfile, source }: { run: RunFn; env: Env; docker: string; tag: string; dockerfile: string; source: string }): Promise<void> {
+async function buildOnce({ run, env, docker, tag, base, dockerfile, source }: { run: RunFn; env: Env; docker: string; tag: string; base: string; dockerfile: string; source: string }): Promise<void> {
   if ((await run(docker, ["image", "inspect", tag], { env, timeoutMs: INSPECT_TIMEOUT_MS })).code === 0) return;
-  const base = gatewayDefaultImage(env);
   const out = await run(docker, ["build", "--tag", tag, ...(base ? ["--build-arg", `BASE=${base}`] : []), "-"], { env, timeoutMs: IMAGE_BUILD_TIMEOUT_MS, stdin: dockerfile });
   if (out.code !== 0) throw new Error(`sandbox image build failed for ${source} (${out.code === null ? "timed out or did not start" : `exit ${out.code}`}):\n${tail(out)}`);
 }
@@ -60,11 +59,13 @@ export async function sandboxFromArgs({ run, env = process.env, project, root, r
   if (!root || !project) return [];
   const shown = await run("git", ["-C", root, "show", `${ref}:${SANDBOX_DOCKERFILE}`], { env, timeoutMs: GIT_TIMEOUT_MS });
   if (shown.code !== 0 || !shown.stdout.trim()) return [];
-  const tag = sandboxImageTag(project, shown.stdout);
+  // The base is part of the tag, so a new gateway default image rebuilds every repo image on its next create.
+  const base = gatewayDefaultImage(env);
+  const tag = sandboxImageTag(project, shown.stdout, base);
   let build = inFlight.get(tag);
   if (!build) {
     const docker = env.TEMMO_DOCKER_BIN || "docker";
-    build = buildOnce({ run, env, docker, tag, dockerfile: shown.stdout, source: `${join(root, SANDBOX_DOCKERFILE)} at ${ref}` })
+    build = buildOnce({ run, env, docker, tag, base, dockerfile: shown.stdout, source: `${join(root, SANDBOX_DOCKERFILE)} at ${ref}` })
       .finally(() => inFlight.delete(tag));
     inFlight.set(tag, build);
   }

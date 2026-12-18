@@ -137,7 +137,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3.12 pyth
 COPY --from=ghcr.io/astral-sh/uv:0.12.3 /uv /uvx /usr/local/bin/
 ```
 
-The default base image sets no `USER`, so `RUN` steps run as root; a base that sets a non-root user needs `USER root` before them. The tag hashes only the Dockerfile: after the gateway's `default_image` changes, the old tag stays in use until the Dockerfile changes or the tag is deleted (`docker image rm <tag>`). The disk guard's `docker image prune -af --filter until=24h` may delete an unused tag; the next create rebuilds it.
+The default base image sets no `USER`, so `RUN` steps run as root; a base that sets a non-root user needs `USER root` before them. The tag hashes the Dockerfile and the gateway's `default_image`, so changing either rebuilds the image on the next sandbox create.
 
 ## Continue a stopped builder
 

@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureSandbox } from "../lib/sandbox.ts";
 import { createSandbox } from "../lib/builder/stage.ts";
+import { sandboxImageTag } from "../lib/sandbox-image.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -66,7 +67,8 @@ function lab(t, { dockerfile, images = [], fail = false } = {}) {
   writeFileSync(env.FAKE_DOCKER_IMAGES, images.map((i) => `${i}\n`).join(""));
   return { home, root, env, docker: () => lines(env.FAKE_DOCKER_LOG), creates: () => lines(env.FAKE_OPENSHELL_LOG).filter((a) => a[1] === "create") };
 }
-const tagOf = (text) => `localhost/temmo-sandbox-demo:${createHash("sha1").update(text).digest("hex").slice(0, 12)}`;
+// The tag hashes the gateway base with the Dockerfile, so a new base rebuilds.
+const tagOf = (text, base = BASE) => `localhost/temmo-sandbox-demo:${createHash("sha1").update(`${base}\n${text}`).digest("hex").slice(0, 12)}`;
 const builds = (l) => l.docker().filter((a) => a[0] === "build");
 
 test("a repo without .harness/sandbox.Dockerfile creates with the gateway default image and runs no docker", async (t) => {
@@ -142,4 +144,8 @@ test("a builder's create reads the Dockerfile at its recorded base and passes --
   execFileSync("git", ["-C", l.root, "update-ref", "refs/remotes/origin/main", "HEAD"]);
   await createSandbox({ openshell: OPENSHELL, env: l.env, name: "b-demo-1", policy: "/dev/null", labels: LABELS, root: l.root, ref: base });
   assert.ok(l.creates()[0].includes(tagOf(DOCKERFILE)));
+});
+
+test("a new gateway base image gives a new tag for the same Dockerfile", () => {
+  assert.notEqual(sandboxImageTag("demo", DOCKERFILE, "base:a"), sandboxImageTag("demo", DOCKERFILE, "base:b"));
 });
