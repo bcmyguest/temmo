@@ -413,7 +413,7 @@ export async function basePolicy(run: LandRun, cwd: string): Promise<Policy> {
 
 /** Open team/* PRs into main (team/<run id> and its lane branches) with their head and check rollup; the merge sweep and the runner's check wakes read this. */
 export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
-  const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", "main", "--limit", "200", "--json", "number,headRefName,headRefOid,isDraft,statusCheckRollup"]));
+  const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", "main", "--limit", "50", "--json", "number,headRefName,headRefOid,isDraft,statusCheckRollup"]));
   return prs.filter((pr) => String(pr.headRefName).startsWith("team/") && SHA.test(pr.headRefOid));
 }
 

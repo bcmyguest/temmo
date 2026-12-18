@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
-import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, openPrReport, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
+import { autoAnswerTasks, closeObsoletePrs, closeStaleDrafts, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
 import { checkStalls, STALL_MINUTES } from "./factory-stall.ts";
 import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
@@ -79,15 +79,11 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, no
 }): Promise<string[]> {
   const by = "factory-tick";
   const out: string[] = [];
-  let report = "";
   try {
     const prs = await listPrs(root, run);
     out.push(...await reconcilePrTasks(tasks, prs, by));
     const live = await basePolicy(run, root).then((policy) => policy.mode === "live", () => false);
     out.push(...await closeObsoletePrs({ prs, tasks, cwd: root, live, run }));
-    out.push(...await closeRequestedPrs({ prs, tasks, cwd: root, live, run }));
-    const gone = new Set(out.map((line) => /^closed #(\d+)/.exec(line)?.[1]).filter(Boolean).map(Number));
-    report = openPrReport(tasks, prs.filter((pr: Json) => !gone.has(pr.number)));
     out.push(...await closeStaleDrafts({ prs, tasks, runOf: (id) => readRun(cfg, id), cwd: root, days: staleDraftDays(root), live, by, now, run }));
   } catch (error) {
     out.push(`PR reconcile skipped: ${(error as Error).message}`);
@@ -101,17 +97,8 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, no
       try { await notify(pm, text); out.push(`woke: ${pm} (run ${factory.id}) about ${claimable.join(", ")}`); } catch (error) { out.push(`could not wake ${pm} (run ${factory.id}): ${(error as Error).message}`); }
     }
   }
-  for (const { run: factory, pm } of factoryPms(cfg)) {
-    if (!report || reportedPrs.get(factory.id) === report) continue;
-    reportedPrs.set(factory.id, report);
-    const text = `Open PRs need your call: ${report}. Keep one PR per task, the newest that carries the work. Record "PR #N" on the task each PR builds. For a PR whose work is superseded or abandoned, record "close PR #N: <why>" on its task; the next factory tick closes it. Agents never merge.`;
-    try { await notify(pm, text); out.push(`told ${pm} (run ${factory.id}) about open PRs`); } catch (error) { out.push(`could not tell ${pm} (run ${factory.id}) about open PRs: ${(error as Error).message}`); }
-  }
   return out;
 }
-
-// The last open-PR report each factory run's PM got, so an unchanged report is not resent every tick.
-const reportedPrs = new Map<string, string>();
 
 /** A pattern run file, or undefined when it is missing or unreadable, so its PR has no trusted reviewer. */
 function readRun(cfg: Cfg, id: string): Json | undefined {
