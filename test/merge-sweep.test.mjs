@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { mergeSweep, parsePolicy, needsOperator, openFindings, NO_CHECKS_GRACE_MS } from "../lib/merge-sweep.ts";
+import { mergeSweep, parsePolicy, needsOperator, openFindings } from "../lib/merge-sweep.ts";
 
 const POLICY = readFileSync(new URL("../.temmo/factory/merge-policy.json", import.meta.url), "utf8");
 // The shipped mode is live; each test pins the mode it checks.
@@ -182,20 +182,4 @@ test("the factory tick is off until defaults.json says factory: true, then sweep
   assert.match(started.task, /Mission file: docs\/VISION.md\.$/);
   writeFileSync(join(root, ".temmo", "factory", "factory.json"), JSON.stringify({ mission: "../etc/passwd" }));
   await assert.rejects(factoryTick({ cfg, root, runner, env, run: f.run, tasks: f.tasks }), /repo-relative/);
-});
-
-test("an approved head with no checks merges once the approval is 15 minutes old", async () => {
-  const at = 1_000_000;
-  const tasks = () => [approved("foo", "f", { progress: [] })].map((task) => ({ ...task, progress: task.progress.map((entry) => ({ ...entry, at })) }));
-  const files = { 11: [modified("lib/foo.ts")] };
-  const run = (now, list = tasks()) => {
-    const f = fakes({ prs: [pr(11, "f", { statusCheckRollup: [] })], files, tasks: list });
-    return mergeSweep({ cwd: "/repo", tasks: f.tasks, runOf: f.runOf, run: f.run, now }).then((out) => out.map((item) => [item.action, item.detail]));
-  };
-  assert.deepEqual(await run(at + NO_CHECKS_GRACE_MS - 1), [["waiting", "checks none"]]);
-  assert.deepEqual((await run(at + NO_CHECKS_GRACE_MS)).map(([action]) => action), ["merged"]);
-  assert.deepEqual(await run(at + NO_CHECKS_GRACE_MS, [approved("foo", "f")]), [["waiting", "checks none"]]);
-  const failed = fakes({ prs: [pr(11, "f", { statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }] })], files, tasks: tasks() });
-  const out = await mergeSweep({ cwd: "/repo", tasks: failed.tasks, runOf: failed.runOf, run: failed.run, now: at + NO_CHECKS_GRACE_MS });
-  assert.ok(!out.some((item) => item.action === "merged"));
 });

@@ -27,8 +27,6 @@ const FINDING = /^finding (low|medium|high|critical) ([\w.-]+):/;
 const RESOLVED = /^resolved ([\w.-]+)\b/;
 // team/<run id>, a lane branch request_pr pushed as team/<run id>--<slug>, or either with a -r<n> rewrite suffix.
 const RUN_BRANCH = /^team\/([a-z0-9]{6,32})(?:[-/][\w.-]+)?$/;
-// CI registers its checks within seconds of a push; an approved head with none after this long has no CI for its paths.
-export const NO_CHECKS_GRACE_MS = 15 * 60_000;
 // How deep reviewersOf follows run:<id> child runs.
 const CHILD_RUN_DEPTH = 3;
 // A run file names a child run as run:<run id> among its role instances.
@@ -189,15 +187,6 @@ export function headApproval(tasks: Json[], headSha: string, by: string, reviewe
   if (direct) return direct;
   const carried = entries.map((text) => /^restacked ([0-9a-f]{40}) as ([0-9a-f]{40})\b/.exec(text)).find((match) => match?.[2] === headSha);
   return carried ? headApproval(tasks, carried[1], by, reviewers, seen) : undefined;
-}
-
-/** When this head first got an approval or a carried one: the earliest such progress entry's time, or undefined. */
-export function headApprovedAt(tasks: Json[], headSha: string): number | undefined {
-  const times = tasks.flatMap((task) => (task.progress ?? []).filter((entry: Json) => {
-    const text = String(entry.text ?? "").split(/\s+/).join(" ");
-    return text.includes(`approved ${headSha}`) || new RegExp(`^restacked [0-9a-f]{40} as ${headSha}\\b`).test(text);
-  }).map((entry: Json) => Number(entry.at)).filter(Number.isFinite));
-  return times.length ? Math.min(...times) : undefined;
 }
 
 async function git(run: LandRun, cwd: string, argv: string[]) {
@@ -403,7 +392,7 @@ export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
  * onto main (restackDependents). Before that, a PR whose diff is already on main closes, and a PR whose checks failed
  * bounces its task back to building once per head. Shadow mode logs each of these as "would ...".
  */
-export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge-sweep", notify, now = Date.now() }: { cwd: string; tasks: Tasks; runOf: RunOf; run?: LandRun; by?: string; notify?: Notify; now?: number }): Promise<SweepAction[]> {
+export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge-sweep", notify }: { cwd: string; tasks: Tasks; runOf: RunOf; run?: LandRun; by?: string; notify?: Notify }): Promise<SweepAction[]> {
   const policy = await basePolicy(run, cwd);
   if (policy.mode === "disabled") return [];
   const live = policy.mode === "live";
@@ -437,10 +426,7 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       const findings = openFindings(task, policy.blockSeverity, reviewers);
       if (findings.length) { out.push({ pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.join(", ")}` }); continue; }
       const checks = checkState(pr.statusCheckRollup);
-      // A repo whose CI skips this PR's paths (docs-only) reports no checks; once the approval is NO_CHECKS_GRACE_MS old, none will come.
-      const approvedAt = headApprovedAt(tasks.list(), pr.headRefOid);
-      const checksDone = checks === "success" || (checks === "none" && approvedAt !== undefined && now - approvedAt >= NO_CHECKS_GRACE_MS);
-      if (!checksDone) { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `checks ${checks}` }); continue; }
+      if (checks !== "success") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `checks ${checks}` }); continue; }
       // The harness gate decides before any merge, as mergePr does. A high-risk head asks the operator once and waits on the answer.
       const held = heldAnswer(task, pr.number, pr.headRefOid);
       if (held === "waiting" || held === "hold") { out.push({ pr: pr.number, task: task.id, action: "held", detail: held === "hold" ? "operator answered Hold" : "waiting for the operator" }); continue; }
