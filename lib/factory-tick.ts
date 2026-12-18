@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
 import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, openPrReport, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
-import { checkStalls, STALL_MINUTES } from "./factory-stall.ts";
+import { checkStalls, STALL_MINUTES, wakeIdleLanes } from "./factory-stall.ts";
 import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
 import { basePolicy, mergeSweep } from "./merge-sweep.ts";
@@ -243,6 +243,8 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
+  const idleLanes = await wakeIdleLanes({ cfg, tasks, owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
+  lines.push(...idleLanes.map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(...(await refreshFactoryDefinitions(cfg, runner, env, notify)).map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns }));
   return lines;
