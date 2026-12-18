@@ -1,10 +1,8 @@
 // Factory stall watchdog: wakes an idle owner of a stalled building/review task once, then tells the PM once per episode.
 // A pattern role session it wakes or tells gets its role brief re-sent first, so a session that lost its conversation regains its role.
-// It also wakes an idle factory lane that owns no building task while decided, ready, unowned tasks wait.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "./store.ts";
-import { sortTasks } from "./task-order.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- tasks and owned records are JSON read from disk
 type Json = any;
@@ -16,9 +14,6 @@ const STALLABLE = ["building", "review"];
 
 /** The episode file, next to the project's factory switch marker. */
 export const stallFile = (cfg: { stateDir: string; project: string }) => join(cfg.stateDir, cfg.project, "factory-stalls.json");
-
-/** The last time each idle lane was woken, beside the stall episodes. */
-export const idleLaneFile = (cfg: { stateDir: string; project: string }) => join(cfg.stateDir, cfg.project, "factory-idle-lanes.json");
 
 function readEpisodes(file: string): Record<string, Episode> {
   try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
@@ -84,49 +79,5 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
     if (told) for (const { task } of escalate) episodes[task.id].pmAt = now;
   }
   writeFileAtomic(file, `${JSON.stringify(episodes)}\n`);
-  return out;
-}
-
-/**
- * Wakes each idle lane of a running factory run while a decided task that no lane owns has every blocker done: a lane
- * whose owned record is idle with no queued run and that owns no building task. A gone lane is left to the PM. Each lane
- * is rebriefed, then told, at most once per threshold. Returns one line per action.
- */
-export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, now = Date.now() }: {
-  cfg: { stateDir: string; project: string }; tasks: Json; owned: Json[]; runs: Json[];
-  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; now?: number;
-}): Promise<string[]> {
-  const list: Json[] = tasks.list();
-  const byId = new Map(list.map((task) => [task.id, task]));
-  const ready = sortTasks(list.filter((task) => task.status === "decided" && !task.owner
-    && (task.blockers ?? []).every((id: string) => byId.get(id)?.status === "done")));
-  if (!ready.length) return [];
-  const building = new Set(list.filter((task) => task.status === "building" && task.owner).map((task) => task.owner));
-  const records = new Map(owned.map((record) => [record.address, record]));
-  const file = idleLaneFile(cfg);
-  const woken: Record<string, number> = readEpisodes(file) as Json;
-  const ids = ready.slice(0, 5).map((task) => task.id).join(", ");
-  const text = `${ready.length} decided task(s) wait with no lane: ${ids}. Claim the first in priority order that no lane owns (task_update owner=you status=building) and build it.`;
-  const out: string[] = [];
-  let changed = false;
-  for (const run of runs) {
-    if (run.definition?.name !== "factory" || run.status !== "running") continue;
-    for (const address of run.instances?.lane ?? []) {
-      const record = records.get(address);
-      if (typeof address !== "string" || !record || record.status !== "idle" || record.run || record.down || building.has(address)) continue;
-      if (typeof woken[address] === "number" && now - woken[address] < thresholdMs) continue;
-      if (rebrief) {
-        try {
-          const line = await rebrief(address);
-          if (line) out.push(`stall: ${line}`);
-        } catch (error) { out.push(`stall: could not rebrief ${address}: ${(error as Error).message}`); }
-      }
-      try { await notify(address, text); } catch (error) { out.push(`stall: could not wake idle lane ${address} (run ${run.id}): ${(error as Error).message}`); continue; }
-      woken[address] = now;
-      changed = true;
-      out.push(`stall: woke idle lane ${address} (run ${run.id}): ${ready.length} decided task(s) wait`);
-    }
-  }
-  if (changed) writeFileAtomic(file, `${JSON.stringify(woken)}\n`);
   return out;
 }
