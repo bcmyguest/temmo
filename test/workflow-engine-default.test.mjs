@@ -1,7 +1,7 @@
 // ADR 0006 and docs/configuration.md: the runner opens DBOS unless TEMMO_WORKFLOW_ENGINE or defaults.json names sqlite.
 // The resolver tests need no Postgres; the boot test runs the runner with Postgres down and expects one plain line.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import test from "node:test";
@@ -67,4 +67,16 @@ test("with no engine configured and Postgres down, the runner exits 1 with one p
   assert.equal(code, 1, stderr);
   assert.match(stderr, /temmo postgres up/, stderr);
   assert.doesNotMatch(stderr, /\n\s+at /, "the failure must be one plain line, not a stack trace");
+});
+
+test("every other test that starts runner/main.mjs names its workflow engine, so none reaches a live Postgres", () => {
+  const dir = path.join(ROOT, "test");
+  const self = path.basename(fileURLToPath(import.meta.url));
+  const unpinned = readdirSync(dir)
+    .filter((name) => name.endsWith(".mjs") && name !== self)
+    .filter((name) => {
+      const text = readFileSync(path.join(dir, name), "utf8");
+      return /"runner",\s*"main\.mjs"/.test(text) && !/TEMMO_WORKFLOW_ENGINE/.test(text);
+    });
+  assert.deepEqual(unpinned, [], "set TEMMO_WORKFLOW_ENGINE (sqlite) in the runner's env");
 });
