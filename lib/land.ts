@@ -126,25 +126,9 @@ export function checkOutcome(check: Json): string {
   return check.state === "PENDING" || check.state === "EXPECTED" ? "pending" : "failure";
 }
 
-/**
- * The newest run of each check, as GitHub counts them: an edited PR body reruns recorded-verify on the same head, and the
- * superseded red run stays in the rollup. A later rollup entry wins a tie.
- */
-export function latestChecks(rollup: Json[] = []): Json[] {
-  const newest = new Map<string, Json>();
-  for (const [at, check] of rollup.entries()) {
-    // A check with no name cannot be matched to another run of itself, so it counts on its own.
-    const named = "status" in check ? check.name : check.context;
-    const key = !named ? `entry\0${at}` : "status" in check ? `run\0${check.workflowName ?? ""}\0${named}` : `status\0${named}`;
-    const seen = newest.get(key);
-    if (!seen || String(check.startedAt ?? check.completedAt ?? "") >= String(seen.startedAt ?? seen.completedAt ?? "")) newest.set(key, check);
-  }
-  return [...newest.values()];
-}
-
-/** success only when the newest run of every check that ran succeeded; none when the PR reports no checks or only skipped ones. */
+/** success only when every check that ran succeeded; none when the PR reports no checks or only skipped ones. */
 export function checkState(rollup: Json[] = []): string {
-  const outcomes = latestChecks(rollup).map(checkOutcome).filter((outcome) => outcome !== "skipped");
+  const outcomes = rollup.map(checkOutcome).filter((outcome) => outcome !== "skipped");
   if (!outcomes.length) return "none";
   if (outcomes.includes("failure")) return "failure";
   return outcomes.includes("pending") ? "pending" : "success";
