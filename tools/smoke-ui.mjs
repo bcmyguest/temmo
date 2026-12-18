@@ -490,9 +490,8 @@ async function checkFactory(page, { project, stateDir }) {
     await page.getByRole("status").filter({ hasText: new RegExp("^Factory " + want + "$") }).waitFor();
     assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want + "\n");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    // Let the menu sheet finish closing so the screenshot shows the view and its status line.
-    await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
-    await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
+    // Disabled animations end the menu sheet's close, so the screenshot shows the view and its status line.
+    await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png", animations: "disabled" });
   }
 }
 
