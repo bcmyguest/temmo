@@ -25,9 +25,9 @@ const SUBJECT = "mailto:test@example.invalid";
 const DEVICES = ["http://127.0.0.1:9/send/phone", "http://127.0.0.1:9/send/laptop"];
 const LEVELS = ["all", "questions-and-direct", "questions", "none"];
 const KINDS = ["question", "important", "choice", "approval", "dm"];
-const FENCE_MS = 15000;
+const FENCE_MS = scaled(15000);
 // A restart replays history asynchronously, so sends can trail the fence under load: poll the invariant.
-const SETTLE_MS = 15000;
+const SETTLE_MS = scaled(15000);
 
 // docs/phone-ui.md "Phone alerts": questions cover ask_question and approvals; direct replies are agent replies.
 const buzzes = (level, kind) => level === "all" || (level !== "none" && (kind !== "dm" ? true : level === "questions-and-direct"));
