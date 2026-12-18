@@ -1,6 +1,6 @@
 // The factory's merge sweep, run on the host with gh. Agents never merge. The policy file comes from the base branch, so
 // a PR cannot loosen its own gate; shadow mode writes nothing and logs what it would do. docs/teams.md#merge-policy
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
@@ -200,6 +200,31 @@ export function headApprovedAt(tasks: Json[], headSha: string): number | undefin
   return times.length ? Math.min(...times) : undefined;
 }
 
+/** Why a push was refused, from its stderr: the failed hook ids and an oncebitten rule with its place, else the last line. */
+export function pushRefusal(stderr: unknown): string {
+  const lines = String(stderr ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const hooks = lines.map((line) => /^- hook id: (\S+)/.exec(line)?.[1]).filter(Boolean);
+  const rule = lines.map((line) => /^([a-z0-9-]+): (\S+:\d+):/.exec(line)).find(Boolean);
+  const parts = [hooks.length ? `hook ${hooks.join(", ")} failed` : "", rule ? `oncebitten ${rule[1]} at ${rule[2]}` : ""].filter(Boolean);
+  return (parts.length ? parts.join("; ") : lines.at(-1) ?? "no reason printed").slice(0, 200);
+}
+
+/**
+ * Force-pushes a rebased temp worktree to the PR branch with a lease on its old head. The worktree borrows cwd's
+ * node_modules for the push, since the pre-push hooks (tla-tie runs danger) need the repo's tools; "" or why it was refused.
+ */
+export async function pushRebased(run: LandRun, cwd: string, dir: string, pr: Json): Promise<string> {
+  const deps = join(dir, "node_modules");
+  const linked = existsSync(join(cwd, "node_modules")) && !existsSync(deps);
+  if (linked) symlinkSync(join(cwd, "node_modules"), deps, "dir");
+  try {
+    const pushed = await git(run, dir, ["push", "--quiet", `--force-with-lease=refs/heads/${pr.headRefName}:${pr.headRefOid}`, "origin", `HEAD:refs/heads/${pr.headRefName}`]);
+    return pushed.status === 0 ? "" : `push of the rebased branch refused: ${pushRefusal(pushed.stderr)}`;
+  } finally {
+    if (linked) unlinkSync(deps);
+  }
+}
+
 async function git(run: LandRun, cwd: string, argv: string[]) {
   return run("git", argv, { cwd, encoding: "utf8" });
 }
@@ -351,9 +376,9 @@ async function restackDependents({ run, cwd, tasks, runOf, by, merged, prs }: { 
       if ((await git(run, dir, ["rebase", "--quiet", "--onto", "origin/main", merged.headRefOid])).status === 0) {
         const rebased = String((await git(run, dir, ["rev-parse", "HEAD"])).stdout).trim();
         // The lease refuses a branch someone pushed since the PR list was read; that head was never approved here.
-        const pushed = await git(run, dir, ["push", "--quiet", `--force-with-lease=refs/heads/${pr.headRefName}:${pr.headRefOid}`, "origin", `HEAD:refs/heads/${pr.headRefName}`]);
-        if (pushed.status === 0 && SHA.test(rebased)) head = rebased;
-        else why = "push of the rebased branch refused";
+        const refused = SHA.test(rebased) ? await pushRebased(run, cwd, dir, pr) : "rebase left no head";
+        if (!refused) head = rebased;
+        else why = refused;
       } else await git(run, dir, ["rebase", "--abort"]);
     } finally {
       await git(run, cwd, ["worktree", "remove", "--force", dir]);

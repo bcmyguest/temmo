@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LandRun } from "./land.ts";
-import { headApproval, reviewersOf, runOfBranch } from "./merge-sweep.ts";
+import { headApproval, pushRebased, reviewersOf, runOfBranch } from "./merge-sweep.ts";
 import { verifyAt, type VerifyRecord } from "./verify-record.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
@@ -90,8 +90,8 @@ async function rebaseOntoMain({ run, git, cwd, pr, main }: { run: LandRun; git: 
     const before = await patchId(run, cwd, base, pr.headRefOid);
     if (!before || before !== await patchId(run, cwd, main, head)) return "the rebased diff changed; it needs a new review";
     // The lease refuses a branch someone pushed since the PR list was read.
-    const pushed = await git(dir, "push", "--quiet", `--force-with-lease=refs/heads/${pr.headRefName}:${pr.headRefOid}`, "origin", `HEAD:refs/heads/${pr.headRefName}`);
-    return pushed.status === 0 ? `rebased ${head}` : "push of the rebased branch refused";
+    const refused = await pushRebased(run, cwd, dir, pr);
+    return refused || `rebased ${head}`;
   } finally {
     await git(cwd, "worktree", "remove", "--force", dir);
     rmSync(dir, { recursive: true, force: true });
