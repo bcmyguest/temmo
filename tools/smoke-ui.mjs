@@ -406,8 +406,7 @@ async function checkOperatorWorkflow(page) {
   const inbox = page.getByRole("region", { name: "Decision inbox" });
   await inbox.getByRole("heading", { name: /^Waiting on you · \d+$/ }).or(inbox.getByText("No unresolved decisions.")).first().waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
-  // The row also shows "N waiting" or "paused"; its first span holds the project id alone.
-  const project = (await page.getByRole("navigation", { name: "Threads" }).getByRole("button").first().locator("span").first().textContent()).trim();
+  const project = await page.getByRole("navigation", { name: "Threads" }).getByRole("button").first().textContent();
   await checkProjectNav(page, { project });
 }
 
@@ -421,7 +420,7 @@ async function checkProjectNav(page, { project }) {
     const phone = viewport.width < 768;
     await page.goto(new URL("/#home", page.url()).href);
     if (phone) await threads.click();
-    await sidebar.getByRole("navigation", { name: "Threads" }).getByRole("button").filter({ has: page.getByText(project, { exact: true }) }).first().click();
+    await sidebar.getByRole("navigation", { name: "Threads" }).getByRole("button", { name: project, exact: true }).click();
     if (phone) await threads.click();
     const create = sidebar.getByRole("button", { name: "New thread in " + project });
     await create.waitFor();
