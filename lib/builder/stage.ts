@@ -12,6 +12,7 @@ import type { BuilderPaths, BuilderState, Env } from "./state.ts";
 import { APP_IN, CLAUDE_SETTINGS_IN, CLAUDE_MCP_IN, CURSOR_DIR, CODEX_DIR, OPENCODE_DIR, CLAUDE_DIR, CODE_MCP, CLAUDE_ENV, CURSOR_ENV, builderPolicy, claudeSettings, claudeMcpConfig, captureHooks, hostCaptureEvents, sandboxDefaults } from "./policy.ts";
 import { stageToolchain } from "../sandbox-tools.ts";
 import { codexFeaturesToml, stageApp } from "../sandbox-app.ts";
+import { includedFiles, INCLUDE_FILE } from "../worktree-include.ts";
 
 const TEMMO_SHIM = `#!/bin/sh
 # Inside a builder sandbox: records task set and task progress for the host to apply after the run.
@@ -76,6 +77,15 @@ export async function upload(state: BuilderState, paths: BuilderPaths, staged: B
     layout, style: {}, authMissing: `no host ${state.harness} credentials; the harness will ask to log in`, secretTmp: "temmo-builder-auth-",
   });
   if (layout.auth) staged.authHash = uploaded.authHash;
+  for (const rel of staged.include) await uploadIncluded(state, staged, rel, { openshell, env });
+}
+
+// One file from ${INCLUDE_FILE} goes in through the 0600 secret path and is checked against the host copy; its directory is made first.
+export async function uploadIncluded(state: BuilderState, staged: BuilderStaged, rel: string, { openshell, env }: { openshell: string; env: Env }) {
+  const dir = dirname(rel);
+  const remoteDir = dir === "." ? staged.workdir : `${staged.workdir}/${dir}`;
+  if (dir !== ".") await must(openshell, S.execArgv({ openshell, sandbox: state.sandbox, command: ["mkdir", "-p", remoteDir] }).slice(1), env, "sandbox mkdir");
+  await S.uploadVerifiedSecret({ openshell, env, sandbox: state.sandbox, file: join(state.root, rel), remoteDir, name: basename(rel), tmpPrefix: "temmo-builder-include-", what: `${rel} (from ${INCLUDE_FILE})` });
 }
 
 // Host sources of what the sandbox needs; an TEMMO_BUILDER_* override of "none" leaves one out.
@@ -179,6 +189,8 @@ export async function stage(state: BuilderState, paths: BuilderPaths, { env, log
     const value = (await S.runTool("git", ["-C", state.root, "config", key], { env })).stdout.trim();
     if (value) await git(clone, ["config", key, value], env);
   }
+  // The gitignored files .worktreeinclude names: never in the clone, uploaded one by one (see upload).
+  const include = await includedFiles(state.root, env);
   const tools = join(paths.stage, "tools");
   mkdirSync(join(tools, "bin"), { recursive: true });
   mkdirSync(join(tools, "tasks"), { recursive: true });
@@ -239,5 +251,5 @@ export async function stage(state: BuilderState, paths: BuilderPaths, { env, log
     ...(state.harness === "claude" ? CLAUDE_ENV : {}),
     ...(state.harness === "cursor" ? CURSOR_ENV : {}),
   };
-  return { clone, tools, home, src, layout, workdir, execEnv, builderCode };
+  return { clone, tools, home, src, layout, workdir, execEnv, builderCode, include };
 }

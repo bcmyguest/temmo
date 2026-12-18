@@ -17,6 +17,7 @@ import { findExecutable, scopeLaunch, utcStamp } from "./scope.ts";
 import { recordSession, type SessionCfg } from "./registry.ts";
 import { lessonsNote } from "../lessons.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../worktree-setup.ts";
+import { copyWorktreeInclude } from "../worktree-include.ts";
 import { noSubagentArgs, noSubagentEnv } from "../subagent-guard.ts";
 import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { pickedWorktree, type WorktreePick } from "./git-refs.ts";
@@ -260,6 +261,7 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
     cwd = join(root, ".claude", "worktrees", tree.name);
     const code = await git(gitFile, ["-C", root, "worktree", "add", "-b", picked.branch ?? tree.branch, cwd, ...(picked.base ? [picked.base] : [])], { cwd: root, env: childVars });
     if (code !== 0) return { status: "failed", detail: `git worktree add exited ${code}` };
+    await copyWorktreeInclude(root, cwd, childVars);
     setup = await setupWorktree(cwd, root, { env: childVars });
   }
   // `opencode run` takes its session folder from PWD, so an inherited PWD would start it outside the project.
