@@ -2573,6 +2573,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   // Streams the broadcast topic and each loaded harness's inbox from the stored cursor, reconnecting with backoff.
+  /** Adds projects registered after boot (projects.json written by the UI's open-repo); returns the names added. */
+  function addProjects(list: Json[]): string[] {
+    if (stopped) return [];
+    const added = list.filter((cfg: Json) => cfg?.project && !configs.has(cfg.project));
+    for (const cfg of added) {
+      configs.set(cfg.project, cfg);
+      if (watch) void watchProject(cfg);
+    }
+    return added.map((cfg: Json) => String(cfg.project));
+  }
+
   async function watchProject(cfg: Json) {
     const topics = [broadcastTopic(cfg.project), ...[...adapters.keys()].map((h) => inboxTopic(cfg.project, h))];
     const key = `ntfy-cursor:${cfg.project}`;
@@ -2644,7 +2655,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),
