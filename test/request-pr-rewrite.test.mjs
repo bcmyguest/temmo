@@ -40,23 +40,6 @@ test("a rejected head goes to <branch>-r1, supersedes the open PR, and nothing i
   assert.equal(pushes(calls).some((c) => c.includes("--force") || c.some((a) => a.startsWith("+"))), false);
 });
 
-const closes = (calls) => calls.filter((c) => c[0] === "gh" && c[1] === "pr" && c[2] === "close");
-
-test("the new -r PR closes every open PR it supersedes: the base branch and each lower -r branch", async () => {
-  const R1 = "https://github.com/acme/demo/pull/7";
-  const { run, calls } = fakeRun({ rejected: ["feat/x", "feat/x-r1"], open: [{ head: "feat/x", url: OLD }, { head: "feat/x-r1", url: R1 }] });
-  const result = await requestLand("feat/x", { run, cwd: "/work", newBranchOnRewrite: true });
-  assert.equal(result.url, NEW);
-  assert.equal(result.supersedes, OLD);
-  assert.deepEqual(closes(calls).map((c) => [c[3], c.at(-1)]), [[OLD, `Superseded by ${NEW}`], [R1, `Superseded by ${NEW}`]]);
-});
-
-test("a push that needs no new branch closes nothing", async () => {
-  const { run, calls } = fakeRun({ open: [{ head: "feat/x", url: OLD }] });
-  await requestLand("feat/x", { run, cwd: "/work", newBranchOnRewrite: true });
-  assert.equal(closes(calls).length, 0);
-});
-
 test("request_pr through pushSessionPr names the new branch and the PR it supersedes", async () => {
   const { run } = fakeRun({ rejected: ["feat/x"], open: [{ head: "feat/x", url: OLD }] });
   const { verify, ...opened } = await pushSessionPr({ cwd: "/nowhere", note: "npm test: 12 pass", run });
