@@ -89,7 +89,8 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
 
 /**
  * Wakes each idle lane of a running factory run while a decided task that no lane owns has every blocker done: a lane
- * whose owned record is idle with no queued run and that owns no building task. A gone lane is left to the PM. Each lane
+ * whose owned record is idle with no queued run and that owns no building task, including one whose process exited, which
+ * the rebrief starts again. An ended lane is left to the PM. Each lane
  * is rebriefed, then told, at most once per threshold. Returns one line per action.
  */
 export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, now = Date.now() }: {
@@ -113,7 +114,9 @@ export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, 
     if (run.definition?.name !== "factory" || run.status !== "running") continue;
     for (const address of run.instances?.lane ?? []) {
       const record = records.get(address);
-      if (typeof address !== "string" || !record || record.status !== "idle" || record.run || record.down || building.has(address)) continue;
+      if (typeof address !== "string" || !record || record.status !== "idle" || record.run || building.has(address)) continue;
+      // A lane whose process exited (a runner restart) comes back only through a rebrief; without one it stays down.
+      if (record.down && !rebrief) continue;
       if (typeof woken[address] === "number" && now - woken[address] < thresholdMs) continue;
       if (rebrief) {
         try {
