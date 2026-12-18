@@ -45,6 +45,8 @@ type FinishOptions = { landing?: string; proof?: string; title?: string; descrip
 type DeployOptions = {
   run?: LandRun; hostCheckout?: string; env?: Env; ifMoved?: boolean; nodePath?: string; npm?: string[]; deployed?: string;
   build?: string[]; returning?: boolean; check?: () => Promise<string | null>;
+  /** The sha a restart check rolled back: auto-deploy leaves it alone until main moves on, and a manual deploy skips it. */
+  rejected?: string;
 };
 
 export const HOST_CHECKOUT = hostCheckout();
@@ -325,7 +327,7 @@ export async function mergePr(number: number, headSha: string, { run = execRun, 
  */
 export async function deployHost({
   run = execRun, hostCheckout = HOST_CHECKOUT, env = process.env, ifMoved = false, nodePath = process.execPath, npm, deployed,
-  build = UI_DEPLOY_ARGS, returning = false, check = async () => null,
+  build = UI_DEPLOY_ARGS, returning = false, check = async () => null, rejected,
 }: DeployOptions = {}): Promise<DeployResult> {
   const git = (...argv: string[]) => run("git", argv, { cwd: hostCheckout, encoding: "utf8" });
   const revParse = async (ref: string): Promise<string> => (await git("rev-parse", ref)).stdout.trim();
@@ -346,6 +348,9 @@ export async function deployHost({
   const pull = await git("merge", "--ff-only", "--quiet", "refs/remotes/origin/main");
   if (pull.status !== 0) return skip(`git merge --ff-only origin/main: ${lastLine(pull.stderr || pull.stdout) || `exit ${pull.status}`}`);
   const after = await revParse("HEAD");
+  if (rejected !== undefined && after === rejected) {
+    return ifMoved ? { status: "unchanged" } : skip(`main at ${after.slice(0, SHORT)} failed its restart check and was rolled back; deploy it with --force`);
+  }
   // Returning from another tree with main already built: point back without a rebuild.
   if (returning && after === deployed) return { status: "deployed", built: false, from: before, to: after, line: `deployed main ${after.slice(0, SHORT)}` };
   if (after === before && !returning) return skip(`HEAD unchanged at ${before.slice(0, SHORT)}`);

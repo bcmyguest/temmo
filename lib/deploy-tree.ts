@@ -230,13 +230,23 @@ export async function checkoutBranch({ run, hostCheckout, tree, branch }: { run:
     sha = await gitOrThrow(run, hostCheckout, ["rev-parse", `refs/remotes/origin/${branch}^{commit}`]);
   }
   if (!sha) throw new Error(`${branch} does not resolve to a commit`);
+  await checkoutSha({ run, hostCheckout, tree, sha });
+  return sha;
+}
+
+/** Materialize sha as a detached tree at tree, creating the worktree on first use. */
+export async function checkoutSha({ run, hostCheckout, tree, sha }: { run: Run; hostCheckout: string; tree: string; sha: string }): Promise<void> {
   if (!existsSync(tree)) {
     mkdirSync(dirname(tree), { recursive: true });
     await gitOrThrow(run, hostCheckout, ["worktree", "add", "--detach", tree, sha]);
   } else {
     await gitOrThrow(run, tree, ["checkout", "--detach", "--quiet", sha]);
   }
-  return sha;
+}
+
+/** The worktree a rollback builds the last good main in, so the failed build's own tree is left as it is. */
+export function rollbackTree(env: Env): string {
+  return join(deployCache(env), "main-rollback");
 }
 
 /** True when the tree has uncommitted tracked changes. */
