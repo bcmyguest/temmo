@@ -182,7 +182,7 @@ flowchart LR
 | Role | Model | Job |
 |---|---|---|
 | factory `pm` | Opus | Turns the CEO's direction into tasks with blockers in the task store, decides or closes the open tasks docs, ux and scout file; after each round or child run picks the next step ([cadence](#upkeep-docs-ux-and-scout)) |
-| factory `lane` x3 | Haiku | Claims one decided task at a time (owner, `building`, and `run` set to the lane's factory run, which replaces any run the task named), names the base branch when a blocker is unmerged so the feature stacks on it, records the PR on the task |
+| factory `lane` x3 | Haiku | Claims one decided task at a time (owner, `building`, and `run` set to the lane's factory run, which replaces any run the task named; the feature child then records its own run id, so `releaseOrphans` follows its `team/<run>` branch), names the base branch when a blocker is unmerged so the feature stacks on it, records the PR on the task |
 | factory `ceo` | Opus | Writes the next direction against `MISSION.md`, reading the newest scout note |
 | feature `engineer` | Haiku | Builds test first, updates the README, `docs/*.md` and CLI help its change affects in the same PR, lands with LAND_FINISH (`landing="pr"`), sends `built`, or `stuck` after two failed attempts |
 | feature `reviewer` | Opus | Approves (task progress `approved <sha>`), sends `changes` once (`cap=1`); a second `changes` overflows to `escalate`. A user-facing change with stale docs is a medium finding, which blocks the merge |
