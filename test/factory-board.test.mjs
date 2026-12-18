@@ -276,3 +276,24 @@ test("a close request acts once: a PR reopened after it, or already closed this 
   const failing = async () => ({ status: 1, stdout: "", stderr: "HTTP 502" });
   assert.deepEqual(await closeRequestedPrs({ prs: prs.slice(1), tasks, cwd: "/repo", live: true, run: failing }), [], "an unknown reopen history closes nothing");
 });
+
+// #421 closed as "superseded by #445" though #445 was another task and lacked 7 of #421's files.
+test("a close request naming a replacement that lacks the PR's files keeps it open once, notes why, and closes when covered", async (t) => {
+  const PM = "claude#cccccccccccccccc";
+  const tasks = await store(t, [{ id: "stack", status: "review", notes: ["close PR #50: superseded by #51, the extra files were base drift", "close PR #52: superseded by #53"], by: PM }]);
+  const prs = [
+    { number: 50, url: URL_OF(50), state: "OPEN", headRefName: "team/x50", files: [{ path: "lib/a.ts" }, { path: "test/b.test.mjs" }] },
+    { number: 51, url: URL_OF(51), state: "OPEN", headRefName: "team/x51", files: [{ path: "lib/a.ts" }] },
+    { number: 52, url: URL_OF(52), state: "OPEN", headRefName: "team/x52", files: [{ path: "lib/c.ts" }] },
+    { number: 53, url: URL_OF(53), state: "OPEN", headRefName: "team/x53", files: [{ path: "lib/c.ts" }, { path: "lib/d.ts" }] },
+  ];
+  const calls = [];
+  const out = await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: true, run: ghRun(calls) });
+  assert.deepEqual(out, ["kept #50 open: #51 lacks test/b.test.mjs", `closed #52: ${PM} on task stack: superseded by #53`]);
+  assert.deepEqual(calls.filter((call) => call[1] === "pr").map((call) => call[3]), ["52"]);
+  const note = tasks.list()[0].progress.at(-1).text;
+  assert.match(note, /^kept #50 open: #51 lacks test\/b\.test\.mjs/);
+  assert.doesNotMatch(note, /close PR #50/, "the note is not itself a close request");
+  assert.doesNotMatch(note, /PR #50/, "the note does not link #50 to this task");
+  assert.deepEqual(await closeRequestedPrs({ prs: prs.slice(0, 2), tasks, cwd: "/repo", live: true, run: ghRun([]) }), [], "the refusal is logged once");
+});
