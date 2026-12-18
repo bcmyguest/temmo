@@ -179,15 +179,30 @@ export async function requestLand(branch: string, { run = execRun, cwd = process
   const old = rewritten ? JSON.parse(await gh(run, cwd, ["pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"])) : [];
   const moved = rewritten ? { branch: target, previous: branch, ...(old[0] ? { supersedes: old[0].url } : {}) } : {};
   const open = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", target, "--base", "main", "--state", "open", "--json", "url", "--limit", "1"]));
-  if (open.length) return { url: open[0].url, created: false, ...moved };
+  if (open.length) {
+    if (rewritten) await closeSuperseded(branch, target, open[0].url, run, cwd);
+    return { url: open[0].url, created: false, ...moved };
+  }
   if (proof === undefined && chosen === undefined && description === undefined) {
     const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--fill"]));
+    if (rewritten) await closeSuperseded(branch, target, url, run, cwd);
     return { url, created: true, ...moved };
   }
   const title = (chosen ? chosen.replace(/\s+/g, " ").trim() : lastLine(await gitOut(run, cwd, ["log", "-1", "--format=%s", `refs/heads/${branch}`]))).slice(0, TITLE_MAX);
   const commits = logSubjects(await gitOut(run, cwd, ["log", "--format=%s", `refs/remotes/origin/main..refs/heads/${branch}`]));
   const url = lastLine(await gh(run, cwd, ["pr", "create", "--base", "main", "--head", target, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
+  if (rewritten) await closeSuperseded(branch, target, url, run, cwd);
   return { url, created: true, ...moved };
+}
+
+/** Closes the open PRs a rewrite branch replaces: the one on `branch` and on each lower `<branch>-r<k>`, so retries leave one PR. */
+async function closeSuperseded(branch: string, target: string, url: string, run: LandRun, cwd: string): Promise<void> {
+  const n = Number(target.slice(branch.length + 2));
+  const heads = [branch, ...Array.from({ length: n - 1 }, (_, i) => `${branch}-r${i + 1}`)];
+  for (const head of heads) {
+    const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--head", head, "--base", "main", "--state", "open", "--json", "url", "--limit", "5"]));
+    for (const pr of prs) if (pr.url !== url) await gh(run, cwd, ["pr", "close", pr.url, "--comment", `Superseded by ${url}`]);
+  }
 }
 
 async function gitOut(run: LandRun, cwd: string, argv: string[]): Promise<string> {
