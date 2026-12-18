@@ -1,5 +1,5 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
-import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
+import { landReviews, mergeReview, reviewQueue, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
@@ -1623,6 +1623,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   const canLand = (project: Json) => !hosted && project.tasks && taskRoot(project) === landingCheckout;
+  // The projects a land run covers: every registered PM checkout not hidden, or just `name`.
+  const landTargets = (name: string | undefined) => {
+    const hidden = hiddenProjects();
+    return [...projects].filter(([id, item]) => (name === undefined || id === name) && !hidden.has(id) && canLand(item))
+      .map(([name, item]) => ({ name, tasks: item.tasks }));
+  };
 
   // The plain-text diff of one build, capped so a huge change cannot exhaust memory or the connection.
   async function diffRange(root: string, base: Json, commit: Json) {
@@ -1718,7 +1724,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         item === project ? list : cards ? cards.filter((card: Json) => card.project === item.cfg.project) : agentsOf(item))),
       taskDecisions: shown.flatMap(item => item.failed ? [] : projectTaskQuestions(item, item === project ? runs : listRuns(item.cfg),
         item === project ? list : cards ? cards.filter((card: Json) => card.project === item.cfg.project) : agentsOf(item))),
-      ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing } : {}),
+      // The queue the bulk land button confirms: the same reviews, in the order a land run opens them.
+      ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing, landQueue: reviewQueue(landTargets(undefined)) } : {}),
       ...(hosted ? { hosted: true } : {}),
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
@@ -2233,10 +2240,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       if (action === "land-reviews") {
         if (landing.running) reject(409, "A review batch is already running");
-        const hidden = hiddenProjects();
-        const targets = [...projects].filter(([id, item]) =>
-          (name === undefined || id === name) && !hidden.has(id) && canLand(item))
-          .map(([name, item]) => ({ name, tasks: item.tasks }));
+        const targets = landTargets(name);
         if (!targets.length) reject(403, "Select a project registered to the PM checkout");
         landing = { running: true, receipts: [] };
         broadcast();
