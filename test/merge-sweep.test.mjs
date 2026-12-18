@@ -118,7 +118,7 @@ test("reasons on the policy's noTap list merge without a tap and say so on the t
   assert.deepEqual(await actions(none), ["asked"]);
 });
 
-test("an open finding at or above blockSeverity blocks; only its author clears it, the engineer cannot", async () => {
+test("an open finding at or above blockSeverity blocks; only a reviewer clears it, the engineer cannot", async () => {
   const progress = [
     { by: "run:feat#reviewer", text: "finding high r1: the retry loop never ends" },
     { by: "run:feat#reviewer", text: "finding low r2: rename x" },
@@ -130,6 +130,49 @@ test("an open finding at or above blockSeverity blocks; only its author clears i
   const cleared = [...progress, { by: "run:feat#reviewer", text: "resolved r1" }];
   assert.deepEqual(await actions(fakes({ prs: [pr(7, "a")], files: { 7: [modified("lib/foo.ts")] }, tasks: [approved("foo", "a", { progress: cleared })] })), ["merged"]);
   assert.deepEqual(openFindings({ progress }, "low", new Set(["run:feat#reviewer"])), ["high r1", "low r2"]);
+});
+
+const twoReviewers = (id) => ({ id, instances: { engineer: ["run:feat#engineer"], reviewer: ["run:feat#reviewer2"] }, failovers: [{ role: "reviewer", index: 0, replaced: "run:feat#reviewer" }] });
+const raised = [{ by: "run:feat#reviewer", text: "finding medium f1: the cache never expires" }];
+
+test("a finding one reviewer raised clears when another reviewer of the same run resolves it", async () => {
+  const progress = [...raised, { by: "run:feat#reviewer2", text: "resolved f1" }];
+  assert.deepEqual(openFindings({ progress }, "low", new Set(["run:feat#reviewer", "run:feat#reviewer2"])), []);
+  const f = fakes({ prs: [pr(7, "a")], files: { 7: [modified("lib/foo.ts")] }, tasks: [approved("foo", "a", { progress })] });
+  f.runOf = twoReviewers;
+  assert.deepEqual(await actions(f), ["merged"]);
+});
+
+test("a resolved from a session outside the run's reviewers clears nothing", () => {
+  const progress = [...raised, { by: "run:feat#engineer", text: "resolved f1" }, { by: "claude#stranger", text: "resolved f1" }];
+  assert.deepEqual(openFindings({ progress }, "low", new Set(["run:feat#reviewer", "run:feat#reviewer2"])), ["medium f1"]);
+});
+
+test("an approved head blocked on open findings tells its approver once per head", async () => {
+  const progress = [...raised, { by: "run:feat#reviewer2", text: `approved ${sha("a")}` }];
+  const told = [];
+  const notify = async (address, text) => { told.push([address, text]); };
+  const first = fakes({ prs: [pr(7, "a")], tasks: [{ id: "foo", progress }] });
+  const out = await mergeSweep({ cwd: "/repo", tasks: first.tasks, runOf: twoReviewers, run: first.run, notify });
+  assert.deepEqual(out.map((item) => [item.action, item.detail]), [["blocked", "open findings: medium f1, told run:feat#reviewer2"]]);
+  assert.equal(told.length, 1);
+  assert.equal(told[0][0], "run:feat#reviewer2");
+  assert.match(told[0][1], /PR #7 is approved at aaaaaaaaaaaa but blocked on open findings medium f1 raised by run:feat#reviewer\./);
+  assert.equal(first.updates.length, 1);
+  const again = fakes({ prs: [pr(7, "a")], tasks: [{ id: "foo", progress: [...progress, first.updates[0][1].progress] }] });
+  const second = await mergeSweep({ cwd: "/repo", tasks: again.tasks, runOf: twoReviewers, run: again.run, notify });
+  assert.deepEqual(second.map((item) => [item.action, item.detail]), [["blocked", "open findings: medium f1"]]);
+  assert.equal(told.length, 1);
+  assert.deepEqual(again.updates, []);
+});
+
+test("shadow mode tells no approver about open findings and writes nothing", async () => {
+  const told = [];
+  const f = fakes({ policy: shadow, prs: [pr(7, "a")], tasks: [{ id: "foo", progress: [...raised, { by: "run:feat#reviewer2", text: `approved ${sha("a")}` }] }] });
+  const out = await mergeSweep({ cwd: "/repo", tasks: f.tasks, runOf: twoReviewers, run: f.run, notify: async (...args) => { told.push(args); } });
+  assert.deepEqual(out.map((item) => [item.action, item.detail]), [["blocked", "open findings: medium f1, would tell run:feat#reviewer2"]]);
+  assert.deepEqual(told, []);
+  assert.deepEqual(f.updates, []);
 });
 
 test("pending checks wait, non-team branches are ignored, and the policy comes from origin/main", async () => {

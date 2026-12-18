@@ -156,8 +156,8 @@ export function prTask(tasks: Json[], pr: Json, run: Json, by: string, runOf?: R
   return owned.length === 1 ? owned[0] : undefined;
 }
 
-/** Open review findings at or above the policy's severity, from reviewers only. Only the finding's author clears it with "resolved <id>". */
-export function openFindings(task: Json, blockSeverity: Policy["blockSeverity"], reviewers: Set<string>): string[] {
+/** Open review findings at or above the policy's severity, from reviewers only, with who raised each. Any of the run's reviewers clears one with "resolved <id>". */
+function findingsOpen(task: Json, blockSeverity: Policy["blockSeverity"], reviewers: Set<string>): { id: string; severity: string; by: string }[] {
   const open = new Map<string, { severity: string; by: string }>();
   for (const entry of task?.progress ?? []) {
     if (!reviewers.has(String(entry.by ?? ""))) continue;
@@ -165,10 +165,15 @@ export function openFindings(task: Json, blockSeverity: Policy["blockSeverity"],
     const found = FINDING.exec(text);
     if (found) { open.set(found[2], { severity: found[1], by: String(entry.by ?? "") }); continue; }
     const resolved = RESOLVED.exec(text);
-    if (resolved && open.get(resolved[1])?.by === String(entry.by ?? "")) open.delete(resolved[1]);
+    if (resolved) open.delete(resolved[1]);
   }
   const floor = SEVERITIES.indexOf(blockSeverity);
-  return [...open].filter(([, item]) => SEVERITIES.indexOf(item.severity as Policy["blockSeverity"]) >= floor).map(([id, item]) => `${item.severity} ${id}`);
+  return [...open].filter(([, item]) => SEVERITIES.indexOf(item.severity as Policy["blockSeverity"]) >= floor).map(([id, item]) => ({ id, ...item }));
+}
+
+/** Open review findings at or above the policy's severity as "<severity> <id>"; see findingsOpen. */
+export function openFindings(task: Json, blockSeverity: Policy["blockSeverity"], reviewers: Set<string>): string[] {
+  return findingsOpen(task, blockSeverity, reviewers).map((item) => `${item.severity} ${item.id}`);
 }
 
 /** The task whose progress approves this head: "approved <sha>" written by one of the run's reviewers. */
@@ -397,6 +402,25 @@ async function askReview({ tasks, runOf, by, pr, live, notify }: { tasks: Tasks;
   return { pr: pr.number, task: task.id, action: "review asked", detail: `${detail}${told}` };
 }
 
+/**
+ * An approved head blocked on open findings: once per head, a progress note on the task and a message to the approving
+ * reviewer, who resolves each finding the head addresses or withdraws the approval. Shadow mode says whom it would tell.
+ */
+async function tellFindings({ tasks, by, pr, task, findings, reviewers, live, notify }: { tasks: Tasks; by: string; pr: Json; task: Json; findings: { id: string; severity: string; by: string }[]; reviewers: Set<string>; live: boolean; notify?: Notify }): Promise<string> {
+  const list = tasks.list();
+  const marker = `findings told #${pr.number} at ${pr.headRefOid}`;
+  if (list.some((item) => (item.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return "";
+  const address = String(approvalEntry(list, pr.headRefOid, by, reviewers)?.by ?? "");
+  if (!address) return "";
+  if (!live) return `, would tell ${address}`;
+  const named = findings.map((item) => `${item.severity} ${item.id}`).join(", ");
+  const raisers = [...new Set(findings.map((item) => item.by))].join(", ");
+  const text = `PR #${pr.number} is approved at ${String(pr.headRefOid).slice(0, 12)} but blocked on open findings ${named} raised by ${raisers}. Resolve each with task progress 'resolved <id>' if the head addresses it, or withdraw the approval.`;
+  await tasks.update(task.id, { progress: { by, text: `${marker}: ${named}; told ${address}` } });
+  if (!notify) return "";
+  try { await notify(address, text); return `, told ${address}`; } catch (error) { return `, could not tell ${address}: ${(error as Error).message}`; }
+}
+
 /** The other open team/* PRs for the task #merged built, closed (or in shadow, logged) as superseded by it. */
 async function closeDuplicates({ run, cwd, tasks, runOf, by, merged, task, prs, closed, live }: { run: LandRun; cwd: string; tasks: Tasks; runOf: RunOf; by: string; merged: Json; task: Json; prs: Json[]; closed: Set<number>; live: boolean }): Promise<SweepAction[]> {
   const out: SweepAction[] = [];
@@ -476,7 +500,8 @@ export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
 /**
  * One pass over open team/* PRs into main, re-evaluated from scratch each tick, so a push is re-checked. A PR merges when
  * a reviewer of the run named by its team/<run id> (or team/<run id>--<lane>) branch, or of a child run that run lists
- * as run:<id>, records "approved <its head sha>" on a task, every check on that head passed, no finding at or above blockSeverity is open,
+ * as run:<id>, records "approved <its head sha>" on a task, every check on that head passed, no finding at or above blockSeverity is open
+ * (any of the run's reviewers resolves one; a head blocked on findings tells its approver once per head),
  * and nothing needs the operator, or the operator answered Merge to the question naming that head. A ready PR whose head
  * lost its approval goes back to draft, and when its task holds an approval of an older head, the PM is asked once per
  * head for a review of this one. `gh pr merge --rebase --match-head-commit` refuses a head that moved. After a
@@ -517,8 +542,12 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
         out.push({ pr: pr.number, action: pr.isDraft ? "skipped" : live ? "withdrawn" : "would withdraw", detail: "no approval for this head" });
         continue;
       }
-      const findings = openFindings(task, policy.blockSeverity, reviewers);
-      if (findings.length) { out.push({ pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.join(", ")}` }); continue; }
+      const findings = findingsOpen(task, policy.blockSeverity, reviewers);
+      if (findings.length) {
+        const told = await tellFindings({ tasks, by, pr, task, findings, reviewers, live, ...(notify ? { notify } : {}) });
+        out.push({ pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.map((item) => `${item.severity} ${item.id}`).join(", ")}${told}` });
+        continue;
+      }
       const checks = checkState(pr.statusCheckRollup);
       // A repo whose CI skips this PR's paths (docs-only) reports no checks; once the approval is NO_CHECKS_GRACE_MS old, none will come.
       const approvedAt = headApprovedAt(tasks.list(), pr.headRefOid);
