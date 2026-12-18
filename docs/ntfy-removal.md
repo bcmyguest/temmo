@@ -61,7 +61,7 @@ The research pass (2026-11-25) compared DBOS Transact TS, Temporal, Restate, Inn
 So the product boundary moved instead of growing: one small bus service plus the existing `lib/durable.ts`
 core, with systemd supervising both. Postgres arrived anyway, for the DBOS engine: `"workflowEngine": "dbos"`
 runs the runner's workflows on DBOS Transact over the same container, and the bus store moved onto it. The
-SQLite durable log (`runner.db`) stays the code default; see [DBOS workflow engine](configuration.md#dbos-workflow-engine).
+DBOS engine is the default; `runner.db` (SQLite) is the explicit `workflowEngine: "sqlite"` opt-in; see [DBOS workflow engine](configuration.md#dbos-workflow-engine).
 
 ## Migration for an existing install
 
