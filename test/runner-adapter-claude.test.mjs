@@ -214,6 +214,42 @@ test("a tool call asks for approval; allow runs the tool and reports its result"
   await handle.close();
 });
 
+// An OpenShell full-access session showed a Bash approval card: the CLI's own safety checks ask even in bypassPermissions.
+test("full access allows a tool call the CLI still asks about, without a card; /mode back to auto asks again", async () => {
+  const sdk = fakeSdk({
+    onUser: async (message, api, record) => {
+      record.decision = await api.canUseTool("Bash", { command: "grep -n \"a ${\\|b\" x" }, { signal: new AbortController().signal, toolUseID: "tf" });
+      api.result({});
+    },
+  });
+  const { adapter, events, ctx } = harness(sdk);
+  const handle = await adapter.open({ ...OPTIONS, permissionMode: "full-access", permission: { permissionMode: "bypassPermissions" } }, ctx);
+  await handle.send({ text: "go" });
+  await waitFor(() => events.find(finished));
+  assert.equal(events.filter(isApproval).length, 0);
+  assert.deepEqual(sdk.queries[0].decision, { behavior: "allow", updatedInput: { command: "grep -n \"a ${\\|b\" x" } });
+  await handle.setPermissionMode("auto");
+  await handle.send({ text: "again" });
+  await waitFor(() => events.find(isApproval));
+  await handle.close();
+});
+
+test("full access still sends AskUserQuestion to the operator", async () => {
+  const questions = [{ question: "Which?", options: [{ label: "a" }, { label: "b" }] }];
+  const sdk = fakeSdk({
+    onUser: async (message, api, record) => {
+      record.decision = await api.canUseTool("AskUserQuestion", { questions }, { signal: new AbortController().signal, toolUseID: "tq2" });
+      api.result({});
+    },
+  });
+  const { adapter, events, ctx } = harness(sdk);
+  const handle = await adapter.open({ ...OPTIONS, permissionMode: "full-access", permission: { permissionMode: "bypassPermissions" } }, ctx);
+  await handle.send({ text: "ask" });
+  const card = await waitFor(() => events.find(isApproval));
+  assert.equal(card.value.reason, "question");
+  await handle.close();
+});
+
 test("deny returns a deny result to the SDK and reports the resolution", async () => {
   const sdk = fakeSdk({
     onUser: async (message, api, record) => {
