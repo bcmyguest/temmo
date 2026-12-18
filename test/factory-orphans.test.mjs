@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { releaseOrphans, wakeFactoryPm } from "../lib/factory-tick.ts";
+import { reconcileBoard, releaseOrphans, wakeFactoryPm } from "../lib/factory-tick.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 function setup(t, runs) {
@@ -45,4 +45,37 @@ test("released tasks wake the PM of each running factory run, and nothing is sen
   assert.deepEqual(await wakeFactoryPm(cfg, ["a", "b"], notify), ["woke: claude#pm1 (run factory01) about a, b"]);
   assert.deepEqual(sent.map(([address]) => address), ["claude#pm1"]);
   assert.match(sent[0][1], /2 task\(s\) back as decided because their runs ended: a, b\./);
+});
+
+// The PM owns duplicate and unnamed PRs: the tick tells it once per changed report, and a "close PR #N" note closes the PR.
+test("the tick tells the factory PM about duplicate and unnamed open PRs once, and closes a PR its note asks to close", async (t) => {
+  const cfg = setup(t, {});
+  const dir = join(cfg.stateDir, "runner", "pattern-runs", "demo");
+  writeFileSync(join(dir, "factory01.json"), JSON.stringify({ id: "factory01", status: "running", definition: { name: "factory", roles: [], handoffs: [] }, instances: { pm: ["claude#pm1"] } }));
+  const open = (number) => ({ number, url: `https://github.com/o/r/pull/${number}`, state: "OPEN", isDraft: false, headRefName: `team/x${number}`, updatedAt: new Date().toISOString(), title: `t${number}` });
+  let prs = [open(60), open(61)];
+  const calls = [];
+  const run = async (file, argv) => {
+    calls.push([file, ...argv]);
+    if (file === "gh" && argv[1] === "list") return { status: 0, stdout: JSON.stringify(prs), stderr: "" };
+    if (file === "git" && argv[0] === "show") return { status: 0, stdout: JSON.stringify({ ...JSON.parse(readFileSync(".temmo/factory/merge-policy.json", "utf8")), mode: "live" }), stderr: "" };
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  const notes = [{ by: "claude#lane", text: "PR #61" }];
+  const tasks = store([{ id: "a", status: "review", progress: notes }]);
+  const sent = [];
+  const notify = async (address, text) => { sent.push([address, text]); };
+  const tick = () => reconcileBoard({ cfg, root: "/repo", runner: null, tasks, run, notify });
+  await tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1], /#60 \(team\/x60, t60\) names no task.*close PR #N: <why>/);
+  await tick();
+  assert.equal(sent.length, 1, "an unchanged report is not resent");
+  notes.push({ by: "claude#pm1", text: "close PR #60: abandoned retry" });
+  const lines = await tick();
+  assert.ok(lines.includes("closed #60: claude#pm1 on task a: abandoned retry"), lines.join("\n"));
+  assert.ok(calls.some((call) => call[1] === "pr" && call[2] === "close" && call[3] === "60"));
+  prs = [open(61)];
+  await tick();
+  assert.equal(sent.length, 1, "nothing left to report sends nothing");
 });
