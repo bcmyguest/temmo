@@ -110,6 +110,8 @@ export type UiOptions = {
   runMergeReview?: typeof mergeReview; land?: typeof hostLand; prFlow?: typeof hostPrFlow; now?: () => number;
   /** The thread store client per project; tests and the UI fixture pass an in-memory one. */
   threadClient?: (cfg: Json) => Json;
+  /** The configured projects as they are now; opening a repo watches the new one at once. */
+  projectsNow?: () => Json[];
 };
 /** The land-reviews run the snapshot reports. */
 type Landing = { running: boolean; receipts: Receipt[]; error?: string; finished?: boolean };
@@ -591,7 +593,7 @@ function permissionView(project: string, env: NodeJS.ProcessEnv) {
   return { project, key: PERMISSION_DEFAULT_KEY, order: PERMISSION_ORDER, global: set.global, value: set.project, problems: set.problems, harnesses };
 }
 
-export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf }: UiOptions) {
+export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf, projectsNow }: UiOptions) {
   if (!configs.length) throw new Error("No temmo project is configured");
   for (const item of configs) if (!item.enabled) throw new Error(item.reason);
   if (allowedOrigin && (!allowedOrigin.startsWith("https://") || new URL(allowedOrigin).origin !== allowedOrigin)) {
@@ -2908,7 +2910,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       assertSameOrigin(request, allowedOrigin);
       if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
       const opened = await openRepo(await payload(request), { env });
-      const status = `Opened ${opened.project}${opened.cloned ? " (cloned)" : ""}; factory on` + (opened.missionExists ? "" : `. It starts once ${opened.mission} says what to build`);
+      // Watch the new project now, so the UI can open it without waiting for the next refresh.
+      if (projectsNow) for (const item of projectsNow()) if (item.enabled) addProject(item);
+      const status = `Opened ${opened.project}${opened.cloned ? " (cloned)" : ""}. ` + (opened.missionExists ? "The factory starts on its next tick." : `The factory waits for ${opened.mission}.`);
       return json(201, { status, ...opened });
     } catch (err: Json) {
       return json(err instanceof OpenRepoError ? err.status : err.status || 400, { error: err.message });
@@ -3029,7 +3033,8 @@ export function ui() {
       : withOperatorToken([loadConfig(process.env, { cwd: process.env.TEMMO_UI_WORKSPACE || process.cwd(), host: "operator" })]);
     // VAPID subject: the UI's HTTPS origin, or a mailto: placeholder without one.
     const push = createPush({ dir: join(projects[0].stateDir, "push"), subject: process.env.TEMMO_UI_ORIGIN || "mailto:temmo@localhost.invalid" });
-    const instance = createUi({ projects, allowedOrigin: process.env.TEMMO_UI_ORIGIN, push, auth, runnerStarts: true });
+    const instance = createUi({ projects, allowedOrigin: process.env.TEMMO_UI_ORIGIN, push, auth, runnerStarts: true,
+      projectsNow: () => withOperatorToken(loadProjects(process.env, { host: "operator" })) });
     // Repos that auto-join after start-up appear within one refresh interval.
     setInterval(() => instance.refresh(withOperatorToken(loadProjects(process.env, { host: "operator" }))), REFRESH_MS).unref();
     shared[INSTANCE] = instance;

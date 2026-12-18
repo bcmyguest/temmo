@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { openRepo, repoChoices } from "../lib/open-repo.ts";
 import { factoryProjects } from "../lib/factory-ticks.ts";
+import { execRun } from "../lib/land.ts";
+import { readMission } from "../lib/mission.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 function setup(t) {
@@ -21,8 +23,9 @@ function setup(t) {
     return root;
   };
   const calls = [];
-  const run = async (file, argv) => {
+  const run = async (file, argv, options) => {
     calls.push([file, ...argv]);
+    if (file === "git") return execRun(file, argv, options);
     if (argv[0] === "repo" && argv[1] === "list") return { status: 0, stdout: JSON.stringify([{ nameWithOwner: "me/cloned", pushedAt: "2026-12-01T00:00:00Z" }, { nameWithOwner: "me/fresh", pushedAt: "" }]), stderr: "" };
     if (argv[0] === "repo" && argv[1] === "clone") { mkdirSync(join(argv[3], ".git"), { recursive: true }); return { status: 0, stdout: "", stderr: "" }; }
     return { status: 1, stdout: "", stderr: "unexpected" };
@@ -32,12 +35,16 @@ function setup(t) {
 
 test("repo choices pair GitHub repos with their clones and list other local repos", async (t) => {
   const s = setup(t);
-  s.repo("cloned", "git@github.com:me/cloned.git");
-  s.repo("scratch");
+  const cloned = s.repo("cloned", "git@github.com:me/cloned.git");
+  writeFileSync(join(cloned, "MISSION.md"), "# cloned\n\nbuild it\n");
+  const scratch = s.repo("scratch");
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c", "--date", "2026-12-03T10:00:00Z"],
+    { cwd: scratch, env: { ...s.env, GIT_COMMITTER_DATE: "2026-12-03T10:00:00Z" } });
   const choices = await repoChoices({ env: s.env, run: s.run });
-  assert.deepEqual(choices.github.map((item) => [item.repo, item.local]), [["me/cloned", join(s.home, "cloned")], ["me/fresh", null]]);
-  assert.deepEqual(choices.local.map((item) => item.root), [join(s.home, "scratch")]);
+  assert.deepEqual(choices.github.map((item) => [item.repo, item.local, item.mission]), [["me/cloned", cloned, true], ["me/fresh", null, null]]);
+  assert.deepEqual(choices.local.map((item) => [item.root, item.mission, item.committedAt.slice(0, 10)]), [[scratch, false, "2026-12-03"]]);
   assert.equal(choices.githubError, null);
+  assert.equal(choices.home, s.home);
 });
 
 test("opening a GitHub repo clones it, registers it with the bus settings and turns its factory on; it then leaves the choices", async (t) => {
@@ -70,4 +77,23 @@ test("the built-in factories schedule ticks switched-on projects that no schedul
   const entries = [{ name: "jev-factory", cwd: "/r/b", command: ["node", "/x/runner/factory-tick.mjs"] }];
   const on = { a: "on", b: "on", c: "off" };
   assert.deepEqual(factoryProjects(projects, entries, (cfg) => on[cfg.project]).map((cfg) => cfg.project), ["a"]);
+});
+
+test("a mission given on open becomes MISSION.md for a repo without one, and an existing MISSION.md is kept", async (t) => {
+  const s = setup(t);
+  const opened = await openRepo({ github: "me/fresh", mission: "  A CLI that renames photos by date.  " }, { env: s.env, run: s.run });
+  assert.deepEqual([opened.missionExists, opened.missionWritten], [true, true]);
+  assert.deepEqual(readMission(join(s.home, "fresh", "MISSION.md")), { v: 1, title: "fresh", mission: "A CLI that renames photos by date.", goals: [], rules: [] });
+
+  const kept = s.repo("kept");
+  writeFileSync(join(kept, "MISSION.md"), "# kept\n\nthe original\n");
+  const second = await openRepo({ root: kept, mission: "something else" }, { env: s.env, run: s.run });
+  assert.deepEqual([second.missionExists, second.missionWritten], [true, false]);
+  assert.equal(readFileSync(join(kept, "MISSION.md"), "utf8"), "# kept\n\nthe original\n");
+
+  const long = s.repo("long");
+  await assert.rejects(openRepo({ root: long, mission: "x".repeat(4001) }, { env: s.env, run: s.run }), /under 4000/);
+  await assert.rejects(openRepo({ root: long, mission: "Build it.\n\n## Goals\n- [ ] x" }, { env: s.env, run: s.run }), /plain paragraphs/);
+  await assert.rejects(openRepo({ root: long, mission: 7 }, { env: s.env, run: s.run }), /mission is text/);
+  assert.equal(existsSync(join(s.env.TEMMO_STATE_DIR, "long")), false, "a refused mission registers nothing");
 });

@@ -7,12 +7,15 @@ import { autoDefaults, configDir, listProjects, originIdentity, projectName, sta
 import { setFactoryOn } from "./factory-switch.ts";
 import { missionPath } from "./factory-tick.ts";
 import { execRun, type LandRun } from "./land.ts";
+import { MISSION_VERSION, parseMission, renderMission, validateMission, writeMission } from "./mission.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- projects.json entries are user JSON
 type Json = any;
 
 export const GITHUB_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const REPO_LIMIT = 100;
+// The opening mission is a paragraph or two; the PM turns it into goals.
+export const MISSION_TEXT_MAX = 4000;
 const BUS_KEYS = ["url", "tokenFile", "peers"];
 
 export class OpenRepoError extends Error {
@@ -21,14 +24,16 @@ export class OpenRepoError extends Error {
 }
 
 export type RepoChoices = {
-  github: { repo: string; pushedAt: string; local: string | null }[];
-  local: { root: string; origin: string }[];
+  github: { repo: string; pushedAt: string; local: string | null; mission: boolean | null }[];
+  local: { root: string; origin: string; committedAt: string; mission: boolean }[];
   githubError: string | null;
+  home: string;
 };
-export type Opened = { project: string; root: string; cloned: boolean; mission: string; missionExists: boolean };
+export type Opened = { project: string; root: string; cloned: boolean; mission: string; missionExists: boolean; missionWritten: boolean };
 
 const home = (env: NodeJS.ProcessEnv) => path.resolve(env.HOME || homedir());
 const isGitRoot = (dir: string) => existsSync(path.join(dir, ".git"));
+const hasMission = (root: string) => { try { return existsSync(path.join(root, missionPath(root))); } catch { return false; } };
 
 /** The GitHub identity owner/name of an origin identity such as github.com/owner/name, or "". */
 function githubRepo(origin: string): string {
@@ -59,7 +64,11 @@ function homeRepos(env: NodeJS.ProcessEnv): { root: string; origin: string }[] {
 /** The repos the operator can open: their GitHub repos (with a local clone when one exists) and local git repos under home, minus open projects. */
 export async function repoChoices({ env = process.env, run = execRun }: { env?: NodeJS.ProcessEnv; run?: LandRun } = {}): Promise<RepoChoices> {
   const taken = registered(env);
-  const local = homeRepos(env).filter((repo) => !taken.roots.has(repo.root) && !(repo.origin && taken.origins.has(repo.origin)));
+  const local = await Promise.all(homeRepos(env).filter((repo) => !taken.roots.has(repo.root) && !(repo.origin && taken.origins.has(repo.origin)))
+    .map(async (repo) => {
+      const last = await run("git", ["log", "-1", "--format=%cI"], { cwd: repo.root, encoding: "utf8", env });
+      return { ...repo, committedAt: last.status === 0 ? String(last.stdout).trim() : "", mission: hasMission(repo.root) };
+    }));
   const byRepo = new Map<string, string>(local.flatMap((repo): [string, string][] => githubRepo(repo.origin) ? [[githubRepo(repo.origin), repo.root]] : []));
   let github: RepoChoices["github"] = [];
   let githubError: string | null = null;
@@ -68,11 +77,14 @@ export async function repoChoices({ env = process.env, run = execRun }: { env?: 
     try {
       github = (JSON.parse(String(listed.stdout)) as Json[])
         .filter((item) => GITHUB_REPO.test(item.nameWithOwner) && !taken.origins.has(`github.com/${item.nameWithOwner}`))
-        .map((item) => ({ repo: item.nameWithOwner, pushedAt: String(item.pushedAt ?? ""), local: byRepo.get(item.nameWithOwner) ?? null }));
+        .map((item) => {
+          const clone = byRepo.get(item.nameWithOwner) ?? null;
+          return { repo: item.nameWithOwner, pushedAt: String(item.pushedAt ?? ""), local: clone, mission: clone ? hasMission(clone) : null };
+        });
     } catch { githubError = "gh repo list printed invalid JSON"; }
   } else githubError = String(listed.stderr || "").trim().split("\n").at(-1) || `gh repo list exited ${listed.status}`;
   const cloned = new Set(github.map((item) => item.local).filter(Boolean));
-  return { github, local: local.filter((repo) => !cloned.has(repo.root)), githubError };
+  return { github, local: local.filter((repo) => !cloned.has(repo.root)), githubError, home: home(env) };
 }
 
 /** A project name for root not used by another project: the folder name, then -2, -3, … */
@@ -103,9 +115,13 @@ function register(env: NodeJS.ProcessEnv, entry: Json): void {
 /**
  * Opens one repo: { github: "owner/name" } clones to ~/<name> unless a clone of it is there, { root } takes a git repo
  * under home. Registers it in projects.json with the bus settings of defaults.json and switches its factory on.
+ * A non-empty source.mission becomes MISSION.md when the repo has none.
  */
 export async function openRepo(source: Json, { env = process.env, run = execRun }: { env?: NodeJS.ProcessEnv; run?: LandRun } = {}): Promise<Opened> {
   const defaults = autoDefaults(env);
+  const text = typeof source?.mission === "string" ? source.mission.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : "";
+  if (source?.mission !== undefined && typeof source.mission !== "string") throw new OpenRepoError(400, "mission is text");
+  if (text.length > MISSION_TEXT_MAX) throw new OpenRepoError(400, `Keep the mission under ${MISSION_TEXT_MAX} characters`);
   if (!defaults) throw new OpenRepoError(409, "defaults.json is missing, so a new project has no bus settings");
   const taken = registered(env);
   let root: string;
@@ -131,8 +147,19 @@ export async function openRepo(source: Json, { env = process.env, run = execRun 
     if (taken.roots.has(root) || (origin && taken.origins.has(origin))) throw new OpenRepoError(409, `${root} is already a project`);
   } else throw new OpenRepoError(400, "Give github (owner/name) or root (a local folder)");
   const project = freeName(root, taken.names);
+  const doc = { v: MISSION_VERSION, title: path.basename(root), mission: text, goals: [], rules: [] };
+  if (text) {
+    try { validateMission(doc); } catch (error) { throw new OpenRepoError(400, `The mission is invalid: ${(error as Error).message}`); }
+    // A "## " line would start a section of MISSION.md; the text must read back as written.
+    let readBack = "";
+    try { readBack = parseMission(renderMission(doc)).mission; } catch { /* a section line in the text breaks the file */ }
+    if (readBack !== text) throw new OpenRepoError(400, "Write the mission as plain paragraphs, without ## headings");
+  }
   register(env, { root, project, ...Object.fromEntries(BUS_KEYS.filter((key) => defaults[key] !== undefined).map((key) => [key, defaults[key]])) });
   setFactoryOn({ stateDir: stateDir(env), project }, true);
   const mission = missionPath(root);
-  return { project, root, cloned, mission, missionExists: existsSync(path.join(root, mission)) };
+  const file = path.join(root, mission);
+  const missionWritten = Boolean(text) && !existsSync(file);
+  if (missionWritten) writeMission(file, doc);
+  return { project, root, cloned, mission, missionExists: existsSync(file), missionWritten };
 }

@@ -509,8 +509,8 @@ export function Console({ account }) {
     <Sheet open={openRepoOpen} onOpenChange={setOpenRepoOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle>Open a repo</SheetTitle>
-        <SheetDescription>Make a GitHub or local repo a project with its factory on</SheetDescription></div>
-        <div className="pt-3">{openRepoOpen && <OpenRepo opened={() => {}}/>}</div>
+        <SheetDescription>It becomes a project with its factory on.</SheetDescription></div>
+        <div className="pt-3">{openRepoOpen && <OpenRepo opened={project => { setOpenRepoOpen(false); navigate({ project, level: "project" }); }}/>}</div>
       </SheetContent>
     </Sheet>
     <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
