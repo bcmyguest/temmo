@@ -47,11 +47,11 @@ test("a woken lane is not woken again within the threshold, and is after it", as
   assert.deepEqual(later.lines.at(-1), "stall: woke idle lane claude#lane1 (run run1): 1 decided task(s) wait");
 });
 
-test("a lane owning a building task, a busy lane, and a gone lane are not woken", async (t) => {
+test("a lane owning a building task, a busy lane, and an ended lane are not woken", async (t) => {
   const cfg = setup(t);
   const tasks = store([decided("a"), { ...decided("b"), status: "building", owner: "claude#builder" }]);
-  const owned = [idle("claude#builder"), { ...idle("claude#busy"), status: "running" }, { ...idle("claude#queued"), run: { id: "q" } }, { ...idle("claude#ended"), status: "ended" }, { ...idle("claude#down"), down: true }];
-  const lanes = ["claude#builder", "claude#busy", "claude#queued", "claude#ended", "claude#down", "claude#missing"];
+  const owned = [idle("claude#builder"), { ...idle("claude#busy"), status: "running" }, { ...idle("claude#queued"), run: { id: "q" } }, { ...idle("claude#ended"), status: "ended" }];
+  const lanes = ["claude#builder", "claude#busy", "claude#queued", "claude#ended", "claude#missing"];
   assert.deepEqual(await tick(cfg, tasks, owned, [factoryRun(lanes)]), { sent: [], rebriefed: [], lines: [] });
 });
 
@@ -63,4 +63,15 @@ test("no ready decided task means no wake", async (t) => {
   // A run that is not a running factory run has no lanes to wake.
   const stopped = { ...factoryRun(["claude#lane1"]), status: "done" };
   assert.deepEqual(await tick(cfg, store([decided("a")]), owned, [stopped, { ...factoryRun(["claude#lane1"]), definition: { name: "other" } }]), { sent: [], rebriefed: [], lines: [] });
+});
+
+test("a lane whose process exited is rebriefed back up, then woken; without a rebrief it stays down", async (t) => {
+  const cfg = setup(t);
+  const down = { ...idle("claude#down"), down: { reason: "the claude process exited", at: NOW - T } };
+  const { rebriefed, lines } = await tick(cfg, store([decided("a")]), [down], [factoryRun(["claude#down"])]);
+  assert.deepEqual(rebriefed, ["claude#down"]);
+  assert.deepEqual(lines, ["stall: rebriefed claude#down", "stall: woke idle lane claude#down (run run1): 1 decided task(s) wait"]);
+  const sent = [];
+  const quiet = await wakeIdleLanes({ cfg: setup(t), tasks: store([decided("a")]), owned: [down], runs: [factoryRun(["claude#down"])], thresholdMs: T, now: NOW, notify: async (address) => { sent.push(address); } });
+  assert.deepEqual([quiet, sent], [[], []]);
 });
