@@ -1,6 +1,6 @@
 # 0006. Both workflow engines implement one interface; no feature on one engine only
 
-- **Status**: Proposed
+- **Status**: Superseded by 0007
 - **Date**: 2026-12-12
 - **Decision**: Keep both engines, `sqlite` (`lib/durable.ts`, the default) and `dbos` (`lib/workflows.ts`, opt-in through `TEMMO_WORKFLOW_ENGINE`), behind the one `Workflows` interface and one workflow context. Do not add a method, an option or a context call to one engine only. Do not reach the raw sqlite log around `adaptSqlite`. A feature that cannot exist on both engines goes on the list below, with its engine, in the PR that adds it. `test/workflow-engine-parity.test.mjs` fails when a name sits on one engine and is not listed here, and when a listed name is on both engines or on neither. Do not change `DBOS_APP_VERSION`: it stays `ai-collab-1` (#176, docs/rename.md).
 - **Single-engine features**: none.

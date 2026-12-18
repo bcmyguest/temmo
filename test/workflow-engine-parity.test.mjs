@@ -1,4 +1,4 @@
-// ADR 0006 (docs/adr/0006-one-workflow-interface.md): a feature exists on both workflow engines, or the ADR's
+// ADR 0007 (docs/adr/0007-dbos-default-workflow-engine.md, which keeps ADR 0006's rule): a feature exists on both workflow engines, or the ADR's
 // single-engine list names it. The sqlite engine is checked at runtime; the DBOS engine is read from its source,
 // so this test needs no Postgres and runs in every suite.
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import test from "node:test";
 import { openDurable } from "../lib/durable.ts";
 import { openWorkflows } from "../lib/workflows.ts";
 
-const ADR = new URL("../docs/adr/0006-one-workflow-interface.md", import.meta.url);
+const ADR = new URL("../docs/adr/0007-dbos-default-workflow-engine.md", import.meta.url);
 const WORKFLOWS = readFileSync(new URL("../lib/workflows.ts", import.meta.url), "utf8");
 const DURABLE = readFileSync(new URL("../lib/durable.ts", import.meta.url), "utf8");
 
@@ -44,7 +44,7 @@ function literalKeys(src, at) {
 function allowedSingleEngine() {
   const text = readFileSync(ADR, "utf8");
   const line = text.split("\n").find((l) => l.startsWith("- **Single-engine features**:"));
-  assert.ok(line, "ADR 0006 has no '- **Single-engine features**:' bullet");
+  assert.ok(line, "ADR 0007 has no '- **Single-engine features**:' bullet");
   return sorted([...line.matchAll(/`(\w+)` \((sqlite|dbos) only\)/g)].map((m) => m[1]));
 }
 
@@ -72,7 +72,7 @@ async function sqliteContextKeys() {
 function assertParity(label, a, b) {
   const onlyOne = sorted([...a.filter((k) => !b.includes(k)), ...b.filter((k) => !a.includes(k))]);
   const allowed = allowedSingleEngine();
-  for (const k of onlyOne) assert.ok(allowed.includes(k), `${label}: ${k} exists on one engine only; add it to both or name it in ADR 0006`);
+  for (const k of onlyOne) assert.ok(allowed.includes(k), `${label}: ${k} exists on one engine only; add it to both or name it in ADR 0007`);
   return onlyOne;
 }
 
@@ -147,7 +147,7 @@ test("every name on the ADR's single-engine list is still on one engine only", a
   try {
     const sqlite = [...sorted(Object.keys(wf)), ...(await sqliteContextKeys())];
     const dbos = [...literalKeys(WORKFLOWS, dbosEngineAt), ...literalKeys(WORKFLOWS, dbosCtxAt)];
-    for (const k of staleEntries(allowed, sqlite, dbos)) assert.fail(`${k} is listed as single-engine but ${sqlite.includes(k) ? "both engines have it" : "neither engine has it"}; drop it from ADR 0006`);
+    for (const k of staleEntries(allowed, sqlite, dbos)) assert.fail(`${k} is listed as single-engine but ${sqlite.includes(k) ? "both engines have it" : "neither engine has it"}; drop it from ADR 0007`);
   } finally {
     await wf.close();
     rmSync(dir, { recursive: true, force: true });

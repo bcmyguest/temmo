@@ -1,4 +1,4 @@
-// ADR 0006 and docs/configuration.md: the runner opens DBOS unless TEMMO_WORKFLOW_ENGINE or defaults.json names sqlite.
+// ADR 0007 and docs/configuration.md: the runner opens DBOS unless TEMMO_WORKFLOW_ENGINE or defaults.json names sqlite.
 // The resolver tests need no Postgres; the boot test runs the runner with Postgres down and expects one plain line.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";

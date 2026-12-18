@@ -1,14 +1,14 @@
 /**
- * Workflow engine switch: `workflowEngine: "dbos"` (the runner's default, ADR 0006) runs the interface on DBOS Transact TS over Postgres; `"sqlite"` keeps the hand-rolled durable log;
- * Callers (runner, schedules,
- * delivery, pattern runs) use one interface; methods that were sync become async, which the
- * call sites await. DBOS equivalents verified against the 5.7.0 d.ts and docs.dbos.dev:
+ * Workflow engine switch: `workflowEngine: "dbos"` (the runner's default, ADR 0007) runs the interface on
+ * DBOS Transact TS over Postgres; `"sqlite"` keeps the hand-rolled durable log. Callers (runner, schedules,
+ * delivery, pattern runs) use one interface; methods that were sync become async, which the call sites await.
+ * DBOS equivalents verified against the 5.7.0 d.ts and docs.dbos.dev:
  * startWorkflow→startWorkflow(workflowID), step→runStep, send/recv→send(idempotencyKey)/recv,
  * status/result→listWorkflows/retrieveWorkflow, cancel→cancelWorkflow, recovery→launch().
  * Not public API: pendingCount, drain and the send dedupe probe read dbos.notifications, readPriorSteps reads
  * dbos.operation_outputs, the version guard reads and drains dbos.workflow_status, and runWithTopContext comes
  * from internal/context. The exact 5.7.0 pin in package.json holds that schema; an SDK upgrade must recheck them.
- */
+*/
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import type { WorkflowStatus } from "@dbos-inc/dbos-sdk";
 import { runWithTopContext } from "@dbos-inc/dbos-sdk/internal/context";
@@ -57,7 +57,7 @@ export interface Workflows {
   close(): Promise<void>;
 }
 
-/** The engine the runner opens: TEMMO_WORKFLOW_ENGINE, else defaults.json workflowEngine, else "dbos" (ADR 0006). */
+/** The engine the runner opens: TEMMO_WORKFLOW_ENGINE, else defaults.json workflowEngine, else "dbos" (ADR 0007). */
 export function resolveWorkflowEngine(env: Record<string, string | undefined>, defaults: Record<string, unknown> | undefined): string {
   const configured = env.TEMMO_WORKFLOW_ENGINE || defaults?.workflowEngine;
   return typeof configured === "string" && configured ? configured : "dbos";
