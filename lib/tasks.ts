@@ -14,6 +14,7 @@ import { withLock } from "./state.ts";
 import { appDir } from "./names.ts";
 import { writeJson } from "./store.ts";
 import { TASK_PRIORITY_DEFAULT, TASK_PRIORITIES, priorityOf, sortTasks } from "./task-order.ts";
+import { type Reservation, type ReserveFields, reservationProblem, releaseGlob, reserveGlob } from "./reservations.ts";
 
 export { TASK_PRIORITIES, TASK_PRIORITY_DEFAULT, priorityOf, sortTasks };
 
@@ -21,8 +22,8 @@ export { TASK_PRIORITIES, TASK_PRIORITY_DEFAULT, priorityOf, sortTasks };
 type Json = any;
 /** One stored task; validateTasks checks its shape. */
 export type Task = Json;
-/** The task store document: {v, tasks, outcomes?}. */
-export type TaskDoc = { v: number; tasks: Task[]; outcomes?: Json[] };
+/** The task store document: {v, tasks, outcomes?, reservations?}. */
+export type TaskDoc = { v: number; tasks: Task[]; outcomes?: Json[]; reservations?: Reservation[] };
 type Env = NodeJS.ProcessEnv;
 type Who = { peer?: string; session?: string; project?: string };
 type LockOptions = { waitMs?: number; staleMs?: number };
@@ -175,6 +176,13 @@ export function validateTasks(doc: Json): TaskDoc {
     }
   }
   assertAcyclic(doc.tasks);
+  if (doc.reservations !== undefined) {
+    if (!Array.isArray(doc.reservations)) throw new Error("reservations must be a list");
+    for (const r of doc.reservations) {
+      const problem = reservationProblem(r);
+      if (problem) throw new Error(`reservation ${r?.id ?? "?"}: ${problem}`);
+    }
+  }
   return doc;
 }
 
@@ -506,6 +514,19 @@ export function createFileBackend(file: string) {
     markSeen: (entry: { by?: string; at?: number; landed?: (commit: string) => boolean }, now: number = Date.now()) =>
       mutate((doc) => markSeen(doc, { ...entry, at: entry?.at ?? now })),
     remove: (id: string) => mutate((doc) => removeTask(doc, id)),
+    /** Active reservations as stored; expired ones block nothing and are dropped on the next reserve or release. */
+    reservations: (): Reservation[] => readStore(file).reservations ?? [],
+    /** Adds a reservation; refused with the holder and reason of the conflicting one, and nothing is written. */
+    reserve: (fields: ReserveFields, now: number = Date.now()) => mutate((doc) => {
+      const { reservation, list } = reserveGlob(doc.reservations ?? [], fields, now);
+      doc.reservations = list;
+      return reservation;
+    }),
+    /** Releases one reservation; only its holder may. */
+    release: (id: string, holder: string, now: number = Date.now()) => mutate((doc) => {
+      doc.reservations = releaseGlob(doc.reservations ?? [], id, holder, now);
+      return { released: id };
+    }),
     /** Writes a whole document into an empty store; refuses when the store file exists. */
     async replaceAll(next: TaskDoc): Promise<number> {
       const result = await withLock(file, async () => {

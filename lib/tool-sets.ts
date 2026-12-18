@@ -1,6 +1,6 @@
 /**
  * Which temmo tools a session's MCP list shows. Every definition costs prompt tokens on every turn, so sessions temmo
- * starts (managed) see a 14-tool worker set plus what their pattern role needs. Host sessions the operator starts are
+ * starts (managed) see a 16-tool worker set plus what their pattern role needs. Host sessions the operator starts are
  * unchanged, and TEMMO_FULL_TOOLS=1 restores the full list. Only the listing is trimmed: run_code and direct calls keep
  * every tool.
  */
@@ -12,7 +12,7 @@ export const PATTERN_ROLE_ENV = "TEMMO_PATTERN_ROLE";
 
 export const WORKER_TOOLS = [
   "ask_question", "request_approval", "request_pr", "fetch_origin", "send_to_all", "list_agents", "send", "respond", "wait",
-  "inbox", "set_identity", "session_pad", "task_list", "task_update",
+  "inbox", "set_identity", "session_pad", "task_list", "task_update", "reserve_paths", "release_paths",
 ] as const;
 const ROLE_TOOLS = ["pattern_advance"];
 // Roles that run the backlog and its team members.
