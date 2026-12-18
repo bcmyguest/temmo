@@ -102,9 +102,8 @@ test("an open PR whose task is done with a merged PR, or that a newer PR for the
     { id: "merged-later", status: "done", notes: [`try ${URL_OF(24)}`, `landed ${URL_OF(25)}`] },
     { id: "merged-first", status: "done", notes: [`landed ${URL_OF(26)}`, `follow-up ${URL_OF(27)}`] },
   ]);
-  const files = [{ path: "lib/a.ts" }];
-  const prs = [20, 21, 22, 23, 24, 27].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}`, files }));
-  prs.push({ number: 25, url: URL_OF(25), state: "MERGED", headRefName: "land/y", files }, { number: 26, url: URL_OF(26), state: "MERGED", headRefName: "land/z", files });
+  const prs = [20, 21, 22, 23, 24, 27].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}` }));
+  prs.push({ number: 25, url: URL_OF(25), state: "MERGED", headRefName: "land/y" }, { number: 26, url: URL_OF(26), state: "MERGED", headRefName: "land/z" });
   const calls = [];
   const expected = ["#21: superseded by #22 for task redone", "#24: superseded by #25 for task merged-later", "#27: task merged-first is done; #26 merged"];
   assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun(calls) }), expected.map((line) => `would close ${line}`));
@@ -207,7 +206,7 @@ test("the factory PM counts only active rounds toward the scout and direction ca
 // #446 stayed open beside #468: the sweep's "bounced #446" note named it with a bare #N the reconcile did not read.
 test("the merge sweep's bounced and review-requested notes link their PR, so a newer PR for the task closes the older one", async (t) => {
   const tasks = await store(t, [{ id: "redone", status: "decided", notes: ["bounced #30 at abc: failing checks", "review requested #31 at def: request review"], by: "merge-sweep" }]);
-  const prs = [30, 31].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}`, files: [{ path: "lib/a.ts" }] }));
+  const prs = [30, 31].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}` }));
   assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun([]) }), ["would close #30: superseded by #31 for task redone"]);
 });
 
@@ -238,13 +237,4 @@ test("the PM report lists open team PRs no task names and tasks with several ope
   assert.match(report, /#53 \(team\/x53, t53\) names no task/);
   assert.doesNotMatch(report, /#52|#54/);
   assert.equal(openPrReport(tasks, [open(52)]), "");
-});
-
-// #435 (ADR 0007 docs) closed as superseded by #442 (sqlite test pins): both named one task, but #442 lacked #435's files.
-test("a newer PR for the task that lacks some of the older PR's files does not supersede it", async (t) => {
-  const tasks = await store(t, [{ id: "dbos", status: "review", notes: ["PR #35", "PR #36", "PR #37"] }]);
-  const pr = (number, paths) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}`, files: paths.map((path) => ({ path })) });
-  const prs = [pr(35, ["docs/adr/0007.md", "test/parity.test.mjs"]), pr(36, ["test/runner.test.mjs"]), pr(37, ["docs/adr/0007.md", "test/parity.test.mjs", "README.md"])];
-  assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun([]) }), ["would close #35: superseded by #37 for task dbos"]);
-  assert.deepEqual(await closeObsoletePrs({ prs: prs.slice(0, 2), tasks, cwd: "/repo", live: false, run: ghRun([]) }), []);
 });

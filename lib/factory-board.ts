@@ -31,7 +31,7 @@ const CHILD_RUN = /^run:/;
 
 /** Every PR of the repo, newest first, with what the reconcile reads; gh runs in cwd. */
 export async function listPrs(cwd: string, run: LandRun = execRun): Promise<Json[]> {
-  const result = await run("gh", ["pr", "list", "--state", "all", "--limit", PR_LIMIT, "--json", "number,url,state,isDraft,headRefName,updatedAt,title,files"], { cwd, encoding: "utf8" });
+  const result = await run("gh", ["pr", "list", "--state", "all", "--limit", PR_LIMIT, "--json", "number,url,state,isDraft,headRefName,updatedAt,title"], { cwd, encoding: "utf8" });
   if (result.status !== 0) throw new Error(`gh pr list failed: ${String(result.stderr ?? "").trim().split("\n").at(-1) || `exit ${result.status}`}`);
   return JSON.parse(String(result.stdout));
 }
@@ -164,8 +164,7 @@ export async function closeObsoletePrs({ prs, tasks, cwd, live, run = execRun }:
     const linked = linkedPrs(task, prs);
     for (const [at, pr] of linked.entries()) {
       if (pr.state !== "OPEN" || closed.has(pr.number)) continue;
-      // A newer PR supersedes this one only when it changes every file this one changes; other PRs of the task go to the PM.
-      const newer = linked.slice(at + 1).find((other) => other.number > pr.number && (other.state === "OPEN" || other.state === "MERGED") && covers(other, pr));
+      const newer = linked.slice(at + 1).find((other) => other.number > pr.number && (other.state === "OPEN" || other.state === "MERGED"));
       const landed = linked.find((other) => other.state === "MERGED");
       const why = newer ? `superseded by #${newer.number} for task ${task.id}` : task.status === "done" && landed ? `task ${task.id} is done; #${landed.number} merged` : "";
       if (!why) continue;
@@ -176,13 +175,6 @@ export async function closeObsoletePrs({ prs, tasks, cwd, live, run = execRun }:
     }
   }
   return out;
-}
-
-/** Whether PR a changes every file PR b changes; false when either file list is unknown. */
-function covers(a: Json, b: Json): boolean {
-  if (!Array.isArray(a?.files) || !Array.isArray(b?.files)) return false;
-  const paths = new Set(a.files.map((file: Json) => file?.path));
-  return b.files.every((file: Json) => paths.has(file?.path));
 }
 
 /**
