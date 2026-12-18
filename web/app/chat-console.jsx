@@ -16,8 +16,9 @@ import { agentDetail } from "@/lib/agent-detail";
 import { chatThread, subagentThread } from "@/lib/chat-turns";
 import { NewAgentComposer } from "./new-session";
 import { PatternsPage } from "./patterns-page";
-import { LandReviews } from "./land-reviews";
+import { LandReviewsGate } from "./land-reviews-gate";
 import { DeployedBanner, Land } from "./land-panel";
+import { DecisionsLink } from "./decisions-link";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
 import { TaskBoard, TaskQuestionCard } from "./tasks";
@@ -31,7 +32,6 @@ import { RunRequests } from "./run-requests";
 import { SurfaceContext } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
 import { DecisionQueue } from "./decisions";
-import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
 import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
 import { RunningCount } from "./subagent-runs";
@@ -430,7 +430,7 @@ export function Console({ account }) {
   // Agent prompts and task questions: the Decision inbox answers both, and every count of waiting decisions reads this.
   const allDecisions = ready ? [...(data.decisions || []), ...(data.taskDecisions || [])] : [];
   const boardProps = {
-    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviewsGate landing={data.landing} queue={data.landQueue || []} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },
@@ -657,15 +657,8 @@ export function Console({ account }) {
                 onClick={() => navigate({ project: item.id, level: "project" })}>
                 <span className="truncate">{item.id}</span><Badge variant="secondary">New work paused</Badge>
               </button>)}
-            {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
-            {overview && <Land/>}
-            {overview && <PrFlow/>}
-            {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
+            {(inbox || overview) && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
-            {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}
-            {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
-              open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
-              markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
             {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? data.attention : data.projectAttention}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
@@ -674,6 +667,12 @@ export function Console({ account }) {
               empty={home ? "No sessions in any project yet." : "No sessions in " + project + " yet."}
               dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
               openInbox={() => navigate({ level: "inbox" })}/>}
+            {overview && <LandReviewsGate landing={data.landing} queue={data.landQueue || []} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
+            {overview && <PrFlow/>}
+            {overview && <Land deployOnly/>}
+            {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
+              open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
+              markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
           {!home && !listing && !(ready && compactions) && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
