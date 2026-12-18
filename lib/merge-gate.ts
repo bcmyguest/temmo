@@ -2,7 +2,7 @@
 // (lib/merge-sweep.ts) and the forge provider (lib/forge.ts). One helper, so the paths cannot disagree.
 // `harness gate <pr> --sha <head>` exits 0 merge, 10 operator (high risk), 20 wait, anything else an error.
 // Every failure to read that answer refuses: a gate that did not run, was killed, or named another head.
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import type { LandRun } from "./land.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the gate prints JSON
@@ -18,12 +18,12 @@ export type GateOptions = {
   /** Receives the ask ("Merge #N? risk high: ...") before a high-risk PR is refused, so the caller can block its task on it. */
   hold?: (question: string) => Promise<void>;
 };
-/** Temmo's own harness CLI: the gated repo (jev-debugger and others) has no harness-core of its own. */
-const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", import.meta.url));
+/** The harness CLI in the host checkout. */
+const HARNESS_BIN = join("harness-core", "bin", "harness.mjs");
 
 /** Runs `harness gate <pr> --sha <head>`; a head the gate did not look at, and any error, refuse (fail closed). */
 export async function harnessGate(run: LandRun, cwd: string, number: number, headSha: string): Promise<GateAnswer> {
-  const result = await run(process.execPath, [HARNESS_BIN, "gate", String(number), "--sha", headSha, "--json"], { cwd, encoding: "utf8" })
+  const result = await run(process.execPath, [join(cwd, HARNESS_BIN), "gate", String(number), "--sha", headSha, "--json"], { cwd, encoding: "utf8" })
     .catch((err: Error) => { throw new LandRefused(`#${number} harness gate did not run: ${err.message}`); });
   const answer = parseGateJson(result.stdout);
   if (answer?.sha !== undefined && answer.sha !== headSha) throw new LandRefused(`#${number} moved after you looked; reload and check its checks`);
@@ -69,7 +69,7 @@ export type ReviewVerdict = { level?: RiskLevel; reason?: string; author: string
  * the harness CLI refuses a lowered level and an author equal to the reviewer.
  */
 export async function harnessReview(run: LandRun, cwd: string, number: number, { level, reason, author, reviewer }: ReviewVerdict): Promise<{ level: RiskLevel; reason: string }> {
-  const harness = (argv: string[]) => run(process.execPath, [HARNESS_BIN, ...argv], { cwd, encoding: "utf8" })
+  const harness = (argv: string[]) => run(process.execPath, [join(cwd, HARNESS_BIN), ...argv], { cwd, encoding: "utf8" })
     .catch((err: Error) => { throw new LandRefused(`#${number} harness ${argv[0]} did not run: ${err.message}`); });
   const risk = await harness(["risk", String(number), "--json"]);
   const floor = parseGateJson(risk.stdout)?.level;

@@ -43,15 +43,6 @@ test("gate runs for the PR number and the head sha it was given, after the check
   assert.ok(order.indexOf("gate") < order.indexOf("merge"), "gate before the merge");
 });
 
-// jev-debugger #39: the gate ran <repo>/harness-core/bin/harness.mjs, which only temmo's own checkout has.
-test("gate runs temmo's own harness CLI whatever repo the PR is in", async () => {
-  const run = fakeRun(() => ok(gateJson()));
-  await mergePr(7, SHA, { run, cwd: "/home/x/other-repo" });
-  const [gate] = gateCalls(run);
-  assert.equal(gate.argv[0], path.join(ROOT, "harness-core", "bin", "harness.mjs"));
-  assert.equal(gate.options.cwd, "/home/x/other-repo");
-});
-
 for (const level of ["low", "medium"]) {
   test(`gate exit 0 at ${level} risk merges as today`, async () => {
     const run = fakeRun(() => ok(gateJson({ level, reason: "low risk" })));

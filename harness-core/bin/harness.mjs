@@ -48,26 +48,12 @@ function prNumber(usage) {
   return pr;
 }
 
-// The floor for a repo with no .harness/risk.yaml: CI and harness config wait for the operator; size and checks as temmo's.
-const DEFAULT_RULES = `paths:
-  high:
-    - .github/workflows/**
-    - .harness/**
-    - .pre-commit-config.yaml
-diff:
-  medium: 300
-  high: 1000
-checks:
-  failed: high
-  unverified: medium
-`;
-
 function rulesFile() {
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
   const root = top.status === 0 ? top.stdout.trim() : process.cwd();
   const file = path.join(root, RISK_FILE);
-  // A repo with no policy of its own (jev-debugger and others temmo builds) gets the default floor.
-  return loadRules(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : DEFAULT_RULES);
+  if (!fs.existsSync(file)) fail(`harness risk: no ${RISK_FILE} at ${root}`, 2);
+  return loadRules(fs.readFileSync(file, "utf8"));
 }
 
 function facts(pr) {
