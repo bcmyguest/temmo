@@ -657,8 +657,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     mkdirSync(registry, { recursive: true, mode: 0o700 });
     // A registry change may be a new session: it gets a thread at the next sync (docs/threads.md).
     let named: Json = null;
+    // A run thread is titled from the store task (docs/threads.md "Naming"); the backend opens below.
+    let taskBackend: Json = null;
     // First prompts name a thread until its lead sets an activity line (docs/threads.md "Naming").
-    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
+    const threads = hosted ? null : projectThreads(item, { env, broadcast, prompts: () => named ? firstPrompts(named) : new Map(), runs: () => listRuns(item), tasks: () => taskBackend?.list() ?? [], ...(threadClientOf ? { client: threadClientOf(item) } : {}) });
     const watcher = watch(registry, () => { threads?.sync(); broadcast(); });
     watcher.unref();
     // A run file write (a start, a handoff, a finish) reaches an open run view in the next snapshot.
@@ -669,7 +671,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     threads?.sync();
     // Task edits from the CLI or an agent reach open streams through the backend's watch.
     const tasks = hosted ? null : tasksOf(item.project, env);
-    const unwatchTasks = tasks ? tasks.watch(broadcast) : () => {};
+    taskBackend = tasks;
+    // A claimed task renames its run's thread, so a task change syncs threads too.
+    const unwatchTasks = tasks ? tasks.watch(() => { threads?.sync(); broadcast(); }) : () => {};
     runTerminal.watch(item);
     const project = {
       cfg: item, hub: hubs.get(key), watcher, runWatcher, tasks, unwatchTasks, threads,

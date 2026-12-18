@@ -6,7 +6,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { cn } from "@/lib/utils";
 import { canStop, isLive, sessionState } from "@/lib/session-state";
 import { runState, subagentModel } from "@/lib/activity-rows";
-import { agentDetail } from "@/lib/agent-detail";
+import { sessionDetail } from "@/lib/agent-detail";
 import { shortName, type Agent } from "@/lib/thread-groups";
 import { listens, threadRole } from "../../lib/thread-listening";
 import { HarnessMark } from "./agent-mark";
@@ -95,7 +95,7 @@ function SessionItem({ agent, name, selected, now, open, listen, stop, children 
   const state = sessionState(agent, now);
   const live = sessionLive(agent, now);
   const current = selected.level === "session" && selected.session === agent.id;
-  const detail = agentDetail(agent);
+  const detail = sessionDetail(agent);
   const runs = openRuns(agent);
   const finished = (agent.finishedSubagents || []) as Run[];
   const kids = Array.isArray(children) ? children.filter(Boolean) : [];

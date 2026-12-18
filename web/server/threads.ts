@@ -3,7 +3,8 @@ import { isAbsolute, sep } from "node:path";
 import { isGithubLogin, listProjects } from "../../lib/config.ts";
 import { listOwned, listSessions, type SessionCfg } from "../../lib/sessions/registry.ts";
 import { threadClient, type ThreadClientConfig } from "../../lib/thread-routes.ts";
-import { THREAD_ID, UNTITLED, leadOf, nextTitle, sessionTitle, threadPlace, threadSessionsOf } from "../../lib/threads.ts";
+import { THREAD_ID, UNTITLED, leadOf, nextTitle, runTaskOf, runTitleOf, sessionTitle, threadPlace, threadSessionsOf } from "../../lib/threads.ts";
+import { rolesByAddress, sessionsOfRun } from "../../lib/pattern-runs.ts";
 import { channelClient, type ChannelClient } from "../../lib/thread-channel-store.ts";
 import { parseEnvelope } from "../../lib/messaging.ts";
 import { attachmentOf } from "../../lib/attachment-cache.ts";
@@ -49,8 +50,8 @@ function withListeners(threads: Json[], listeners: Json[] | null | undefined): J
 }
 
 /** Threads of one project: list() is the cached snapshot value; sync() posts unassigned sessions to the bus. */
-export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast = () => {}, client = { ...threadClient(cfg), ...channelClient(cfg) }, delayMs = SYNC_DELAY_MS, prompts = () => new Map() }: {
-  env?: NodeJS.ProcessEnv; broadcast?: () => void; client?: ThreadClient; delayMs?: number; prompts?: () => Map<string, string>;
+export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast = () => {}, client = { ...threadClient(cfg), ...channelClient(cfg) }, delayMs = SYNC_DELAY_MS, prompts = () => new Map(), runs: runsOf = () => [], tasks: tasksOf = () => [] }: {
+  env?: NodeJS.ProcessEnv; broadcast?: () => void; client?: ThreadClient; delayMs?: number; prompts?: () => Map<string, string>; runs?: () => Json[]; tasks?: () => Json[];
 } = {}) {
   let threads: Json[] = [];
   let available = true;
@@ -83,7 +84,18 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
       // Sessions of a thread without a worktree go too: the sync gives the thread their folder.
       const known = new Set(threads.filter(thread => thread.worktree).flatMap(thread => thread.sessions));
       const base = root();
-      const all = threadSessionsOf({ sessions: listSessions(cfg), owned: listOwned(cfg), root: base, prompts: prompts() });
+      // A run session's thread is named after the run's store task, with its role as the fallback (docs/threads.md "Naming").
+      const owned = listOwned(cfg);
+      const runs = runsOf();
+      const tasks = tasksOf();
+      const byRun = new Map(runs.map((run: Json) => [run.id, run]));
+      const roles = rolesByAddress(runs);
+      const titleOf = (run: Json, role?: string) => run ? runTitleOf(run, role, runTaskOf(run, tasks, run.definition?.roles ? sessionsOfRun(run) : [])) : "";
+      const runTitles = new Map<string, string>(owned.flatMap((o: Json) => {
+        const title = typeof o.patternRun === "string" ? titleOf(byRun.get(o.patternRun), roles.get(o.address)?.role) : "";
+        return title ? [[o.address, title] as [string, string]] : [];
+      }));
+      const all = threadSessionsOf({ sessions: listSessions(cfg), owned, root: base, prompts: prompts(), runTitles });
       // A known lead goes too when its thread's title would change, so the sync renames the thread.
       const byAddress = new Map(all.map(session => [session.address, session]));
       const retitle = new Set(threads.flatMap(thread => {
