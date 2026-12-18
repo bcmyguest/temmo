@@ -83,6 +83,8 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
   // Watchers for an in-flight compact(), fed every message before the run/approval branches.
   const compactWatch = new Set<(msg: Json) => void>();
   let run: Json = null;
+  // Full access means no cards: the CLI's own safety checks still ask in bypassPermissions, and the adapter allows them.
+  let fullAccess = permission.permissionMode === "bypassPermissions";
   let closed = false;
   let ended = false;
 
@@ -131,8 +133,9 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
   }
 
   function canUseTool(toolName: string, input: Json, { signal, toolUseID }: Json) {
-    const interruptId = randomUUID();
     const question = toolName === ASK_QUESTION;
+    if (fullAccess && !question) return Promise.resolve({ behavior: "allow", updatedInput: input });
+    const interruptId = randomUUID();
     ctx.emit({
       type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
       value: {
@@ -287,6 +290,7 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
       const { settings, error } = permissionSettings("claude", mode);
       if (error) throw new Error(error);
       await q.setPermissionMode(settings.permissionMode);
+      fullAccess = settings.permissionMode === "bypassPermissions";
       ctx.emit({ type: EventType.STATE_DELTA, delta: [{ op: "replace", path: "/permissionMode", value: mode }] });
     },
     async contextUsage() {
