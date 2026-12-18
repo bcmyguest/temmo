@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, landing = false } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -124,8 +124,15 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   }
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
+  // landing: the first project is the landing checkout, with reviews answered "merge when green"; opening a PR is recorded, not run.
+  const landed = [];
+  const landingOptions = landing ? { landingCheckout: projectsConfig[0].root, runMergeReview: review => {
+    landed.push(review.branch);
+    return { landed: false, opened: true, detail: "PR https://github.com/o/r/pull/" + landed.length };
+  } } : {};
+  if (landing) await seedReviews(projectsConfig[0].root, cfg.project, env, dir);
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
-    control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }) }));
+    control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }), ...landingOptions }));
   const next = createRequire(import.meta.url)("next");
   const app = next({ dir: fileURLToPath(new URL("../web", import.meta.url)), dev: false, hostname: "127.0.0.1" });
   await app.prepare();
@@ -133,7 +140,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   await once(server, "listening");
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    project: cfg.project, address, sessions, threads: threadList, stateDir: cfg.stateDir,
+    project: cfg.project, address, sessions, threads: threadList, stateDir: cfg.stateDir, landed,
     inject: (topic, message) => fake.inject(topic, message),
     messageDeliveries: (body, urgent = false) => fake.state.publishes.flatMap(post => {
       const message = parseEnvelope(post.message);
@@ -169,6 +176,37 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
       rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** Review branches in the project checkout: two answered "merge when green" (the PM merge gate runs first) and one unanswered. */
+async function seedReviews(root, project, env, dir) {
+  const { spawnSync } = await import("node:child_process");
+  const { createFileBackend, reviewPacket, taskStoreFile } = await import("../lib/tasks.ts");
+  const genv = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"),
+    GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: root, env: genv, encoding: "utf8" });
+    if (result.error || result.status !== 0) throw new Error("git " + args.join(" ") + ": " + (result.error?.message || result.stderr));
+    return result.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(root, "base.txt"), "base\n");
+  git("add", "base.txt");
+  git("commit", "-q", "-m", "base");
+  const base = git("rev-parse", "HEAD");
+  const tasks = createFileBackend(taskStoreFile(project, env));
+  for (const [at, id, title, answered] of [[1, "ordinary", "Fix the header", true], [2, "pm-merge-gate", "Merge gate", true], [3, "unanswered", "Not yet", false]]) {
+    git("switch", "-q", "-c", "builder/" + id, "main");
+    writeFileSync(join(root, id + ".txt"), id + "\n");
+    git("add", id + ".txt");
+    git("commit", "-q", "-m", id);
+    const tip = git("rev-parse", "HEAD");
+    await tasks.add({ id, title });
+    await tasks.update(id, { ask: { text: "When should this land?", by: "pm" } });
+    if (answered) await tasks.update(id, { answer: { text: "Merge when green", by: "operator:tester" } });
+    await tasks.submitReview(id, reviewPacket({ branch: "builder/" + id, commit: tip, base, check: { code: 0 }, submission: id, at }));
+  }
+  git("switch", "-q", "main");
 }
 
 /** A thread store held in memory: the fixture's threads, read-only apart from what the UI asks. */
@@ -436,26 +474,49 @@ async function checkProjectNav(page, { project }) {
   }
 }
 
-async function checkFactory(page, { project, stateDir }) {
-  const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
-  const threads = page.getByRole("button", { name: "Threads", exact: true });
+async function checkFactory(page, { url, project, stateDir }) {
+  const stored = () => existsSync(join(stateDir, project, "factory")) ? readFileSync(join(stateDir, project, "factory"), "utf8") : "";
   for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 1280, height: 900 }].entries()) {
     await page.setViewportSize(viewport);
     const phone = viewport.width < 768;
-    await page.goto(new URL("/#home", page.url()).href);
-    if (phone) await threads.click();
-    const toggle = sidebar.getByRole("switch", { name: "Factory in " + project });
-    await toggle.waitFor();
-    assert.equal(await sidebar.getByRole("switch").count(), 1, "only the project with a factory schedule has a switch");
+    // main() opened "/" at domcontentloaded; a hash set before hydration can be replaced away, so set it once the page has loaded.
+    await page.waitForLoadState("load");
+    await page.evaluate(hash => { location.hash = hash; }, "#project=" + project + "&level=project");
+    await page.getByText("Project · " + project).first().waitFor();
+    assert.equal(await page.getByRole("switch", { name: /^Factory in/ }).count(), 0, "the sidebar has no factory switch");
     const want = index === 0;
-    assert.equal(await toggle.getAttribute("aria-checked"), String(!want));
-    await toggle.click();
-    await page.waitForFunction(([name, value]) => document.querySelector(`[aria-label="${name}"]`)?.getAttribute("aria-checked") === value, ["Factory in " + project, String(want)]);
-    assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want ? "on\n" : "off\n");
-    if (phone) assert.ok((await toggle.evaluate(el => el.closest("label").getBoundingClientRect().height)) >= 44);
+    const before = stored();
+    const openItem = async () => {
+      // A tap before hydration opens nothing; tap again until the menu opens. The Factory item shows once the snapshot names the project's factory.
+      const deadline = Date.now() + 15_000;
+      for (;;) {
+        await page.getByRole("button", { name: "Menu" }).filter({ visible: true }).first().click();
+        try {
+          await page.getByRole("menu").filter({ visible: true }).first().waitFor({ timeout: 1000 });
+          break;
+        } catch (error) {
+          if (Date.now() > deadline) throw error;
+        }
+      }
+      const item = page.getByRole("menuitem", { name: /^Factory/ });
+      await item.waitFor({ timeout: 10_000 });
+      assert.match(await item.innerText(), want ? /off$/ : /on$/);
+      if (phone) assert.ok((await item.boundingBox()).height >= 44, "the menu item is a full tap target");
+      await item.click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.getByText("Turn the factory " + (want ? "on" : "off") + " in " + project + "?").waitFor();
+      return dialog;
+    };
+    await (await openItem()).getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+    assert.equal(stored(), before, "Cancel leaves the switch alone");
+    const dialog = await openItem();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await toggle.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
-    await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
+    await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png", animations: "disabled" });
+    await dialog.getByRole("button", { name: want ? "Turn on" : "Turn off" }).click();
+    const deadline = Date.now() + 5000;
+    while (stored() !== (want ? "on\n" : "off\n") && Date.now() < deadline) await delay(50);
+    assert.equal(stored(), want ? "on\n" : "off\n");
   }
 }
 
