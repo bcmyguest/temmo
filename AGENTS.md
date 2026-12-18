@@ -6,6 +6,8 @@ Verify: `prek run --all-files` is the closest single local gate; CI (`.github/wo
 
 Test waits: poll a completion invariant until a deadline instead of a fixed sleep, see [Waiting for async work](docs/development.md#waiting-for-async-work).
 
+Failing tests: before reporting a failure, check whether it also fails on the base commit, see [Classify failing tests](docs/development.md#classify-failing-tests).
+
 This file is a map. Open the page that owns the task:
 
 - Setup and testing: [docs/development.md](docs/development.md); runner tests wait on the published event, not idle: [Runner tests](docs/development.md#runner-tests); OpenShell sandbox code runs in a real sandbox before merge: [OpenShell sandbox testing](docs/development.md#openshell-sandbox-testing)
