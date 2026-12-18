@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -49,8 +49,6 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   // The first project gets a scheduled factory tick, so the home project list shows its switch.
   if (factory) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "schedules.json"), JSON.stringify([
     { name: "factory", everyMinutes: 10, cwd: projectsConfig[0].root, command: ["node", "runner/factory-tick.mjs"], timeoutSec: 540 }]));
-  // openRepo: defaults.json gives opened repos their bus settings (lib/open-repo.ts).
-  if (openRepo) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ url: fake.url, peers }));
   const projects = loadProjects(env, { host: "operator" });
   // attention: the attention fixture (test/attention-browser.test.mjs) injects its own items below, from live sessions only.
   if (!attention) {
@@ -125,7 +123,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
-    control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }) }));
+    control: async () => ({ status: "requested" }) }));
   const next = createRequire(import.meta.url)("next");
   const app = next({ dir: fileURLToPath(new URL("../web", import.meta.url)), dev: false, hostname: "127.0.0.1" });
   await app.prepare();

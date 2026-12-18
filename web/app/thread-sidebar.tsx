@@ -37,7 +37,7 @@ export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
-  pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
+  pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   setFactory?: (project: string, on: boolean) => void;
@@ -284,7 +284,7 @@ export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?
 }
 
 /** The app menu: project views, decisions, schedules, harness lessons, the project's pause switch, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
+function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, openSettings, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
   const managed = Boolean(current) && !data.autoProjects?.includes(current);
@@ -327,7 +327,6 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
         </MenuSub>}
       </MenuGroup>}
       <MenuSeparator className={SEP}/>
-      {openRepo && <MenuItem className={ITEM} onSelect={openRepo}><span className="flex-1">Open a repo</span></MenuItem>}
       <MenuItem className={ITEM} onSelect={openSchedules}><span className="flex-1">Scheduled jobs</span></MenuItem>
       {openLessons && <MenuItem className={ITEM} onSelect={openLessons}><span className="flex-1">Harness lessons</span></MenuItem>}
       {openConcurrency && <MenuItem className={ITEM} onSelect={openConcurrency}><span className="flex-1">Concurrency limits</span></MenuItem>}
@@ -421,10 +420,6 @@ export function ThreadSidebar(props: SidebarProps) {
           </button>
           {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
-        {props.openRepo && <li><button type="button" onClick={props.openRepo} disabled={disabled}
-          className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
-          <Plus aria-hidden className="size-4 text-muted-foreground"/>Open a repo
-        </button></li>}
       </ul> : <>
         <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
         <h2 id="sidebar-mine" className="px-2 pt-1 text-xs font-medium text-foreground">My threads</h2>

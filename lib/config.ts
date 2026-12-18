@@ -201,7 +201,7 @@ function fingerprint(file: string): string {
  * originIdentity memoized per root: listProjects runs on every UI snapshot, and one git spawn per root per call starved
  * the UI server's event loop. A hit needs an unchanged config file; a root outside any repo is rechecked after a TTL.
  */
-export function originIdentity(root: string): string {
+function originIdentity(root: string): string {
   const config = gitConfigFile(root);
   const key = config ? fingerprint(config) : `none:${fingerprint(root)}`;
   const hit = origins.get(root);

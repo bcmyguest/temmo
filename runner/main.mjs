@@ -15,10 +15,8 @@ import { loadSchedules, registerSchedules } from "./schedules.ts";
 import { reflectEnabled, reflectEveryMs, reflectTick, SWEEP_STEP } from "../lib/reflect.ts";
 import { startTaskWakes } from "./task-wake.ts";
 import { acquireLock } from "./lock.ts";
-import { factoriesEntry } from "../lib/factory-ticks.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_REFRESH_MS = 60_000;
 
 /** The durable log path: TEMMO_RUNNER_DB, else <state dir>/runner.db. */
 export const runnerDb = (env = process.env) => env.TEMMO_RUNNER_DB || join(stateDir(env), "runner.db");
@@ -63,9 +61,8 @@ export async function main(env = process.env) {
     durable = await openWorkflows({ engine, file: db, log, ...(engine === "dbos" ? { pgUrl: pgUrl(env) } : {}) });
     // Registered before boot so PENDING ticks recover with the sessions; invalid entries are reported, not fatal.
     const { entries: configured, errors } = loadSchedules(env);
-    // Built in: "factories" ticks every project whose factory switch is on; auto-deploy exists only when autoDeploy is on (TEMMO_AUTO_DEPLOY or defaults.json).
-    const builtIn = [factoriesEntry({ checkout: join(HERE, "..") }), ...(autoDeployEnabled(env) ? [autoDeployEntry()] : [])];
-    const entries = [...configured, ...builtIn.filter((entry) => !configured.some((item) => item.name === entry.name))];
+    // The auto-deploy schedule exists only when autoDeploy is on (TEMMO_AUTO_DEPLOY or defaults.json).
+    const entries = autoDeployEnabled(env) ? [...configured, autoDeployEntry()] : configured;
     for (const error of errors) log(`schedule skipped: ${error}`);
     const schedules = registerSchedules(durable, entries, { env, log });
     // The Harness² reflector sweeps ended sessions into the lesson library (lib/reflect.ts, docs/harness-improvement.md).
@@ -83,11 +80,6 @@ export async function main(env = process.env) {
     let note = null;
     try { note = restartNote(readLastDeploy(env), Date.now()); } catch { /* an unreadable record names no restart */ }
     if (note) log(note);
-    // A project registered after boot (the UI's open-repo) joins without a restart.
-    setInterval(() => {
-      try { for (const name of runner.addProjects(loadProjects(env, { host: "runner" }))) log(`project added: ${name}`); }
-      catch (error) { log(`project refresh failed: ${error.message}`); }
-    }, PROJECT_REFRESH_MS).unref();
     log(`listening on ${control.path}; adapters ${[...adapters.keys()].join(", ") || "none"}; recovered ${recovered.length} session(s); schedules ${schedules.join(", ") || "none"}`);
   } catch (error) {
     await control?.close();
