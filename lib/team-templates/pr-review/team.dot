@@ -1,6 +1,0 @@
-// pr-review: the merge sweep starts it for an approved-path PR whose feature run ended, so a fresh reviewer can settle it.
-digraph "pr-review" {
-  graph [description="Review one open PR at the exact head the brief names; approve it or record findings."];
-  reviewer [agent="claude:claude-opus-5-5", prompt="Review the PR the brief names at its exact head sha: fetch_origin, check out that branch, confirm git rev-parse HEAD equals the sha. Judge it against the task's acceptance criteria: each criterion met and proven by a test, correctness, scope, and docs a user-facing change leaves stale. Run the relevant tests. For each open finding the brief lists, record task progress 'resolved <id>' if this head addresses it, else keep it open. Record each new problem as 'finding <low|medium|high|critical> <id>: <text>'. When no medium or worse finding stays open, record 'approved <head sha>' (add ' risk high: <why>' when the change needs the operator); the merge sweep merges it once checks pass. Do not push or edit the branch. Then send reviewed with the task id and your verdict."];
-  reviewer -> done [on="reviewed", kind="pair", required=true];
-}
