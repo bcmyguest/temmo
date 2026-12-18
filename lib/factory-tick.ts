@@ -31,6 +31,8 @@ export function factoryConfig(root: string): string {
   return `${basename(repoDir(root))}/factory/factory.json`;
 }
 export const DEFAULT_MISSION = "MISSION.md";
+// The team the merge sweep starts to review a PR whose own run ended.
+export const REVIEW_PATTERN = "review";
 
 /** The repo's mission file, repo-relative: factory.json "mission", else MISSION.md. Throws on a path that leaves the repo. */
 export function missionPath(root: string): string {
@@ -234,7 +236,13 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   if (answered.length) await recordAutoQuestions(cfg, answered.map((item) => ({ question: `${item.id}: ${item.question}`, ...(item.options ? { options: item.options.map((label) => ({ label })) } : {}) })));
   const released = await releaseOrphans(cfg, tasks);
   released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter(Boolean), notify));
-  const lines = (await mergeSweep({ cwd: root, tasks, runOf: (id) => readRun(cfg, id), notify, ...(run ? { run } : {}) }))
+  // A PR whose run ended gets a review run (lib/team-templates/review) instead of a message to a gone session.
+  const startReview = async (_task: Json, brief: string) => {
+    const result = await runner.startPattern({ project: cfg.project, name: REVIEW_PATTERN, task: brief });
+    if (result?.status !== 201 || result.body?.status !== "running") throw Error(result?.body?.detail || result?.body?.error || `${REVIEW_PATTERN} run did not start`);
+    return String(result.body.id);
+  };
+  const lines = (await mergeSweep({ cwd: root, tasks, runOf: (id) => readRun(cfg, id), notify, startReview, ...(run ? { run } : {}) }))
     .filter((item) => item.action !== "skipped")
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
