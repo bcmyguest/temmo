@@ -123,3 +123,12 @@ test("restart closes the old handle keeping the session's sandbox work; ending t
   await until(() => seen.length === 2, "the end closes the handle");
   assert.deepEqual(seen[1], {});
 }));
+
+test("a runner stop closes each handle keeping its sandbox work, because the next runner resumes the session", (t) => withSession(t, "hello", async ({ runner, address, handles }) => {
+  await until(() => runner.get(address).status === "idle", "turn to finish");
+  const seen = [];
+  const close = handles[0].close.bind(handles[0]);
+  handles[0].close = (opts) => { seen.push(opts ?? {}); return close(opts); };
+  await runner.stop();
+  assert.deepEqual(seen, [{ keepWork: true }]);
+}));

@@ -2650,7 +2650,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     for (const s of sessions.values()) {
       for (const timer of s.timers.values()) clearTimeout(timer);
       s.timers.clear();
-      await s.live?.close().catch(() => {});
+      // A runner stop is not a session end: the next runner resumes it, so its sandbox copy stays.
+      await s.live?.close({ keepWork: true }).catch(() => {});
       s.live = null;
       await s.publishing;
     }
