@@ -12,6 +12,7 @@ import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { loadConfig } from "../lib/config.ts";
 import { openDurable } from "../lib/durable.ts";
+import { writeOwned } from "../lib/sessions/registry.ts";
 import { mkdirSync } from "node:fs";
 import { tempDir } from "./helpers/tmp.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
@@ -99,4 +100,35 @@ test("a runner start does not create a sandbox that is missing", async (t) => {
   await sandbox.reapplyPolicy(["nosuch"]);
   assert.equal(calls(env).some((c) => c[0] === "sandbox" && c[1] === "create"), false);
   assert.equal(calls(env).some((c) => c[0] === "policy"), false);
+});
+
+test("boot hands reapplyPolicy the workdirs of open owned sandbox sessions, which own their copies before they resume", async (t) => {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const home = tempDir(t, "temmo-boot-keep-");
+  const root = path.join(home, "demo");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
+  writeFileSync(path.join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root, project: "demo" }]));
+  const env = {
+    PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), TEMMO_STATE_DIR: path.join(home, "state"),
+    TEMMO_URL: fake.url, TEMMO_PROJECT: "demo", TEMMO_PEER: "runner", TEMMO_PEERS: "opencode,operator,runner", TEMMO_TIMEOUT_MS: "2000",
+  };
+  const cfg = loadConfig(env, { cwd: root });
+  const record = (label, status, cwd, harness = "opencode") => writeOwned(cfg, {
+    label, address: `${harness}#${label}`, harness, project: "demo", place: "openshell", status, cwd: path.join(home, cwd),
+  });
+  record("aaaaaaaaaaaaaaaa", "idle", "team-1");
+  record("bbbbbbbbbbbbbbbb", "ended", "wt-ended");
+  record("cccccccccccccccc", "idle", "wt-codex", "codex");
+  const adapter = createFakeAdapter({ harness: "opencode" });
+  let keep = null;
+  adapter.reapplyPolicy = async (_projects, _log, owned) => { keep = owned; };
+  const runner = createRunner({
+    projects: [cfg], adapters: new Map([["opencode", adapter]]), durable: openDurable(":memory:"),
+    env, startGapMs: 0, watch: false, startTimeoutMs: 2000, now: () => 1_800_000_000_000,
+  });
+  await runner.boot();
+  await runner.stop();
+  assert.deepEqual([...(keep?.get("demo") ?? [])], ["team-1"]);
 });

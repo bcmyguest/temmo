@@ -482,7 +482,8 @@ export async function syncBackWork(a: {
 
 /**
  * Lands the session's work, drops its claim, and deletes its copy from the sandbox once it landed and no other claim owns it;
- * with the last claim it runs stopBox and deletes the sandbox. A copy whose landing failed stays.
+ * with the last claim it runs stopBox and deletes the sandbox. A copy whose landing failed stays, and so does one whose
+ * session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
  */
 export async function releaseClaim(a: {
   openshell: string; env: Env; ledger: ClaimLedger;
@@ -491,6 +492,7 @@ export async function releaseClaim(a: {
   exec?: Exec;
   forgetWork?: (cwd: string) => void;
   stopBox?: () => Promise<void>;
+  keepWork?: boolean;
 }): Promise<boolean> {
   if (!a.ledger.holds(a.name, a.id)) return true;
   let ok = true;
@@ -499,7 +501,7 @@ export async function releaseClaim(a: {
   const last = a.ledger.drop(a.name, a.id);
   // The last claim deletes the whole sandbox below; before that, a landed copy no other session uses goes now.
   const work = workdirName(a.cwd);
-  if (!last && ok && work && !a.ledger.workdirs(a.name).has(work)) {
+  if (!last && ok && !a.keepWork && work && !a.ledger.workdirs(a.name).has(work)) {
     await removeWork({ exec: a.exec ?? makeExec(a.openshell, a.env), sandbox: a.name, name: work, log: a.log, label: a.landing.label });
   }
   if (!last) return ok;

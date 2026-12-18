@@ -16,7 +16,7 @@ import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
 import { tokensFromCodex } from "../../lib/turn-usage.ts";
 
-import type { Decision, SessionContext, UserInput } from "../types.d.ts";
+import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -475,11 +475,11 @@ function boxedHandle(handle: Json, box: CliBox, log: (line: string) => void, add
     send: withSelfNote(handle, address ?? `codex#${sessionLabel(handle.nativeId)}`),
     syncBack: (opts?: SyncBackOpts) => box.syncBack(log, opts),
     fetchOrigin: (ref: string) => box.fetchOrigin(ref),
-    async close() {
+    async close(opts?: CloseOptions) {
       if (closed) return;
       closed = true;
       await handle.close();
-      await box.close(log);
+      await box.close(log, opts);
     },
   };
 }
@@ -625,7 +625,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       }
     },
     restore: (record: Json) => sandbox?.restore(record),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void) => sandbox?.reapplyPolicy(projects, log) ?? Promise.resolve(),
+    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
     release: (record: Json) => (sandbox ? sandbox.release(record) : Promise.resolve(true)),
   };
   if (!sandbox) return adapter;
