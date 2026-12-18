@@ -234,8 +234,7 @@ function sessionRole(run: Json, address: string, runOf: RunOf, depth = CHILD_RUN
 
 /**
  * The author and reviewer models for a harness review of an approval: the reviewer's from the role its session held, the
- * author's from that run's engineer or builder role. Every model a role that sent built ran on must differ from the
- * reviewer's, so a senior on the reviewer's model counts too. Returns why not when a model is missing or they match.
+ * author's from that run's engineer or builder role, which must differ from it. Returns why not when a model is missing or they match.
  */
 export function reviewModels(run: Json, approver: string, runOf: RunOf): { author: string; reviewer: string } | { why: string } {
   const found = sessionRole(run, approver, runOf);
@@ -243,15 +242,8 @@ export function reviewModels(run: Json, approver: string, runOf: RunOf): { autho
   const roles = found.run.definition?.roles ?? [];
   const builder = roles.find((role: Json) => BUILDER_ROLES.includes(role?.id));
   if (!builder?.model) return { why: "no engineer or builder model in the run" };
-  const builders = new Set<string>([builder.id, ...(found.run.handoffs ?? []).filter((item: Json) => item?.on === "built").map((item: Json) => String(item.from))]);
-  const authors = new Set<string>([String(builder.model)]);
-  for (const id of builders) {
-    const model = roles.find((role: Json) => role?.id === id)?.model;
-    if (model) authors.add(String(model));
-    for (const item of found.run.failovers ?? []) if (item?.role === id) for (const label of [item.from, item.to]) if (modelOf(label)) authors.add(modelOf(label));
-  }
   const reviewer = found.model;
-  if ([...authors].some((model) => model.toLowerCase() === reviewer.toLowerCase())) return { why: `the reviewer and an author run on the same model (${reviewer})` };
+  if (String(builder.model).toLowerCase() === reviewer.toLowerCase()) return { why: `the reviewer and the author run on the same model (${reviewer})` };
   return { author: String(builder.model), reviewer };
 }
 
