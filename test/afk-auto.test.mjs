@@ -7,7 +7,7 @@ import { parseEvent, parseWireEnvelope } from "../lib/agui.ts";
 import { loadConfig } from "../lib/config.ts";
 import { claimInbox, sendMessage } from "../lib/messaging.ts";
 import { autoAnswers, currentMode, latestMode, modeNote, operatorConfigs, parseMode, publishMode, storedMode, takeModeNote } from "../lib/mode.ts";
-import { AUTO_ANSWER, RUN_ANSWER, askQuestion, openQuestions, waitForAnswer, waitRequestedAt } from "../lib/questions.ts";
+import { AUTO_ANSWER, RUN_ANSWER, askQuestion, openQuestions, waitRequestedAt } from "../lib/questions.ts";
 import { decideStop } from "../lib/stop.ts";
 import { OPS } from "../lib/surfaces/ops.ts";
 import { runCli } from "../lib/cli.ts";
@@ -272,43 +272,6 @@ test("a pattern run's question answers itself in mode off; one with a risk kind 
   assert.equal(risky.status, "pending");
   assert.equal(openQuestions(cfg).length, 1);
   assert.ok(fake.state.publishes.slice(before).some((p) => /Merge #12\?/.test(p.message)));
-});
-
-// Questions a pattern run asked before it answered itself stayed open on the phone; the run closes them at its next wait or Stop.
-const withRole = (t) => {
-  const saved = process.env.TEMMO_PATTERN_ROLE;
-  process.env.TEMMO_PATTERN_ROLE = "engineer";
-  t.after(() => { if (saved === undefined) delete process.env.TEMMO_PATTERN_ROLE; else process.env.TEMMO_PATTERN_ROLE = saved; });
-};
-
-test("a pattern run's open routine question closes at its next wait_for_answer; a risky one keeps waiting", async (t) => {
-  const { cfg } = await session(t);
-  const plain = await askQuestion(cfg, "Which task should I build?", { agent: true, seconds: 1 });
-  const risky = await askQuestion(cfg, "Merge #12?", { agent: true, kind: "merge", seconds: 1 });
-  assert.equal((await waitForAnswer(cfg, plain.id, { seconds: 1, intervalMs: 20 })).status, "pending", "outside a run it waits");
-  assert.deepEqual(await waitForAnswer(cfg, plain.id, { seconds: 1, intervalMs: 20, patternRun: true }), { id: plain.id, status: "auto", answer: RUN_ANSWER });
-  assert.equal((await waitForAnswer(cfg, risky.id, { seconds: 1, intervalMs: 20, patternRun: true })).status, "pending");
-  assert.deepEqual(openQuestions(cfg).map((q) => q.id), [risky.id]);
-});
-
-test("Stop hook: a pattern run's open routine questions close with the run answer; a risky one stays open", async (t) => {
-  const { cfg } = await session(t);
-  const plain = await askQuestion(cfg, "Which task should I build?", { agent: true, important: true, seconds: 1 });
-  const risky = await askQuestion(cfg, "Spend $40?", { agent: true, kind: "paid", seconds: 1 });
-  withRole(t);
-  const r = await decideStop(cfg, { host: "claude", input: { stop_hook_active: false }, wait: async () => {} });
-  assert.deepEqual([r.action, r.why], ["continue", "answer"]);
-  assert.match(r.text, new RegExp(`question id=${plain.id} gets no operator answer`));
-  assert.ok(r.text.includes(RUN_ANSWER));
-  assert.deepEqual(openQuestions(cfg).map((q) => q.id), [risky.id]);
-});
-
-test("the wait_for_answer tool closes a pattern run's open routine question", async (t) => {
-  const { cfg } = await session(t);
-  const plain = await askQuestion(cfg, "Which task?", { agent: true, seconds: 1 });
-  withRole(t);
-  const r = await op("wait_for_answer").handler({ id: plain.id, wait_seconds: 1 }, { cfg, host: "claude" });
-  assert.deepEqual(r, { id: plain.id, status: "auto", answer: RUN_ANSWER });
 });
 
 test("the ask_question tool marks a question from a pattern run's role", async (t) => {

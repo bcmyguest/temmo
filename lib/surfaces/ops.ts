@@ -154,7 +154,6 @@ export const OPS: Op[] = [
     surfaces: ["mcp"],
     handler: (args, { cfg, signal, host }) => waitForAnswer(cfg, passJs(args.id), passJs({
       seconds: args.wait_seconds, signal, important: false, choices: undefined, multiSelect: false, harness: host,
-      patternRun: Boolean(process.env[PATTERN_ROLE_ENV]),
     })),
   },
   {

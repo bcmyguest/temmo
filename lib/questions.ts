@@ -268,19 +268,9 @@ export async function closeAutoAnswered(cfg: Cfg, mode: Mode | null | undefined,
   return due.map((q) => q.id);
 }
 
-/** Closes this session's open agent questions without a risk kind when it is a pattern run, records them, and returns their ids. */
-export async function closeRunAnswered(cfg: Cfg, only?: string): Promise<string[]> {
-  const due = openQuestions(cfg).filter((q) => q.agent && !q.kind && (only === undefined || q.id === only));
-  for (const q of due) await closeQuestion(cfg, q.id).catch(() => {});
-  if (due.length) await recordAutoQuestions(cfg, due.map((q) => q.questions?.[0] ?? { question: `id ${q.id}` }));
-  return due.map((q) => q.id);
-}
-
-export async function waitForAnswer(cfg: Cfg, id: unknown, { seconds = 25, signal, intervalMs = 4000, questions: known, patternRun = false }: { seconds?: number; signal?: AbortSignal; intervalMs?: number; questions?: ChoiceQuestion[]; patternRun?: boolean } = {}): Promise<AnswerResult> {
+export async function waitForAnswer(cfg: Cfg, id: unknown, { seconds = 25, signal, intervalMs = 4000, questions: known }: { seconds?: number; signal?: AbortSignal; intervalMs?: number; questions?: ChoiceQuestion[] } = {}): Promise<AnswerResult> {
   if (typeof id !== "string" || !QUESTION_ID.test(id)) throw new Error("Invalid question ID");
   assertWaitSeconds(seconds);
-  // A pattern run's routine question asked before runs answered themselves closes now.
-  if (patternRun && !known && (await closeRunAnswered(cfg, id)).length) return { id, status: "auto", answer: RUN_ANSWER };
   // A question asked before AFK auto mode began gets the auto answer instead of a wait.
   if (!known && (await closeAutoAnswered(cfg, await currentMode(cfg).catch(() => storedMode(cfg)), id)).length) return { id, status: "auto", answer: AUTO_ANSWER };
   const questions = known ?? openQuestions(cfg).find((q) => q.id === id)?.questions;

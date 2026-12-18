@@ -17,9 +17,8 @@ import { sendReceipts } from "./receipts.ts";
 import { readInbox, streamWaiter, waitUntil } from "./messaging.ts";
 import { VERIFIED_SOURCE, VERIFIED_TAG, cleanBody, formatInbox } from "./format.ts";
 import { storedMode, waitsAtStop } from "./mode.ts";
-import { PATTERN_ROLE_ENV } from "./tool-sets.ts";
 import { watchQueue } from "./transcript.ts";
-import { AUTO_ANSWER, RUN_ANSWER, clearWait, closeAutoAnswered, closeRunAnswered, closeQuestion, findAnswers, openQuestions, waitRequestedAt, type Answer, type OpenQuestion } from "./questions.ts";
+import { AUTO_ANSWER, clearWait, closeAutoAnswered, closeQuestion, findAnswers, openQuestions, waitRequestedAt, type Answer, type OpenQuestion } from "./questions.ts";
 import { statePath, withLock, writeState } from "./state.ts";
 import { isRunning, processStart } from "./process.ts";
 
@@ -266,9 +265,6 @@ async function decide(cfg: Cfg, {
   // Questions asked before AFK auto mode began no longer wait: the agent decides and goes on.
   const autoClosed = await closeAutoAnswered(cfg, stored).catch((): string[] => []);
   if (autoClosed.length) return proceed("answer", autoAnswerText(autoClosed));
-  // A pattern run's routine questions asked before runs answered themselves no longer wait either.
-  const runClosed = process.env[PATTERN_ROLE_ENV] ? await closeRunAnswered(cfg).catch((): string[] => []) : [];
-  if (runClosed.length) return proceed("answer", `[temmo] Pattern run: your question id=${runClosed.join(", ")} gets no operator answer. ${RUN_ANSWER}`);
   const asked = openQuestions(cfg).filter((q) => t0 - q.askedAt < cfg.importantMaxS * 1000);
   const important = mode === "off" ? [] : asked.filter((q) => q.important);
   // AFK waits only when the agent asked (ask_question or wait_for_operator); AFK holds until the operator turns it off.
