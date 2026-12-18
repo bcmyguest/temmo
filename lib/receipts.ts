@@ -46,6 +46,11 @@ export function sendReceipts(cfg: Cfg | null | undefined, ids: unknown[]): void 
 /** Resolves when every receipt publish started by this process has finished or timed out. */
 export const settleReceipts = () => Promise.all(pending);
 
+/** The readers that have seen message id, each once, in the order they first read it. */
+export function seenBy(reads: Map<string, Set<string>>, id: string): string[] {
+  return [...(reads.get(id) ?? [])];
+}
+
 /** Adds each receipt's reader (peer#session) to reads: message id → Set of readers. Oldest ids drop past READS_MAX. */
 export function readReceipts(events: Array<{ message: string }>, reads: Map<string, Set<string>> = new Map(), limit: number = READS_MAX): Map<string, Set<string>> {
   for (const ev of events) {
