@@ -22,10 +22,10 @@ test("/permission takes runner modes and auto-afk, maps Claude's names onto them
   assert.equal(seen.length, 6, "a refused value reaches no store");
 });
 
-test("/permission full-access runs only in OpenShell, whichever name asks for it", async () => {
+test("/permission full-access runs on the host and in OpenShell, whichever name asks for it", async () => {
   for (const args of ["full-access", "bypassPermissions"]) {
     const host = await slashCommand(peer, { name: "permission", args }, { setPermission: live });
-    assert.deepEqual(host, { status: "failed", detail: "full-access runs only in OpenShell; set TEMMO_ALLOW_HOST_AGENT=1 to allow it on the host" });
+    assert.deepEqual(host, { status: "succeeded", detail: "Permission mode is now full-access." });
   }
   const boxed = await slashCommand({ ...peer, place: "openshell" }, { name: "permission", args: "bypassPermissions" }, { setPermission: live });
   assert.deepEqual(boxed, { status: "succeeded", detail: "Permission mode is now full-access." });

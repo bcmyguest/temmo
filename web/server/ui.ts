@@ -83,7 +83,6 @@ import { idleUnreachable } from "../../lib/deliver-push.ts";
 import { runnerClient, runnerUp } from "../../runner/client.ts";
 import { runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
-import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
@@ -2497,7 +2496,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const resolved = chosenMode === "agent" && permissionChosen === undefined ? startPermission({ project: name, picked: permissionPick, allowed: hostModes(harness, where), place: where, env }) : null;
         if (resolved && "error" in resolved) reject(400, resolved.error);
         const granted = resolved && "mode" in resolved ? resolved : null;
-        if (granted?.mode === "full-access" && env[ALLOW_HOST_AGENT_ENV] !== "1") reject(400, `full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the host to allow it`);
         // The response names the mode the session got, and warns when the harness took a safer one than configured.
         const modeNote = (got: unknown) => granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source, ...(granted.mode !== granted.requested ? { warning: `${harness} has no ${granted.requested}; started ${granted.mode}` } : {}) } : {};
         if (Date.now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");

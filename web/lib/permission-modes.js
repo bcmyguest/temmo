@@ -31,5 +31,5 @@ export const RUNNER_MODE_SUMMARIES = {
   supervised: "Ask before each action that needs approval",
   "accept-edits": "Allow file edits, ask for the rest",
   auto: "The harness's automatic reviewer answers approvals",
-  "full-access": "No approvals; OpenShell only unless the host allows it",
+  "full-access": "No approvals",
 };
