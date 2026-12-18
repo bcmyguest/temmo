@@ -24,7 +24,6 @@ import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
-import { claimableRecord, workdirName } from "../lib/sandbox-claims.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
 import { refreshRedVerifies } from "../lib/verify-refresh.ts";
@@ -410,8 +409,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     s.padRestarted = true;
     s.freshStart = true;
-    // End the harness conversation and drop the handle; the fresh one must not resume the old conversation. The session goes on, so its sandbox copy stays.
-    await s.live?.close({ keepWork: true }).catch(() => {});
+    // End the harness conversation and drop the handle; the fresh one must not resume the old conversation.
+    await s.live?.close().catch(() => {});
     s.live = null;
     delete s.record.resume;
     delete s.contextTokens;
@@ -2111,7 +2110,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     s.live = null;
     delete s.record.down;
     save(s);
-    await live?.close({ keepWork: true }).catch((error: Json) => log(`${s.record.harness}: could not close ${address}: ${error.message}`));
+    await live?.close().catch((error: Json) => log(`${s.record.harness}: could not close ${address}: ${error.message}`));
     const runId = s.record.run?.id;
     if (runId) {
       await cutRun(s, runId, "restarted by the operator");
@@ -2423,19 +2422,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return sweepOrphanSandboxes({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, live, log });
   }
 
-  // Per project, the workdirs of this harness's open sandbox sessions: at boot an idle one holds no claim until its restore runs.
-  function openWorkdirs(harness: string): Map<string, Set<string>> {
-    const keep = new Map<string, Set<string>>();
-    for (const cfg of configs.values()) {
-      for (const record of listOwned(cfg) as Json[]) {
-        const work = workdirName(record.cwd || "");
-        if (record.harness !== harness || !claimableRecord(record) || !work) continue;
-        keep.set(record.project, (keep.get(record.project) ?? new Set()).add(work));
-      }
-    }
-    return keep;
-  }
-
   /**
    * Replaces the policy on each harness's project sandboxes that exist now, so a config change (an approved
    * sandbox proposal, docs/sandbox-proposals.md) reaches idle sandboxes without a runner restart. boot runs it
@@ -2447,7 +2433,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const failed: Array<{ harness: string; why: string }> = [];
     for (const adapter of adapters.values()) {
       try {
-        await adapter.reapplyPolicy?.(projectNames, log, openWorkdirs(adapter.harness));
+        await adapter.reapplyPolicy?.(projectNames, log);
         refreshed.push(adapter.harness);
       } catch (error: Json) {
         failed.push({ harness: adapter.harness, why: error.message });
@@ -2652,8 +2638,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     for (const s of sessions.values()) {
       for (const timer of s.timers.values()) clearTimeout(timer);
       s.timers.clear();
-      // A runner stop is not a session end: the next runner resumes it, so its sandbox copy stays.
-      await s.live?.close({ keepWork: true }).catch(() => {});
+      await s.live?.close().catch(() => {});
       s.live = null;
       await s.publishing;
     }

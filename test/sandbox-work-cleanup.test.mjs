@@ -304,28 +304,3 @@ test("a commits-only land follows a sandbox branch rewritten over commits that a
   assert.ok(logs.some((line) => /followed a rewritten branch/.test(line)), logs.join("\n"));
   await a.close(() => {});
 });
-
-test("a close that does not end the session lands its work and keeps its copy for the next handle", async (t) => {
-  const l = lab(t);
-  const sandbox = createClaudeSandbox({ env: l.env });
-  const a = await l.open(sandbox, l.trees["wt-a"]);
-  const b = await l.open(sandbox, l.trees["wt-b"]);
-  writeFileSync(l.box("work", "wt-a", "made-inside.txt"), "inside\n");
-  assert.equal(await a.close(() => {}, { keepWork: true }), true);
-  assert.ok(existsSync(path.join(l.trees["wt-a"], "made-inside.txt")), "the work landed on the host");
-  assert.ok(existsSync(l.box("work", "wt-a", ".git")), "the session's copy stays");
-  assert.deepEqual(l.sandboxes(), [NAME]);
-  await b.close(() => {});
-});
-
-test("a runner start keeps a clean copy that an open, handle-less session owns", async (t) => {
-  const l = lab(t);
-  await ensureSandbox({ openshell: OPENSHELL, env: l.env, name: NAME });
-  mkdirSync(l.box("tools", "git-core"), { recursive: true });
-  execFileSync("ln", ["-s", findExecutable("git", process.env.PATH), l.box("tools", "git-core", "git")]);
-  for (const name of ["idle-owned", "orphan-clean"]) execFileSync("git", ["clone", "--quiet", "--no-hardlinks", l.root, l.box("work", name)], { stdio: "ignore" });
-  const sandbox = createClaudeSandbox({ env: l.env });
-  await sandbox.reapplyPolicy(["demo"], () => {}, new Map([["demo", new Set(["idle-owned"])]]));
-  assert.ok(existsSync(l.box("work", "idle-owned", ".git")), "an owned copy stays");
-  assert.equal(existsSync(l.box("work", "orphan-clean")), false, "an unowned clean copy goes");
-});

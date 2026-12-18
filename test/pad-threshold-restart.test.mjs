@@ -45,7 +45,7 @@ function tokenAdapter({ tokens = () => 1500, delta = null } = {}) {
     async setPermissionMode() {},
     async contextUsage() { const t = tokens(); return t === null ? null : { tokens: t, window: 200_000 }; },
     resumeData: () => ({ kept: true }),
-    async close(opts) { calls.push({ op: "close", ...opts }); },
+    async close() { calls.push({ op: "close" }); },
   };
   return {
     harness: "codex", calls, state,
@@ -194,12 +194,4 @@ test("a fresh conversation still over the threshold stops the restarts for that 
   adapter.finish();
   await until(() => runner.get(session).status === "idle", "idle");
   assert.equal(closes(adapter).length, 1, "still no second restart");
-});
-
-test("a pad restart closes the old conversation keeping the session's sandbox work", async (t) => {
-  const { adapter } = await startSession(t);
-  await turnStarted(adapter, 1);
-  adapter.finish();
-  await until(() => sends(adapter).length === 2, "restart send");
-  assert.deepEqual(closes(adapter), [{ op: "close", keepWork: true }]);
 });

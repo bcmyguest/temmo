@@ -20,7 +20,7 @@ import { CLAUDE_LEAN_SETTINGS, CLAUDE_SESSION_TOOL_DENY } from "../../lib/builde
 import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, withSelfNote } from "./cli-sandbox.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 
-import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
+import type { Decision, SessionContext, UserInput } from "../types.d.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -365,12 +365,12 @@ function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, lo
     send: withSelfNote(handle, address),
     syncBack: (opts?: SyncBackOpts) => box.syncBack(log, opts),
     fetchOrigin: (ref: string) => box.fetchOrigin(ref),
-    async close(opts?: CloseOptions) {
+    async close() {
       if (closed) return;
       closed = true;
       await handle.close();
       await stopped();
-      await box.close(log, opts);
+      await box.close(log);
     },
   };
 }
@@ -470,7 +470,7 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
       })));
     },
     restore: (record: Json) => sandbox?.restore(record),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
+    reapplyPolicy: (projects: string[], log?: (line: string) => void) => sandbox?.reapplyPolicy(projects, log) ?? Promise.resolve(),
     release: (record: Json) => (sandbox ? sandbox.release(record) : Promise.resolve(true)),
     // Sandboxes outlive the runner, so their sessions resume after a restart.
     async shutdown() {},

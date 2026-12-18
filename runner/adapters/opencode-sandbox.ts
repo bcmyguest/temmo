@@ -21,7 +21,7 @@ import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 
-import type { CloseOptions, SessionContext } from "../types.d.ts";
+import type { SessionContext } from "../types.d.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- session records, runner options and adapter handles are JSON
 type Json = any;
@@ -283,8 +283,8 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
   }
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
-  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: (line: string) => void, keepWork = false) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork,
+  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: (line: string) => void) => releaseClaim({
+    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { const box = boxes.get(name); if (box) await stopBox(box); },
   });
@@ -296,11 +296,11 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
       ...handle,
       syncBack: (opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, landing, ...opts }),
       fetchOrigin: (ref: string) => fetchIntoSandbox({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, ref }),
-      async close(opts?: CloseOptions) {
+      async close() {
         if (closed) return;
         closed = true;
         await handle.close();
-        await releaseClaimFor(box.name, id, box.project, cwd, ctx.log, opts?.keepWork === true);
+        await releaseClaimFor(box.name, id, box.project, cwd, ctx.log);
       },
     };
   }
@@ -345,7 +345,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
      * A runner start replaces the policy on the project sandboxes that already exist, so a deploy reaches idle ones too,
      * and sweeps the worktree copies no claim owns out of them.
      */
-    async reapplyPolicy(projects: string[], log: (line: string) => void = () => {}, keep?: Map<string, Set<string>>) {
+    async reapplyPolicy(projects: string[], log: (line: string) => void = () => {}) {
       const names = projects.map((project) => opencodeSandboxName(project));
       if (!names.length) return;
       const { ports } = sandboxConfig(hostOpencodeConfig(env, env.HOME || homedir()));
@@ -356,8 +356,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
         const present = await refreshSandboxPolicies({ openshell, env, names, policy });
         for (const name of present) {
           const project = projects.find((p) => opencodeSandboxName(p) === name) ?? "";
-          const owned = new Set([...ledger.workdirs(name), ...(keep?.get(project) ?? [])]);
-          await sweepWork({ env, exec, sandbox: name, owned, hostRepo: projectRoot(env, project), log, label: LABEL })
+          await sweepWork({ env, exec, sandbox: name, owned: ledger.workdirs(name), hostRepo: projectRoot(env, project), log, label: LABEL })
             .catch((error: Error) => log(`${LABEL}: could not sweep ${name}: ${error.message}`));
         }
       } finally {

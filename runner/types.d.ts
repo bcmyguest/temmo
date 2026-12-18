@@ -97,10 +97,6 @@ export interface OwnedRecord {
   updatedAt: number;
 }
 
-export interface CloseOptions {
-  keepWork?: boolean;
-}
-
 export interface SessionHandle {
   // Known when open() resolves, before any prompt reaches the harness.
   nativeId: string;
@@ -121,8 +117,8 @@ export interface SessionHandle {
   // Applies PERMISSION_TABLE[harness][mode] to the open session; only the operator reaches it, through the control socket.
   setPermissionMode?(mode: PermissionMode): Promise<void>;
   resumeData?(): Record<string, unknown>;
-  // Ends the session's process; the native session stays resumable. keepWork: the session goes on, so its sandbox copy stays.
-  close(opts?: CloseOptions): Promise<void>;
+  // Ends the session's process; the native session stays resumable.
+  close(): Promise<void>;
 }
 
 export interface Capabilities {
@@ -148,8 +144,7 @@ export interface Adapter {
   listModels(env: Record<string, string>): Promise<Model[]>;
   listCommands(cwd: string, env: Record<string, string>): Promise<SlashCommand[]>;
   // Replaces the policy on the existing sandboxes of these projects. The runner calls it once at boot, after a deploy restart.
-  // keep: per project, the workdirs of open sessions whose sandbox claims are not restored yet; the sweep keeps them.
-  reapplyPolicy?(projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>): Promise<void>;
+  reapplyPolicy?(projects: string[], log?: (line: string) => void): Promise<void>;
   // Called before a runner stop closes the session handles: handles closed after it leave their sandbox in place for the next boot.
   suspend?(): void;
   // Stops shared children (one Codex app-server, one ACP process) once every session closed.

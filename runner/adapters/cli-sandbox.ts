@@ -21,7 +21,6 @@ import { MANAGED_ENV } from "../../lib/subagent-guard.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
 import { NODE_IN, uploadApp } from "../../lib/sandbox-app.ts";
-import type { CloseOptions } from "../types.d.ts";
 
 export { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 
@@ -208,18 +207,16 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
   }
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
-  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log, keepWork = false) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork,
+  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log) => releaseClaim({
+    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { boxes.delete(name); },
   });
 
-  // keep: per project, the workdirs of open sessions that hold no claim yet (a boot before their restore).
-  async function sweepSandboxes(projects: string[], log: Log, keep?: Map<string, Set<string>>) {
+  async function sweepSandboxes(projects: string[], log: Log) {
     for (const project of projects) {
       const name = harnessSandboxName(harness, project);
-      const owned = new Set([...ledger.workdirs(name), ...(keep?.get(project) ?? [])]);
-      await sweepWork({ env, exec, sandbox: name, owned, hostRepo: projectRoot(env, project), log, label })
+      await sweepWork({ env, exec, sandbox: name, owned: ledger.workdirs(name), hostRepo: projectRoot(env, project), log, label })
         .catch((error: Error) => log(`${label}: could not sweep ${name}: ${error.message}`));
     }
   }
@@ -248,11 +245,11 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
           argv: (args: string[], vars: Record<string, string>) => execArgv({ openshell, sandbox: name, workdir, env: { ...vars, ...TOOL_ENV }, command: [...launch, ...args] }),
           syncBack: (sessionLog: Log, opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: name, cwd, log: sessionLog, landing, ...opts }),
           fetchOrigin: (ref: string) => fetchIntoSandbox({ openshell, env, exec, sandbox: name, cwd, log, ref }),
-          /** Lands the work and releases the claim once; keepWork leaves the copy for the session's next handle. */
-          close: async (sessionLog: Log, opts?: CloseOptions) => {
+          /** Lands the work and releases the claim once. */
+          close: async (sessionLog: Log) => {
             if (closed) return true;
             closed = true;
-            return releaseClaimFor(name, id, project, cwd, sessionLog, opts?.keepWork === true);
+            return releaseClaimFor(name, id, project, cwd, sessionLog);
           },
         };
       } catch (error) {
@@ -264,7 +261,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
      * A runner start replaces the policy on this harness's sandboxes that already exist, so a deploy reaches idle ones too,
      * and sweeps the worktree copies no claim owns out of them.
      */
-    async reapplyPolicy(projects: string[], log: Log = () => {}, keep?: Map<string, Set<string>>) {
+    async reapplyPolicy(projects: string[], log: Log = () => {}) {
       const names = projects.map((project) => harnessSandboxName(harness, project));
       if (!names.length) return;
       const inst = install(env);
@@ -274,7 +271,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
         const body = policyFor ? policyFor(inst, env.HOME || homedir()) : builderPolicy({ harness, binaries: inst.binaries, ntfyBinaries: [NODE_IN], packages: true, web: harness === "claude" });
         writeFileSync(policy, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
         const present = await refreshSandboxPolicies({ openshell, env, names, policy });
-        await sweepSandboxes(projects.filter((project) => present.includes(harnessSandboxName(harness, project))), log, keep);
+        await sweepSandboxes(projects.filter((project) => present.includes(harnessSandboxName(harness, project))), log);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
