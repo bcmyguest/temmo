@@ -66,6 +66,7 @@ import { PATTERN_ROLE_ENV } from "../lib/tool-sets.ts";
 import { lessonsNote } from "../lib/lessons.ts";
 import { createTurnHold } from "../lib/turn-hold.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../lib/worktree-setup.ts";
+import { copyIncludedFiles, INCLUDE_FILE } from "../lib/worktree-include.ts";
 import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spawnBriefNote, spawnReport, spawnSelfNote } from "../lib/spawn.ts";
 import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
@@ -863,6 +864,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const cwd = join(root, ".claude", "worktrees", base.name + suffix);
       code = (await git(gitFile, ["-C", root, "worktree", "add", "-b", pick.branch ?? base.branch + suffix, cwd, ...(pick.base ? [pick.base] : [])], { cwd: root, env: childEnv(env) })).code;
       if (code === 0) {
+        await copyIncludedFiles(root, cwd).catch((error: Json) => fail(500, `could not copy the files ${INCLUDE_FILE} lists: ${error.message}`));
         freshWorktrees.add(cwd);
         return cwd;
       }
