@@ -188,7 +188,6 @@ function covers(a: Json, b: Json): boolean {
 /**
  * Closes each open team/* PR a task note asks to close ("close PR #N: <why>"), with the note's author, task and reason as
  * the comment. The PM uses this for duplicates and abandoned work the reconcile cannot settle. The branch stays. In shadow, logs only.
- * A request naming replacement PRs that all lack some of its files keeps the PR open and notes the missing files once.
  */
 export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun, skip = new Set() }: { prs: Json[]; tasks: Tasks; cwd: string; live: boolean; run?: LandRun; skip?: Set<number> }): Promise<string[]> {
   const out: string[] = [];
@@ -203,16 +202,6 @@ export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun, 
         // A request acts once: a PR reopened after it stays open until a newer request.
         if (await reopenedSince(run, cwd, pr.number, Number(entry.at) || 0)) continue;
         const why = `${entry.by ?? "someone"} on task ${task.id}: ${match[2].trim() || "no reason given"}`;
-        // A named replacement must carry the PR's files; otherwise closing drops unique work, whatever the note claims.
-        const named = [...match[2].matchAll(/#(\d+)/g)].map((ref) => byNumber.get(Number(ref[1]))).filter((other) => other && other.number !== pr.number);
-        const lost = named.map((other) => ({ other, files: missingFiles(pr, other) }));
-        if (lost.length && lost.every((item) => item.files.length)) {
-          const kept = `kept #${pr.number} open: ${lost.map((item) => `#${item.other.number} lacks ${item.files.slice(0, 5).join(", ")}${item.files.length > 5 ? "…" : ""}`).join("; ")}`;
-          if (task.progress.some((note: Json) => String(note?.text ?? "").startsWith(`kept #${pr.number} open:`) && Number(note.at) >= (Number(entry.at) || 0))) continue;
-          out.push(kept);
-          if (live) await tasks.update(task.id, { progress: { by: "factory-tick", text: `${kept}. Move that work to the replacement first, then ask again.` } });
-          continue;
-        }
         if (!live) { out.push(`would close #${pr.number}: ${why}`); continue; }
         const result = await run("gh", ["pr", "close", String(pr.number), "--comment", `Closing at the request of ${why}. The branch ${pr.headRefName} stays; reopen this PR if it still carries work.`], { cwd, encoding: "utf8" });
         out.push(result.status === 0 ? `closed #${pr.number}: ${why}` : `could not close #${pr.number}: ${String(result.stderr ?? "").trim().split("\n").at(-1) || `exit ${result.status}`}`);
