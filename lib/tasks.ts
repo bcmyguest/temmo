@@ -308,15 +308,16 @@ export class TaskClaimedError extends Error {}
 /**
  * Claims a task for `address`: owner and status building in one store write under the store lock. Refuses a task another
  * owner holds (building or review), or a done task, so two lanes or two factory runs never take the same task. Claiming your own task again
- * changes nothing but the time.
+ * changes nothing but the time. `run` (the claiming run's id) replaces the run field the task named, so the task names the run that built it.
  */
-export function claimTask(doc: TaskDoc, id: string, address: string, now: number = Date.now()): Task {
+export function claimTask(doc: TaskDoc, id: string, address: string, now: number = Date.now(), run?: string): Task {
   const task = findTask(doc, id);
   // A done task stays done: a second run of a dated job (scout-<date>) must not reopen the first one's task.
   if (task.status === "done") throw new TaskClaimedError(`task ${id} is done; create ${uniqueId(doc, id)} instead`);
   if (task.owner && task.owner !== address && CLAIM_HELD.includes(task.status)) throw new TaskClaimedError(`task ${id} is claimed by ${task.owner} (${task.status}); pick another task, or set status first to take it over`);
   task.owner = address;
   task.status = "building";
+  if (run !== undefined) task.run = run;
   task.updated = now;
   return task;
 }
