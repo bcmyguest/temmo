@@ -21,9 +21,9 @@ const REMOVED = ["spawn_agent", "close_agent", "team_status", "team_start", "pat
   "thread_listen", "thread_messages", "harness_surface", "interrupt", "propose_sandbox_change", "reply_to_operator", "wait_for_operator",
   "wait_for_answer", "channel_history", "list_sessions", "send_to_peer", "run_in_terminal"];
 
-test("a managed session without a pattern role gets the 14-tool worker set", () => {
+test("a managed session without a pattern role gets the 16-tool worker set", () => {
   const names = agentToolNames(ALL, MANAGED);
-  assert.equal(names.length, 14);
+  assert.equal(names.length, 16);
   assert.deepEqual(new Set(names), new Set(WORKER_TOOLS));
   for (const name of REMOVED) assert.ok(!names.includes(name), name);
   for (const name of WORKER_TOOLS) assert.ok(ALL.includes(name), `${name} is not a temmo tool`);

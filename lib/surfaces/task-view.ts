@@ -1,5 +1,8 @@
 // Task fields as agents see them through the MCP and code surfaces.
 import { ID_MAX, PROGRESS_MAX, STATUSES, TASK_PRIORITIES, clipProgress, openTasks, priorityOf, sortTasks } from "../tasks.ts";
+import {
+  RESERVATION_GLOB_MAX, RESERVATION_MODES, RESERVATION_REASON_MAX, RESERVATION_TTL_MAX_MS, type Reservation, type ReservationMode, activeReservations,
+} from "../reservations.ts";
 import { IDENTITY } from "./schema.ts";
 import type { SurfaceConfig, TaskView } from "./types.ts";
 
@@ -50,6 +53,45 @@ export interface TaskUpdateArgs {
   progress?: string;
 }
 
+export const RESERVE_PATHS_SCHEMA = {
+  type: "object", required: ["glob", "mode", "reason", "session"], additionalProperties: false,
+  properties: {
+    glob: { type: "string", minLength: 1, maxLength: RESERVATION_GLOB_MAX },
+    mode: { type: "string", enum: RESERVATION_MODES },
+    reason: { type: "string", minLength: 1, maxLength: RESERVATION_REASON_MAX },
+    ttl_minutes: { type: "integer", minimum: 1, maximum: RESERVATION_TTL_MAX_MS / 60_000 },
+    session: IDENTITY,
+  },
+};
+
+export const RELEASE_PATHS_SCHEMA = {
+  type: "object", required: ["id", "session"], additionalProperties: false,
+  properties: { id: { type: "string", minLength: 1, maxLength: 64 }, session: IDENTITY },
+};
+
+export interface ReserveArgs { glob: string; mode: ReservationMode; reason: string; ttl_minutes?: number }
+
+const reservationView = (r: Reservation) => ({ id: r.id, glob: r.glob, mode: r.mode, reason: r.reason, expires: new Date(r.expiresAt).toISOString() });
+
+/** Reserves a path glob for the caller's session; refused with the holder and reason of a conflicting reservation. */
+export async function reservePaths(cfg: SurfaceConfig, args: ReserveArgs, env: NodeJS.ProcessEnv) {
+  const ttlMs = args.ttl_minutes === undefined ? undefined : args.ttl_minutes * 60_000;
+  const reservation = await openTasks(cfg.project, env).reserve({ glob: args.glob, mode: args.mode, holder: `${cfg.peer}#${cfg.session}`, reason: args.reason, ttlMs });
+  return { reservation: reservationView(reservation) };
+}
+
+/** Releases one of the caller's reservations. */
+export async function releasePaths(cfg: SurfaceConfig, args: { id: string }, env: NodeJS.ProcessEnv) {
+  return openTasks(cfg.project, env).release(args.id, `${cfg.peer}#${cfg.session}`);
+}
+
+/** A building task's active reservations, held by its owner; other tasks get no field. */
+const heldBy = (task: TaskView, reservations: Reservation[], now: number) => {
+  if (task.status !== "building") return {};
+  const mine = activeReservations(reservations, now).filter((r) => r.holder === task.owner);
+  return mine.length ? { reservations: mine.map(reservationView) } : {};
+};
+
 export function taskView(task: TaskView) {
   return {
     id: task.id, title: task.title, priority: priorityOf(task), status: task.status, ...(task.detail ? { detail: task.detail } : {}),
@@ -71,9 +113,9 @@ const openQuestion = (task: TaskView): string | null => {
 export interface TaskListArgs { status?: string; query?: string; ids?: string[]; limit?: number; include_done?: boolean }
 
 /** A search over the store: compact rows, done tasks only when asked; ids returns those tasks in full. */
-export function listTasks(all: TaskView[], args: TaskListArgs) {
+export function listTasks(all: TaskView[], args: TaskListArgs, reservations: Reservation[] = [], now: number = Date.now()) {
   const ids = args.ids ?? [];
-  if (ids.length) return { tasks: all.filter((task) => ids.includes(task.id)).map(taskView) };
+  if (ids.length) return { tasks: all.filter((task) => ids.includes(task.id)).map((task) => ({ ...taskView(task), ...heldBy(task, reservations, now) })) };
   const words = (args.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const text = (task: TaskView) => `${task.id} ${task.title} ${task.detail ?? ""}`.toLowerCase();
   const hits = sortTasks(all).filter((task) => (args.status ? task.status === args.status : args.include_done || task.status !== "done"))
@@ -84,6 +126,7 @@ export function listTasks(all: TaskView[], args: TaskListArgs) {
       id: task.id, title: task.title, priority: priorityOf(task), status: task.status, ...(task.owner ? { owner: task.owner } : {}),
       ...(task.run ? { run: task.run } : {}), blockers: task.blockers, last: String(task.progress.at(-1)?.text ?? "").slice(0, ROW_NOTE) || null,
       ...(openQuestion(task) ? { asks: openQuestion(task) } : {}), ...(task.review ? { review: true } : {}),
+      ...heldBy(task, reservations, now),
     })),
     total: hits.length,
   };

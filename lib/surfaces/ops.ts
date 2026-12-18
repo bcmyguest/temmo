@@ -21,7 +21,7 @@ import { interruptSession } from "../sessions/control.ts";
 import { ID_MAX, openTasks } from "../tasks.ts";
 import { BODY, IDENTITY, MESSAGE_ID, URGENT, WAIT, type JsonSchema, type Surface } from "./schema.ts";
 import { postToChannel } from "./channel-post.ts";
-import { TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, updateTask } from "./task-view.ts";
+import { RELEASE_PATHS_SCHEMA, RESERVE_PATHS_SCHEMA, TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, releasePaths, reservePaths, updateTask } from "./task-view.ts";
 import { busTaskCall } from "../task-route.ts";
 import { PATTERN_LIST_SCHEMA, PATTERN_STATUS_SCHEMA, busPatternCall } from "../pattern-route.ts";
 import { passJs, type Args, type SurfaceConfig } from "./types.ts";
@@ -620,7 +620,11 @@ export const OPS: Op[] = [
     surfaces: ["mcp", "code"],
     needsSession: true,
     // A sandbox has its own empty store path; the host store is reached through the bus (docs/tasks.md#sandboxed-sessions).
-    handler: (args, { cfg, env }) => (onHost(env) ? listTasks(openTasks(cfg.project, env).list(), passJs(args)) : busTaskCall(cfg, "list", args)),
+    handler: (args, { cfg, env }) => {
+      if (!onHost(env)) return busTaskCall(cfg, "list", args);
+      const store = openTasks(cfg.project, env);
+      return listTasks(store.list(), passJs(args), store.reservations());
+    },
   },
   {
     name: "task_update",
@@ -629,6 +633,22 @@ export const OPS: Op[] = [
     surfaces: ["mcp", "code"],
     needsSession: true,
     handler: (args, { cfg, env }) => (onHost(env) ? updateTask(cfg, passJs(args), env) : busTaskCall(cfg, "update", args)),
+  },
+  {
+    name: "reserve_paths",
+    description: "Reserve a path glob so parallel lanes do not edit the same files. mode exclusive refuses any overlapping reservation from another session; shared refuses only exclusive ones. The reservation expires after ttl_minutes (default 30, max 1440) and then blocks nothing. A refusal names the holder's address and reason. Advisory: nothing stops an edit to a reserved path. task_list shows a building task's active reservations.",
+    inputSchema: RESERVE_PATHS_SCHEMA,
+    surfaces: ["mcp"],
+    needsSession: true,
+    handler: (args, { cfg, env }) => (onHost(env) ? reservePaths(cfg, passJs(args), env) : busTaskCall(cfg, "reserve", args)),
+  },
+  {
+    name: "release_paths",
+    description: "Release one of your path reservations by its id, so the glob stops blocking other sessions. Only the holder can release it.",
+    inputSchema: RELEASE_PATHS_SCHEMA,
+    surfaces: ["mcp"],
+    needsSession: true,
+    handler: (args, { cfg, env }) => (onHost(env) ? releasePaths(cfg, { id: String(args.id) }, env) : busTaskCall(cfg, "release", args)),
   },
   {
     name: "builder_start",

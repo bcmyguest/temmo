@@ -108,7 +108,7 @@ Every MCP tool definition goes into each turn's prompt, so sessions temmo starts
 | Session | Tools listed |
 |---|---|
 | Host session the operator starts | All of them, unchanged |
-| Managed (spawned agent, builder, team member) without a pattern role | 14-tool worker set: ask_question, request_approval, request_pr, fetch_origin, send_to_all, list_agents, send, respond, wait, inbox, set_identity, session_pad, task_list, task_update |
+| Managed (spawned agent, builder, team member) without a pattern role | 16-tool worker set: ask_question, request_approval, request_pr, fetch_origin, send_to_all, list_agents, send, respond, wait, inbox, set_identity, session_pad, task_list, task_update, reserve_paths, release_paths |
 | Pattern role | Worker set plus pattern_advance |
 | Pattern role pm, ceo or lane | Worker set plus pattern_advance, team_status and team_start |
 
