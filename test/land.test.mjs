@@ -333,3 +333,13 @@ test("deploy publishes a skipped line only when its reason changes", async (t) =
     "skipped: the host checkout is on feat/x, not on main",
   ]);
 });
+
+// #476's rollup held recorded-verify FAILURE (14:02) then SUCCESS (14:05) on one head; the sweep bounced it as failed.
+test("checkState counts only the newest run of each check on the head", () => {
+  const run = (name, conclusion, startedAt, workflowName = name) => ({ __typename: "CheckRun", name, workflowName, status: "COMPLETED", conclusion, startedAt });
+  assert.equal(checkState([run("recorded-verify", "FAILURE", "2026-12-18T14:02:35Z"), run("recorded-verify", "SUCCESS", "2026-12-18T14:05:28Z"), run("test", "SUCCESS", "2026-12-18T14:00:00Z")]), "success");
+  assert.equal(checkState([run("recorded-verify", "SUCCESS", "2026-12-18T14:02:35Z"), run("recorded-verify", "FAILURE", "2026-12-18T14:05:28Z")]), "failure");
+  assert.equal(checkState([run("test", "SUCCESS", "2026-12-18T14:00:00Z", "ci"), run("test", "FAILURE", "2026-12-18T13:00:00Z", "other")]), "failure", "same job name in two workflows counts twice");
+  assert.equal(checkState([{ context: "deploy", state: "FAILURE" }, { context: "deploy", state: "SUCCESS" }]), "success");
+  assert.equal(checkState([run("recorded-verify", "FAILURE", "2026-12-18T14:02:35Z"), { ...run("recorded-verify", null, "2026-12-18T14:05:28Z"), status: "IN_PROGRESS" }]), "pending");
+});
