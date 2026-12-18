@@ -430,7 +430,7 @@ export function Console({ account }) {
   // Agent prompts and task questions: the Decision inbox answers both, and every count of waiting decisions reads this.
   const allDecisions = ready ? [...(data.decisions || []), ...(data.taskDecisions || [])] : [];
   const boardProps = {
-    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviewsGate landing={data.landing} queue={data.landQueue || []} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviewsGate landing={data.landing} queue={data.landQueue || []} disabled={working} onLand={() => action("land-reviews", { project }, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },

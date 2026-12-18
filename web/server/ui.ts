@@ -1725,7 +1725,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       taskDecisions: shown.flatMap(item => item.failed ? [] : projectTaskQuestions(item, item === project ? runs : listRuns(item.cfg),
         item === project ? list : cards ? cards.filter((card: Json) => card.project === item.cfg.project) : agentsOf(item))),
       // The queue the bulk land button confirms: the same reviews, in the order a land run opens them.
-      ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing, landQueue: reviewQueue(landTargets(undefined)) } : {}),
+      ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing, landQueue: reviewQueue(landTargets(scope === "home" ? undefined : project.cfg.project)) } : {}),
       ...(hosted ? { hosted: true } : {}),
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
