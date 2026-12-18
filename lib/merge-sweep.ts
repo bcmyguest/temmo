@@ -16,6 +16,8 @@ type RunOf = (id: string) => Json | undefined;
 type Notify = (address: string, text: string) => Promise<void>;
 /** Starts a review pattern run on a task with a brief and returns its run id; the factory tick starts it through the runner. */
 type StartReview = (task: Json, brief: string) => Promise<string>;
+/** Whether the project's factory is on, so a lane can claim a task the sweep hands back. */
+type FactoryOn = () => boolean;
 
 const SHA = /^[0-9a-f]{40}$/;
 export const POLICY_PATH = ".temmo/factory/merge-policy.json";
@@ -50,13 +52,17 @@ const REVIEW_STARTED = /^review started #(\d+) at [0-9a-f]{40}: run ([a-z0-9]{6,
 // The role under which the sweep lists its review runs as run:<id> children of the PR's run.
 const SWEEP_REVIEW_ROLE = "sweep-review";
 const TEST_NAMES = 10;
+// A review run in one of these may still record a verdict; any other status means it ended.
+const RUN_LIVE = ["running", "suspended"];
+// How much of a review run's last handoff note the result marker keeps.
+const NOTE_CHARS = 500;
 
 type Rule = { glob: string; reason: string };
 type Finding = { id: string; severity: string; by: string; text: string };
 export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[]; noTap: string[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
-export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review" | "reviewed" | "would review" | "review started" | "would start review"; detail: string };
+export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review" | "reviewed" | "would review" | "review started" | "would start review" | "handed back" | "would hand back"; detail: string };
 
 /** Parses the policy text; throws on anything malformed, so a bad policy merges nothing. */
 export function parsePolicy(text: string): Policy {
@@ -433,6 +439,32 @@ async function startReviewRun({ tasks, by, pr, task, findings = [], live, startR
 }
 
 /**
+ * A PR head the sweep started a review run for, whose run ended without an approval of that head: once per (head, run),
+ * records "review result #<n> at <sha>: run <id>: <last handoff note>" on the task and hands it back to a factory lane
+ * (decided, no owner) to continue on the PR's branch. The review run's own task writes are not relied on.
+ */
+async function handBack({ tasks, runOf, by, pr, live }: { tasks: Tasks; runOf: RunOf; by: string; pr: Json; live: boolean }): Promise<SweepAction | undefined> {
+  const list = tasks.list();
+  const started = `review started #${pr.number} at ${pr.headRefOid}: run `;
+  const ours = list.flatMap((task) => (task.progress ?? []).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => ({ task, text: String(entry.text ?? "") })));
+  const found = ours.filter((item) => item.text.startsWith(started)).at(-1);
+  const id = found ? /^([a-z0-9]{6,32})\b/.exec(found.text.slice(started.length))?.[1] : undefined;
+  if (!found || !id || found.task.status === "done") return undefined;
+  const review = runOf(id);
+  if (!review || RUN_LIVE.includes(String(review.status ?? ""))) return undefined;
+  const marker = `review result #${pr.number} at ${pr.headRefOid}: run ${id}:`;
+  if (ours.some((item) => item.text.startsWith(marker))) return undefined;
+  const last = [...(review.handoffs ?? [])].reverse().map((item: Json) => String(item?.note ?? "").split(/\s+/).join(" ").trim()).find(Boolean);
+  const result = last ? last.slice(0, NOTE_CHARS) : "ended without a verdict";
+  const branch = String(pr.headRefName);
+  const detail = `review run ${id} ${review.status}: ${result}; task ${found.task.id} back to decided for a lane on ${branch}`;
+  if (!live) return { pr: pr.number, task: found.task.id, action: "would hand back", detail };
+  const lane = `continue on branch ${branch} (PR #${pr.number}, do not open a new PR), address this review result and any open findings, push, then ask for review`;
+  await tasks.update(found.task.id, { status: "decided", owner: null, progress: { by, text: `${marker} ${result}. Handed back to the factory: ${lane}` } });
+  return { pr: pr.number, task: found.task.id, action: "handed back", detail };
+}
+
+/**
  * A team/* PR whose head no reviewer approved while its task holds a reviewer's approval of another head (the branch
  * gained commits or was rebased after the review): once per head, a progress note on the task and a message to the
  * run's PM ask for a review of the exact head. A PR with no approval at all is still waiting for its first review, and
@@ -570,9 +602,10 @@ export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
  * onto main (restackDependents). Before that, a PR whose diff is already on main closes, and a PR whose checks failed
  * bounces its task back to building once per head. The harness gate decides last; when it waits on no harness/review status,
  * the sweep posts that review for the approval (harnessReview), unless author and reviewer share a model, and asks it again.
- * A PR whose run ended gets a review run instead of a message (startReviewRun). Shadow mode logs each of these as "would ...".
+ * A PR whose run ended gets a review run instead of a message (startReviewRun); when that run ends without approving the head and
+ * the factory is on, the task goes back to a lane (handBack). Shadow mode logs each of these as "would ...".
  */
-export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, by = "merge-sweep", notify, startReview, now = Date.now() }: { cwd: string; tasks: Tasks; runOf: RunOf; run?: LandRun; by?: string; notify?: Notify; startReview?: StartReview; now?: number }): Promise<SweepAction[]> {
+export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, by = "merge-sweep", notify, startReview, factoryOn, now = Date.now() }: { cwd: string; tasks: Tasks; runOf: RunOf; run?: LandRun; by?: string; notify?: Notify; startReview?: StartReview; factoryOn?: FactoryOn; now?: number }): Promise<SweepAction[]> {
   const policy = await basePolicy(run, cwd);
   if (policy.mode === "disabled") return [];
   const live = policy.mode === "live";
@@ -598,6 +631,9 @@ export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, 
       const reviewers = runReviewers(runOf, pr);
       const task = headApproval(tasks.list(), pr.headRefOid, by, reviewers);
       if (!task) {
+        // A review run that ended without approving this head leaves nobody to fix it; a factory lane takes it back.
+        const handed = factoryOn?.() ? await handBack({ tasks, runOf, by, pr, live }) : undefined;
+        if (handed) out.push(handed);
         const asked = await askReview({ tasks, runOf, by, pr, live, ...(notify ? { notify } : {}), ...(startReview ? { startReview } : {}) });
         if (asked) out.push(asked);
         if (!pr.isDraft && live) await gh(run, cwd, ["pr", "ready", String(pr.number), "--undo"]);
@@ -607,6 +643,9 @@ export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, 
       const findings = findingsOpen(task, policy.blockSeverity, reviewers);
       if (findings.length && startReview && runEnded(runFor(runOf, pr))) {
         const started = await startReviewRun({ tasks, by, pr, task, findings, live, startReview });
+        // A review run that ended with these findings still open leaves nobody to fix them; a factory lane takes it back.
+        const handed = started ? undefined : factoryOn?.() ? await handBack({ tasks, runOf, by, pr, live }) : undefined;
+        if (handed) { out.push(handed); continue; }
         out.push(started ?? { pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.map((item) => `${item.severity} ${item.id}`).join(", ")}` });
         continue;
       }

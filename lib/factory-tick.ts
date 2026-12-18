@@ -242,7 +242,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
     if (result?.status !== 201 || result.body?.status !== "running") throw Error(result?.body?.detail || result?.body?.error || `${REVIEW_PATTERN} run did not start`);
     return String(result.body.id);
   };
-  const lines = (await mergeSweep({ cwd: root, tasks, runOf: (id) => readRun(cfg, id), notify, startReview, ...(run ? { run } : {}) }))
+  const lines = (await mergeSweep({ cwd: root, tasks, runOf: (id) => readRun(cfg, id), notify, startReview, factoryOn: () => factoryOn(cfg, env), ...(run ? { run } : {}) }))
     .filter((item) => item.action !== "skipped")
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
