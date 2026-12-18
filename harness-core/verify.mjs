@@ -105,6 +105,14 @@ export function upsertRecord(body, block) {
   return trimmed ? `${trimmed}\n\n${block}\n` : block;
 }
 
+/** removeRecord(body) -> body without its record block, or body unchanged when it has none. */
+export function removeRecord(body) {
+  const text = String(body ?? "");
+  const range = recordRange(text);
+  if (!range) return text;
+  return `${text.slice(0, range.start).replace(/\s+$/, "")}\n${text.slice(range.end).replace(/^\s+/, "")}`.trim() + "\n";
+}
+
 /** checkRecord(body, headSha) -> {ok, reason}: passes only a passing record made at headSha. */
 export function checkRecord(body, headSha) {
   const rec = parseRecord(body);

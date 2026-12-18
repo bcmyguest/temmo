@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { checkRecord, parseRecord } from "../harness-core/verify.mjs";
 import { execRun, finishBranch } from "../lib/land.ts";
 import { pushSessionPr } from "../lib/sandbox-pr.ts";
-import { HERMETIC_LINE, rerecordStaleVerifies, verifyAt, verifyEnv, writeVerifyRecord } from "../lib/verify-record.ts";
+import { HERMETIC_LINE, NO_DECLARED_CHECKS, rerecordStaleVerifies, verifyAt, verifyEnv, writeVerifyRecord } from "../lib/verify-record.ts";
 import { createFileBackend } from "../lib/tasks.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -333,4 +333,32 @@ test("a failing record from the v1 hermetic env, which broke mise shims, is re-r
   const lines = await withChecks("echo checks-pass", () => rerecordStaleVerifies({ cwd: work, run }));
   assert.deepEqual(lines, [`re-recorded verify on #9 at ${sha.slice(0, 12)}: passed`]);
   assert.ok(host.state.body.includes(HERMETIC_LINE));
+});
+
+// jev-debugger #31: a repo with no prek config recorded `prek` exit 2 on every PR, and the author was told to fix it.
+async function withoutChecksVar(fn) {
+  const before = process.env.HARNESS_VERIFY_CMD;
+  delete process.env.HARNESS_VERIFY_CMD;
+  try { return await fn(); } finally { if (before !== undefined) process.env.HARNESS_VERIFY_CMD = before; }
+}
+
+test("a repo that declares no checks gets no record, and an earlier failing one is removed", async (t) => {
+  const { work, head } = repo(t);
+  const failing = "Ships the widget.\n\n<!-- harness-verify:start -->\n### Recorded verify\n\n- sha: `" + head() + "`\n- exit: 2\n<!-- harness-verify:end -->\n";
+  const { run, state } = fakeHost({ body: failing });
+  const result = await withoutChecksVar(() => writeVerifyRecord({ url: PR_URL, cwd: work, run }));
+  assert.deepEqual(result, { ok: true, sha: head(), skipped: NO_DECLARED_CHECKS });
+  assert.equal(state.body, "Ships the widget.\n");
+  assert.equal(await withoutChecksVar(() => writeVerifyRecord({ url: PR_URL, cwd: work, run })).then((r) => r.ok), true);
+  assert.equal(state.edits, 1, "a body without a record is left alone");
+});
+
+test("a repo with a .pre-commit-config.yaml still runs its declared checks", async (t) => {
+  const { work } = repo(t);
+  writeFileSync(join(work, ".pre-commit-config.yaml"), "repos: []\n");
+  sh(work, "add", "-A");
+  sh(work, "commit", "--quiet", "-m", "hooks");
+  const { run } = fakeHost();
+  const result = await withoutChecksVar(() => writeVerifyRecord({ url: PR_URL, cwd: work, run }));
+  assert.equal(result.skipped, undefined, JSON.stringify(result));
 });

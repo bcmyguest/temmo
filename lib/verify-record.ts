@@ -46,7 +46,10 @@ export function verifyEnv(home: string, from: NodeJS.ProcessEnv = process.env): 
 }
 
 /** ok: the checks passed at sha and the record says so. A failing check is still recorded, with its exit code. */
-export type VerifyRecord = { ok: boolean; sha?: string; exitCode?: number; error?: string };
+export type VerifyRecord = { ok: boolean; sha?: string; exitCode?: number; error?: string; skipped?: string };
+// The files prek reads its hooks from; a repo with none of them declares no checks to record.
+const CHECK_CONFIGS = ["prek.toml", ".pre-commit-config.yaml", ".pre-commit-config.yml"];
+export const NO_DECLARED_CHECKS = `no declared checks (no ${CHECK_CONFIGS.join(" or ")}); the repo's CI is the gate`;
 
 const lastLine = (text: string): string => text.trim().split("\n").pop() ?? "";
 const readText = (file: string): string | null => { try { return readFileSync(file, "utf8"); } catch { return null; } };
@@ -90,6 +93,7 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
   // Loaded here, not at import: an app copy without harness-core/ (an older sandbox upload) gets a failed record, not a broken landing module.
   const core = await import("../harness-core/verify.mjs").catch(() => null);
   if (!core) return { ok: false, sha, error: "harness-core is missing from this copy" };
+  if (!process.env.HARNESS_VERIFY_CMD && !CHECK_CONFIGS.some((name) => existsSync(join(cwd, name)))) return dropRecord(url, cwd, run, sha, core);
   const dir = mkdtempSync(join(tmpdir(), "temmo-verify-"));
   let undo = () => {};
   try {
@@ -119,6 +123,24 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
     undo();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Skips the verify in a repo that declares no checks, and removes an earlier failing record so it misleads no one.
+async function dropRecord(url: string, cwd: string, run: LandRun, sha: string, core: { removeRecord: (body: string) => string }): Promise<VerifyRecord> {
+  const skipped: VerifyRecord = { ok: true, sha, skipped: NO_DECLARED_CHECKS };
+  const view = await run("gh", ["pr", "view", url, "--json", "body"], { cwd, encoding: "utf8" }).catch(() => null);
+  let body = "";
+  try { body = String(JSON.parse(view?.status === 0 ? view.stdout : "").body ?? ""); } catch { return skipped; }
+  const kept = core.removeRecord(body);
+  if (kept === body) return skipped;
+  const dir = mkdtempSync(join(tmpdir(), "temmo-verify-"));
+  try {
+    writeFileSync(join(dir, "body.md"), kept);
+    await run("gh", ["pr", "edit", url, "--body-file", join(dir, "body.md")], { cwd, encoding: "utf8" }).catch(() => null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return skipped;
 }
 
 /** Records the verify for url at rev in a detached temp worktree of the repo at cwd, removed afterwards. */
