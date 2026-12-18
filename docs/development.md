@@ -22,6 +22,33 @@ npm run build
 
 The full `npm test` inside an OpenShell sandbox needs `libatomic1` and `git` in the image: tests start `node` and `git` with an env that drops `LD_LIBRARY_PATH` and `GIT_EXEC_PATH`, so the uploaded node cannot load and git cannot find `git-upload-pack` (223 failures, last 2026-12-13). Signal a process group with `signalGroup` (`lib/process.ts`): the sandbox refuses `kill(-pgid)` with EPERM.
 
+#### Phone-started sessions: where a change leaves the shared sandbox
+
+A session the phone starts with `place: "openshell"` (the default, `startPlace` in `lib/config.ts`) runs in the project's OpenShell sandbox. The path from its first commit to a host branch:
+
+1. **Start.** `start` in `runner/runner.ts` marks the record `sandbox: true` and sends the first prompt with `SANDBOX_GIT_NOTE` (`lib/sandbox-pr.ts`): the sandbox has no git remote.
+2. **Host worktree.** `startPick` gives the session its own host worktree and branch; that branch is where its commits land.
+3. **Shared sandbox.** One sandbox serves every session of a project and harness (`harnessSandboxName`, `lib/sandbox.ts`). Each session claims it (`ledger.claim`, `runner/adapters/cli-sandbox.ts`) and uploads its worktree as a clone at `/sandbox/work/<worktree basename>` (`uploadClone`, `lib/sandbox-claims.ts`).
+4. **Commit.** The agent commits in its clone. Uncommitted files stay there.
+5. **Turn end.** The runner calls `syncBack({ commitsOnly: true })` (`runner/runner.ts`), which runs `landCommits` (`lib/sandbox-claims.ts`): the new commits go out as one bundle, and the host worktree fast-forwards to them. The channel gets `landed N commits from the sandbox on <worktree>; open its PR with: temmo land request <branch>`, and a turn with no new commits posts nothing.
+6. **request_pr.** `requestPullRequest` (`lib/sandbox-pr.ts`) publishes a `pr-request`; the runner's handler (`runner/runner.ts`) runs `pushSessionPr`, which copies the commits back, refuses `main`, `master` and a detached HEAD, pushes the branch and opens its PR into `main` (`requestLand`, `lib/land.ts`), then writes the recorded verify.
+7. **Host branch.** The operator lands the branch by name (`temmo land`) or merges its PR. Nothing in the sandbox pushes.
+8. **Close.** `releaseClaim` copies the remaining work back, commits loose work, and the last claim deletes the sandbox.
+
+Failure states, and what the user sees:
+
+| State | Where it is caught | What the user sees | Fix |
+|---|---|---|---|
+| No commits | turn end lands 0 (`runner/runner.ts`); `refuseLanded` (`lib/sandbox-pr.ts`) | no landing notice; `request_pr` refuses with "it has no commits ahead of origin/main" | commit, then call `request_pr` |
+| Dirty tree | turn end and `request_pr` land commits only; `releaseClaim` commits loose work at close; `land finish` refuses via `syncBackWork` | the uncommitted file never reaches the host worktree; `land finish` says "commit your work in the sandbox first" | commit in the sandbox |
+| Shared sandbox, two sessions | each worktree has its own folder and bundle directory (`/sandbox/out/land/<basename>`), and landings into one worktree run one at a time (`landsInFlight`) | each session's commits land on its own branch only; the sandbox goes with the last claim | none; covered by `test/openshell-shared-sandbox-landing.test.mjs` |
+| Sandbox lacks host commits | `landCommitsNow` (`lib/sandbox-claims.ts`) | "not copied to the host worktree yet: the sandbox clone does not have the host's <sha>: lacks host commit <sha> <subject>. Fix: rebase the sandbox onto origin/main, or have the operator push the commit" | the fix in the notice |
+| Host branch rewritten | `followRewrite` moves a clean host branch; otherwise `landClone` keeps the download under the state dir (`sandbox-back`) | "could not fast-forward <worktree>; the sandbox work is kept in <path>" | rebase, or copy the kept commits by hand |
+| Origin branch has commits the sandbox lacks | `requestLand` with `newBranchOnRewrite` | `request_pr` answers with `branch` `<branch>-r<n>` and `supersedes`; the branch is never force-pushed | close the superseded PR once the new one is reviewed |
+| No runner answers `request_pr` within 10 s | `requestSessionPr` (`lib/sandbox-pr.ts`) | the Create PR card in the channel | open the PR from the card |
+
+What the tests cover: `test/openshell-turn-landing.test.mjs` covers one session's landing, uncommitted work, a turn that cannot copy back, and the lacking-commits notice. `test/openshell-shared-sandbox-landing.test.mjs` covers two sessions sharing a sandbox. Neither runs in a real OpenShell sandbox (none is on this host): the gap is that the fake does not check `GIT_EXEC_PATH` and `LD_LIBRARY_PATH` in the sandbox. Follow-ups: the sandbox folder is keyed by the worktree's basename, so two worktrees with one basename would share a folder; no test covers that, and no live case shows it.
+
 ## Publish build
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.
