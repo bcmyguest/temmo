@@ -193,3 +193,14 @@ test("with the factory off an ended review run hands nothing back", async () => 
   assert.deepEqual((await f.sweep()).map((item) => item.action), ["skipped"]);
   assert.deepEqual(f.updates, []);
 });
+
+test("an approved head whose review run ended with its findings still open goes back to a lane", async () => {
+  const list = [{ id: "foo", status: "review", progress: [finding, { by: "claude#rev2", text: `approved ${sha("a")}` }, { by: "merge-sweep", text: `review started #7 at ${sha("a")}: run ${reviewRun.id} for open findings high f1` }] }];
+  const f = fakes({ prs: [pr(7, "a")], list, review: ended([{ seq: 1, from: "reviewer", to: "done", on: "reviewed", note: CHANGES }]), factoryOn: on });
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["handed back"]);
+  assert.equal(f.updates[0][1].status, "decided");
+  assert.match(f.updates[0][1].progress.text, /continue on branch team\/featrun7/);
+  assert.deepEqual((await f.sweep()).map((item) => item.action), ["blocked"]);
+  assert.equal(f.updates.length, 1);
+  assert.equal(f.started.length, 0);
+});

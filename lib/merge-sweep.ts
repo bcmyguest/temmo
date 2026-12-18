@@ -643,6 +643,9 @@ export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, 
       const findings = findingsOpen(task, policy.blockSeverity, reviewers);
       if (findings.length && startReview && runEnded(runFor(runOf, pr))) {
         const started = await startReviewRun({ tasks, by, pr, task, findings, live, startReview });
+        // A review run that ended with these findings still open leaves nobody to fix them; a factory lane takes it back.
+        const handed = started ? undefined : factoryOn?.() ? await handBack({ tasks, runOf, by, pr, live }) : undefined;
+        if (handed) { out.push(handed); continue; }
         out.push(started ?? { pr: pr.number, task: task.id, action: "blocked", detail: `open findings: ${findings.map((item) => `${item.severity} ${item.id}`).join(", ")}` });
         continue;
       }
