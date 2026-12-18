@@ -85,8 +85,7 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, no
     out.push(...await reconcilePrTasks(tasks, prs, by));
     const live = await basePolicy(run, root).then((policy) => policy.mode === "live", () => false);
     out.push(...await closeObsoletePrs({ prs, tasks, cwd: root, live, run }));
-    const closedNow = () => new Set(out.map((line) => /^(?:would )?closed? #(\d+)/.exec(line)?.[1]).filter(Boolean).map(Number));
-    out.push(...await closeRequestedPrs({ prs, tasks, cwd: root, live, run, skip: closedNow() }));
+    out.push(...await closeRequestedPrs({ prs, tasks, cwd: root, live, run }));
     const gone = new Set(out.map((line) => /^closed #(\d+)/.exec(line)?.[1]).filter(Boolean).map(Number));
     report = openPrReport(tasks, prs.filter((pr: Json) => !gone.has(pr.number)));
     out.push(...await closeStaleDrafts({ prs, tasks, runOf: (id) => readRun(cfg, id), cwd: root, days: staleDraftDays(root), live, by, now, run }));
@@ -105,7 +104,7 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, no
   for (const { run: factory, pm } of factoryPms(cfg)) {
     if (!report || reportedPrs.get(factory.id) === report) continue;
     reportedPrs.set(factory.id, report);
-    const text = `Open PRs need your call: ${report}. Keep one PR per task, the newest. Close an older PR only once the newest carries every file it lists, or a lane moved that work. Record "PR #N" on the task each PR builds. For a PR whose work is superseded or abandoned, record "close PR #N: <why>" on its task; the next factory tick closes it once; a PR reopened later stays open. Agents never merge.`;
+    const text = `Open PRs need your call: ${report}. Keep one PR per task, the newest that carries the work. Record "PR #N" on the task each PR builds. For a PR whose work is superseded or abandoned, record "close PR #N: <why>" on its task; the next factory tick closes it. Agents never merge.`;
     try { await notify(pm, text); out.push(`told ${pm} (run ${factory.id}) about open PRs`); } catch (error) { out.push(`could not tell ${pm} (run ${factory.id}) about open PRs: ${(error as Error).message}`); }
   }
   return out;

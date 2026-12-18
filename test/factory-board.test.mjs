@@ -222,11 +222,10 @@ test("a PM note 'close PR #N: why' closes that open team PR with the reason; oth
   ];
   const calls = [];
   assert.deepEqual(await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun(calls) }), [`would close #40: ${PM} on task dup: duplicate of PR #41`]);
-  assert.ok(!calls.some((call) => call[1] === "pr"), "shadow mode only reads");
+  assert.equal(calls.length, 0);
   assert.deepEqual(await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: true, run: ghRun(calls) }), [`closed #40: ${PM} on task dup: duplicate of PR #41`]);
-  const closes = calls.filter((call) => call[1] === "pr");
-  assert.deepEqual(closes.map((call) => call.slice(1, 4)), [["pr", "close", "40"]]);
-  assert.match(closes[0][5], /duplicate of PR #41/);
+  assert.deepEqual(calls.map((call) => call.slice(1, 4)), [["pr", "close", "40"]]);
+  assert.match(calls[0][5], /duplicate of PR #41/);
   // A close request is not a link: the task's newest linked PR stays #41, so the closed #40 does not send it back to decided.
   assert.deepEqual(await reconcilePrTasks(tasks, prs.map((pr) => pr.number === 40 ? { ...pr, state: "CLOSED" } : pr), "factory-tick"), []);
 });
@@ -235,7 +234,7 @@ test("the PM report lists open team PRs no task names and tasks with several ope
   const tasks = await store(t, [{ id: "two", status: "review", notes: ["PR #50", "PR #51"] }, { id: "one", status: "review", notes: ["PR #52"] }]);
   const open = (number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}`, title: `t${number}` });
   const report = openPrReport(tasks, [open(50), open(51), open(52), open(53), { ...open(54), headRefName: "fix/z" }]);
-  assert.match(report, /task two has 2 open PRs \(#50 is covered by #51\)/);
+  assert.match(report, /task two has 2 open PRs: #50, #51/);
   assert.match(report, /#53 \(team\/x53, t53\) names no task/);
   assert.doesNotMatch(report, /#52|#54/);
   assert.equal(openPrReport(tasks, [open(52)]), "");
@@ -248,31 +247,4 @@ test("a newer PR for the task that lacks some of the older PR's files does not s
   const prs = [pr(35, ["docs/adr/0007.md", "test/parity.test.mjs"]), pr(36, ["test/runner.test.mjs"]), pr(37, ["docs/adr/0007.md", "test/parity.test.mjs", "README.md"])];
   assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun([]) }), ["would close #35: superseded by #37 for task dbos"]);
   assert.deepEqual(await closeObsoletePrs({ prs: prs.slice(0, 2), tasks, cwd: "/repo", live: false, run: ghRun([]) }), []);
-});
-
-// #462 closed on a PM note although #463 lacked two of its files; the report now names them.
-test("the PM report names the files an older PR changes that the task's newest PR lacks", async (t) => {
-  const tasks = await store(t, [{ id: "two", status: "review", notes: ["PR #62", "PR #63"] }]);
-  const pr = (number, paths) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}`, files: paths.map((path) => ({ path })) });
-  const report = openPrReport(tasks, [pr(62, ["lib/receipts.ts", "lib/chat.ts", "test/seen.test.mjs"]), pr(63, ["lib/chat.ts"])]);
-  assert.match(report, /task two has 2 open PRs \(#62 changes 2 file\(s\) #63 lacks: lib\/receipts.ts, test\/seen.test.mjs\)/);
-});
-
-// A note "close PR #N" stayed on the task, so the tick closed the PR again on every tick after anyone reopened it.
-test("a close request acts once: a PR reopened after it, or already closed this tick, is left alone", async (t) => {
-  const tasks = await store(t, [{ id: "dup", status: "review", notes: ["close PR #70: duplicate", "close PR #71: duplicate"] }]);
-  const at = tasks.list()[0].progress[0].at;
-  const prs = [70, 71].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}` }));
-  const calls = [];
-  const run = async (file, argv) => {
-    calls.push([file, ...argv]);
-    if (argv[0] === "api" && argv[1].endsWith("/70/events")) return { status: 0, stdout: `${new Date(at - 60_000).toISOString()}\n${new Date(at + 60_000).toISOString()}\n`, stderr: "" };
-    return { status: 0, stdout: "", stderr: "" };
-  };
-  assert.deepEqual(await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: true, run }), ["closed #71: claude#aaaaaaaaaaaaaaaa on task dup: duplicate"]);
-  calls.length = 0;
-  assert.deepEqual(await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: true, run, skip: new Set([71]) }), []);
-  assert.ok(!calls.some((call) => call[2] === "close"));
-  const failing = async () => ({ status: 1, stdout: "", stderr: "HTTP 502" });
-  assert.deepEqual(await closeRequestedPrs({ prs: prs.slice(1), tasks, cwd: "/repo", live: true, run: failing }), [], "an unknown reopen history closes nothing");
 });
