@@ -189,16 +189,18 @@ function covers(a: Json, b: Json): boolean {
  * Closes each open team/* PR a task note asks to close ("close PR #N: <why>"), with the note's author, task and reason as
  * the comment. The PM uses this for duplicates and abandoned work the reconcile cannot settle. The branch stays. In shadow, logs only.
  */
-export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun }: { prs: Json[]; tasks: Tasks; cwd: string; live: boolean; run?: LandRun }): Promise<string[]> {
+export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun, skip = new Set() }: { prs: Json[]; tasks: Tasks; cwd: string; live: boolean; run?: LandRun; skip?: Set<number> }): Promise<string[]> {
   const out: string[] = [];
   const byNumber = new Map(prs.map((pr) => [pr.number, pr]));
-  const done = new Set<number>();
+  const done = new Set<number>(skip);
   for (const task of tasks.list()) {
     for (const entry of task.progress ?? []) {
       for (const match of String(entry?.text ?? "").matchAll(CLOSE_REQUEST)) {
         const pr = byNumber.get(Number(match[1]));
         if (!pr || pr.state !== "OPEN" || !String(pr.headRefName).startsWith("team/") || done.has(pr.number)) continue;
         done.add(pr.number);
+        // A request acts once: a PR reopened after it stays open until a newer request.
+        if (await reopenedSince(run, cwd, pr.number, Number(entry.at) || 0)) continue;
         const why = `${entry.by ?? "someone"} on task ${task.id}: ${match[2].trim() || "no reason given"}`;
         if (!live) { out.push(`would close #${pr.number}: ${why}`); continue; }
         const result = await run("gh", ["pr", "close", String(pr.number), "--comment", `Closing at the request of ${why}. The branch ${pr.headRefName} stays; reopen this PR if it still carries work.`], { cwd, encoding: "utf8" });
@@ -209,6 +211,20 @@ export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun }
   return out;
 }
 
+/** Whether PR number was reopened after the time at (ms); a failed lookup counts as reopened, so nothing closes on a guess. */
+async function reopenedSince(run: LandRun, cwd: string, number: number, at: number): Promise<boolean> {
+  const result = await run("gh", ["api", `repos/{owner}/{repo}/issues/${number}/events`, "--paginate", "--jq", '.[] | select(.event == "reopened") | .created_at'], { cwd, encoding: "utf8" });
+  if (result.status !== 0) return true;
+  return String(result.stdout ?? "").split("\n").some((line) => Date.parse(line.trim()) > at);
+}
+
+/** The files PR a changes that PR b does not; empty when either file list is unknown. */
+function missingFiles(a: Json, b: Json): string[] {
+  if (!Array.isArray(a?.files) || !Array.isArray(b?.files)) return [];
+  const paths = new Set(b.files.map((file: Json) => file?.path));
+  return a.files.map((file: Json) => String(file?.path)).filter((path: string) => !paths.has(path));
+}
+
 /** What the PM must settle among open team/* PRs: tasks with several open PRs, and PRs no task names. Empty when nothing. */
 export function openPrReport(tasks: Tasks, prs: Json[]): string {
   const open = prs.filter((pr) => pr.state === "OPEN" && String(pr.headRefName).startsWith("team/"));
@@ -217,7 +233,14 @@ export function openPrReport(tasks: Tasks, prs: Json[]): string {
   for (const task of tasks.list()) {
     const linked = linkedPrs(task, open);
     for (const pr of linked) named.add(pr.number);
-    if (linked.length > 1) lines.push(`task ${task.id} has ${linked.length} open PRs: ${linked.map((pr) => `#${pr.number}`).join(", ")}`);
+    if (linked.length < 2) continue;
+    // Each older PR names the files the newest lacks: closing it drops them, so the PM moves them first or keeps it.
+    const newest = linked.reduce((a, b) => (b.number > a.number ? b : a));
+    const older = linked.filter((pr) => pr !== newest).map((pr) => {
+      const lost = missingFiles(pr, newest);
+      return lost.length ? `#${pr.number} changes ${lost.length} file(s) #${newest.number} lacks: ${lost.slice(0, 5).join(", ")}${lost.length > 5 ? ", …" : ""}` : `#${pr.number} is covered by #${newest.number}`;
+    });
+    lines.push(`task ${task.id} has ${linked.length} open PRs (${older.join("; ")})`);
   }
   for (const pr of open) if (!named.has(pr.number)) lines.push(`#${pr.number} (${pr.headRefName}, ${pr.title ?? ""}) names no task`);
   return lines.join("; ");
