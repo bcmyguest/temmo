@@ -126,6 +126,19 @@ For the reachability gate, launch a throwaway Cursor builder from the OpenShell 
 
 The harness's own sandbox or permission prompts are off (`--sandbox disabled` for Cursor, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--dangerously-skip-permissions` for Claude): OpenShell is the isolation. Codex also gets `--dangerously-bypass-hook-trust`, because a headless `codex exec` otherwise fires no hooks at all; it covers hooks from `$CODEX_HOME` and installed plugins, and hooks a repository ships in its own `.codex/` stay off in a sandbox project Codex has not marked trusted (see [Install](install.md#codex)).
 
+## Per-repo sandbox image
+
+A repo that commits `.harness/sandbox.Dockerfile` gets its own sandbox image. Before every OpenShell `sandbox create` for that project (builders, runner sessions of every harness), temmo reads the file from the host repo at the base ref, never a lane's branch: a builder uses its recorded base commit, a runner session `origin/main`. It tags the image `localhost/temmo-sandbox-<project>:<first 12 hex of sha1(Dockerfile)>`, builds it on the host with `docker build --build-arg BASE=<default_image> -` unless `docker image inspect` finds the tag, and passes `--from <tag>` to `sandbox create`. `BASE` is `[openshell.drivers.docker] default_image` from `$XDG_CONFIG_HOME/openshell/gateway.toml` (default `~/.config/openshell/gateway.toml`). The host has network, so downloads in the Dockerfile work. The Dockerfile goes in on stdin with no build context: `COPY` from the repo fails; `COPY --from=<image>` works. Builds of one tag run once at a time, time out after 15 minutes, and a failed build fails the create with the Dockerfile path and the build's last 20 lines; there is no fallback to the default image. A repo without the file gets the gateway default image. `TEMMO_DOCKER_BIN` names another docker binary.
+
+```dockerfile
+ARG BASE
+FROM ${BASE}
+RUN apt-get update && apt-get install -y --no-install-recommends python3.12 python3.12-venv && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.12.3 /uv /uvx /usr/local/bin/
+```
+
+The default base image sets no `USER`, so `RUN` steps run as root; a base that sets a non-root user needs `USER root` before them. The tag hashes only the Dockerfile: after the gateway's `default_image` changes, the old tag stays in use until the Dockerfile changes or the tag is deleted (`docker image rm <tag>`). The disk guard's `docker image prune -af --filter until=24h` may delete an unused tag; the next create rebuilds it.
+
 ## Continue a stopped builder
 
 On the task card, choose another harness and select **Continue with another agent**. The runner opens a local session in the builder’s existing worktree, with the harness’s normal local permission mode. The replacement receives the task brief, recorded decision and check result, and the previous session address when available. Ownership transfers after the replacement opens. If the launch fails, the task and worktree remain available for retry.

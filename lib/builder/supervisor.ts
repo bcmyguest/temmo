@@ -161,7 +161,7 @@ export async function runBuilder(id: string, { env, out, err }: { env: Env; cfg?
             return stage(state, paths, context);
           });
           await wf.step("sandbox.create", async () => {
-            await createSandbox({ openshell, env, name: state.sandbox, policy: paths.policy, labels: S.sandboxLabels({ project: state.project, kind: "builder", owner: state.id }) });
+            await createSandbox({ openshell, env, name: state.sandbox, policy: paths.policy, labels: S.sandboxLabels({ project: state.project, kind: "builder", owner: state.id }), root: state.root, ref: state.base });
             updateState(paths, { phase: "uploading", sandboxCreated: true });
           }, { onCut: () => {
             if (!readState(paths).sandboxCreated) throw new Error("builder interrupted during sandbox creation; inspect " + state.sandbox);
