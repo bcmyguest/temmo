@@ -6,9 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { autoDefaults } from "./config.ts";
+import { autoDefaults, listProjects } from "./config.ts";
 import { guardBeforeRun } from "./disk-guard.ts";
 import { LABEL_PREFIX, labelValue } from "./names.ts";
+import { sandboxFromArgs } from "./sandbox-image.ts";
 
 export type Env = NodeJS.ProcessEnv;
 export type Run = { code: number | null; stdout: string; stderr: string };
@@ -220,13 +221,20 @@ export function labelsOf(sandbox: SandboxRecord | undefined): SandboxLabels {
   return sandbox?.labels && typeof sandbox.labels === "object" ? sandbox.labels : {};
 }
 
+/** The registered host root of a project; "" when it is not registered (run_code's sandbox, say). */
+function registeredRoot(env: Env | undefined, project: string): string {
+  if (!project) return "";
+  const found = listProjects(env).find((p: { project?: unknown; root?: unknown }) => p.project === project && typeof p.root === "string");
+  return found ? String(found.root) : "";
+}
+
 /**
  * Lists sandboxes once, then creates the named one when it is missing, starts or resumes it when its
  * phase says so. Throws an Error whose message the operator can act on; never prints a secret.
  * legacyName is the sandbox's name from before the rename: while no sandbox has the new name, an existing legacy one
  * is used instead. Resolves the name of the sandbox it made ready; callers use that name.
  */
-export async function ensureSandbox({ openshell, env, name: wanted, legacyName, policy, labels = {}, recreateBroken = false }: { openshell: string; env?: Env; name: string; legacyName?: string; policy?: string; labels?: SandboxLabels; recreateBroken?: boolean }): Promise<string> {
+export async function ensureSandbox({ openshell, env, name: wanted, legacyName, policy, labels = {}, recreateBroken = false, root }: { openshell: string; env?: Env; name: string; legacyName?: string; policy?: string; labels?: SandboxLabels; recreateBroken?: boolean; root?: string }): Promise<string> {
   const list = await listAllSandboxes({ openshell, env });
   if (list.code !== 0) throw new Error(`openshell sandbox list failed: ${list.stderr.trim() || `exit ${list.code}`}`);
   let name = wanted;
@@ -248,9 +256,12 @@ export async function ensureSandbox({ openshell, env, name: wanted, legacyName, 
     if (policy) await setSandboxPolicy({ openshell, env, name, policy });
     return name;
   }
+  const project = labels[PROJECT_LABEL] || "";
+  const from = await sandboxFromArgs({ run: runTool, env, project, root: root ?? registeredRoot(env, project) });
   void guardBeforeRun("sandbox create", { env, project: labels[PROJECT_LABEL] });
   await must(openshell, [
     "sandbox", "create", "--name", name, "--no-tty", "--detach",
+    ...from,
     ...(policy ? ["--policy", policy] : []),
     ...labelArgs(labels),
   ], { env, timeoutMs: SYNC_TIMEOUT_MS, what: "sandbox create" });
