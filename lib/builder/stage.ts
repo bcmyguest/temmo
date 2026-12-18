@@ -10,7 +10,6 @@ import { HOME_IN, NTFY_TOKEN_IN, OUT, SANDBOX, TOOLS, WORK } from "../sandbox.ts
 import { APP_ROOT, BASE_REF, GIT_TIMEOUT_MS, SYNC_TIMEOUT_MS, updateState } from "./state.ts";
 import type { BuilderPaths, BuilderState, Env } from "./state.ts";
 import { APP_IN, CLAUDE_SETTINGS_IN, CLAUDE_MCP_IN, CURSOR_DIR, CODEX_DIR, OPENCODE_DIR, CLAUDE_DIR, CODE_MCP, CLAUDE_ENV, CURSOR_ENV, builderPolicy, claudeSettings, claudeMcpConfig, captureHooks, hostCaptureEvents, sandboxDefaults } from "./policy.ts";
-import { sandboxFromArgs } from "../sandbox-image.ts";
 import { stageToolchain } from "../sandbox-tools.ts";
 import { codexFeaturesToml, stageApp } from "../sandbox-app.ts";
 import { includedFiles, INCLUDE_FILE } from "../worktree-include.ts";
@@ -56,18 +55,16 @@ export function builderSandboxGone(state: BuilderState, { openshell, env }: { op
 }
 
 // Creates this builder's own sandbox; an existing one with the name is never reused or touched.
-export async function createSandbox({ openshell, env, name, policy, labels, root, ref }: { openshell: string; env: Env; name: string; policy: string; labels: S.SandboxLabels; root?: string; ref?: string }) {
+export async function createSandbox({ openshell, env, name, policy, labels }: { openshell: string; env: Env; name: string; policy: string; labels: S.SandboxLabels }) {
   const list = await S.listAllSandboxes({ openshell, env });
   if (list.code !== 0) throw new Error(`openshell sandbox list failed: ${list.stderr.trim() || `exit ${list.code}`}`);
   if (list.records.some((s) => s?.name === name)) throw new Error(`sandbox ${name} already exists`);
-  // The image comes from the host repo at the builder's base, never its own branch.
-  const from = await sandboxFromArgs({ run: S.runTool, env, project: labels[S.PROJECT_LABEL] || "", root: root || "", ref });
-  await must(openshell, ["sandbox", "create", "--name", name, "--no-tty", "--detach", ...from, "--policy", policy, ...S.labelArgs(labels)], env, "sandbox create");
+  await must(openshell, ["sandbox", "create", "--name", name, "--no-tty", "--detach", "--policy", policy, ...S.labelArgs(labels)], env, "sandbox create");
 }
 
 export async function uploadBuilderSandbox(state: BuilderState, paths: BuilderPaths, staged: BuilderStaged, context: BuilderContext) {
   const { openshell, env } = context;
-  await createSandbox({ openshell, env, name: state.sandbox, policy: paths.policy, labels: S.sandboxLabels({ project: state.project, kind: "builder", owner: state.id }), root: state.root, ref: state.base });
+  await createSandbox({ openshell, env, name: state.sandbox, policy: paths.policy, labels: S.sandboxLabels({ project: state.project, kind: "builder", owner: state.id }) });
   updateState(paths, { sandboxCreated: true });
   await upload(state, paths, staged, context);
 }
