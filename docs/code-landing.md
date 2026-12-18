@@ -82,3 +82,27 @@ Recommendation: A once F6 is merged, with B as the fallback while the flag is of
 ## 6. One question for the operator
 
 Answered: rebase. F1 made `mergePr` rebase like the merge sweep and the forge.
+
+## 5. Phone-started OpenShell sessions: how their commits leave the sandbox
+
+A session started from the phone with `place: "openshell"` (the New session card's OpenShell place, or a start call that names it) commits in a clone inside a shared sandbox. Its commits reach the host only through the copy-back below. Traced at this change; the code is on `main`.
+
+1. **Start.** The runner's start path (`runner/runner.ts`, the `place === "openshell"` branches) gives the session a host worktree on its own branch and opens the project sandbox (`ensureSandbox`, `lib/sandbox.ts`). The worktree's files are uploaded into `/sandbox/work/<worktree>` in that sandbox, and the first prompt carries `SANDBOX_GIT_NOTE` (`lib/sandbox-pr.ts`): no remote, commit, then `fetch_origin` and `request_pr`.
+2. **Work.** The agent commits in its clone. Uncommitted files stay in the sandbox.
+3. **Turn end.** The runner calls `syncBack` with `commitsOnly`, which runs `landCommits` (`lib/sandbox-claims.ts`). The sandbox bundles `<base>..HEAD` into `/sandbox/out/land/<worktree>`, only that bundle comes down, and the host fetches it and fast-forwards the worktree branch. The timeline then says `landed <n> commit(s) from the sandbox on <branch>; open its PR with: temmo land request <branch>`.
+4. **request_pr.** The tool publishes a `pr-request` (`requestSessionPr`, `lib/sandbox-pr.ts`). The runner's `pr-request` handler calls `pushSessionPr`: the same `commitsOnly` copy-back, `refuseLanded`, then `requestLand` (`git push origin` and `gh`), and the verify record for the head. The answer is `done` with the PR URL.
+5. **Land.** The operator lands the branch by name (path 3 or 6 above), or the PR merges through the review path. Nothing merges from the sandbox.
+
+Failure states a session can reach, and what it sees:
+
+| State | Where it is caught | What the session or operator sees | Tested by |
+|---|---|---|---|
+| Turn commits nothing | `landCommits` returns 0 before any bundle; no download | no landing note; the host branch does not move. `request_pr` is refused: `its commits are already in origin/main` or `it has no commits ahead of origin/main` | `test/openshell-no-commit-landing.test.mjs` |
+| Uncommitted work | the copy-back carries commits only | nothing lands for the loose files; the note is silent. `land finish` and session close refuse with `commit your work in the sandbox first` | `test/openshell-turn-landing.test.mjs` (uncommitted work stays in the sandbox) |
+| Sandbox clone lacks host commits | `landCommits` (`rev-list` against the host HEAD fails) | the turn's landing fails; `request_pr` answers `failed` with `lacks host commit <sha> <subject>` for each, and the fix: rebase onto `origin/main` or have the operator push the commit | `test/openshell-turn-landing.test.mjs`, `test/sandbox-host-only.test.mjs` |
+| Sandbox commit rewritten (rebase) | the fast-forward fails and `followRewrite` matches the old tip | the timeline says `followed a rewritten branch`; the host branch follows the new head | `test/sandbox-work-cleanup.test.mjs` |
+| Push rejected on `request_pr` | `requestLand` with `newBranchOnRewrite` | the head goes to `<branch>-r<n>` and the answer names `previous` and `supersedes` (see the table in section 2) | `test/request-pr-lane-branch.test.mjs` |
+| Runner does not own the session | `requestSessionPr` | the operator's Create PR card, or a `failed` answer when a named `branch` needs the runner | `test/sandbox-pr.test.mjs` |
+| Two sessions share one sandbox | per-worktree folders (`/sandbox/work/<worktree>`, `/sandbox/out/land/<worktree>`), a landing queue per worktree, and a claim ledger that deletes the sandbox only with its last claim (`releaseClaim`) | each session lands on its own branch; no shared-sandbox test exists yet | none: a follow-up |
+
+Not verified on a real OpenShell sandbox at this change: the tests above run on `test/helpers/fake-openshell.mjs`. The `git` and `LD_LIBRARY_PATH` gap in [OpenShell sandbox testing](development.md#openshell-sandbox-testing) applies to any change that runs the sandbox's own `git`, and the copy-back runs it.
