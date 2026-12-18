@@ -7,13 +7,10 @@ import { THREAD_ID, UNTITLED, leadOf, nextTitle, sessionTitle, threadPlace, thre
 import { channelClient, type ChannelClient } from "../../lib/thread-channel-store.ts";
 import { parseEnvelope } from "../../lib/messaging.ts";
 import { attachmentOf } from "../../lib/attachment-cache.ts";
-import type { ThreadSeen } from "../../lib/thread-seen.ts";
 
 const SYNC_DELAY_MS = 1000;
-const OPS = ["list", "get", "create", "rename", "status", "pin", "archive", "attach-pr", "detach-pr", "move-session", "listen", "messages", "seen"];
+const OPS = ["list", "get", "create", "rename", "status", "pin", "archive", "attach-pr", "detach-pr", "move-session", "listen", "messages"];
 const ARCHIVE_MAX = 500;
-const NO_SEEN: ThreadSeen = { read: () => ({}), mark: (_operator, _thread, at) => at };
-const POST_CACHE_MS = 5000;
 
 // oxlint-disable-next-line typescript/no-explicit-any -- threads and op inputs are JSON from the bus and the browser
 type Json = any;
@@ -52,41 +49,14 @@ function withListeners(threads: Json[], listeners: Json[] | null | undefined): J
 }
 
 /** Threads of one project: list() is the cached snapshot value; sync() posts unassigned sessions to the bus. */
-export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast = () => {}, client = { ...threadClient(cfg), ...channelClient(cfg) }, delayMs = SYNC_DELAY_MS, prompts = () => new Map(), seen = NO_SEEN }: {
-  env?: NodeJS.ProcessEnv; broadcast?: () => void; client?: ThreadClient; delayMs?: number; prompts?: () => Map<string, string>; seen?: ThreadSeen;
+export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast = () => {}, client = { ...threadClient(cfg), ...channelClient(cfg) }, delayMs = SYNC_DELAY_MS, prompts = () => new Map() }: {
+  env?: NodeJS.ProcessEnv; broadcast?: () => void; client?: ThreadClient; delayMs?: number; prompts?: () => Map<string, string>;
 } = {}) {
   let threads: Json[] = [];
-  const postCache = new Map<string, { at: number; value: { lastPostAt: number | null; ownPostAt: number | null } }>();
   let available = true;
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | null = null;
   const root = (): string => listProjects(env).find(entry => entry.project === cfg.project)?.root || cfg.root || "";
-
-  /** The newest post's time when another peer wrote it, else null: the operator's own posts count as read (docs/threads.md "Unread"). */
-  async function newestPost(id: string): Promise<{ lastPostAt: number | null; ownPostAt: number | null }> {
-    const none = { lastPostAt: null, ownPostAt: null };
-    if (!client.messages) return none;
-    const cached = postCache.get(id);
-    if (cached && Date.now() - cached.at < POST_CACHE_MS) return cached.value;
-    try {
-      const page = await client.messages(id, { limit: 1 });
-      const ev = page.events?.at(-1);
-      const item = ev ? postMessage(ev) : null;
-      const value = !item ? none
-        : String(item.from).split("#")[0] === "operator" ? { lastPostAt: null, ownPostAt: item.time }
-        : { lastPostAt: item.time, ownPostAt: null };
-      postCache.set(id, { at: Date.now(), value });
-      return value;
-    } catch {
-      return none;
-    }
-  }
-
-  /** The threads as one operator sees them: each carries that operator's last-opened time (seenAt). */
-  function listFor(operator = "operator"): Json[] {
-    const seenAt = seen.read(operator);
-    return threads.map(thread => ({ ...thread, seenAt: seenAt[thread.id] ?? null }));
-  }
 
   async function refresh(): Promise<void> {
     try {
@@ -95,10 +65,7 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
       if (!Array.isArray(listed)) return;
       available = true;
       const base = root();
-      const placed = await Promise.all(listed.map(async thread => ({
-        ...thread, place: threadPlace(thread.worktree, base),
-        ...(thread.status === "archived" ? { lastPostAt: null, ownPostAt: null } : await newestPost(thread.id)),
-      })));
+      const placed = listed.map(thread => ({ ...thread, place: threadPlace(thread.worktree, base) }));
       const next = withListeners(placed, await client.listeners?.(cfg.project).catch(() => null));
       if (JSON.stringify(next) !== JSON.stringify(threads)) {
         threads = next;
@@ -171,7 +138,7 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
     }
   }
 
-  async function handle(input: Json, { operator = "operator" }: { operator?: string } = {}): Promise<Json> {
+  async function handle(input: Json): Promise<Json> {
     const { op, thread: id } = input;
     if (!OPS.includes(op)) reject(400, "Unknown thread op");
     if (!available) reject(503, "Threads need the postgres bus store");
@@ -218,8 +185,6 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
           reject(404, "Unknown session");
         }
         result = await client.setListening(id, input.session, input.on);
-      } else if (op === "seen") {
-        result = { thread: id, seenAt: seen.mark(operator, id, Date.now()) };
       }
     }
     await refresh();
@@ -228,5 +193,5 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
 
   // channels: the bus client a thread-channel post resolves its listeners with, or null when the store has none.
   const channels = client.channel && client.setListening && client.messages && client.listeners ? client as ChannelClient : null;
-  return { list: listFor, refresh, sync, startIn, claim, handle, channels, close: () => clearTimeout(timer) };
+  return { list: () => threads, refresh, sync, startIn, claim, handle, channels, close: () => clearTimeout(timer) };
 }

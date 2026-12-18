@@ -128,17 +128,13 @@ const ORPHANABLE = ["building", "blocked"];
  */
 export async function releaseOrphans(cfg: Cfg, tasks: Json, by = "factory-tick"): Promise<string[]> {
   const out: string[] = [];
-  // The owner decides, not the run the task names: a lane's claim leaves the old run on the task (lib/tasks.ts claimTask).
-  const roles = liveSessions(listRuns(cfg));
   for (const task of tasks.list()) {
     if (!ORPHANABLE.includes(task.status) || typeof task.run !== "string" || !task.run) continue;
-    if (typeof task.owner === "string" && roles.has(task.owner)) continue;
     const run = readRun(cfg, task.run);
     if (run?.status !== "done" && run?.status !== "failed") continue;
-    const was = task.status;
-    const text = `released: run ${task.run} is ${run.status} while this task was ${was} under ${task.owner ?? "no owner"}; claim it and continue from that run's team/${task.run} branch and PR`;
+    const text = `released: run ${task.run} is ${run.status} while this task was ${task.status} under ${task.owner ?? "no owner"}; claim it and continue from that run's team/${task.run} branch and PR`;
     await tasks.update(task.id, { status: "decided", progress: { by, text } });
-    out.push(`released: ${task.id} (run ${task.run} ${run.status}, was ${was})`);
+    out.push(`released: ${task.id} (run ${task.run} ${run.status}, was ${task.status})`);
   }
   return out;
 }

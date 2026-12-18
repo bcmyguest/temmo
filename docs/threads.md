@@ -148,10 +148,6 @@ The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or sett
 
 The sidebar's Menu holds Archive inactive…: it archives every thread not already archived whose `updated_at` is older than 24 h and whose sessions are all offline, ended or gone (`inactiveThreads` in `web/lib/thread-groups.ts`). A confirm shows the count first.
 
-### Unread
-
-The server keeps each signed-in login's last-opened time per thread in `thread-seen.json` under the project's state folder (`lib/thread-seen.ts`; the name `operator` without sign-in), so it survives a restart. The list each viewer gets carries that login's times. The UI posts op `seen` (`POST /api/thread`) when a thread opens, and shows it read at once. A thread is unread when its newest post by another peer, or its sessions' newest run event, is newer than that time (`web/lib/thread-unread.js`). The operator's own newest post raises the read mark, so what was posted before it reads; a newer agent post or run event makes the thread unread again. The newest post is cached for 5 s per thread. A thread with no recorded time counts from its creation. An unread row shows a bold title and a dot labelled Unread; the bell shows the unread count, capped at 99+. Archived threads do not count.
-
 ## Thread channels
 
 A thread is also a channel, like a Discord channel: a post to `thread:<id>` reaches every session listening in the thread. The operator's composer posts there whenever a thread is open; an agent posts with `send` to `thread:<id>`. `lib/thread-channels.ts` resolves the recipients and `lib/thread-listening.ts` holds the rule.

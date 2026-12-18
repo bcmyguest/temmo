@@ -71,14 +71,6 @@ export function createOption(query: string, refs: Ref[], base: string): { name: 
   return { name, base };
 }
 
-/** The "Start from commit" row: a full or short lowercase commit id worth offering, or null. A local branch of the same name wins. */
-export function commitOption(query: string, refs: Ref[]): { sha: string } | null {
-  const sha = query.trim();
-  if (!SHA.test(sha)) return null;
-  if (refs.some(ref => !ref.remote && ref.name === sha)) return null;
-  return { sha };
-}
-
 /** The branch button's text: what it would start from, or the branch it would create and start from. */
 export function triggerLabel(env: EnvId, pick: Pick, current: string): string {
   const head = current || "HEAD";

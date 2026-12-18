@@ -180,17 +180,3 @@ test("gatherFacts reads files, lines, checks and the recorded verify from gh", (
   assert.equal(facts.ciState, "passed");
   assert.ok(calls.length >= 2);
 });
-
-test("gatherFacts leaves the harness/review status out of CI, so a high review's pending status reaches the operator", () => {
-  const body = formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "prek run" });
-  const checks = [{ name: "test", bucket: "pass" }, { name: "harness/review", bucket: "pending" }];
-  const gh = (args) => {
-    if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ body, headRefOid: SHA, additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "docs/a.md" }] }), stderr: "" };
-    return { status: 8, stdout: JSON.stringify(checks), stderr: "" };
-  };
-  const facts = gatherFacts({ pr: "9", gh });
-  assert.equal(facts.ciState, "passed");
-  assert.equal(facts.checksFailed, false);
-  checks.push({ name: "harness/review", bucket: "fail" });
-  assert.equal(gatherFacts({ pr: "9", gh }).checksFailed, false);
-});

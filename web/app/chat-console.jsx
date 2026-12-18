@@ -30,7 +30,6 @@ import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
 import { SurfaceContext } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
-import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
 import { DecisionQueue } from "./decisions";
 import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
@@ -127,8 +126,6 @@ export function Console({ account }) {
   const [selected, setSelected] = useState(selection);
   const stick = useRef(null);
   const [pull, setPull] = useState(0);
-  // Threads this browser opened, id to the time it opened them: they read at once, before the server's next list.
-  const [opened, setOpened] = useState({});
   const pullFrom = useRef(null);
   const pullRef = useRef(0);
   const [pullSide, setPullSide] = useState("top");
@@ -264,17 +261,6 @@ export function Console({ account }) {
   const project = selected.project || data.project || "";
   const models = useModels(project);
   const level = selected.level;
-  // Opening a thread marks it read: the server records it and this browser shows it read at once. The open thread's new
-  // posts and run events read as they arrive, so the mark runs again when its activity changes.
-  const openedId = level === "thread" ? selected.thread || "" : "";
-  const openedThread = (data.threads || []).find(item => item.id === openedId);
-  const openedActivity = openedThread ? lastActivityOf(openedThread, data.agents) : 0;
-  useEffect(() => {
-    if (!openedId || !ready) return;
-    setOpened(current => ({ ...current, [openedId]: Date.now() }));
-    api("thread", { project, op: "seen", thread: openedId }).catch(() => {});
-  }, [project, openedId, openedActivity, ready]);
-  const shownThreads = useMemo(() => (data.threads || []).map(item => opened[item.id] > (item.seenAt || 0) ? { ...item, seenAt: opened[item.id] } : item), [data.threads, opened]);
   const tasksView = level === "tasks";
   const composeTask = selected.composeTask || "";
   const taskLinks = useMemo(() => ({ project, ids: new Set(data.tasks?.tasks.map(task => task.id)) }), [project, data.tasks]);
@@ -461,7 +447,7 @@ export function Console({ account }) {
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
   const threadProps = {
-    data: { ...data, threads: shownThreads }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length, openTasks,
+    data, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length, openTasks,
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
@@ -474,7 +460,7 @@ export function Console({ account }) {
       <AfkToggle mode={data.mode || "off"} scope={data.afkScope} disabled={!ready || working} set={(mode, scope) => action("afk", { mode, ...(scope ? { scope } : {}) }, "AFK " + mode + (scope ? " " + scope : ""))}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
       <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
-        decisions={allDecisions} unread={unreadCount(shownThreads, data.agents)} now={now} openInbox={() => navigate({ level: "inbox" })}/>
+        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>
     </>,
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.

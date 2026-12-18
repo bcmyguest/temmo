@@ -173,7 +173,7 @@ function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; close: 
 }
 
 /** One thread: waiting mark, title, its age or working time, where it runs, harness marks and PRs, then every session it holds. */
-export function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop }: {
+function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop }: {
   row: ThreadRow; all: Agent[]; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
   act?: ThreadAction; rename: (row: ThreadRow) => void;
 }) {
@@ -181,8 +181,6 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
     || (selected.level === "session" && Boolean(selected.session) && (row.sessions || []).includes(selected.session || ""));
   const working = workingTime(row, now);
   const waiting = row.shown === "waiting";
-  // Activity since the operator last opened the thread: a bold title and a dot, so the state never rests on weight or color alone.
-  const unread = row.unread === true;
   const go = (session: string) => navigate({ project, level: "session", harness: session.split("#")[0], session, ...(open && selected.level === "session" && selected.tab ? { tab: selected.tab } : {}) });
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
@@ -199,8 +197,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
         className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-sidebar-accent/60")}>
       <span className="flex min-w-0 items-center gap-2">
         {waiting && <span role="img" aria-label="Needs you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
-        {unread && <span role="img" aria-label="Unread" data-unread className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
-        <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium", unread && "font-bold text-foreground")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
+        <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>
           {working || (row.updatedAt ? elapsed(now - row.updatedAt) : "")}
         </span>

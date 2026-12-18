@@ -191,8 +191,7 @@ export function gatherFacts({ pr, gh = defaultGh }) {
   const ch = gh(["pr", "checks", String(pr), "--json", "name,bucket"]);
   let checks = [];
   try {
-    // The gate's own harness/review status is the review, not CI: a high review's pending status would wait forever.
-    checks = JSON.parse(ch.stdout).filter((c) => c.name !== "harness/review");
+    checks = JSON.parse(ch.stdout);
   } catch {
     if (!/no checks reported/i.test(`${ch.stderr}${ch.stdout}`)) throw new Error(`gh pr checks ${pr} failed: ${(ch.stderr || ch.stdout).trim()}`);
   }

@@ -276,7 +276,7 @@ async function checkDecisions(page, fixture) {
   await inbox.getByRole("textbox", { name: "Answer", exact: true }).fill("Yes");
   await inbox.getByRole("button", { name: "Submit", exact: true }).click();
   await inbox.getByText("Waiting on you · 1", { exact: true }).waitFor();
-  await page.goto(fixture.url + "/#home");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
   await link.getByText("1 decision waits on you", { exact: true }).waitFor();
   await link.click();
   await inbox.getByRole("button", { name: "Allow", exact: true }).click();
@@ -333,14 +333,11 @@ async function checkComposer(page, fixture) {
 }
 
 async function checkHomeSessions(page, fixture) {
-  // Idle sessions sit in the Inactive sessions section, collapsed until its Show button opens it.
-  const inactive = page.getByRole("region", { name: "Inactive sessions", exact: true });
-  await page.getByRole("button", { name: /^Show \d+ inactive$/ }).click();
-  const idle = inactive.locator(":scope > ul").first();
-  await idle.locator(":scope > li").first().waitFor();
-  assert.equal(await idle.locator(":scope > li").count(), 3);
+  const idle = page.getByRole("region", { name: "Idle", exact: true });
+  await idle.getByRole("listitem").first().waitFor();
+  assert.equal(await idle.getByRole("listitem").count(), 3);
   for (const { id, title, metadata } of fixture.sessions) {
-    const card = inactive.locator(`li[data-session="${id}"]`);
+    const card = idle.locator(`[data-session="${id}"]`);
     const open = card.getByRole("button", { name: "Open " + title, exact: true });
     const overflow = card.getByRole("button", { name: "Actions for " + id, exact: true });
     for (const line of [open.getByText(title, { exact: true }), open.getByText(metadata, { exact: true })]) {
@@ -353,7 +350,7 @@ async function checkHomeSessions(page, fixture) {
     assert.ok(a.x + a.width <= b.x && b.x + b.width <= 390);
   }
   const { id, title } = fixture.sessions[0];
-  const card = inactive.locator(`li[data-session="${id}"]`);
+  const card = idle.locator(`[data-session="${id}"]`);
   const home = page.url();
   await card.getByRole("button", { name: "Actions for " + id }).tap();
   await page.getByRole("menuitem", { name: "Show session details" }).tap();
@@ -362,40 +359,42 @@ async function checkHomeSessions(page, fixture) {
   await card.getByRole("button", { name: "Open " + title }).tap();
   await page.waitForURL(url => new URLSearchParams(url.hash.slice(1)).get("session") === id);
   const header = page.locator("main > header");
-  await header.getByRole("heading", { level: 1 }).filter({ hasText: "Debugger" }).waitFor();
-  await header.getByText("jev-debugger", { exact: true }).waitFor();
-  assert.equal(await header.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+  const heading = header.getByRole("heading", { name: "Debugger", exact: true });
+  await heading.waitFor();
+  const state = header.getByText("Idle", { exact: true });
+  await state.waitFor();
+  const [nameBox, stateBox, themeBox] = await Promise.all([heading.boundingBox(), state.boundingBox(),
+    header.getByRole("button", { name: "Theme" }).boundingBox()]);
+  assert.ok(Math.max(nameBox.y + nameBox.height, stateBox.y + stateBox.height) <= themeBox.y);
+  await header.getByText("jev-debugger · session · " + title, { exact: true }).waitFor();
 
   for (const session of fixture.sessions.slice(1)) {
     await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: "claude", session: session.id }));
-    await header.locator(`h1[title="${session.id}"]`).waitFor();
+    await header.getByRole("heading", { name: session.title, exact: true }).waitFor();
+    await state.waitFor();
   }
 }
 
-// The Inactive sessions section holds idle, offline and dead sessions behind one Show button; the sidebar has its own group.
 async function checkInactive(page, fixture) {
-  const inactive = page.getByRole("region", { name: "Inactive sessions", exact: true });
-  const show = page.getByRole("button", { name: "Show 3 inactive", exact: true });
-  const hide = page.getByRole("button", { name: "Hide 3 inactive", exact: true });
+  const show = page.getByRole("button", { name: "Show 2 inactive", exact: true });
+  const hide = page.getByRole("button", { name: "Hide 2 inactive", exact: true });
   const dead = page.getByRole("button", { name: /^Dead · 1/ });
   await show.waitFor();
+  await page.getByRole("heading", { name: "Idle · 1", exact: true }).waitFor();
   assert.equal(await dead.count(), 0);
   await page.screenshot({ path: process.env.SMOKE_SCREENSHOT || "/tmp/temmo-inactive-390.png" });
   await show.click();
   await dead.waitFor();
   assert.equal(await dead.getAttribute("aria-expanded"), "false");
-  await inactive.locator(":scope > ul").first().getByText("Idle", { exact: true }).waitFor();
   await page.reload();
   await hide.waitFor();
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session" }));
   await hide.waitFor();
   await page.goto(fixture.url + "/#project=" + fixture.project);
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).click();
-  const group = page.getByRole("navigation", { name: "Threads", exact: true }).getByRole("button", { name: /^Inactive sessions/ });
-  await group.click();
-  assert.equal(await group.getAttribute("aria-expanded"), "true");
-  await group.click();
-  assert.equal(await group.getAttribute("aria-expanded"), "false");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  const sidebar = page.getByRole("navigation", { name: "Projects" });
+  await sidebar.getByRole("button", { name: "Hide 2 inactive", exact: true }).click();
+  await sidebar.getByRole("button", { name: "Show 2 inactive", exact: true }).waitFor();
 }
 
 async function checkOperatorWorkflow(page) {
@@ -461,19 +460,15 @@ async function checkFactory(page, { project, stateDir }) {
 }
 
 async function checkUiSdk(page, fixture) {
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Project actions", exact: true }).click();
-  // The submenu opens past the phone's bottom edge, so a pointer click can't reach it; focus and Enter select it.
-  await page.getByRole("menuitem", { name: "Request an outcome" }).focus();
-  await page.keyboard.press("Enter");
+  await page.goto(fixture.url + "/#project=" + fixture.project);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("button", { name: "Project actions for " + fixture.project }).click();
+  await page.getByRole("menuitem", { name: "Request an outcome" }).click();
   const form = page.getByRole("dialog", { name: "Request an outcome" });
   const outcomeField = form.getByRole("textbox", { name: "Requested outcome" });
   const checkField = form.getByRole("textbox", { name: "Acceptance check" });
   await outcomeField.waitFor();
-  // The bridge is built in only with NEXT_PUBLIC_TEMMO_TEST_BRIDGE=1 (docs/development.md#ui-sdk-smoke-test).
-  await page.waitForFunction(() => window.temmoTestBridge, null, { timeout: 5000 }).catch(() => {
-    throw new Error("window.temmoTestBridge is missing: build with NEXT_PUBLIC_TEMMO_TEST_BRIDGE=1 TEMMO_NEXT_DIST=.next-demo npm run build (docs/development.md#ui-sdk-smoke-test)");
-  });
+  await page.waitForFunction(() => window.temmoTestBridge, null, { timeout: 5000 });
   const labels = await page.evaluate(() => window.temmoTestBridge.snapshot()
     .filter(component => component.component === "input" && component.actions.includes("setValue"))
     .map(component => component.label));
@@ -496,7 +491,7 @@ async function checkUiSdk(page, fixture) {
 }
 
 async function checkKanban(page, fixture) {
-  // main loads the board's route as the first page, so the hash is already set when the board renders.
+  await page.goto(fixture.url + "/#project=decision-first&level=tasks");
   const rail = page.getByLabel("Status columns");
   const column = status => rail.locator(`[data-task-column="${status}"]`);
   const open = column("open");
@@ -506,7 +501,7 @@ async function checkKanban(page, fixture) {
   await page.getByRole("button", { name: "Message about Mobile layout" }).waitFor();
   await page.getByRole("button", { name: "Back to board" }).click();
 
-  const handle = open.locator("li", { hasText: "Mobile layout" }).locator("span", { hasText: "⠿" });
+  const handle = open.getByRole("listitem").filter({ has: card }).getByText("⠿");
   const source = await handle.boundingBox();
   const destination = await ready.boundingBox();
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
@@ -542,7 +537,8 @@ async function checkKanban(page, fixture) {
   const board = page.getByRole("region", { name: "Task board" });
   assert.ok((await board.boundingBox()).width > 1152);
   const boardBounds = await board.boundingBox();
-  assert.equal(Math.round(boardBounds.y + boardBounds.height), 844);
+  const navigation = await page.getByRole("navigation", { name: "Project views" }).boundingBox();
+  assert.equal(boardBounds.y + boardBounds.height, navigation.y);
   const openCards = open.locator("ul");
   const readyCards = ready.locator("ul");
   const headingTop = (await open.getByRole("heading").boundingBox()).y;
@@ -585,17 +581,9 @@ try {
   const errors = [];
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push("pageerror: " + error.message));
-  // /api/pr-flow answers 502 when the gh CLI is missing ("spawn gh ENOENT"); the PR flow shows that error itself, so it is a note, not a failure.
-  const notes = [];
-  page.on("response", response => {
-    if (response.status() < 400) return;
-    if (response.status() === 502 && new URL(response.url()).pathname === "/api/pr-flow") notes.push("skipped 502 " + response.url() + " (gh CLI not installed)");
-    else errors.push(response.status() + " " + response.url());
-  });
+  page.on("response", response => { if (response.status() >= 400) errors.push(response.status() + " " + response.url()); });
   const url = composer
     ? fixture.url + "/#" + new URLSearchParams({ project: fixture.project })
-    : kanban ? fixture.url + "/#project=decision-first&level=tasks"
-    : uiSdk ? fixture.url + "/#project=" + fixture.project
     : fixture?.url || process.argv.slice(2).find(arg => !arg.startsWith("--")) || "http://127.0.0.1:8795/";
   const startupDeadline = Date.now() + 15_000;
   for (;;) {
@@ -618,7 +606,6 @@ try {
   else if (uiSdk) await checkUiSdk(page, fixture);
   else if (operatorWorkflow) await checkOperatorWorkflow(page);
   else await page.waitForTimeout(6000);
-  for (const note of notes) console.log("note:", note);
   console.log(errors.slice(0, 15).join("\n") || "no errors");
   console.log("text:", (await page.innerText("body")).slice(0, 300).replace(/\n+/g, " | "));
   if (((operatorWorkflow || kanban || projectNav || uiSdk || factory) && errors.length) || /pageerror|couldn.t load/.test(errors.join("\n"))) process.exitCode = 1;

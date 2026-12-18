@@ -2,7 +2,7 @@
 import * as S from "../sandbox.ts";
 import { appendFileSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, posix } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { cursorBinary } from "../harness.ts";
 import { findExecutable } from "../sessions/scope.ts";
 import { openTasks } from "../tasks.ts";
@@ -12,7 +12,6 @@ import type { BuilderPaths, BuilderState, Env } from "./state.ts";
 import { APP_IN, CLAUDE_SETTINGS_IN, CLAUDE_MCP_IN, CURSOR_DIR, CODEX_DIR, OPENCODE_DIR, CLAUDE_DIR, CODE_MCP, CLAUDE_ENV, CURSOR_ENV, builderPolicy, claudeSettings, claudeMcpConfig, captureHooks, hostCaptureEvents, sandboxDefaults } from "./policy.ts";
 import { stageToolchain } from "../sandbox-tools.ts";
 import { codexFeaturesToml, stageApp } from "../sandbox-app.ts";
-import { includedFiles, INCLUDE_FILE } from "../worktree-include.ts";
 
 const TEMMO_SHIM = `#!/bin/sh
 # Inside a builder sandbox: records task set and task progress for the host to apply after the run.
@@ -77,19 +76,6 @@ export async function upload(state: BuilderState, paths: BuilderPaths, staged: B
     layout, style: {}, authMissing: `no host ${state.harness} credentials; the harness will ask to log in`, secretTmp: "temmo-builder-auth-",
   });
   if (layout.auth) staged.authHash = uploaded.authHash;
-  await uploadIncludedFiles({ openshell, env, sandbox: state.sandbox, root: state.root, workdir: staged.workdir, log });
-}
-
-/** Uploads the .worktreeinclude files into the builder's workdir, one 0600 single-file upload each; their contents never reach argv or a log. */
-export async function uploadIncludedFiles({ openshell, env, sandbox, root, workdir, log }: { openshell: string; env: Env; sandbox: string; root: string; workdir: string; log: (line: string) => void }) {
-  const files = await includedFiles(root);
-  for (const rel of files) {
-    const remoteDir = posix.join(workdir, posix.dirname(rel));
-    await must(openshell, S.execArgv({ openshell, sandbox, command: ["mkdir", "-p", remoteDir] }).slice(1), env, "sandbox exec mkdir");
-    await S.uploadSecret({ openshell, env, sandbox, file: join(root, rel), remoteDir, name: basename(rel), tmpPrefix: "temmo-builder-include-" });
-  }
-  if (files.length) log(`${files.length} file(s) from ${INCLUDE_FILE} uploaded into the sandbox`);
-  return files;
 }
 
 // Host sources of what the sandbox needs; an TEMMO_BUILDER_* override of "none" leaves one out.
@@ -115,8 +101,8 @@ export function toolSources(state: BuilderState, env: Env) {
     cursorTree: pick("TEMMO_CURSOR_TREE", () => { const r = real(cursorBin); return r && existsSync(join(dirname(r), "node")) ? dirname(r) : ""; }),
     codexTree: pick("TEMMO_CODEX_TREE", () => { const r = real(codexBin); return r ? dirname(dirname(r)) : ""; }),
     cursorAuth: [join(configHome, "cursor", "auth.json"), join(home, ".cursor", "auth.json")].find((p) => existsSync(p)) || "",
-    // A CODEX_HOME without a login (a test shell's temp dir, say) falls back to the ~/.codex login under env's HOME.
-    codexAuth: [join(codexHome, "auth.json"), join(home, ".codex", "auth.json")].find((p) => existsSync(p)) || "",
+    // A CODEX_HOME without a login (a test shell's temp dir, say) falls back to the user's own ~/.codex login.
+    codexAuth: [join(codexHome, "auth.json"), join(homedir(), ".codex", "auth.json")].find((p) => existsSync(p)) || "",
     opencodeBin: pick("TEMMO_OPENCODE_BIN", () => real(findExecutable("opencode", path))),
     opencodeAuth: pick("TEMMO_BUILDER_OPENCODE_AUTH", () => {
       const file = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode", "auth.json");
