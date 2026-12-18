@@ -122,6 +122,32 @@ Every OpenShell session but a builder gets one line on its first prompt, and on 
 
 If the host worktree moved on (a commit the sandbox lacks) or cannot fast-forward, the turn says `not copied to the host worktree yet: <reason>` once per reason, and the commits stay in the sandbox until the close, which keeps its download of the clone when it cannot fast-forward either.
 
+### Trace: a phone start to a host branch
+
+An OpenShell session started from the phone (`place: "openshell"`, `lib/sessions/launch.ts`) runs in its own clone under the sandbox's `WORK` folder, uploaded by `uploadClone` (`lib/sandbox-claims.ts`). The sandbox has no remote and no token.
+
+1. **Start.** `startSession` sends the first prompt with `SANDBOX_GIT_NOTE` (`lib/sandbox-pr.ts`).
+2. **Commit.** The agent commits in its sandbox clone. Uncommitted edits stay there.
+3. **Turn end.** The runner copies the clone's new commits to the host worktree branch with `syncBackWork` in `commitsOnly` mode (`landCommits`). A bundle of what is new since the host HEAD travels alone, and the host fast-forwards.
+4. **request_pr.** `lib/surfaces/ops.ts` calls `requestSessionPr`, which publishes a `pr-request` on the bus. The runner's handler (`runner/runner.ts`) calls `pushSessionPr`: it copies the commits (step 3's path), refuses a branch with nothing new (`refuseLanded`), then `requestLand` pushes the worktree branch to origin and opens or updates its PR into `main`. `writeVerifyRecord` then records the verify at the pushed head.
+5. **Answer.** The runner answers `pr-request-end` with `done` and the PR URL, or `failed` with `why`. The URL is posted to the channel.
+
+Finishing on the host (`temmo land request <branch>`, or the operator's merge) uses the same branch by name.
+
+### Failure states
+
+| State | Where it is refused | What the agent and the operator see |
+|---|---|---|
+| No commits since the last landing | `refuseLanded` (`lib/sandbox-pr.ts`): `it has no commits ahead of origin/main; nothing new to open a PR for` | request_pr answers `failed` with that `why`; no push, no PR |
+| Commits already in origin/main (by patch-id), or the newest PR for the branch merged | `refuseLanded`: `its commits are already in origin/main` or `its PR <url> is already merged` | `failed`; start a new branch from origin/main for new work |
+| Uncommitted edits in the sandbox clone | not refused: `commitsOnly` copies the commits and leaves the edits in the sandbox | the PR holds only what was committed; the edits stay until the agent commits them and calls request_pr again |
+| The sandbox clone lacks host commits | `lacksHostCommits` (`lib/sandbox-claims.ts`) on the copy back | `failed`, or a turn line `not copied to the host worktree yet: …`. The message lists each `lacks host commit <sha> <subject>` and says: rebase the sandbox onto origin/main, or have the operator push the commit |
+| origin's branch has commits the sandbox head lacks | `requestLand` with `newBranchOnRewrite` | pushes to `<branch>-r<n>` (first free n from 1 to 9, never forced); the answer names `branch`, `previous` and `supersedes`, and the note says the old branch was not force-updated |
+| Two sessions share one sandbox | each session has its own folder under `WORK` (named for its worktree), and the claim ledger keeps a landed copy while another claim still uses it | each session lands its own branch; a copy is removed only after it landed and no other claim uses it |
+| No runner owns the session | `requestSessionPr` (`not-owned`) | the operator gets the Create PR card (`lib/pr-card.ts`) |
+
+The cases above are tested in `test/sandbox-pr-landing-states.test.mjs` (refusals and the lacking-commits message), `test/sandbox-pr.test.mjs` (an OpenShell commit reaches the host branch and its PR), and `test/openshell-turn-landing.test.mjs`.
+
 ## Naming
 
 The agent names its thread. `sync` titles a thread from its lead session (`leadSession`, else its first session; `sessionTitle` and `nextTitle` in `lib/threads.ts`):
