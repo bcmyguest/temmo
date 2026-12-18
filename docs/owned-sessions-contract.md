@@ -16,7 +16,7 @@ The November 22, 2026 rollout enabled Claude and Codex. Cursor and OpenCode stil
 |---|---|---|
 | Process | A separate `temmo-runner` systemd user unit (`deploy/temmo-runner.service`) | operator |
 | Language | ESM JS with JSDoc and a `.d.ts` contract. TypeScript is allowed; adapters in `.ts` must use erasable syntax only, so Node runs them without a build step. Rust is a long-term option. | operator |
-| Execution | Durable workflows: DBOS Transact on Postgres by default (`"workflowEngine": "dbos"`), or a SQLite workflow/step log shaped like DBOS with `"workflowEngine": "sqlite"` (see [Durable execution](#durable-execution)) | operator; this page picks the implementation |
+| Execution | Durable workflows: a SQLite workflow/step log shaped like DBOS (see [Durable execution](#durable-execution)); since 2026-11-25 also DBOS Transact on Postgres with `"workflowEngine": "dbos"` | operator; this page picks the implementation |
 | Codex | Its own `codex app-server` child per runner, launched with `-c thread_unload_delay_secs=0` | review |
 | Claude | Agent SDK `query()` with an `AsyncIterable` prompt; the adapter picks the session UUID and passes it as `options.sessionId` (sdk.d.ts L2273) | research |
 | OpenCode | The registered OpenCode service (`~/.local/state/opencode/service.json`), HTTP plus SSE; permission replies are always `once` | research, review |
@@ -62,7 +62,7 @@ The operator asked for DBOS-style durable execution: workflows and steps are che
 
 **Pick: the minimal layer.** DBOS would add a Postgres server to a single-user machine to run a single-process runner with a few concurrent sessions. The minimal layer keeps DBOS's names (`startWorkflow`, `step`, `recv`, `send`, `recover`), so if Postgres ever arrives, porting means swapping `runner/durable.mjs` for DBOS and wrapping the session workflow with `DBOS.registerWorkflow`. Costs: we own the layer's correctness (covered by `test/runner-durable.test.mjs`), and it has no queues, scheduler or workflow UI.
 
-Since then Postgres arrived for the bus store, and `lib/workflows.ts` runs the same interface on DBOS Transact (`@dbos-inc/dbos-sdk` pinned to 5.7.0) by default; `defaults.json` `"workflowEngine": "sqlite"` selects the SQLite log, now `lib/durable.ts`. See [DBOS workflow engine](configuration.md#dbos-workflow-engine).
+Since then Postgres arrived for the bus store, and `lib/workflows.ts` runs the same interface on DBOS Transact (`@dbos-inc/dbos-sdk` pinned to 5.7.0) when `defaults.json` sets `"workflowEngine": "dbos"`. The SQLite log, now `lib/durable.ts`, stays the code default. See [DBOS workflow engine](configuration.md#dbos-workflow-engine).
 
 ### Log schema (`runner.db`)
 
@@ -155,10 +155,6 @@ The runner takes `runner.lock` beside `runner.db`; a second live runner on the s
 | `timeoutSec` | positive integer, default 900, shorter than `everyMinutes` × 60 | no |
 | `sandbox` | boolean; `true` runs the command in a fresh OpenShell sandbox; the command must run `claude`, `codex`, `cursor-agent`/`agent` or `opencode` | no |
 | `workspace` | absolute path; for `pm`, the clone the tick runs in and reads `MISSION.md` from. The directory may be missing until the tick clones it. `cwd` stays the registered project | no |
-| `precheck` | non-empty array of strings: argv run on the host in the tick's directory (`workspace` when set) before the command. Exit 0 runs the tick. Any other exit, a timeout or a command that does not start skips it: no command starts, and the log line reads `<name>: skipped (precheck exit N) in N ms` (`precheck timed out`, `precheck did not start`) | no |
-| `disabled` | boolean; `true` validates the entry but does not schedule it. The runner logs `<name>: paused (disabled in schedules.json)` at start. Remove the key or set `false`, then restart the runner, to schedule it | no |
-
-**Precheck.** A precheck decides whether a tick is worth starting, so an idle factory tick spends no agent usage. For example, `"precheck": ["node", "/path/to/your/check.mjs"]` can exit 1 when there is no ready task, no open PR to sweep and no unsettled run; the check is yours to write. A skipped tick is a workflow row with `ok: false` and `skipped` set; it is not retried, like the overlap skip above. The precheck itself is not a harness, so the host agent guard does not apply to it, and it is not sandboxed.
 
 **Sandboxed ticks.** With `"sandbox": true` the tick runs `node runner/sandbox-run.mjs --name <name> --cwd <cwd> [--project <p>] -- <command>` in its scope, and the host guard (`lib/agent-guard.ts`) lets `--force` and the like through. Without it, a command whose argv turns the harness's approvals off is refused with a `tail` that names the flag, unless the runner has `TEMMO_ALLOW_HOST_AGENT=1`. A plain script (`steward.sh`, `round.mjs`, `runner-reload.sh`) is never wrapped. `sandbox-run.mjs`:
 

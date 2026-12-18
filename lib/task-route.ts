@@ -12,13 +12,13 @@ import { schemaProblem } from "./code-run.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { TASK_PRIORITIES, ownedBuilding, openTasks, recordOwnerProgress } from "./tasks.ts";
 import { BODY, IDENTITY } from "./surfaces/schema.ts";
-import { RELEASE_PATHS_SCHEMA, RESERVE_PATHS_SCHEMA, TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, releasePaths, reservePaths, taskView, updateTask } from "./surfaces/task-view.ts";
+import { TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, taskView, updateTask } from "./surfaces/task-view.ts";
 import { passJs, type Args, type SurfaceConfig, type TaskView } from "./surfaces/types.ts";
 
 const BODY_MAX_BYTES = 256 * 1024;
 const FETCH_TIMEOUT_MS = 30_000;
 const PEER = /^[a-z0-9-]{1,24}$/;
-const ROUTE = /^\/tasks\/(list|update|add|progress|reserve|release)$/;
+const ROUTE = /^\/tasks\/(list|update|add|progress)$/;
 
 const TASK_ADD_SCHEMA = {
   type: "object", required: ["title", "session"], additionalProperties: false,
@@ -29,7 +29,7 @@ const TASK_PROGRESS_SCHEMA = {
   properties: { text: BODY, session: IDENTITY },
 };
 
-export type TaskOp = "list" | "update" | "add" | "progress" | "reserve" | "release";
+export type TaskOp = "list" | "update" | "add" | "progress";
 /** Where the routes find projects, registries and stores: the bus process's own environment. */
 export type TaskHost = { env: NodeJS.ProcessEnv };
 export type Caller = SurfaceConfig & { project: string; peer: string; session: string };
@@ -40,14 +40,10 @@ export type TaskReplies = {
   update: Awaited<ReturnType<typeof updateTask>>;
   add: { task: ReturnType<typeof taskView> };
   progress: { owned: number; recorded: number };
-  reserve: Awaited<ReturnType<typeof reservePaths>>;
-  release: Awaited<ReturnType<typeof releasePaths>>;
 };
 type TaskReply = TaskReplies[TaskOp];
 
-const SCHEMAS: Record<TaskOp, Record<string, unknown>> = {
-  list: TASK_LIST_SCHEMA, update: TASK_UPDATE_SCHEMA, add: TASK_ADD_SCHEMA, progress: TASK_PROGRESS_SCHEMA, reserve: RESERVE_PATHS_SCHEMA, release: RELEASE_PATHS_SCHEMA,
-};
+const SCHEMAS: Record<TaskOp, Record<string, unknown>> = { list: TASK_LIST_SCHEMA, update: TASK_UPDATE_SCHEMA, add: TASK_ADD_SCHEMA, progress: TASK_PROGRESS_SCHEMA };
 
 export const refuse = (status: number, message: string): HttpError => Object.assign(new Error(message), { status });
 
@@ -81,10 +77,7 @@ export function callerOf(host: TaskHost, body: Args, args: Args): Caller {
 
 async function run(op: TaskOp, caller: Caller, args: Args, env: NodeJS.ProcessEnv): Promise<TaskReply> {
   switch (op) {
-    case "list": {
-      const store = openTasks(caller.project, env);
-      return listTasks(store.list(), passJs(args), store.reservations());
-    }
+    case "list": return listTasks(openTasks(caller.project, env).list(), passJs(args));
     case "update": return updateTask(caller, passJs(args), env);
     case "add": {
       const task = await openTasks(caller.project, env).add({ title: args.title, ...(args.priority ? { priority: String(args.priority) } : {}) });
@@ -94,8 +87,6 @@ async function run(op: TaskOp, caller: Caller, args: Args, env: NodeJS.ProcessEn
       const owned = ownedBuilding(caller, env).length;
       return { owned, recorded: owned ? await recordOwnerProgress(caller, String(args.text), env) : 0 };
     }
-    case "reserve": return reservePaths(caller, passJs(args), env);
-    case "release": return releasePaths(caller, { id: String(args.id) }, env);
   }
 }
 

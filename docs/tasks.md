@@ -63,8 +63,6 @@ Import reads the status word of a status cell only when it ends the cell or prec
   - `limit`: rows returned, 1-200, default 30.
   - `ids`: up to 50 ids, returned in full (detail, progress, question, review packet); the other arguments are ignored. `temmo task show` reads through it.
 - `task_update` (`id`, plus any of `priority`, `status`, `title`, `detail`, `run`, `owner`, `block_on`, `progress`, `ask` with `options`, `clear_question`, `create`): one change; the result returns the task and a note when progress text was clipped. `create: true` adds the task with that `id` first, in the same write (title defaults to the id) and is refused when the id exists; it is how a sandboxed factory session files `scout-<date>` or a `docs: <gap>` task. `owner` set to your own address with `status: building` is a claim: one write under the store lock that is refused while another owner holds the task in `building` or `review`, so two factory lanes or two factory runs never take the same task. Setting `owner` to another address is a reassignment and is not checked.
-- `reserve_paths` (`glob`, `mode` `exclusive` or `shared`, `reason`, optional `ttl_minutes` 1 to 1440, default 30): reserves a path glob for your session so parallel lanes do not edit the same files. An `exclusive` reservation is refused while an overlapping reservation from another session is active; a `shared` one is refused only by an overlapping exclusive reservation. The refusal names the holder's address, the holder's glob and the reason. Globs are checked by their literal leading path, so `src/**` and `src/lib/x.ts` overlap; `src/a/*.ts` and `src/b/*.ts` do not. The result returns the reservation's `id`.
-- `release_paths` (`id`): releases one of your reservations. Only the holder can release it.
 
 ## Sandboxed sessions
 
@@ -74,18 +72,12 @@ An agent in an OpenShell sandbox has its own `HOME`, so `openTasks` there would 
 |---|---|---|
 | `POST /tasks/list` | `task_list` arguments | the `task_list` result |
 | `POST /tasks/update` | `task_update` arguments | the `task_update` result |
-| `POST /tasks/reserve` | `reserve_paths` arguments | the reservation |
-| `POST /tasks/release` | `release_paths` arguments | `{released}` |
 | `POST /tasks/add` | `title`, optional `priority` | `{task}` |
 | `POST /tasks/progress` | `text` | `{owned, recorded}`: building tasks the caller owns, and how many took the note |
 
 The body is `{project, peer, args}`, and `args` carries the caller's `session` label. The bus checks the bus token, then `args` against the tool's input schema (400), then that it serves `project` (404) and that the project's host registry lists `peer#session` (403); the runner records every session it starts in OpenShell there. Progress and question authors are that address, so a caller acts only as a session registered in that project. The bus token is shared, so the check binds a caller to a registered session of the project, not to one process. A store refusal (unknown task, cycle, blank note) answers 422 with the same message the host tool gives.
 
 Builders keep the task tools denied (`lib/builder/policy.ts`): their supervisor owns the task's status, and a builder reads its task from the staged shim.
-
-## File reservations
-
-Reservations are advisory. They live on the task document as `reservations` (`lib/reservations.ts` holds the rules; `lib/tasks.ts` writes them under the store lock). A reservation stops blocking when its `expiresAt` passes; no one has to release it, and every check reads the clock. A release removes it at once. A refused reserve writes nothing. `task_list` adds `reservations` to each `building` task row whose owner holds active reservations, so the board and the lanes see what is claimed. Nothing stops an edit to a reserved path: the refusal is the coordination, and the merge sweep still catches what slips past it.
 
 ## Decisions
 

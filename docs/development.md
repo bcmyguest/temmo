@@ -79,7 +79,7 @@ The checks use a 390-pixel viewport and the in-process bus fixture. They cover m
 
 ## Owned-session runner
 
-`runner/` holds the `temmo-runner` service: the adapter contract, the claude, codex, cursor, opencode, pi ([pi](pi.md)) and fake adapters, durable workflows through `lib/workflows.ts` (DBOS on Postgres by default, SQLite `runner.db` with `"workflowEngine": "sqlite"`), message delivery (`runner/delivery.ts`), schedules and the control socket. Adapters code against [the owned-sessions contract](owned-sessions-contract.md). Run it with `npm run runner`; `deploy/temmo-runner.service` is the user-unit template.
+`runner/` holds the `temmo-runner` service: the adapter contract, the claude, codex, cursor, opencode, pi ([pi](pi.md)) and fake adapters, durable workflows through `lib/workflows.ts` (SQLite `runner.db` by default, DBOS on Postgres with `"workflowEngine": "dbos"`), message delivery (`runner/delivery.ts`), schedules and the control socket. Adapters code against [the owned-sessions contract](owned-sessions-contract.md). Run it with `npm run runner`; `deploy/temmo-runner.service` is the user-unit template.
 
 ### Runner tests
 
@@ -87,7 +87,7 @@ When a runner test asserts on something published at the end of a session turn (
 
 ### Schedules
 
-The runner runs the commands in `~/.config/temmo/schedules.json` on a timer: a JSON array of `{name, everyMinutes, cwd, command, timeoutSec, wakeOnTasks, workspace, precheck, disabled}`. `precheck` is a host command whose non-zero exit skips the tick before any agent starts; `disabled: true` loads an entry without scheduling it. `wakeOnTasks` names a project: when one of its tasks moves to `done` or `blocked`, the runner starts the schedule at once (checked every 15 s, retried while a tick still runs), so the PM hands off the next task without waiting for the timer. Each tick is a durable workflow whose id starts at most once while `runner.db` is intact; a start after downtime runs only the latest due tick. An invalid entry is reported in `configError` and skipped. Keys, the skip and cut rules, and the control routes are in [Scheduled workflows](owned-sessions-contract.md#scheduled-workflows). `GET /v1/schedules` and `POST /v1/schedules/:name/run` on the control socket show and trigger them.
+The runner runs the commands in `~/.config/temmo/schedules.json` on a timer: a JSON array of `{name, everyMinutes, cwd, command, timeoutSec, wakeOnTasks, workspace}`. `wakeOnTasks` names a project: when one of its tasks moves to `done` or `blocked`, the runner starts the schedule at once (checked every 15 s, retried while a tick still runs), so the PM hands off the next task without waiting for the timer. Each tick is a durable workflow whose id starts at most once while `runner.db` is intact; a start after downtime runs only the latest due tick. An invalid entry is reported in `configError` and skipped. Keys, the skip and cut rules, and the control routes are in [Scheduled workflows](owned-sessions-contract.md#scheduled-workflows). `GET /v1/schedules` and `POST /v1/schedules/:name/run` on the control socket show and trigger them.
 
 A tick's command runs in its own transient systemd user scope, the same wrapper a start from the phone uses (`runner/schedules.ts` calls `lib/sessions/scope.ts`), so an agent a tick started survives `systemctl --user restart temmo-runner`. `timeoutSec` is passed to the scope as `RuntimeMaxSec` as well as enforced by the runner, so a command cut off by a restart is still held to its deadline. The runner's timeout and abort still send SIGTERM to the command's process group, which reaches a scoped payload because the scope execs in place. Without systemd, or with `TEMMO_SCOPE=off`, the command is spawned detached exactly as before.
 
@@ -139,7 +139,7 @@ Every MCP tool definition goes into each turn's prompt, so sessions temmo starts
 | Session | Tools listed |
 |---|---|
 | Host session the operator starts | All of them, unchanged |
-| Managed (spawned agent, builder, team member) without a pattern role | 16-tool worker set: ask_question, request_approval, request_pr, fetch_origin, send_to_all, list_agents, send, respond, wait, inbox, set_identity, session_pad, task_list, task_update, reserve_paths, release_paths |
+| Managed (spawned agent, builder, team member) without a pattern role | 14-tool worker set: ask_question, request_approval, request_pr, fetch_origin, send_to_all, list_agents, send, respond, wait, inbox, set_identity, session_pad, task_list, task_update |
 | Pattern role | Worker set plus pattern_advance |
 | Pattern role pm, ceo or lane | Worker set plus pattern_advance, team_status and team_start |
 

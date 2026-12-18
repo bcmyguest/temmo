@@ -529,7 +529,7 @@ test("main serves the control socket with no adapters and exits on SIGTERM", asy
   const ctx = setup(fake);
   const socket = path.join(ctx.home, "run", "runner.sock");
   const emptyAdapters = tempDir(t, "no-adapters-");
-  const child = spawn(process.execPath, [path.join(ROOT, "runner", "main.mjs")], { env: { ...ctx.env, TEMMO_RUNNER_SOCKET: socket, TEMMO_RUNNER_DB: ctx.db, TEMMO_RUNNER_ADAPTER_DIR: emptyAdapters, TEMMO_WORKFLOW_ENGINE: "sqlite" } });
+  const child = spawn(process.execPath, [path.join(ROOT, "runner", "main.mjs")], { env: { ...ctx.env, TEMMO_RUNNER_SOCKET: socket, TEMMO_RUNNER_DB: ctx.db, TEMMO_RUNNER_ADAPTER_DIR: emptyAdapters } });
   let stderr = "";
   child.stderr.on("data", (c) => { stderr += c; });
   const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
@@ -622,7 +622,7 @@ test("live Cursor OpenShell turn through the runner service", {
     execFileSync("git", ["-C", ctx.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
       "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "Initial commit"], { env });
 
-    service = spawn(process.execPath, [path.join(ROOT, "runner", "main.mjs")], { env: { ...env, TEMMO_WORKFLOW_ENGINE: "sqlite" }, stdio: ["ignore", "ignore", "pipe"] });
+    service = spawn(process.execPath, [path.join(ROOT, "runner", "main.mjs")], { env, stdio: ["ignore", "ignore", "pipe"] });
     exited = once(service, "close");
     service.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
     await until(() => {

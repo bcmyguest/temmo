@@ -3,7 +3,7 @@ import { readStore, taskStoreFile } from "../lib/tasks.ts";
 
 type Log = (line: string) => void;
 type Wake = (ids: string[]) => Promise<boolean>;
-type ScheduleEntry = { name: string; wakeOnTasks?: string; disabled?: true };
+type ScheduleEntry = { name: string; wakeOnTasks?: string };
 type ScheduleRunner = { runSchedule: (name: string, reason: string) => Promise<{ status: string }> };
 
 export const TASK_WAKE_EVERY_MS = 15_000;
@@ -32,8 +32,7 @@ export function watchTaskFinishes({ file, wake, log = () => {}, everyMs = TASK_W
 
 /** Watches each schedule entry's wakeOnTasks project and runs that schedule now when one of its tasks finishes. */
 export function startTaskWakes(entries: ScheduleEntry[], runner: ScheduleRunner, { env = process.env, log = () => {}, everyMs }: { env?: NodeJS.ProcessEnv; log?: Log; everyMs?: number } = {}): Array<() => void> {
-  // A disabled entry is not scheduled, so a finished task must not retry a start that the runner cannot make.
-  return entries.filter((entry) => entry.wakeOnTasks && !entry.disabled).map((entry) => watchTaskFinishes({
+  return entries.filter((entry) => entry.wakeOnTasks).map((entry) => watchTaskFinishes({
     file: taskStoreFile(entry.wakeOnTasks as string, env),
     everyMs,
     log,

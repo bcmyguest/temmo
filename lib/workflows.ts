@@ -1,6 +1,6 @@
 /**
- * Workflow engine switch: `workflowEngine: "dbos"` (the runner's default, ADR 0006) runs the interface on DBOS Transact TS over Postgres; `"sqlite"` keeps the hand-rolled durable log;
- * Callers (runner, schedules,
+ * Workflow engine switch: `workflowEngine: "sqlite"` (default) keeps the hand-rolled durable log;
+ * `"dbos"` runs the same interface on DBOS Transact TS over Postgres. Callers (runner, schedules,
  * delivery, pattern runs) use one interface; methods that were sync become async, which the
  * call sites await. DBOS equivalents verified against the 5.7.0 d.ts and docs.dbos.dev:
  * startWorkflow→startWorkflow(workflowID), step→runStep, send/recv→send(idempotencyKey)/recv,
@@ -57,13 +57,7 @@ export interface Workflows {
   close(): Promise<void>;
 }
 
-/** The engine the runner opens: TEMMO_WORKFLOW_ENGINE, else defaults.json workflowEngine, else "dbos" (ADR 0006). */
-export function resolveWorkflowEngine(env: Record<string, string | undefined>, defaults: Record<string, unknown> | undefined): string {
-  const configured = env.TEMMO_WORKFLOW_ENGINE || defaults?.workflowEngine;
-  return typeof configured === "string" && configured ? configured : "dbos";
-}
-
-/** Opens the engine named by `engine`: "sqlite" (default when no engine is named, so file-based callers keep the sqlite log) or "dbos". */
+/** Opens the engine named by `engine`: "sqlite" (default) or "dbos". */
 export async function openWorkflows(opts: { engine?: string; file?: string } & DbosOpts): Promise<Workflows> {
   if ((opts.engine || "sqlite") === "sqlite") {
     if (!opts.file) throw new Error("openWorkflows: the sqlite engine needs a file");
