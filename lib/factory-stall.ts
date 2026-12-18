@@ -8,7 +8,7 @@ import { sortTasks } from "./task-order.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- tasks and owned records are JSON read from disk
 type Json = any;
-type Episode = { progressAt: number; wokeAt?: number; pmAt?: number };
+type Episode = { progressAt: number; wokeAt?: number; pmAt?: number; revivedAt?: number };
 
 export const STALL_MINUTES = 45;
 export const STALL_BY = "factory-stall";
@@ -55,6 +55,20 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
     const prior = before[task.id]?.progressAt === progressAt ? before[task.id] : undefined;
     if (prior) episodes[task.id] = prior;
     const record = records.get(task.owner);
+    // An owner whose process exited (a crash or runner restart) is rebriefed back up at once, once per episode, to continue.
+    if (record && record.status !== "ended" && record.down && rebrief && !prior?.revivedAt) {
+      const episode = episodes[task.id] = prior ?? { progressAt };
+      episode.revivedAt = now;
+      try {
+        const line = await rebrief(task.owner);
+        rebriefed.add(task.owner);
+        if (line) out.push(`stall: ${line}`);
+        await notify(task.owner, `Your process exited while task ${task.id} ("${task.title}") was ${task.status} under you. Continue it from your pad, the task's progress and your worktree.`);
+        await tasks.update(task.id, { progress: { by: STALL_BY, text: `stall: revived ${task.owner} after its process exited` } });
+        out.push(`stall: revived ${task.owner} for ${task.id}`);
+        continue;
+      } catch (error) { out.push(`stall: could not revive ${task.owner} for ${task.id}: ${(error as Error).message}`); }
+    }
     const gone = !record || record.status === "ended" || Boolean(record.down);
     if (!gone && (record.status !== "idle" || record.run)) continue;
     const idleMs = now - Math.max(progressAt, gone ? 0 : record.lastTurnAt ?? record.updatedAt ?? 0);

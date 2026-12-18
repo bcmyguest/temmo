@@ -131,3 +131,21 @@ test("the factory tick runs the check and prefixes its lines for the journal", a
   const lines = await factoryTick({ cfg, root, runner, env, run, tasks });
   assert.deepEqual(lines, ["journal: stall: no factory PM to tell about a", "started: run fac0001"]);
 });
+
+test("an owner whose process exited mid-build is rebriefed back up at once and told to continue, once per episode", async (t) => {
+  const cfg = setup(t);
+  const tasks = store([task("a", "claude#crashed", NOW - 2 * MIN)]);
+  const owned = [{ ...idle("claude#crashed", NOW - 2 * MIN), down: { reason: "the claude process exited", at: NOW - MIN } }];
+  const sent = [];
+  const rebriefed = [];
+  const run = () => checkStalls({ cfg, tasks, owned, pms: ["claude#pm"], thresholdMs: T, now: NOW,
+    notify: async (address, text) => { sent.push([address, text]); },
+    rebrief: async (address) => { rebriefed.push(address); return `rebriefed ${address}`; } });
+  assert.deepEqual(await run(), ["stall: rebriefed claude#crashed", "stall: revived claude#crashed for a"]);
+  assert.deepEqual(rebriefed, ["claude#crashed"]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1], /process exited while task a .* Continue it/);
+  assert.equal(tasks.updates[0][1].progress.text, "stall: revived claude#crashed after its process exited");
+  assert.deepEqual(await run(), []);
+  assert.equal(rebriefed.length, 1);
+});
