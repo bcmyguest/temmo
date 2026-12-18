@@ -111,9 +111,10 @@ test("merge with green checks passes --match-head-commit", async () => {
 });
 
 // A host checkout whose HEAD moves to NEW on a successful pull.
-function hostRun({ branch = "main", dirty = "", pull = ok(), npm = ok(), systemd = ok(), originMain = NEW, head = OLD } = {}) {
+function hostRun({ branch = "main", dirty = "", pull = ok(), npm = ok(), systemd = ok(), originMain = NEW, head = OLD, fetches = [] } = {}) {
   let current = head;
   return fakeRun((file, argv) => {
+    if (argv[0] === "fetch" && fetches.length) return fetches.shift();
     if (file === "systemd-run") return systemd;
     if (file === "npm") return npm;
     if (argv[0] === "symbolic-ref") return ok(`${branch}\n`);
@@ -160,6 +161,22 @@ test("auto deploy does nothing when origin/main equals HEAD", async () => {
   const result = await deployHost({ run, hostCheckout: "/host", npm: ["npm"], ifMoved: true });
   assert.equal(result.status, "unchanged");
   assert.equal(run.calls.some((c) => c.argv[0] === "merge"), false);
+});
+
+test("auto deploy retries a fetch that lost a ref lock to a concurrent fetch", async () => {
+  const lock = { status: 1, stdout: "", stderr: "error: cannot lock ref 'refs/remotes/origin/main': is at abc but expected def\n" };
+  const run = hostRun({ head: OLD, originMain: OLD, fetches: [lock] });
+  const result = await deployHost({ run, hostCheckout: "/host", npm: ["npm"], ifMoved: true, fetchRetryMs: 0 });
+  assert.equal(result.status, "unchanged");
+  assert.equal(run.calls.filter((c) => c.argv[0] === "fetch").length, 2);
+});
+
+test("auto deploy fails with git's reason when the fetch fails twice", async () => {
+  const down = { status: 128, stdout: "", stderr: "fatal: unable to access 'https://github.com/x/y/': Could not resolve host\n" };
+  const run = hostRun({ fetches: [down, down] });
+  const result = await deployHost({ run, hostCheckout: "/host", npm: ["npm"], ifMoved: true, fetchRetryMs: 0 });
+  assert.equal(result.status, "failed");
+  assert.match(result.line, /^failed: fetch origin main: fatal: unable to access/);
 });
 
 test("deploy installs dev dependencies, runs the existing UI deploy step, and reports the range", async () => {
