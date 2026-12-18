@@ -56,3 +56,31 @@ export async function gateMerge(run: LandRun, cwd: string, number: number, headS
   }
   return gate;
 }
+
+/** The gate's wait reason when no review was posted at the head: the one wait harnessReview can clear. */
+export const NO_REVIEW_STATUS = "no harness/review status at the head";
+const LEVELS = ["low", "medium", "high"] as const;
+export type RiskLevel = (typeof LEVELS)[number];
+export type ReviewVerdict = { level?: RiskLevel; reason?: string; author: string; reviewer: string };
+
+/**
+ * Posts `harness review <pr>` (the harness/review status and comment) for an approval, at its level when it named one at
+ * or above the floor `harness risk` prints, else at the floor. Throws LandRefused when either command fails;
+ * the harness CLI refuses a lowered level and an author equal to the reviewer.
+ */
+export async function harnessReview(run: LandRun, cwd: string, number: number, { level, reason, author, reviewer }: ReviewVerdict): Promise<{ level: RiskLevel; reason: string }> {
+  const harness = (argv: string[]) => run(process.execPath, [join(cwd, HARNESS_BIN), ...argv], { cwd, encoding: "utf8" })
+    .catch((err: Error) => { throw new LandRefused(`#${number} harness ${argv[0]} did not run: ${err.message}`); });
+  const risk = await harness(["risk", String(number), "--json"]);
+  const floor = parseGateJson(risk.stdout)?.level;
+  if (risk.status !== 0 || !LEVELS.includes(floor)) throw new LandRefused(`#${number} harness risk failed: ${firstLine(risk.stderr) || `exit ${risk.status ?? "by signal"}`}`);
+  const raised = level !== undefined && LEVELS.indexOf(level) > LEVELS.indexOf(floor);
+  const verdict = { level: raised ? level : floor as RiskLevel, reason: raised || level === floor ? reason || "at the floor" : "at the floor" };
+  const posted = await harness(["review", String(number), "--level", verdict.level, "--reason", verdict.reason, "--author", author, "--reviewer", reviewer]);
+  if (posted.status !== 0) throw new LandRefused(`#${number} harness review failed: ${firstLine(posted.stderr) || firstLine(posted.stdout) || `exit ${posted.status ?? "by signal"}`}`);
+  return verdict;
+}
+
+function firstLine(text: unknown): string {
+  return String(text ?? "").trim().split("\n")[0] ?? "";
+}
