@@ -7,7 +7,7 @@ import { parseEvent, parseWireEnvelope } from "../lib/agui.ts";
 import { loadConfig } from "../lib/config.ts";
 import { claimInbox, sendMessage } from "../lib/messaging.ts";
 import { autoAnswers, currentMode, latestMode, modeNote, operatorConfigs, parseMode, publishMode, storedMode, takeModeNote } from "../lib/mode.ts";
-import { AUTO_ANSWER, askQuestion, openQuestions, waitRequestedAt } from "../lib/questions.ts";
+import { AUTO_ANSWER, RUN_ANSWER, askQuestion, openQuestions, waitRequestedAt } from "../lib/questions.ts";
 import { decideStop } from "../lib/stop.ts";
 import { OPS } from "../lib/surfaces/ops.ts";
 import { runCli } from "../lib/cli.ts";
@@ -257,4 +257,29 @@ test("the UI state carries the auto scope for the sidebar AFK switch, and no sco
   await publishMode([cfg], "on");
   const on = parseEvent((await frame()).slice(6))?.snapshot;
   assert.deepEqual([on?.mode, on?.afkScope], ["on", undefined]);
+});
+
+// A factory feature run asked the operator which task to build; pattern runs decide for themselves whatever the mode.
+test("a pattern run's question answers itself in mode off; one with a risk kind still reaches the phone", async (t) => {
+  const { fake, cfg } = await session(t);
+  const r = await askQuestion(cfg, "Which task should I build?", { agent: true, patternRun: true, choices: [{ label: "a" }, { label: "b" }], seconds: 1 });
+  assert.equal(r.status, "auto");
+  assert.equal(r.answer, RUN_ANSWER);
+  assert.deepEqual(openQuestions(cfg), []);
+  assert.equal(waitRequestedAt(cfg), 0);
+  const before = fake.state.publishes.length;
+  const risky = await askQuestion(cfg, "Merge #12?", { agent: true, patternRun: true, kind: "merge", seconds: 1 });
+  assert.equal(risky.status, "pending");
+  assert.equal(openQuestions(cfg).length, 1);
+  assert.ok(fake.state.publishes.slice(before).some((p) => /Merge #12\?/.test(p.message)));
+});
+
+test("the ask_question tool marks a question from a pattern run's role", async (t) => {
+  const { cfg } = await session(t);
+  const saved = process.env.TEMMO_PATTERN_ROLE;
+  process.env.TEMMO_PATTERN_ROLE = "engineer";
+  t.after(() => { if (saved === undefined) delete process.env.TEMMO_PATTERN_ROLE; else process.env.TEMMO_PATTERN_ROLE = saved; });
+  const r = await op("ask_question").handler({ question: "Which task?", options: [{ label: "a" }, { label: "b" }], wait_seconds: 1 }, { cfg, host: "claude" });
+  assert.equal(r.status, "auto");
+  assert.equal(r.answer, RUN_ANSWER);
 });
