@@ -24,6 +24,7 @@ const LABEL_MAX = 100;
 const DESCRIPTION_MAX = 300;
 // What an agent's question answered by AFK auto mode returns.
 export const AUTO_ANSWER = "The operator is in auto mode: choose your recommended option and proceed. Record your choice and why in your task progress.";
+export const RUN_ANSWER = "Pattern runs decide for themselves: choose your recommended option and proceed. Record your choice and why in your task progress. Ask the operator only with kind set (paid, destructive, merge, scope).";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the questions file and wire envelopes are JSON read back field by field
 type Json = any;
@@ -38,6 +39,8 @@ export type AskOptions = {
   signal?: AbortSignal; intervalMs?: number;
   // An agent's own question (the ask_question tool), which AFK auto mode may answer; kind marks it risky.
   agent?: boolean; kind?: string;
+  // Asked from a pattern run (the factory's roles): it answers itself as auto mode's risky scope does, whatever the mode.
+  patternRun?: boolean;
 };
 export type AnswerResult = { id: string; status: string; answer?: string; selected?: string[]; source?: string; verified?: true; note?: string };
 
@@ -206,6 +209,10 @@ export async function askQuestion(cfg: Cfg, question: unknown, options: AskOptio
   const choices = validateChoices(question, options.choices, multiSelect);
   if (options.kind !== undefined && !RISK_KINDS.includes(options.kind)) throw new Error(`kind must be one of ${RISK_KINDS.join(", ")}`);
   // A fresh read: a runner-owned session runs no hooks that would record a mode change.
+  if (options.agent === true && options.patternRun === true && !options.kind) {
+    await recordAutoAnswer(cfg, question.trim(), choices);
+    return { id, status: "auto", answer: RUN_ANSWER };
+  }
   if (options.agent === true && autoAnswers(await currentMode(cfg).catch(() => storedMode(cfg)), { options: choices !== null, kind: options.kind })) {
     await recordAutoAnswer(cfg, question.trim(), choices);
     return { id, status: "auto", answer: AUTO_ANSWER };

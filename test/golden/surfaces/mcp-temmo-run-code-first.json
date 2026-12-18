@@ -15,7 +15,7 @@
   "tools": [
     {
       "name": "ask_question",
-      "description": "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped. In AFK mode AUTO it may return status auto at once: choose your recommended option and proceed.",
+      "description": "Send a question to the human's phone and wait for their reply. With options, the phone shows a choice card (like AskUserQuestion) and the answer is the chosen labels. If pending, call wait_for_answer with the returned ID. An operator Skip returns skipped. In AFK mode AUTO, or from a pattern run, it may return status auto at once: choose your recommended option and proceed.",
       "inputSchema": {
         "type": "object",
         "required": [
