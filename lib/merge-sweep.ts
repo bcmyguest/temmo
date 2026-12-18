@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
-import { type GateAnswer, harnessGate } from "./merge-gate.ts";
+import { type GateAnswer, harnessGate, harnessReview, LandRefused, NO_REVIEW_STATUS, type RiskLevel } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
@@ -47,7 +47,7 @@ type Rule = { glob: string; reason: string };
 export type Policy = { mode: (typeof MODES)[number]; blockSeverity: (typeof SEVERITIES)[number]; maxFiles: number; maxLines: number; only: string[]; never: Rule[]; noTap: string[] };
 /** One changed file as the PR files API reports it; a rename carries its old path too. */
 export type Change = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number };
-export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review"; detail: string };
+export type SweepAction = { pr: number; task?: string; action: "merged" | "restacked" | "dropped" | "would merge" | "asked" | "would ask" | "held" | "blocked" | "waiting" | "withdrawn" | "would withdraw" | "closed" | "would close" | "bounced" | "error" | "would bounce" | "skipped" | "refused" | "review asked" | "would ask review" | "reviewed" | "would review"; detail: string };
 
 /** Parses the policy text; throws on anything malformed, so a bad policy merges nothing. */
 export function parsePolicy(text: string): Policy {
@@ -189,6 +189,62 @@ export function headApproval(tasks: Json[], headSha: string, by: string, reviewe
   if (direct) return direct;
   const carried = entries.map((text) => /^restacked ([0-9a-f]{40}) as ([0-9a-f]{40})\b/.exec(text)).find((match) => match?.[2] === headSha);
   return carried ? headApproval(tasks, carried[1], by, reviewers, seen) : undefined;
+}
+
+/** The reviewer's progress entry approving this head, or the head a restack with an unchanged patch-id carried it from. */
+function approvalEntry(tasks: Json[], headSha: string, by: string, reviewers: Set<string>, seen = new Set<string>()): Json | undefined {
+  if (seen.has(headSha)) return undefined;
+  seen.add(headSha);
+  const entries = tasks.flatMap((task) => task.progress ?? []);
+  const direct = entries.find((entry: Json) => reviewers.has(String(entry.by ?? "")) && String(entry.text ?? "").split(/\s+/).join(" ").includes(`approved ${headSha}`));
+  if (direct) return direct;
+  const carried = entries.filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => /^restacked ([0-9a-f]{40}) as ([0-9a-f]{40})\b/.exec(String(entry.text ?? ""))).find((match) => match?.[2] === headSha);
+  return carried ? approvalEntry(tasks, carried[1], by, reviewers, seen) : undefined;
+}
+
+/** The risk an approval names: "approved <sha> risk <level>: <reason>"; none when it names no level. */
+export function approvalRisk(text: string, headSha: string): { level?: RiskLevel; reason?: string } {
+  const found = new RegExp(`approved ${headSha} risk (low|medium|high): (.+)$`).exec(text.split(/\s+/).join(" "));
+  return found ? { level: found[1] as RiskLevel, reason: found[2].trim() } : {};
+}
+
+/** The model after a harness: label ("claude:claude-opus-5-5"); "" when the label names none. */
+const modelOf = (label: unknown): string => (String(label ?? "").includes(":") ? String(label).slice(String(label).indexOf(":") + 1) : "");
+
+/** The run (this one or a run:<id> child) whose role list holds a session address, with that role and the model it ran on. */
+function sessionRole(run: Json, address: string, runOf: RunOf, depth = CHILD_RUN_DEPTH, seen = new Set<string>()): { run: Json; role: string; model: string } | undefined {
+  if (!run || (typeof run.id === "string" && seen.has(run.id))) return undefined;
+  if (typeof run.id === "string") seen.add(run.id);
+  const replaced = (run.failovers ?? []).find((item: Json) => item?.replaced === address);
+  if (replaced) return { run, role: String(replaced.role), model: modelOf(replaced.from) };
+  for (const role of Object.keys({ ...run.instances, ...run.sessions })) {
+    const at = (run.instances?.[role] ?? []).indexOf(address);
+    if (at < 0 && run.sessions?.[role] !== address) continue;
+    const failover = (run.failovers ?? []).filter((item: Json) => item?.role === role && Number(item.index ?? 0) === Math.max(at, 0)).at(-1);
+    return { run, role, model: failover ? modelOf(failover.to) : String(run.definition?.roles?.find((item: Json) => item?.id === role)?.model ?? "") };
+  }
+  if (depth <= 0) return undefined;
+  const children = Object.values({ ...run.instances }).flat().concat(Object.values({ ...run.sessions })).map((item) => CHILD_RUN.exec(String(item))?.[1]).filter((id): id is string => Boolean(id));
+  for (const id of new Set(children)) {
+    const found = sessionRole(runOf(id), address, runOf, depth - 1, seen);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The author and reviewer models for a harness review of an approval: the reviewer's from the role its session held, the
+ * author's from that run's engineer or builder role, which must differ from it. Returns why not when a model is missing or they match.
+ */
+export function reviewModels(run: Json, approver: string, runOf: RunOf): { author: string; reviewer: string } | { why: string } {
+  const found = sessionRole(run, approver, runOf);
+  if (!found?.model) return { why: `no model for the approving session ${approver}` };
+  const roles = found.run.definition?.roles ?? [];
+  const builder = roles.find((role: Json) => BUILDER_ROLES.includes(role?.id));
+  if (!builder?.model) return { why: "no engineer or builder model in the run" };
+  const reviewer = found.model;
+  if (String(builder.model).toLowerCase() === reviewer.toLowerCase()) return { why: `the reviewer and the author run on the same model (${reviewer})` };
+  return { author: String(builder.model), reviewer };
 }
 
 /** When this head first got an approval or a carried one: the earliest such progress entry's time, or undefined. */
@@ -426,7 +482,9 @@ export async function teamPrs(run: LandRun, cwd: string): Promise<Json[]> {
  * head for a review of this one. `gh pr merge --rebase --match-head-commit` refuses a head that moved. After a
  * merge, the other open team/* PRs for the same task close as superseded, and PRs stacked on the merged head are rebased
  * onto main (restackDependents). Before that, a PR whose diff is already on main closes, and a PR whose checks failed
- * bounces its task back to building once per head. Shadow mode logs each of these as "would ...".
+ * bounces its task back to building once per head. The harness gate decides last; when it waits on no harness/review status,
+ * the sweep posts that review for the approval (harnessReview), unless author and reviewer share a model, and asks it again.
+ * Shadow mode logs each of these as "would ...".
  */
 export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge-sweep", notify, now = Date.now() }: { cwd: string; tasks: Tasks; runOf: RunOf; run?: LandRun; by?: string; notify?: Notify; now?: number }): Promise<SweepAction[]> {
   const policy = await basePolicy(run, cwd);
@@ -475,6 +533,23 @@ export async function mergeSweep({ cwd, tasks, runOf, run = execRun, by = "merge
       } catch (error) {
         out.push({ pr: pr.number, task: task.id, action: "refused", detail: (error as Error).message });
         continue;
+      }
+      // No review status yet: the sweep posts the review this approval stands for, then asks the gate again.
+      if (gate.action === "wait" && gate.reason === NO_REVIEW_STATUS) {
+        const entry = approvalEntry(tasks.list(), pr.headRefOid, by, reviewers);
+        const models = entry ? reviewModels(runFor(runOf, pr), String(entry.by), runOf) : { why: "no approval entry for this head" };
+        if ("why" in models) { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `harness gate: ${gate.reason}; no review posted: ${models.why}` }); continue; }
+        const risk = approvalRisk(String(entry.text ?? ""), String(/approved ([0-9a-f]{40})/.exec(String(entry.text ?? ""))?.[1] ?? pr.headRefOid));
+        if (!live) { out.push({ pr: pr.number, task: task.id, action: "would review", detail: `${risk.level ?? "floor"}: author ${models.author}, reviewer ${models.reviewer}` }); continue; }
+        try {
+          const posted = await harnessReview(run, cwd, pr.number, { ...risk, ...models });
+          out.push({ pr: pr.number, task: task.id, action: "reviewed", detail: `risk ${posted.level}: ${posted.reason}; author ${models.author}, reviewer ${models.reviewer}` });
+          gate = await harnessGate(run, cwd, pr.number, pr.headRefOid);
+        } catch (error) {
+          if (!(error instanceof LandRefused)) throw error;
+          out.push({ pr: pr.number, task: task.id, action: "refused", detail: error.message });
+          continue;
+        }
       }
       if (gate.action === "wait") { out.push({ pr: pr.number, task: task.id, action: "waiting", detail: `harness gate: ${gate.reason}` }); continue; }
       if (gate.action === "operator" && held !== "merge") {
