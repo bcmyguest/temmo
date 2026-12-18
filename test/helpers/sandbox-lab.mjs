@@ -28,7 +28,8 @@ export async function until(check, what, ms = 20000) {
 }
 
 // A fake Claude whose OpenShell sessions run in the real Claude sandbox host over the fake openshell. Each prompt line
-// "branch <name>" checks out a new branch in the sandbox clone and "commit <file>" commits a file there; prompts records
+// "branch <name>" checks out a new branch in the sandbox clone, "commit <file>" commits a file there and "loose <file>"
+// leaves an uncommitted file there; prompts records
 // every text the session was sent.
 function sandboxedClaude(env, prompts) {
   const sandbox = createClaudeSandbox({ env });
@@ -47,7 +48,9 @@ function sandboxedClaude(env, prompts) {
         for (const line of input.text.split("\n")) {
           const branch = /^branch (\S+)/.exec(line)?.[1];
           const commit = /^commit (\S+)/.exec(line)?.[1];
+          const loose = /^loose (\S+)/.exec(line)?.[1];
           if (branch) git(clone, "checkout", "--quiet", "-b", branch);
+          if (loose) writeFileSync(path.join(clone, loose), `${loose}\n`);
           if (commit) {
             writeFileSync(path.join(clone, commit), `${commit}\n`);
             git(clone, "add", commit);

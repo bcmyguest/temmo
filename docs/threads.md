@@ -138,15 +138,15 @@ Finishing on the host (`temmo land request <branch>`, or the operator's merge) u
 
 | State | Where it is refused | What the agent and the operator see |
 |---|---|---|
-| No commits since the last landing | `refuseLanded` (`lib/sandbox-pr.ts`): `it has no commits ahead of origin/main; nothing new to open a PR for` | request_pr answers `failed` with that `why`; no push, no PR |
+| No commits ahead of origin/main | `refuseLanded` (`lib/sandbox-pr.ts`): `it has no commits ahead of origin/main; nothing new to open a PR for` | request_pr answers `failed` with that `why`; no push, no PR |
 | Commits already in origin/main (by patch-id), or the newest PR for the branch merged | `refuseLanded`: `its commits are already in origin/main` or `its PR <url> is already merged` | `failed`; start a new branch from origin/main for new work |
-| Uncommitted edits in the sandbox clone | not refused: `commitsOnly` copies the commits and leaves the edits in the sandbox | the PR holds only what was committed; the edits stay until the agent commits them and calls request_pr again |
+| Uncommitted edits in the sandbox clone | not refused: `commitsOnly` copies the commits and leaves the edits in the sandbox | the PR holds only what was committed, and the host worktree gets no loose edit (`test/sandbox-pr-landing-states.test.mjs`); the edits stay until the agent commits them and calls request_pr again |
 | The sandbox clone lacks host commits | `lacksHostCommits` (`lib/sandbox-claims.ts`) on the copy back | `failed`, or a turn line `not copied to the host worktree yet: …`. The message lists each `lacks host commit <sha> <subject>` and says: rebase the sandbox onto origin/main, or have the operator push the commit |
 | origin's branch has commits the sandbox head lacks | `requestLand` with `newBranchOnRewrite` | pushes to `<branch>-r<n>` (first free n from 1 to 9, never forced); the answer names `branch`, `previous` and `supersedes`, and the note says the old branch was not force-updated |
 | Two sessions share one sandbox | each session has its own folder under `WORK` (named for its worktree), and the claim ledger keeps a landed copy while another claim still uses it | each session lands its own branch; a copy is removed only after it landed and no other claim uses it |
 | No runner owns the session | `requestSessionPr` (`not-owned`) | the operator gets the Create PR card (`lib/pr-card.ts`) |
 
-The cases above are tested in `test/sandbox-pr-landing-states.test.mjs` (refusals and the lacking-commits message), `test/sandbox-pr.test.mjs` (an OpenShell commit reaches the host branch and its PR), and `test/openshell-turn-landing.test.mjs`.
+The cases above are tested in `test/sandbox-pr-landing-states.test.mjs` (no commits ahead; a dirty sandbox tree through request_pr), `test/request-pr-merged-branch.test.mjs` (merged and already-landed refusals), `test/sandbox-host-only.test.mjs` and `test/openshell-turn-landing.test.mjs` (the lacking-commits message, the turn-end copy, uncommitted work), and `test/sandbox-pr.test.mjs` (an OpenShell commit reaches the host branch and its PR). All of them run against the fake OpenShell (`test/helpers/fake-openshell.mjs`); no real sandbox was run for this change, so a real-sandbox check is still open.
 
 ## Naming
 
