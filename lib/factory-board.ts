@@ -14,10 +14,13 @@ type RunOf = (id: string) => Json | undefined;
 export const STALE_DRAFT_DAYS = 3;
 const DAY_MS = 86_400_000;
 // The PRs the reconcile reads: enough to cover every PR a task on the board still names.
-const PR_LIMIT = "100";
+const PR_LIMIT = "400";
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
-// "PR #N" in a note names PR N of this repo, as a URL does; a bare #N does not.
-const PR_REF = /\bPR #(\d+)\b/gi;
+// "PR #N" in a note names PR N of this repo, as a URL does, and so do the merge sweep's "bounced #N" and "review requested #N";
+// a bare #N does not, and neither does a "close PR #N" request.
+const PR_REF = /(?<!close )\b(?:PR|bounced|review requested) #(\d+)\b/gi;
+// A task note asking the tick to close an open team PR: "close PR #N: <why>".
+const CLOSE_REQUEST = /\bclose PR #(\d+)\b:?\s*(.*)/gi;
 // Writers whose newest note on a blocked task means the task waits on a merge step, not on its blockers.
 const MERGE_WRITERS = ["merge-sweep", "land"];
 // A task in one of these whose newest linked PR merged is done.
@@ -28,7 +31,7 @@ const CHILD_RUN = /^run:/;
 
 /** Every PR of the repo, newest first, with what the reconcile reads; gh runs in cwd. */
 export async function listPrs(cwd: string, run: LandRun = execRun): Promise<Json[]> {
-  const result = await run("gh", ["pr", "list", "--state", "all", "--limit", PR_LIMIT, "--json", "number,url,state,isDraft,headRefName,updatedAt"], { cwd, encoding: "utf8" });
+  const result = await run("gh", ["pr", "list", "--state", "all", "--limit", PR_LIMIT, "--json", "number,url,state,isDraft,headRefName,updatedAt,title"], { cwd, encoding: "utf8" });
   if (result.status !== 0) throw new Error(`gh pr list failed: ${String(result.stderr ?? "").trim().split("\n").at(-1) || `exit ${result.status}`}`);
   return JSON.parse(String(result.stdout));
 }
@@ -172,6 +175,44 @@ export async function closeObsoletePrs({ prs, tasks, cwd, live, run = execRun }:
     }
   }
   return out;
+}
+
+/**
+ * Closes each open team/* PR a task note asks to close ("close PR #N: <why>"), with the note's author, task and reason as
+ * the comment. The PM uses this for duplicates and abandoned work the reconcile cannot settle. The branch stays. In shadow, logs only.
+ */
+export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun }: { prs: Json[]; tasks: Tasks; cwd: string; live: boolean; run?: LandRun }): Promise<string[]> {
+  const out: string[] = [];
+  const byNumber = new Map(prs.map((pr) => [pr.number, pr]));
+  const done = new Set<number>();
+  for (const task of tasks.list()) {
+    for (const entry of task.progress ?? []) {
+      for (const match of String(entry?.text ?? "").matchAll(CLOSE_REQUEST)) {
+        const pr = byNumber.get(Number(match[1]));
+        if (!pr || pr.state !== "OPEN" || !String(pr.headRefName).startsWith("team/") || done.has(pr.number)) continue;
+        done.add(pr.number);
+        const why = `${entry.by ?? "someone"} on task ${task.id}: ${match[2].trim() || "no reason given"}`;
+        if (!live) { out.push(`would close #${pr.number}: ${why}`); continue; }
+        const result = await run("gh", ["pr", "close", String(pr.number), "--comment", `Closing at the request of ${why}. The branch ${pr.headRefName} stays; reopen this PR if it still carries work.`], { cwd, encoding: "utf8" });
+        out.push(result.status === 0 ? `closed #${pr.number}: ${why}` : `could not close #${pr.number}: ${String(result.stderr ?? "").trim().split("\n").at(-1) || `exit ${result.status}`}`);
+      }
+    }
+  }
+  return out;
+}
+
+/** What the PM must settle among open team/* PRs: tasks with several open PRs, and PRs no task names. Empty when nothing. */
+export function openPrReport(tasks: Tasks, prs: Json[]): string {
+  const open = prs.filter((pr) => pr.state === "OPEN" && String(pr.headRefName).startsWith("team/"));
+  const named = new Set<number>();
+  const lines: string[] = [];
+  for (const task of tasks.list()) {
+    const linked = linkedPrs(task, open);
+    for (const pr of linked) named.add(pr.number);
+    if (linked.length > 1) lines.push(`task ${task.id} has ${linked.length} open PRs: ${linked.map((pr) => `#${pr.number}`).join(", ")}`);
+  }
+  for (const pr of open) if (!named.has(pr.number)) lines.push(`#${pr.number} (${pr.headRefName}, ${pr.title ?? ""}) names no task`);
+  return lines.join("; ");
 }
 
 /**

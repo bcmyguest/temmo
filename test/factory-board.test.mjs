@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { autoAnswerTasks, closeObsoletePrs, closeStaleDrafts, liveSessions, reconcilePrTasks, releaseStaleOwners, unblockTasks } from "../lib/factory-board.ts";
+import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, liveSessions, openPrReport, reconcilePrTasks, releaseStaleOwners, unblockTasks } from "../lib/factory-board.ts";
 import { boardSummary } from "../lib/board-summary.ts";
 import { createFileBackend } from "../lib/tasks.ts";
 
@@ -201,4 +201,40 @@ test("the factory PM counts only active rounds toward the scout and direction ca
   const { BUILT_IN_PATTERNS } = await import("../lib/catalog/patterns.ts");
   const pm = BUILT_IN_PATTERNS.factory.roles.find((role) => role.id === "pm");
   assert.match(pm.responsibility ?? pm.prompt, /3\+ active rounds since course set and none newer: scout due\. 7 3\+ active rounds since course set: direction due\./);
+});
+
+// #446 stayed open beside #468: the sweep's "bounced #446" note named it with a bare #N the reconcile did not read.
+test("the merge sweep's bounced and review-requested notes link their PR, so a newer PR for the task closes the older one", async (t) => {
+  const tasks = await store(t, [{ id: "redone", status: "decided", notes: ["bounced #30 at abc: failing checks", "review requested #31 at def: request review"], by: "merge-sweep" }]);
+  const prs = [30, 31].map((number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}` }));
+  assert.deepEqual(await closeObsoletePrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun([]) }), ["would close #30: superseded by #31 for task redone"]);
+});
+
+test("a PM note 'close PR #N: why' closes that open team PR with the reason; other branches, closed PRs and repeat ticks are left alone", async (t) => {
+  const PM = "claude#cccccccccccccccc";
+  const tasks = await store(t, [{ id: "dup", status: "review", notes: ["PR #41 keeps the work", "close PR #40: duplicate of PR #41", "close PR #42: not a team branch", "close PR #43: already closed"], by: PM }]);
+  const prs = [
+    { number: 40, url: URL_OF(40), state: "OPEN", headRefName: "team/x40" },
+    { number: 41, url: URL_OF(41), state: "OPEN", headRefName: "team/x41" },
+    { number: 42, url: URL_OF(42), state: "OPEN", headRefName: "fix/y" },
+    { number: 43, url: URL_OF(43), state: "CLOSED", headRefName: "team/x43" },
+  ];
+  const calls = [];
+  assert.deepEqual(await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: false, run: ghRun(calls) }), [`would close #40: ${PM} on task dup: duplicate of PR #41`]);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await closeRequestedPrs({ prs, tasks, cwd: "/repo", live: true, run: ghRun(calls) }), [`closed #40: ${PM} on task dup: duplicate of PR #41`]);
+  assert.deepEqual(calls.map((call) => call.slice(1, 4)), [["pr", "close", "40"]]);
+  assert.match(calls[0][5], /duplicate of PR #41/);
+  // A close request is not a link: the task's newest linked PR stays #41, so the closed #40 does not send it back to decided.
+  assert.deepEqual(await reconcilePrTasks(tasks, prs.map((pr) => pr.number === 40 ? { ...pr, state: "CLOSED" } : pr), "factory-tick"), []);
+});
+
+test("the PM report lists open team PRs no task names and tasks with several open PRs; nothing to report is empty", async (t) => {
+  const tasks = await store(t, [{ id: "two", status: "review", notes: ["PR #50", "PR #51"] }, { id: "one", status: "review", notes: ["PR #52"] }]);
+  const open = (number) => ({ number, url: URL_OF(number), state: "OPEN", headRefName: `team/x${number}`, title: `t${number}` });
+  const report = openPrReport(tasks, [open(50), open(51), open(52), open(53), { ...open(54), headRefName: "fix/z" }]);
+  assert.match(report, /task two has 2 open PRs: #50, #51/);
+  assert.match(report, /#53 \(team\/x53, t53\) names no task/);
+  assert.doesNotMatch(report, /#52|#54/);
+  assert.equal(openPrReport(tasks, [open(52)]), "");
 });
