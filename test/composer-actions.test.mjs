@@ -23,7 +23,7 @@ test("a command without arguments runs as typed; an unsupported one carries no c
 
 test("/mode offers each runner mode the host allows as an item that runs the full command", () => {
   const mode = byName(composerActions("codex"), "mode");
-  const hostModes = RUNNER_PERMISSION_MODES.codex;
+  const hostModes = RUNNER_PERMISSION_MODES.codex.filter(value => value !== "full-access");
   assert.deepEqual(mode.values.map(value => value.value), hostModes);
   assert.deepEqual(mode.values.map(value => value.command), hostModes.map(value => "/mode " + value));
 });

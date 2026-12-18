@@ -5,10 +5,10 @@ import { PERMISSION_MODES, PERMISSION_TABLE } from "../runner/contract.ts";
 
 const values = list => list.map(mode => mode.value);
 
-test("a host session's card offers every mode of the harness, full-access included", () => {
-  assert.deepEqual(values(cardModes("claude", { current: "supervised" })), ["supervised", "accept-edits", "auto", "full-access"]);
-  assert.deepEqual(values(cardModes("codex", { current: "auto" })), ["supervised", "accept-edits", "auto", "full-access"]);
-  assert.deepEqual(values(cardModes("opencode", { current: "supervised" })), ["supervised", "accept-edits", "full-access"]);
+test("a host session's card offers the harness's modes without full-access", () => {
+  assert.deepEqual(values(cardModes("claude", { current: "supervised" })), ["supervised", "accept-edits", "auto"]);
+  assert.deepEqual(values(cardModes("codex", { current: "auto" })), ["supervised", "accept-edits", "auto"]);
+  assert.deepEqual(values(cardModes("opencode", { current: "supervised" })), ["supervised", "accept-edits"]);
 });
 
 test("an OpenShell session's card offers only full-access, the one mode the runner allows there", () => {

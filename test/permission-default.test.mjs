@@ -113,9 +113,9 @@ test("runner: members keep auto whatever the default says", async () => {
   assert.equal(await modeOf(runner, { harness: "claude", managed: true }), "auto");
 });
 
-test("runner: an operator start takes a full-access default on the host", async () => {
+test("runner: a full-access default keeps the host refusal unless TEMMO_ALLOW_HOST_AGENT=1", async () => {
   const runner = await bootRunner({ global: "full-access" });
-  assert.equal(await modeOf(runner, { harness: "codex" }), "full-access");
+  await assert.rejects(runner.start({ project: "demo", prompt: "hi", harness: "codex" }), /full-access runs only in openshell/);
   // Cursor's full-access needs OpenShell, so its default falls back to supervised instead.
   assert.equal(await modeOf(runner, { harness: "cursor" }), "supervised");
   const allowed = await bootRunner({ global: "full-access", extra: { TEMMO_ALLOW_HOST_AGENT: "1" } });

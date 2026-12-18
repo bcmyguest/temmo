@@ -55,9 +55,9 @@ export function startCommand(harness: string, root: string, prompt: string, { wo
 /**
  * The --permission-mode a start of this harness passes: a named setting (a team's or an instance's) replaces the
  * configured one. Claude only; {flag: undefined} passes nothing, {error} refuses the start. "auto-afk" is default while
- * AFK is on, quiet or auto. bypassPermissions runs only in OpenShell (sandboxed), for an operator start, or with TEMMO_ALLOW_HOST_AGENT=1.
+ * AFK is on, quiet or auto. bypassPermissions runs only in OpenShell (sandboxed) or with TEMMO_ALLOW_HOST_AGENT=1.
  */
-export function claudePermissionFor(harness: string, cfg: SessionCfg, env: NodeJS.ProcessEnv = process.env, { sandboxed = false, operator = false, setting: named }: { sandboxed?: boolean; operator?: boolean; setting?: string } = {}) {
+export function claudePermissionFor(harness: string, cfg: SessionCfg, env: NodeJS.ProcessEnv = process.env, { sandboxed = false, setting: named }: { sandboxed?: boolean; setting?: string } = {}) {
   if (harness !== "claude") return {};
   if (named !== undefined && claudePermissionError(named)) return { error: claudePermissionError(named) };
   const configured = named === undefined ? claudePermissionSetting(env) : undefined;
@@ -65,7 +65,7 @@ export function claudePermissionFor(harness: string, cfg: SessionCfg, env: NodeJ
   const mode = named ?? configured?.mode ?? "auto";
   const afk = isAway(recordedMode(cfg)?.mode);
   const flag = claudePermissionFlag(mode, afk);
-  const refusal = bypassRefusal(flag, { sandboxed: sandboxed || operator }, env);
+  const refusal = bypassRefusal(flag, { sandboxed }, env);
   if (refusal) return { flag: undefined, error: refusal };
   return { flag };
 }

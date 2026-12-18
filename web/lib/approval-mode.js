@@ -8,12 +8,13 @@ export const ALLOW_AND_AUTO_LABEL = "Allow and switch to auto";
 
 /**
  * {value, summary} per mode the card offers: the harness's runner modes (its adapter's capabilities.permissionModes), with
- * only full-access in OpenShell, where the runner allows nothing else; the current mode stays listed. [] when /mode is unsupported.
+ * full-access only in OpenShell, where the runner allows nothing else; the current mode stays listed. [] when /mode is unsupported.
  */
 export function cardModes(harness, { current = "", place = "folder" } = {}) {
   if (commandSupport(harness, "mode").status === "unsupported") return [];
   const modes = RUNNER_PERMISSION_MODES[harness] ?? [];
-  const shown = modes.filter(mode => mode === current || place !== "openshell" || mode === FULL_ACCESS);
+  // The runner refuses full-access on the host without TEMMO_ALLOW_HOST_AGENT=1 (lib/agent-guard.ts).
+  const shown = modes.filter(mode => mode === current || (place === "openshell" ? mode === FULL_ACCESS : mode !== FULL_ACCESS));
   return shown.map(value => ({ value, summary: RUNNER_MODE_SUMMARIES[value] }));
 }
 

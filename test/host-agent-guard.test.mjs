@@ -46,7 +46,7 @@ test("job run refuses a host agent with approvals off before spawning it", async
   assert.match(run.stderr, /refused to run cursor with --force on the host/);
 });
 
-test("outside openshell the operator may start or switch to full-access; a member start needs the allow variable", async () => {
+test("the runner refuses a full-access start or mode change outside openshell unless the allow variable is set", async () => {
   const fake = await startFakeNtfy();
   const home = tmp();
   const root = path.join(home, "demo");
@@ -63,17 +63,16 @@ test("outside openshell the operator may start or switch to full-access; a membe
   const runner = make({});
   await runner.boot();
   try {
-    await assert.rejects(runner.start({ project: "demo", harness: "claude", prompt: "hi", permissionMode: "full-access", managed: true }), /full-access runs only in openshell/);
-    assert.equal((await runner.start({ project: "demo", harness: "claude", prompt: "hi", permissionMode: "full-access" })).status, "started");
+    await assert.rejects(runner.start({ project: "demo", harness: "claude", prompt: "hi", permissionMode: "full-access" }), /full-access runs only in openshell/);
     const { session } = await runner.start({ project: "demo", harness: "claude", prompt: "hi", permissionMode: "auto" });
-    await runner.setMode(session, "full-access");
+    await assert.rejects(runner.setMode(session, "full-access"), /full-access runs only in openshell/);
   } finally {
     await runner.stop();
   }
   const allowed = make({ TEMMO_ALLOW_HOST_AGENT: "1" });
   await allowed.boot();
   try {
-    const started = await allowed.start({ project: "demo", harness: "claude", prompt: "hi", permissionMode: "full-access", managed: true });
+    const started = await allowed.start({ project: "demo", harness: "claude", prompt: "hi", permissionMode: "full-access" });
     assert.equal(started.status, "started");
   } finally {
     await allowed.stop();

@@ -131,8 +131,11 @@ test("without a permissionDefault a Claude start keeps claudePermissionMode and 
   assert.equal(argv[argv.indexOf("--permission-mode") + 1], "acceptEdits");
 });
 
-test("a start refuses a mode the harness lacks and a pick alongside permission", async (t) => {
+test("a start refuses full-access on the host, a mode the harness lacks, and a pick alongside permission", async (t) => {
   const { post, starts } = await setup(t, { defaults: { permissionDefault: "full-access" } });
+  const host = await post({ harness: "claude" });
+  assert.equal(host.status, 400);
+  assert.match(host.body.error, /full-access runs only in openshell/);
   assert.match((await post({ harness: "cursor", permissionMode: "auto" })).body.error, /permissionMode "auto" is not available/);
   assert.match((await post({ harness: "claude", permissionMode: "auto", permission: "default" })).body.error, /not both/);
   assert.match((await post({ harness: "cursor", permissionMode: "supervised", startMode: "plan" })).body.error, /Agent starts only/);

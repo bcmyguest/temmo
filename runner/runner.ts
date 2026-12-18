@@ -135,9 +135,8 @@ const RESTART_RESUME_PROMPT = "The runner restarted during your last turn. Check
 const GIT_TIMEOUT_MS = 30_000;
 
 const fail: (status: Json, message: string) => never = (status, message) => { throw Object.assign(new Error(message), { status }); };
-// Approvals off outside OpenShell is an unguarded agent on the host (lib/agent-guard.ts): the operator may choose it; an
-// agent-started session needs the operator's env.
-const hostFullAccessAllowed = (place: Json, env: Json, operator = false) => operator || place === "openshell" || env[ALLOW_HOST_AGENT_ENV] === "1";
+// Approvals off outside OpenShell is an unguarded agent on the host (lib/agent-guard.ts); only the operator's env lifts it.
+const hostFullAccessAllowed = (place: Json, env: Json) => place === "openshell" || env[ALLOW_HOST_AGENT_ENV] === "1";
 
 // This process as {pid, start}, the shape lib/process.ts isRunning checks.
 function selfProcess() {
@@ -634,7 +633,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       // A threshold restart takes the adapter's fresh-conversation path when it has one; the handle must not resume the old transcript (piece 5).
       const fresh = s.freshStart === true && typeof adapter.restart === "function";
       s.live = await (fresh ? adapter.restart : adapter.resume).call(adapter,
-        { ...s.record, ...(claudePermission ? { claudePermission } : {}), allowFullAccess: true },
+        { ...s.record, ...(claudePermission ? { claudePermission } : {}), allowFullAccess: hostFullAccessAllowed(s.record.place, env) },
         contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness, s.record.patternRole), staged);
       if (fresh) s.freshStart = false;
       // A fresh conversation (a restart, or a resume whose transcript is gone) lives under a new native id; the record keeps pointing at what the next resume must open.
@@ -954,7 +953,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...family, status: "starting", run: null, approvals: [], createdAt: now(),
         });
       };
-      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
+      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: hostFullAccessAllowed(place, env), beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {
@@ -1552,7 +1551,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const configured = permissionMode === undefined && claudePermission === undefined ? startPermission({ project, allowed, member, place, env }) : null;
     if (configured && "error" in configured) fail(400, configured.error);
     const defaultMode = configured?.mode;
-    const claude = harness === "claude" && place !== "openshell" && permissionMode === undefined && !defaultMode ? claudePermissionFor(harness, configs.get(project), env, { operator: !member, setting: claudePermission ?? (member ? "auto" : undefined) }) : {};
+    const claude = harness === "claude" && place !== "openshell" && permissionMode === undefined && !defaultMode ? claudePermissionFor(harness, configs.get(project), env, { setting: claudePermission ?? (member ? "auto" : undefined) }) : {};
     if (claude.error) fail(400, claude.error);
     if (claude.flag && !runnerModeOfClaude(claude.flag)) fail(400, `claudePermissionMode ${claude.flag} has no runner mode; use default, acceptEdits, auto or bypassPermissions`);
     const configuredMode = claude.flag ? runnerModeOfClaude(claude.flag) : null;
@@ -1560,7 +1559,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const mappedMode = mapped && adapter.capabilities.permissionModes.includes(mapped) ? mapped : null;
     const memberMode = adapter.capabilities.permissionModes.includes("auto") ? "auto" : defaultPermission(harness, place);
     const mode = place === "openshell" ? OPENSHELL_PERMISSION : permissionMode ?? defaultMode ?? configuredMode ?? mappedMode ?? (member ? memberMode : "supervised");
-    checkMode(harness, mode, place, !member);
+    checkMode(harness, mode, place);
     const checked: Json = checkPrompt(spawned && typeof prompt === "string" ? spawnBriefNote(prompt, parent) : prompt);
     if (checked.error) fail(400, checked.error);
     // The self note joins the first prompt once the address is known; every label is 16 hex digits, so its length is known now.
@@ -2173,11 +2172,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   /** Refuses a mode the harness, its adapter, the place or the host does not allow; start() and setMode share it. */
-  function checkMode(harness: string, mode: Json, place: Json, operator = false) {
+  function checkMode(harness: string, mode: Json, place: Json) {
     if (!PERMISSION_MODES.includes(mode) || !adapterOf(harness).capabilities.permissionModes.includes(mode)) fail(400, `${harness} does not support permission mode ${mode}`);
     const permission = permissionSettings(harness, mode, place);
     if (permission.error) fail(400, permission.error);
-    if (mode === "full-access" && !hostFullAccessAllowed(place, env, operator)) fail(400, `full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
+    if (mode === "full-access" && !hostFullAccessAllowed(place, env)) fail(400, `full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
   }
 
   /** Changes an owned session's permission mode; reached only through the control socket, never through the bus or MCP. */
@@ -2187,7 +2186,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const r = s.record;
     if (r.status === "ended") fail(409, "The owned session has ended");
     if (r.place === "openshell" && named !== OPENSHELL_PERMISSION) fail(400, "An OpenShell session always runs with full access");
-    checkMode(r.harness, named, r.place, true);
+    checkMode(r.harness, named, r.place);
     // A session that is not live keeps the mode for its next wake; resuming it here would wake an archived thread.
     const handle = s.live ?? (s.resuming ? await s.resuming : null);
     if (handle) {
