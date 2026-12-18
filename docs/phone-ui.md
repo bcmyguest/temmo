@@ -301,9 +301,9 @@ An agent finishes a branch with `temmo land finish <branch> --proof <file>`. Wit
 
 Home's PR list is the PR flow: each PR shows its task, approval, checks and a read-only diff, and **Approve and land** (`POST /api/pr-land`) is refused with the forge gate's reason when it cannot land. The Land panel on Home shows only the last deploy line; its Merge button (`POST /api/land`) is not on Home. The PR list needs `gh` signed in on the host, the host checkout at `/home/b/ai-collab`, and a systemd user manager for the deploy unit. `temmo deploy` needs the same checkout on `main`, Node with npm (`mergeNode` resolves mise's Node when the running one lacks npm) and the deploy lock in the state directory.
 
-The Home **Land** panel lists the open PRs into `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
+Home no longer renders this panel; its PR list above replaces it. The panel listed the open PRs into `main` with title, branch, `+` and `-` lines, check state and a link to the PR's files. Its **Merge** was enabled only when every check succeeded, and a PR with pending, failing or no checks could not merge. **Approve and land** follows the same rule.
 
-**Merge** sends `POST /api/land {number, headSha}`. It takes the same sign-in and same-origin checks as approvals. The host runs `gh pr merge <n> --rebase --match-head-commit <headSha>`, so a push made after the operator looked returns 409 and merges nothing. After a merge, the UI starts `temmo deploy` as a transient unit with `systemd-run --user --collect`.
+`POST /api/land {number, headSha}` is the host merge; Home no longer calls it. It takes the same sign-in and same-origin checks as approvals. The host runs `gh pr merge <n> --rebase --match-head-commit <headSha>`, so a push made after the operator looked returns 409 and merges nothing. After a merge, the UI starts `temmo deploy` as a transient unit with `systemd-run --user --collect`.
 
 ### `temmo deploy`
 

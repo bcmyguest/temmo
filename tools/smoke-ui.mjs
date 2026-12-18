@@ -16,10 +16,10 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, landing = false } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
-  const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
+  const { addTask, createFileBackend, reviewPacket, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
   const { startFakeNtfy } = await import("../test/helpers/fake-ntfy.mjs");
   const fake = await startFakeNtfy();
   const dir = mkdtempSync(join(tmpdir(), "temmo-decisions-"));
@@ -122,10 +122,43 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
       seenAt: Date.now() - 25 * 60 * 60_000,
     });
   }
+  // landing: project 0's root is a git checkout with two reviews answered "Merge when green", so Home shows the bulk land button.
+  // The fake merge opens nothing real; fixture.opened lists the branches it was asked to open.
+  const opened = [];
+  const landingOptions = {};
+  if (landing) {
+    const { spawnSync } = await import("node:child_process");
+    const root = projectsConfig[0].root;
+    const gitEnv = { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"),
+      GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+    const git = (...args) => spawnSync("git", args, { cwd: root, env: gitEnv, encoding: "utf8" }).stdout.trim();
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(root, "base.txt"), "base\n");
+    git("add", "base.txt");
+    git("commit", "-q", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    const reviews = createFileBackend(taskStoreFile(names[0], env));
+    for (const [at, id] of [[1, "ordinary"], [2, "answer-sync"]]) {
+      git("switch", "-q", "-c", "builder/" + id, "main");
+      writeFileSync(join(root, id + ".txt"), id + "\n");
+      git("add", id + ".txt");
+      git("commit", "-q", "-m", id);
+      const tip = git("rev-parse", "HEAD");
+      await reviews.add({ id, title: id });
+      await reviews.update(id, { ask: { text: "When should this land?", by: "pm" } });
+      await reviews.update(id, { answer: { text: "Merge when green", by: "operator:tester" } });
+      await reviews.submitReview(id, reviewPacket({ branch: "builder/" + id, commit: tip, base, check: { code: 0 }, submission: id, at }));
+    }
+    git("switch", "-q", "main");
+    Object.assign(landingOptions, { landingCheckout: root, runMergeReview: review => {
+      opened.push(review.branch);
+      return { landed: false, opened: true, detail: "PR https://example.test/pull/" + opened.length };
+    } });
+  }
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
-    control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }) }));
+    control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }), ...landingOptions }));
   const next = createRequire(import.meta.url)("next");
   const app = next({ dir: fileURLToPath(new URL("../web", import.meta.url)), dev: false, hostname: "127.0.0.1" });
   await app.prepare();
@@ -133,7 +166,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   await once(server, "listening");
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    project: cfg.project, address, sessions, threads: threadList, stateDir: cfg.stateDir,
+    project: cfg.project, address, sessions, threads: threadList, stateDir: cfg.stateDir, opened,
     inject: (topic, message) => fake.inject(topic, message),
     messageDeliveries: (body, urgent = false) => fake.state.publishes.flatMap(post => {
       const message = parseEnvelope(post.message);
@@ -437,24 +470,20 @@ async function checkProjectNav(page, { project }) {
 }
 
 async function checkFactory(page, { project, stateDir }) {
-  const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
-  const threads = page.getByRole("button", { name: "Threads", exact: true });
+  const menu = page.getByRole("button", { name: "Menu" });
   for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 1280, height: 900 }].entries()) {
     await page.setViewportSize(viewport);
-    const phone = viewport.width < 768;
-    await page.goto(new URL("/#home", page.url()).href);
-    if (phone) await threads.click();
-    const toggle = sidebar.getByRole("switch", { name: "Factory in " + project });
-    await toggle.waitFor();
-    assert.equal(await sidebar.getByRole("switch").count(), 1, "only the project with a factory schedule has a switch");
-    const want = index === 0;
-    assert.equal(await toggle.getAttribute("aria-checked"), String(!want));
-    await toggle.click();
-    await page.waitForFunction(([name, value]) => document.querySelector(`[aria-label="${name}"]`)?.getAttribute("aria-checked") === value, ["Factory in " + project, String(want)]);
-    assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want ? "on\n" : "off\n");
-    if (phone) assert.ok((await toggle.evaluate(el => el.closest("label").getBoundingClientRect().height)) >= 44);
+    await page.goto(new URL("/#project=" + project + "&level=project", page.url()).href);
+    const want = index === 0 ? "on" : "off";
+    await menu.click();
+    await page.getByRole("menuitem", { name: /^Factory/ }).click();
+    const confirm = page.getByRole("alertdialog").getByRole("button", { name: new RegExp("^Turn " + want) });
+    await confirm.waitFor();
+    if (viewport.width < 768) assert.ok((await confirm.evaluate(el => el.getBoundingClientRect().height)) >= 44);
+    await confirm.click();
+    await page.getByRole("status").filter({ hasText: new RegExp("^Factory " + want + "$") }).waitFor();
+    assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want + "\n");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await toggle.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
     await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
   }
 }
