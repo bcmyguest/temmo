@@ -44,7 +44,7 @@ type TaskBackend = {
 type FinishOptions = { landing?: string; proof?: string; title?: string; description?: string; run?: LandRun; cwd?: string; tasks?: TaskBackend; task?: string; by?: string; now?: number };
 type DeployOptions = {
   run?: LandRun; hostCheckout?: string; env?: Env; ifMoved?: boolean; nodePath?: string; npm?: string[]; deployed?: string;
-  build?: string[]; returning?: boolean; check?: () => Promise<string | null>; fetchRetryMs?: number;
+  build?: string[]; returning?: boolean; check?: () => Promise<string | null>;
 };
 
 export const HOST_CHECKOUT = hostCheckout();
@@ -341,23 +341,14 @@ export async function mergePr(number: number, headSha: string, { run = execRun, 
  */
 export async function deployHost({
   run = execRun, hostCheckout = HOST_CHECKOUT, env = process.env, ifMoved = false, nodePath = process.execPath, npm, deployed,
-  build = UI_DEPLOY_ARGS, returning = false, check = async () => null, fetchRetryMs = 3000,
+  build = UI_DEPLOY_ARGS, returning = false, check = async () => null,
 }: DeployOptions = {}): Promise<DeployResult> {
   const git = (...argv: string[]) => run("git", argv, { cwd: hostCheckout, encoding: "utf8" });
   const revParse = async (ref: string): Promise<string> => (await git("rev-parse", ref)).stdout.trim();
   const skip = (reason: string): DeployResult => ({ status: "skipped", reason, line: `skipped: ${reason}` });
   if (ifMoved) {
-    const fetchMain = () => git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");
-    let fetched = await fetchMain();
-    // A concurrent fetch in this repo or one of its worktrees holds the ref lock for a moment; one retry clears it.
-    if (fetched.status !== 0) {
-      await new Promise((resolve) => setTimeout(resolve, fetchRetryMs));
-      fetched = await fetchMain();
-    }
-    if (fetched.status !== 0) {
-      const reason = `fetch origin main: ${lastLine(fetched.stderr || fetched.stdout) || `exit ${fetched.status}`}`;
-      return { status: "failed", reason, line: `failed: ${reason}` };
-    }
+    const fetched = await git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");
+    if (fetched.status !== 0) return { status: "failed", reason: "fetch origin main", line: "failed: fetch origin main" };
     const main = await revParse("refs/remotes/origin/main");
     if ((deployed ?? await revParse("HEAD")) === main) return { status: "unchanged", line: `unchanged: main at ${main.slice(0, SHORT)}` };
   }
