@@ -7,7 +7,6 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescripti
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
@@ -276,15 +275,41 @@ export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?
   const current = sidebarProject(props.data, props.selected);
   const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now);
   const [archiving, setArchiving] = useState<string[]>([]);
+  const [factoryAsk, setFactoryAsk] = useState<boolean | null>(null);
   return <>
     <AppMenu {...props} placement={placement} current={current} inactive={inactive.length}
-      askArchive={props.archiveThreads && current ? () => setArchiving(inactive.map(thread => thread.id)) : undefined}/>
+      askArchive={props.archiveThreads && current ? () => setArchiving(inactive.map(thread => thread.id)) : undefined}
+      askFactory={props.setFactory && current ? setFactoryAsk : undefined}/>
     <ArchiveInactiveDialog ids={archiving} close={() => setArchiving([])} archive={props.archiveThreads}/>
+    <FactoryDialog project={current} on={factoryAsk} close={() => setFactoryAsk(null)} set={props.setFactory}/>
   </>;
 }
 
+/** Turning a project's factory on or off; the factory tick reads the switch on its next scheduled run. */
+function FactoryDialog({ project, on, close, set }: { project: string; on: boolean | null; close: () => void; set?: (project: string, on: boolean) => void }) {
+  const word = on ? "on" : "off";
+  return <AlertDialog open={on !== null} onOpenChange={(open, details) => {
+    if (open) return;
+    if ((details as { returnValue?: string } | undefined)?.returnValue === "confirm" && on !== null && set) set(project, on);
+    close();
+  }}>
+    <AlertDialogContent className={DIALOG}>
+      <AlertDialogTitle className="text-base font-semibold">Turn the factory {word} in {project}?</AlertDialogTitle>
+      <AlertDialogDescription className="mt-1 text-muted-foreground">
+        {on
+          ? "The factory tick runs in this project on its next scheduled run and starts its build runs."
+          : "The factory tick skips this project on its next scheduled run. No factory run starts a child run here until it is on again."}
+      </AlertDialogDescription>
+      <div className="mt-4 flex justify-end gap-2">
+        <AlertDialogClose className={BUTTON}>Cancel</AlertDialogClose>
+        <AlertDialogClose value="confirm" className={cn(BUTTON, SOLID)}>Turn {word}</AlertDialogClose>
+      </div>
+    </AlertDialogContent>
+  </AlertDialog>;
+}
+
 /** The app menu: project views, decisions, schedules, harness lessons, the project's pause switch, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
+function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, askFactory, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; askFactory?: (on: boolean) => void; placement?: MenuPlacement }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
   const managed = Boolean(current) && !data.autoProjects?.includes(current);
@@ -316,6 +341,9 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
         {ready && !data.hosted && <MenuItem className={ITEM} disabled={disabled} onSelect={pause}>
           <span className="flex-1">{project?.paused ? "Resume new work" : "Pause new work"}</span>
           {project?.paused && <span className="text-xs text-muted-foreground">paused</span>}
+        </MenuItem>}
+        {askFactory && project?.factory !== undefined && <MenuItem className={ITEM} disabled={disabled} onSelect={() => askFactory(!project.factory)}>
+          <span className="flex-1">Factory</span><span className="text-xs text-muted-foreground">{project.factory ? "on" : "off"}</span>
         </MenuItem>}
         {managed && <MenuSub>
           <MenuSubTrigger className={ITEM}><span className="flex-1">Project actions</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
@@ -360,17 +388,6 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
       </>}
     </MenuContent>
   </Menu>;
-}
-
-// A factory's on/off switch on its project row; the factory tick reads it on its next run (lib/factory-switch.ts).
-function FactorySwitch({ project, on, disabled, set }: { project: string; on: boolean; disabled: boolean; set: (project: string, on: boolean) => void }) {
-  return <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent max-md:min-h-11" title={"Factory in " + project + (on ? ": on" : ": off")}>
-    Factory
-    <Switch checked={on} disabled={disabled} aria-label={"Factory in " + project} onCheckedChange={next => set(project, next)}
-      className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-disabled:opacity-50">
-      <SwitchThumb className="block size-3 translate-x-0.5 rounded-full bg-background shadow transition-transform data-checked:translate-x-3.5"/>
-    </Switch>
-  </label>;
 }
 
 export function ThreadSidebar(props: SidebarProps) {
@@ -419,7 +436,6 @@ export function ThreadSidebar(props: SidebarProps) {
             {(project.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{project.waiting} waiting</span>}
             {project.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
           </button>
-          {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
         </li>)}
         {props.openRepo && <li><button type="button" onClick={props.openRepo} disabled={disabled}
           className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">

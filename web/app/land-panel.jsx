@@ -5,7 +5,9 @@ import { api } from "./chat-api";
 const CHECK_LABEL = { success: "Checks green", pending: "Checks pending", failure: "Checks failing", none: "No checks" };
 
 /** Open PRs into main. state is null while loading, else {prs, deploy, error}; Merge needs green checks. */
-export function LandPanel({ state, busy, result, onMerge }) {
+export function LandPanel({ state, busy, result, onMerge, deployOnly }) {
+  // Home's PR list is the PR flow; the Land panel there shows only the last deploy line.
+  if (deployOnly) return state?.deploy ? <section aria-label="Deploy" className="space-y-2"><p className="text-sm break-words">Deploy {state.deploy.at}: {state.deploy.line}</p></section> : null;
   if (!state) return <section aria-label="Land" className="space-y-2"><p role="status" className="text-sm">Loading open PRs…</p></section>;
   return <section aria-label="Land" className="space-y-3">
     {state.error && <p role="alert" className="text-sm break-words">{state.error}</p>}
@@ -32,7 +34,7 @@ export function DeployedBanner({ deployed }) {
 }
 
 /** The Land panel: loads /api/land and merges through POST /api/land with the same sign-in as approvals. */
-export function Land() {
+export function Land({ deployOnly = false } = {}) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -59,5 +61,5 @@ export function Land() {
       load();
     }
   }
-  return <LandPanel state={state} busy={busy} result={result} onMerge={merge} />;
+  return <LandPanel state={state} busy={busy} result={result} onMerge={merge} deployOnly={deployOnly} />;
 }
