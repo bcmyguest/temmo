@@ -22,6 +22,36 @@ npm run build
 
 The full `npm test` inside an OpenShell sandbox needs `libatomic1` and `git` in the image: tests start `node` and `git` with an env that drops `LD_LIBRARY_PATH` and `GIT_EXEC_PATH`, so the uploaded node cannot load and git cannot find `git-upload-pack` (223 failures, last 2026-12-13). Signal a process group with `signalGroup` (`lib/process.ts`): the sandbox refuses `kill(-pgid)` with EPERM.
 
+### OpenShell session commits: from the sandbox to the host branch
+
+A session started with `place: openshell` (from the phone, or `temmo start`) commits in its sandbox clone and never has a git remote. Its commits reach the host in two steps: each turn's end lands them on the host worktree branch, then the operator or the agent opens the PR. The trace, with the code that does each step:
+
+1. **Start.** The place is picked and checked against `TEMMO_OPENSHELL_SANDBOX` in `lib/sessions/launch.ts` (`START_PLACES`; the start fails with "TEMMO_OPENSHELL_SANDBOX is not set" when it is unset). `runner/runner.ts` picks the place and adds the first prompt's note (`SANDBOX_GIT_NOTE`): commit, then call `request_pr`.
+2. **Sandbox.** `runner/adapters/cli-sandbox.ts` opens the sandbox (`createClaudeSandbox`) and claims it in the claim ledger (`createClaimLedger` in `lib/sandbox-claims.ts`). `claimableRecord` keeps builder records out of the claim.
+3. **Commit.** The agent commits in the clone. Uncommitted work stays there.
+4. **Turn end.** `landTurn` in `runner/runner.ts` calls `syncBack({ commitsOnly: true })`, which runs `landCommits` in `lib/sandbox-claims.ts` (`commitsOnly`). It bundles the sandbox's `base..HEAD`, downloads only the bundle, fetches it and fast-forwards the host worktree branch. On success the session posts "landed N commit(s) from the sandbox on branch <b>; open its PR with: temmo land request <b>".
+5. **request_pr.** The tool is `requestPullRequest` in `lib/surfaces/ops.ts`, which calls `requestSessionPr` in `lib/sandbox-pr.ts`. That publishes a `pr-request` on the broadcast topic; the runner answers it through `openSessionPr` in `runner/runner.ts`, which calls `pushSessionPr`, `refuseLanded` (refuses a branch whose PR already merged) and `requestLand` in `lib/land.ts`. The answer is `pr-request-end` with the PR URL.
+6. **Land.** The operator lands the branch by name (`temmo land request <branch>`, or the merge path in [Tests](#tests)). Nothing merges on the host without that step.
+7. **Release.** `releaseClaim` in `lib/sandbox-claims.ts` lands what is left, drops the claim and deletes the sandbox with its last claim.
+
+The test that proves step 4 is `test/openshell-turn-landing.test.mjs` ("a plain OpenShell session's commits land on its host worktree branch at the end of each turn"). It runs against `test/helpers/fake-openshell.mjs`. No real OpenShell sandbox was available when this was written, so the real-sandbox gap is open: the bundle command in `lib/sandbox-claims.ts` sets `GIT_EXEC_PATH` and `LD_LIBRARY_PATH` itself, and only a real sandbox shows whether that holds.
+
+Failure states, each with what the user sees:
+
+| State | Where it is decided | What the user sees |
+|---|---|---|
+| No commits this turn | `landTurn` (the landed count is below 1) | nothing is posted; the turn's work is not on the host branch |
+| Dirty tree, uncommitted work only | `landCommits` lands commits only; loose work waits | nothing at turn end; the uncommitted files stay in the sandbox until the release commits them (`LOOSE_WORK_COMMIT`) |
+| Host has commits the sandbox lacks | `lacks host commit` in `lib/sandbox-claims.ts` | "not copied to the host worktree yet: lacks host commit <sha> <subject>", posted once per distinct reason |
+| Bundle or fetch fails | `could not bundle the sandbox commits` in `lib/sandbox-claims.ts`, or the fetch error | "not copied to the host worktree yet: <error>", posted once per distinct reason |
+| Host branch was rewritten | `followRewrite` in `lib/sandbox-claims.ts` | the release log says it followed the rewrite; the commits still land |
+| Two sessions share one sandbox | one sandbox serves the project; each worktree bundles into its own folder (`${OUT}/land/<worktree>`); the claim ledger keys claims by session | each session posts its own landed notice; a release deletes only its own copy, and the sandbox goes with the last claim |
+| No runner owns the session | `requestSessionPr` (not runner-owned) | the Create PR card from `lib/pr-card.ts`; the operator taps it |
+| Runner does not answer within 10 seconds | `PR_ACK_SECONDS` in `lib/sandbox-pr.ts` | the same Create PR card |
+| Branch already merged | `refuseLanded` in `lib/sandbox-pr.ts` | request_pr refuses: start a new branch from origin/main |
+
+Follow-ups, for the open gaps: the real-sandbox run of this path (above), and the landing drift between the three session adapters listed in [the sandbox landing survey](sandbox-landing-survey.md).
+
 ## Publish build
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.
