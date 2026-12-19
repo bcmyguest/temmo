@@ -13,8 +13,9 @@ default_stages:
 exclude: ^(node_modules/|web/\.next(-demo)?/)
 
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+  # prek's builtin (Rust) versions of pre-commit-hooks: no python to install, so `harness verify`'s manual stage
+  # runs offline in a builder sandbox (pre-commit-hooks v6 puts several of these in the manual stage).
+  - repo: builtin
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -77,3 +78,4 @@ repos:
     rev: 5dd2feee15402866b6106b1eb5a841c2b9cc0079 # frozen: v0.5.0
     hooks:
       - id: oncebitten-gate-system
+        stages: [pre-push]

@@ -213,7 +213,7 @@ A scope is used only where it helps: systemd-run installed, a user manager reach
 
 ## Git hooks
 
-Run `./setup_prek.sh` once. It installs [prek](https://github.com/j178/prek) (through `uv`), runs `npm ci`, and installs two git hooks from `.pre-commit-config.yaml`: whitespace and JSON/YAML checks on `pre-commit`, and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) on `commit-msg` (`feat:`, `fix:`, `docs:`, `ci:`, `chore:` ...). Run `prek run --all-files` to check the whole repo as CI does.
+[prek](https://github.com/j178/prek) is a devDependency (`@j178/prek`), so `npm ci` installs it into `node_modules/.bin`; `harness verify` runs that copy, and a sandbox with no `uv` needs nothing more. Run `./setup_prek.sh` once. It installs prek on PATH (through `uv`), runs `npm ci`, and installs two git hooks from `.pre-commit-config.yaml`: whitespace and JSON/YAML checks on `pre-commit`, and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) on `commit-msg` (`feat:`, `fix:`, `docs:`, `ci:`, `chore:` ...). Run `prek run --all-files` to check the whole repo as CI does.
 
 ### Protected main
 
