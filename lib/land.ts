@@ -105,6 +105,28 @@ export function execRun(file: string, argv: string[], options: RunOptions = {}):
   });
 }
 
+// How long one git or gh call may take. A push over a slow link can take minutes, so the cap is generous; the point is
+// that a call which never returns cannot hold the caller's lock forever (runner/runner.ts s.openingPr, which then
+// refuses every later request_pr for that session).
+export const LAND_RUN_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * run() for the land path: execRun with a deadline, so a stalled git push or gh call fails instead of hanging. A kill
+ * reports as a failure with the reason, which request_pr passes on to the operator. RunOptions stays narrow on purpose
+ * (it is the type every injected fake implements), so the deadline is passed straight to execFile's options.
+ */
+export function landRun(file: string, argv: string[], options: RunOptions = {}, timeoutMs: number = LAND_RUN_TIMEOUT_MS): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    execFile(file, argv, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, ...options, timeout: timeoutMs, killSignal: "SIGTERM" }, (error, stdout, stderr) => {
+      if (error && (error as NodeJS.ErrnoException & { killed?: boolean }).killed) {
+        return reject(new Error(`${file} ${argv.slice(0, 2).join(" ")} did not finish within ${Math.round(timeoutMs / 60_000)} minutes and was stopped`));
+      }
+      if (error && typeof error.code === "string") return reject(error);
+      resolve({ status: error ? (error.code as number | undefined) ?? null : 0, stdout, stderr });
+    });
+  });
+}
+
 const lastLine = (text = ""): string => text.trim().split("\n").pop() ?? "";
 const logSubjects = (out = ""): string[] => out.split("\n").map((line) => line.trim()).filter(Boolean);
 
@@ -182,7 +204,7 @@ async function pushRewriteBranch(branch: string, run: LandRun, cwd: string): Pro
   throw new LandRefused(`refusing to push ${branch}: ${REWRITE_BRANCH_TRIES} ${branch}-r<n> branches on origin are taken`);
 }
 
-export async function requestLand(branch: string, { run = execRun, cwd = process.cwd(), proof, title: chosen, description, newBranchOnRewrite = false }: RunScope & { proof?: string; title?: string; description?: string; newBranchOnRewrite?: boolean } = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }> {
+export async function requestLand(branch: string, { run = landRun, cwd = process.cwd(), proof, title: chosen, description, newBranchOnRewrite = false }: RunScope & { proof?: string; title?: string; description?: string; newBranchOnRewrite?: boolean } = {}): Promise<{ url: string; created: boolean; branch?: string; previous?: string; supersedes?: string }> {
   if (!BRANCH.test(branch) || branch === "main") throw new LandRefused(`refusing to land ${branch}`);
   const pushed = await run("git", ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { cwd, encoding: "utf8" });
   let target = branch;
