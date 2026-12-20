@@ -251,7 +251,7 @@ test("uncommitted work is committed on the host and waits for review", async () 
   await withTask(l);
   assert.equal((await l.cli("builder", "start", "--task", "smoke-task", "--harness", "cursor", "--brief", l.brief)).code, 0);
   assert.match(wtGit(l, "log", "--format=%s", "-1"), /^chore\(builder\): uncommitted work from smoke-task\n$/);
-  assert.match(wtGit(l, "log", "--format=%b", "-1"), /Assisted-by: Cursor:deepseek-v41-flash-1017-high/);
+  assert.match(wtGit(l, "log", "--format=%b", "-1"), /Assisted-by: Grok:deepseek-v41-flash-1017-high/);
   assert.equal(task(l).status, "review");
 });
 

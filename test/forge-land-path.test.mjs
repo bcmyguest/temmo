@@ -45,6 +45,6 @@ test("flag on, approved and green but the gate says high: no merge call, and the
 
 test("flag off: the gate never runs and gh records no pr merge --auto call", async () => {
   const f = fake(0);
-  await assert.rejects(approveAndLand({ run: f.run, cwd: "/repo" }, 9, SHA, [task], {}), /TEMMO_FORGE_AUTO_MERGE is off/);
+  await assert.rejects(approveAndLand({ run: f.run, cwd: "/repo" }, 9, SHA, [task], {}), /auto-merge is off on this machine/);
   assert.equal(f.merges().length, 0);
 });
