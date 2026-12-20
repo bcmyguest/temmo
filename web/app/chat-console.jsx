@@ -689,8 +689,7 @@ export function Console({ account }) {
                 <span className="truncate">{item.id}</span><Badge variant="secondary">New work paused</Badge>
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
-            {/* One PR list. PrFlow shows everything the older Land panel did (branch, checks, diffstat) plus the linked
-                task, the approval state, the diff and Merge now, so Home rendered the same PRs twice. */}
+            {/* One PR list: PrFlow shows everything the old Land panel did, plus the task, approval, diff and Merge now. */}
             {overview && <PrFlow/>}
             {prsView && <div className="flex flex-col gap-4 px-3 py-3"><PrFlow/></div>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
