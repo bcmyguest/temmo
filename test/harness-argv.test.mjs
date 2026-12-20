@@ -42,8 +42,7 @@ test("wake argv per harness; compact only for opencode", () => {
   assert.deepEqual(wake("claude"), ["claude", ["--print", "--resume", "ses-1", WAKE_PROMPT]]);
   assert.deepEqual(wake("codex"), ["codex", ["exec", "resume", "ses-1", WAKE_PROMPT]]);
   assert.deepEqual(wake("codex", true), ["codex", ["exec", ...codexRequiredRunCodeArgs(), "resume", "ses-1", WAKE_PROMPT]]);
-  // The helper passes { path: "" }, so the argv resolves its binary with cursorBinary(""), not with the process PATH.
-  assert.deepEqual(wake("cursor"), [cursorBinary(""), ["--print", "--resume", "ses-1", WAKE_PROMPT]]);
+  assert.deepEqual(wake("cursor"), [cursorBinary(process.env.PATH), ["--print", "--resume", "ses-1", WAKE_PROMPT]]);
   assert.deepEqual(wake("opencode"), ["opencode", ["run", "--session", "ses-1", WAKE_PROMPT]]);
   for (const harness of ["claude", "codex", "cursor"]) {
     assert.equal(wakeCommand("compact", harness, "ses-1", false, { path: "" }), null);
@@ -88,8 +87,7 @@ test("argv is the one owner: interrupt and the kinds a harness lacks return null
   assert.equal(argv("claude", "queue", { id: UUID, text: "x" }), null);
   assert.equal(argv("codex", "compact", { id: UUID }), null);
   assert.equal(argv("opencode", "acp", {}), null);
-  // path: "" makes the call resolve with cursorBinary(""), so that is what it must be compared against.
-  assert.deepEqual(argv("cursor", "wake", { id: "ses-1", prompt: "WAKE", path: "" }), [cursorBinary(""), ["--print", "--resume", "ses-1", "WAKE"]]);
+  assert.deepEqual(argv("cursor", "wake", { id: "ses-1", prompt: "WAKE", path: "" }), [cursorBinary(process.env.PATH), ["--print", "--resume", "ses-1", "WAKE"]]);
   assert.deepEqual(argv("codex", "wake", { id: "ses-1", prompt: "WAKE", requireRunCode: true }), ["codex", ["exec", ...codexRequiredRunCodeArgs(), "resume", "ses-1", "WAKE"]]);
 });
 
