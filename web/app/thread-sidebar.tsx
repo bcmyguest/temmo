@@ -375,11 +375,10 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
   </Menu>;
 }
 
-// A factory's on/off switch; the factory tick reads it on its next run (lib/factory-switch.ts). Exported so the
-// project header can carry the same control: the sidebar is hidden on a phone, which is where the operator asks for it.
-export function FactorySwitch({ project, on, disabled, set, label = "Factory" }: { project: string; on: boolean; disabled: boolean; set: (project: string, on: boolean) => void; label?: string }) {
+// A factory's on/off switch on its project row; the factory tick reads it on its next run (lib/factory-switch.ts).
+function FactorySwitch({ project, on, disabled, set }: { project: string; on: boolean; disabled: boolean; set: (project: string, on: boolean) => void }) {
   return <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent max-md:min-h-11" title={"Factory in " + project + (on ? ": on" : ": off")}>
-    {label}
+    Factory
     <Switch checked={on} disabled={disabled} aria-label={"Factory in " + project} onCheckedChange={next => set(project, next)}
       className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-disabled:opacity-50">
       <SwitchThumb className="block size-3 translate-x-0.5 rounded-full bg-background shadow transition-transform data-checked:translate-x-3.5"/>

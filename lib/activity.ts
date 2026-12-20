@@ -27,13 +27,6 @@ const asText = (value: unknown): string => value === undefined || value === null
   : typeof value === "string" ? value : JSON.stringify(value, null, 2);
 const cost = (value: unknown): number => Buffer.byteLength(JSON.stringify(value)) - 2;
 
-// A shell result's stdout as bytes: Grok Build sends `output` as a byte array and the same text in output_for_prompt.
-function byteText(value: unknown): string {
-  if (!Array.isArray(value) || !value.length) return "";
-  if (!value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) return "";
-  return Buffer.from(value as number[]).toString("utf8");
-}
-
 // Tool output as readable text: shell stdout and stderr, an output or content string, a read file's content, else JSON.
 function resultText(value: unknown): string {
   if (typeof value === "string" && /^\s*[{[]/.test(value)) {
@@ -43,10 +36,7 @@ function resultText(value: unknown): string {
     const obj = value as Record<string, unknown>;
     const { stdout, stderr } = obj;
     if (typeof stdout === "string" || typeof stderr === "string") return [stdout, stderr].filter(Boolean).join("\n");
-    if (typeof obj.output_for_prompt === "string") return obj.output_for_prompt;
     if (typeof obj.output === "string") return obj.output;
-    const bytes = byteText(obj.output);
-    if (bytes) return bytes;
     if (typeof obj.content === "string") return obj.content;
     if (typeof obj.file === "object" && obj.file !== null && typeof (obj.file as Record<string, unknown>).content === "string") return (obj.file as Record<string, unknown>).content as string;
   }

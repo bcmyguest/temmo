@@ -1,10 +1,8 @@
 // Pure activity-row helpers shared by the Activity view and its tests.
-const SUMMARY_KEYS = ["command", "cmd", "pattern", "file_path", "filePath", "target_file", "url", "query", "path", "description", "prompt", "skill"];
-const SUMMARY_FIELD = /"(command|cmd|pattern|file_path|filePath|target_file|url|query|path|description)"\s*:\s*"((?:[^"\\]|\\.)*)/;
+const SUMMARY_KEYS = ["command", "cmd", "pattern", "file_path", "filePath", "url", "query", "path", "description", "prompt", "skill"];
+const SUMMARY_FIELD = /"(command|cmd|pattern|file_path|filePath|url|query|path|description)"\s*:\s*"((?:[^"\\]|\\.)*)/;
 const WORKING_MS = 15 * 60_000;
-// Shell tools under every harness's own name: Claude/Codex Bash, Cursor Terminal, OpenCode shell, Grok Build
-// run_terminal_command, plus the MCP-prefixed form a plugin tool arrives under.
-const SHELL_TOOL = /^(bash|shell|exec_command|run_terminal_cmd|run_terminal_command|terminal|execute)/i;
+const SHELL_TOOL = /^(bash|shell|exec_command|run_terminal_cmd|terminal)/i;
 const READ_TOOL = /^(read|view|cat|read_file)/i;
 const RUN_ACTIVE_MS = 2 * 60_000;
 const AGENT_TOOL =/^(Agent|Task)$/;
@@ -59,7 +57,7 @@ export function resultLanguage(tool, input, output) {
   if (DIFF.test(output) && /^[-+@]/m.test(output)) return "diff";
   if (SHELL_TOOL.test(tool || "")) return "bash";
   if (READ_TOOL.test(tool || "")) {
-    const path = /"(?:file_path|filePath|target_file|path)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(input || "")?.[1] || "";
+    const path = /"(?:file_path|filePath|path)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(input || "")?.[1] || "";
     const ext = /\.([A-Za-z0-9]+)$/.exec(path)?.[1];
     if (ext) return ext.toLowerCase();
   }
