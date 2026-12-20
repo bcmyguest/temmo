@@ -53,7 +53,10 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
   if (!/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error(`bus: invalid schema ${schema}`);
   const { default: pg } = await import("pg");
   const channel = `${schema}_events`;
-  const pool = new pg.Pool({ connectionString: url, max: 5, application_name: applicationName, connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS });
+  // Publishes serialize on an advisory lock, so a thin pool turns a burst into a queue: the UI's bus client gives up at
+  // 2 s and reports "Messaging service unavailable" while the bus itself is healthy. Ten keeps a burst moving without
+  // holding connections open on an idle machine.
+  const pool = new pg.Pool({ connectionString: url, max: 10, application_name: applicationName, connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS });
   // An idle client that errors (server restart, terminated backend) is dropped by the pool; without a listener Node would throw.
   pool.on("error", (error) => log(`postgres pool: ${error.message}`));
   const streams = new Set<Stream>();
@@ -159,18 +162,22 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
       const client = await pool.connect();
       let id: string;
       try {
-        await client.query("BEGIN");
-        await client.query("SELECT pg_advisory_xact_lock($1)", [PUBLISH_LOCK]);
+        // One statement for the lock, the insert and the wake. Ids must become visible in order, so the advisory lock
+        // still covers the INSERT; keeping all three in one round trip shortens how long the lock is held, so a burst of
+        // publishes does not push a caller past its 2 s bus timeout (measured 2026-12-20: a 30-publish burst had one
+        // 7.7 s outlier while every other publish finished under 10 ms). NOTIFY stays inside the statement, so an event
+        // is never stored without the wake that tells open streams about it.
         const { rows } = await client.query<{ id: string }>(
-          `INSERT INTO ${schema}.events(topic, time, message, title, attachment, thread_id, verified) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-          [topic, time, message, title, attachment ? JSON.stringify(attachment) : null, THREAD_ID.test(threadId ?? "") ? threadId : null, verified === true],
+          `WITH locked AS (SELECT pg_advisory_xact_lock($1)),
+                ins AS (
+                  INSERT INTO ${schema}.events(topic, time, message, title, attachment, thread_id, verified)
+                  SELECT $2, $3, $4, $5, $6, $7, $8 FROM locked
+                  RETURNING id
+                )
+           SELECT id, pg_notify($9, id::text) FROM ins`,
+          [PUBLISH_LOCK, topic, time, message, title, attachment ? JSON.stringify(attachment) : null, THREAD_ID.test(threadId ?? "") ? threadId : null, verified === true, channel],
         );
         id = String(rows[0].id);
-        await client.query("SELECT pg_notify($1, $2)", [channel, id]);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK").catch(() => {});
-        throw error;
       } finally {
         client.release();
       }
