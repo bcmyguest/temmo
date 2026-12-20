@@ -1,11 +1,12 @@
 // Landing through GitHub PRs: list and merge green PRs, and deploy origin/main to the host checkout.
 // gh and git run through an injected `run(file, argv, options)` that resolves {status, stdout, stderr}.
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { hostCheckout, stateDir } from "./config.ts";
 import { SERVICE_ROLES, serviceName } from "./names.ts";
+import { signalGroup } from "./process.ts";
 import { findExecutable } from "./sessions/scope.ts";
 import { writeJson } from "./store.ts";
 import { writeVerifyRecord } from "./verify-record.ts";
@@ -110,19 +111,50 @@ export function execRun(file: string, argv: string[], options: RunOptions = {}):
 // refuses every later request_pr for that session).
 export const LAND_RUN_TIMEOUT_MS = 10 * 60_000;
 
+// How long a child that ignores SIGTERM gets before the group is killed outright.
+const LAND_RUN_KILL_GRACE_MS = 5_000;
+// The same ceiling execRun gives a command: git and gh print well under this, and a run that exceeds it is not a report.
+const LAND_RUN_MAX_OUTPUT = 16 * 1024 * 1024;
+
+const describeDeadline = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_000} minutes` : `${Math.round(ms / 1000)} seconds`);
+
 /**
  * run() for the land path: execRun with a deadline, so a stalled git push or gh call fails instead of hanging. A kill
- * reports as a failure with the reason, which request_pr passes on to the operator. RunOptions stays narrow on purpose
- * (it is the type every injected fake implements), so the deadline is passed straight to execFile's options.
+ * reports as a failure with the reason, which request_pr passes on to the operator.
+ *
+ * The child runs in its own process group (detached) and the deadline signals that group, the way runStep
+ * (lib/worktree-setup.ts) and schedules do: execFile's own timeout signals only the direct child, which leaves the
+ * tools it started (prek's npm test, git's ssh and index-pack) running, and a child that traps SIGTERM is not stopped
+ * at all. A group SIGTERM is followed by SIGKILL after LAND_RUN_KILL_GRACE_MS, so the deadline is a bound whatever the
+ * child does with the first signal.
  */
 export function landRun(file: string, argv: string[], options: RunOptions = {}, timeoutMs: number = LAND_RUN_TIMEOUT_MS): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    execFile(file, argv, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, ...options, timeout: timeoutMs, killSignal: "SIGTERM" }, (error, stdout, stderr) => {
-      if (error && (error as NodeJS.ErrnoException & { killed?: boolean }).killed) {
-        return reject(new Error(`${file} ${argv.slice(0, 2).join(" ")} did not finish within ${Math.round(timeoutMs / 60_000)} minutes and was stopped`));
-      }
-      if (error && typeof error.code === "string") return reject(error);
-      resolve({ status: error ? (error.code as number | undefined) ?? null : 0, stdout, stderr });
+    const child = spawn(file, argv, { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let spawnError: Error | null = null;
+    let grace: NodeJS.Timeout | undefined;
+    const keep = (into: "stdout" | "stderr") => (chunk: Buffer) => {
+      const text = chunk.toString("utf8");
+      if (into === "stdout") stdout = (stdout + text).slice(-LAND_RUN_MAX_OUTPUT);
+      else stderr = (stderr + text).slice(-LAND_RUN_MAX_OUTPUT);
+    };
+    child.stdout?.on("data", keep("stdout"));
+    child.stderr?.on("data", keep("stderr"));
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      if (child.pid !== undefined) signalGroup(child.pid, "SIGTERM");
+      grace = setTimeout(() => { if (child.pid !== undefined) signalGroup(child.pid, "SIGKILL"); }, LAND_RUN_KILL_GRACE_MS);
+    }, timeoutMs);
+    child.on("error", (error) => { spawnError = error; });
+    child.on("close", (code) => {
+      clearTimeout(deadline);
+      clearTimeout(grace);
+      if (timedOut) return reject(new Error(`${file} ${argv.slice(0, 2).join(" ")} did not finish within ${describeDeadline(timeoutMs)} and was stopped`));
+      if (spawnError) return reject(spawnError);
+      resolve({ status: code, stdout, stderr });
     });
   });
 }
