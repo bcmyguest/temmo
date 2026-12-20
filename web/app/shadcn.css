@@ -66,8 +66,7 @@
   }
 }
 
-@custom-variant data-disabled {
-  &:where([data-disabled="true"]),
+@custom-variant data-disabled {  &:where([data-disabled="true"]),
   &:where([data-disabled]:not([data-disabled="false"])) {
     @slot;
   }
@@ -641,4 +640,43 @@
     background-image: none;
     -webkit-text-fill-color: currentColor;
   }
+}
+
+/* Home's view tabs (web/app/fleet-tabs.tsx). Styled from the wrapper the component owns, reaching the SDK's own
+   role and aria-selected attributes as descendants: the SDK decides its own root element, so a class on the Tabs
+   part is not something this stylesheet can rely on. Without this the bar rendered unstyled and nothing showed
+   which tab was active. */
+.fleet-tabs [role="tablist"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: var(--muted);
+}
+.fleet-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 150ms, background-color 150ms;
+}
+.fleet-tabs [role="tab"]:hover { color: var(--foreground); }
+.fleet-tabs [role="tab"][aria-selected="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow-surface, 0 1px 2px rgb(0 0 0 / 0.06));
+}
+.fleet-tabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .fleet-tabs [role="tab"] { min-height: 2.75rem; }
 }
