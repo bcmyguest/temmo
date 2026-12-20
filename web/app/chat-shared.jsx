@@ -5,7 +5,7 @@ import { Avatar as BaseAvatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { isLive } from "@/lib/session-state";
 
-export const HARNESS_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", opencode: "OpenCode" };
+export const HARNESS_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Grok", opencode: "OpenCode" };
 export const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function ago(ms, now) {

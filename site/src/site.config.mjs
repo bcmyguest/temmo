@@ -8,7 +8,7 @@ export const site = {
   name: 'Temmo',
   tagline: 'Phone chat and live activity for your coding agents.',
   description:
-    'Phone chat, approvals, and live activity for Claude Code, Codex, Cursor, and OpenCode agents over a private, local message bus.',
+    'Phone chat, approvals, and live activity for Claude Code, Codex, Grok, and OpenCode agents over a private, local message bus.',
   repoUrl: 'https://github.com/bcmyguest/temmo',
   /** Branch that source links in the docs point at. */
   branch: 'main',

@@ -14,7 +14,7 @@ export const PAGES = [
     group: 'Start',
     title: 'Temmo',
     label: 'Overview',
-    description: 'Phone chat, approvals, and live activity for Claude Code, Codex, Cursor, and OpenCode agents over a private, local message bus.',
+    description: 'Phone chat, approvals, and live activity for Claude Code, Codex, Grok, and OpenCode agents over a private, local message bus.',
   },
   {
     slug: 'quick-start',
