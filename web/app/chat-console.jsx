@@ -295,7 +295,7 @@ export function Console({ account }) {
   const ended = level === "session" && Boolean(target) && ready && (!agent || Boolean(agent.gone));
   const patterns = level === "patterns";
   const inbox = level === "inbox";
-  const progressView = level === "progress";
+  const progressView = level === "progress", prsView = level === "pull-requests";
   // Home's own overview: the progress view and the inbox share its stream but not its cards.
   const overview = home && !inbox && !progressView;
   const identity = agentName(agent);
@@ -303,7 +303,7 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   // A home or Sessions card opens its session, or one of its subagent runs.
   // A run picked from a subagent row opens Activity on it; a plain card opens the chat, not an often-empty panel.
@@ -691,6 +691,7 @@ export function Console({ account }) {
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {overview && <Land/>}
             {overview && <PrFlow/>}
+            {prsView && <div className="flex flex-col gap-4 px-3 py-3"><PrFlow/></div>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
             {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}

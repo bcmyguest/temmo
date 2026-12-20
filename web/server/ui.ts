@@ -2161,14 +2161,17 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "pr-land") {
         const number = input.number;
         const headSha = typeof input.headSha === "string" ? input.headSha : "";
+        // direct: merge now, for an operator who does not want to wait for auto-merge. Still refused unless approved
+        // and green, and still pinned to the head they read.
+        const direct = input.direct === true;
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
         let outcome: Json;
         try {
-          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha));
+          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha), direct);
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }
-        return json(201, { status: "auto-merge", detail: outcome.detail });
+        return json(201, { status: outcome.action, detail: outcome.detail });
       }
 
       // Merges one PR whose checks are green at the head the operator reviewed, then starts deploy detached.

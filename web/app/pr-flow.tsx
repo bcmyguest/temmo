@@ -29,11 +29,11 @@ export function PrFlow() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  async function approveAndLand(pr: PrRow) {
+  async function approveAndLand(pr: PrRow, direct = false) {
     setBusy(true);
     setResult("");
     try {
-      const body = await api("pr-land", { number: pr.number, headSha: pr.headSha });
+      const body = await api("pr-land", { number: pr.number, headSha: pr.headSha, ...(direct ? { direct: true } : {}) });
       setResult(`#${pr.number}: ${body.status}. ${body.detail}`);
     } catch (error) {
       setResult((error as Error).message);
@@ -57,7 +57,11 @@ export function PrFlow() {
         <div className="text-sm"><span>+{pr.additions}</span> <span>-{pr.deletions}</span></div>
         <Diff number={pr.number} />
         <Button type="button" variant="outline" className="min-h-11" disabled={!pr.gate.merge || busy} onClick={() => void approveAndLand(pr)}>Approve and land</Button>
-        {!pr.gate.merge && <p className="text-sm break-words">Cannot land: {pr.gate.reason}</p>}
+        {/* With auto-merge off the button above is dead; a direct merge is the way to land it now. The server still
+            refuses unless the head is approved and its checks are green. */}
+        {!pr.gate.merge && <Button type="button" variant="secondary" className="min-h-11" disabled={busy}
+          onClick={() => void approveAndLand(pr, true)}>Merge now</Button>}
+        {!pr.gate.merge && <p className="text-sm break-words">Cannot auto-merge: {pr.gate.reason}</p>}
       </li>)}</ul>}
     <p role="status" className="text-sm break-words">{result}</p>
   </section>;

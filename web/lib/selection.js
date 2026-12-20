@@ -15,6 +15,7 @@ export const TABS = { project: [], session: ["activity", "subagents", "raw", "di
  */
 export function selectionHash(next = {}) {
   if (next.level === "home" || next.level === "inbox" || next.level === "progress") return next.level;
+  if (next.level === "pull-requests") return next.project ? `level=pull-requests&project=${encodeURIComponent(next.project)}` : "level=pull-requests";
   const params = new URLSearchParams();
   for (const key of ["project", "level", "harness", "session"]) if (next[key]) params.set(key, next[key]);
   if (next.level === "thread" && THREAD_ID.test(next.thread || "")) params.set("thread", next.thread);
@@ -50,6 +51,8 @@ export function parseSelection(hash) {
   if (!hash || params.has("home") || level === "home") return { project: "", level: "home", harness: "", session: "", tab: "chat", run: "" };
   if (params.has("inbox") || level === "inbox") return { project: "", level: "inbox", harness: "", session: "", tab: "chat", run: "" };
   if (params.has("progress") || level === "progress") return { project: "", level: "progress", harness: "", session: "", tab: "chat", run: "" };
+  // The PR list is its own level, reachable from the menu and the phone bar, not only from Home (operator, 2026-12-20).
+  if (params.has("prs") || level === "pull-requests") return { project: params.get("project") || "", level: "pull-requests", harness: "", session: "", tab: "chat", run: "" };
   // The thread level names one thread of a project (docs/threads.md "Thread view"); without a valid id the hash falls through to the project chat.
   if (level === "thread" && THREAD_ID.test(params.get("thread") || "")) {
     return { project: params.get("project") || "", level: "thread", harness: "", session: "", tab: "chat", run: "", thread: params.get("thread") };

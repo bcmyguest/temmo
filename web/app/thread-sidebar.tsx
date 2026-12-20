@@ -310,7 +310,8 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
       <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
         <span className="flex-1">Decision inbox</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}</span>}
       </MenuItem>
-      <MenuItem className={ITEM} onSelect={() => navigate({ level: "progress" })}><span className="flex-1">Recent progress</span></MenuItem>
+      {[["progress", "Recent progress"], ["pull-requests", "Pull requests"]].map(([level, label]) =>
+        <MenuItem key={level} className={ITEM} onSelect={() => navigate({ project: current, level })}><span className="flex-1">{label}</span></MenuItem>)}
       {current && <MenuGroup>
         <MenuGroupLabel className={LABEL}>{current}</MenuGroupLabel>
         <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "project" })}><span className="flex-1">Project chat</span></MenuItem>
