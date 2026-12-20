@@ -244,9 +244,12 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
       const cutoff = now - Math.floor(retentionMs / 1000);
       const gone = (await pool.query(`DELETE FROM ${schema}.events WHERE time < $1`, [cutoff])).rowCount;
       const { rows: stale } = await pool.query<{ id: string }>(`SELECT id FROM ${schema}.files WHERE created < $1`, [cutoff]);
-      for (const row of stale) {
-        if (filesDir) fs.rmSync(path.join(filesDir, row.id), { force: true });
-        await pool.query(`DELETE FROM ${schema}.files WHERE id = $1`, [row.id]);
+      // One DELETE for every stale file: a per-row query took a pool slot each, so a prune of 60 files could starve
+      // the 5-connection pool long enough that a concurrent poll's acquire timed out and rejected (measured
+      // 2026-12-20: every bus crash followed a large prune).
+      if (stale.length) {
+        for (const row of stale) if (filesDir) fs.rmSync(path.join(filesDir, row.id), { force: true });
+        await pool.query(`DELETE FROM ${schema}.files WHERE created < $1`, [cutoff]);
       }
       return { events: gone, files: stale.length };
     },
