@@ -343,10 +343,11 @@ test("deploy publishes a skipped line only when its reason changes", async (t) =
   const dirty = () => hostRun({ dirty: " M lib/x.mjs\n" });
   await deploy([], { ...common, run: dirty() });
   await deploy([], { ...common, run: dirty() });
-  assert.deepEqual(published, ["skipped: the host checkout has local changes"]);
+  // The skip names the files, so the operator knows what to commit or stash; the same set stays quiet on repeat.
+  assert.deepEqual(published, ["skipped: the host checkout has local changes: M lib/x.mjs"]);
   await deploy([], { ...common, run: hostRun({ branch: "feat/x" }) });
   assert.deepEqual(published, [
-    "skipped: the host checkout has local changes",
+    "skipped: the host checkout has local changes: M lib/x.mjs",
     "skipped: the host checkout is on feat/x, not on main",
   ]);
 });
