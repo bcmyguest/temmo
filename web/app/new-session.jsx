@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo } from "./logos";
 import { cn } from "@/lib/utils";
 import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice } from "@/lib/new-session";
-import { RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
+import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
@@ -79,16 +79,17 @@ function ModePill({ mode, harness, set }) {
 }
 
 /** The permission mode this start runs in: the configured default, changeable for this one thread. */
-function PermissionPill({ choice, set }) {
+function PermissionPill({ choice, harness, set }) {
   const [open, setOpen] = useState(false);
   if (!choice) return null;
-  const label = "Permission: " + choice.label + (choice.fixed ? " (OpenShell)" : "");
+  const names = HARNESS_MODE_NAMES[harness] || {};
+  const label = "Permission: " + (names[choice.current] || choice.label) + (choice.fixed ? " (OpenShell)" : "");
   if (choice.fixed) return <span title={label} aria-label={label} data-permission-pick={choice.current}
-    className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground"><ShieldCheck aria-hidden className="size-3.5 shrink-0"/><span className="truncate">{choice.label}</span></span>;
+    className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground"><ShieldCheck aria-hidden className="size-3.5 shrink-0"/><span className="truncate">{names[choice.current] || choice.label}</span></span>;
   return <Popover open={open} onOpenChange={setOpen}>
     <Pill open={open} label={label} data-permission-pick={choice.current}>
       <ShieldCheck aria-hidden className="size-3.5 shrink-0"/>
-      <span className="truncate font-medium text-foreground">{choice.label}</span>
+      <span className="truncate font-medium text-foreground">{names[choice.current] || choice.label}</span>
     </Pill>
     <PopoverContent className="w-72">
       <MenuLabel>Permission · this thread</MenuLabel>
@@ -97,7 +98,7 @@ function PermissionPill({ choice, set }) {
           onClick={() => { set(mode); setOpen(false); }}
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{mode}</span>
+            <span className="truncate">{names[mode] || mode}</span>
             <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
           </span>
           {mode === choice.current && <Check className="size-3.5 shrink-0 text-primary"/>}
@@ -125,6 +126,34 @@ function ThreadPill({ threads, thread, set }) {
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
           <span className={cn("min-w-0 flex-1 truncate", !option.id && "font-medium")}>{option.id ? option.title || "Untitled" : "New thread"}</span>
           {option.id === thread && <Check className="size-3.5 shrink-0 text-primary"/>}
+        </button>)}
+      </div>
+    </PopoverContent>
+  </Popover>;
+}
+
+/**
+ * The project this start goes to. Every project has its own models, places and threads, so picking one here asks the
+ * console to reopen the composer there; the draft typed so far travels with it. Starting a chat in another project no
+ * longer needs a trip to the sidebar.
+ */
+function ProjectPill({ projects, project, busy, switchTo }) {
+  const [open, setOpen] = useState(false);
+  if (projects.length < 2) return <span className="min-w-0 truncate font-medium text-foreground">{project}</span>;
+  return <Popover open={open} onOpenChange={setOpen}>
+    <Pill open={open} label={"Project: " + project} className="min-w-0 shrink">
+      <span className="min-w-0 max-w-40 truncate font-medium text-foreground sm:max-w-72">{project}</span>
+    </Pill>
+    <PopoverContent className="max-h-80 w-72 overflow-y-auto">
+      <MenuLabel>Project</MenuLabel>
+      <div role="listbox" aria-label="Project">
+        {projects.map(item => <button type="button" role="option" aria-selected={item.id === project} key={item.id} disabled={busy}
+          onClick={() => { setOpen(false); if (item.id !== project) switchTo(item.id); }}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50">
+          <span className="min-w-0 flex-1 break-all">{item.id}</span>
+          {item.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
+          {(item.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{item.waiting} waiting</span>}
+          {item.id === project && <Check className="size-3.5 shrink-0 text-primary"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -202,7 +231,7 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * The new-agent dialogue, shaped like Cursor's composer: the prompt first, then one pill row (mode, model, place) with
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
-export function NewAgentComposer({ project, agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {} }) {
+export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
   const [choice, setChoice] = useState(() => initialChoice({ startable, models, setting: startDefault }));
   const [codeMode, setCodeMode] = useState(codeModeDefault !== false);
   const [mode, setMode] = useState(() => modeChoice("agent", choice.harness));
@@ -215,7 +244,8 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
   const place = env === "existing" ? "worktree" : env;
   const [result, setResult] = useState(null);
   const [posting, setPosting] = useState(false);
-  const [draft, setDraft] = useState("");
+  // The draft survives a project switch: the console remounts the composer on the new project with it.
+  const [text, setDraft] = useState(draft);
   // A picked model or harness outranks the configured default when the model lists arrive later.
   const picked = useRef(false);
   const busy = disabled || posting;
@@ -246,13 +276,13 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
 
   // A start in a thread runs in that thread's worktree, so place and code mode drop out (web/server/ui.ts start).
   const inThread = Boolean(thread) && threads.some(item => item.id === thread);
-  const canSend = !busy && Boolean(draft.trim()) && Boolean(choice.harness) && (inThread || env !== "existing" || Boolean(pick.worktreePath));
+  const canSend = !busy && Boolean(text.trim()) && Boolean(choice.harness) && (inThread || env !== "existing" || Boolean(pick.worktreePath));
   const codeOn = !inThread && codeModeField(choice.harness, codeMode, mode, place).codeMode === true;
   const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
   const failure = result && result.status !== "started" ? [result.status, result.detail].filter(Boolean).join(" · ") : "";
 
   async function submit() {
-    const prompt = draft.trim();
+    const prompt = text.trim();
     if (!canSend || !prompt) return;
     setPosting(true);
     setResult(null);
@@ -282,21 +312,23 @@ export function NewAgentComposer({ project, agents = [], startable = [], places:
     <div className="rounded-2xl bg-card p-2 shadow-surface focus-within:ring-2 focus-within:ring-ring">
       <div className="flex items-center justify-between gap-2 px-1 pb-1">
         <h2 className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <span className="shrink-0">Start in <span className="font-medium text-foreground">{project}</span> →</span>
+          <span className="shrink-0">Start in</span>
+          <ProjectPill projects={projects} project={project} busy={busy} switchTo={id => switchProject?.(id, text)}/>
+          <span className="shrink-0">→</span>
           <ThreadPill threads={threads} thread={inThread ? thread : ""} set={setThread}/>
         </h2>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="Close new session" disabled={posting} onClick={close}><X/></Button>
       </div>
       {startable.length === 0 ? <p className="px-2 pb-2 pt-1 text-sm text-muted-foreground">No harness is installed and configured for this project.</p>
         : <>
-          <Textarea id="new-agent-prompt" aria-label="Prompt" value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown}
+          <Textarea id="new-agent-prompt" aria-label="Prompt" value={text} onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown}
             placeholder={PROMPT_PLACEHOLDER} disabled={busy} rows={3} autoFocus
             className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-base shadow-none field-sizing-content focus-visible:ring-0 md:text-base dark:bg-transparent"/>
           <div className="flex items-center gap-1 px-0.5 pt-1">
             <ModePill mode={mode} harness={choice.harness} set={setMode}/>
             <ModelPill choice={choice} startable={startable} models={models} set={item => { picked.current = true; setChoice(item); }}/>
             {!inThread && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
-            <PermissionPill choice={permission} set={setPermissionPick}/>
+            <PermissionPill choice={permission} harness={choice.harness} set={setPermissionPick}/>
             <Button type="button" size="icon" aria-label="Start session" disabled={!canSend} onClick={submit}
               className="ml-auto size-8 shrink-0 rounded-md"><ArrowUp/></Button>
           </div>

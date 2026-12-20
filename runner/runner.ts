@@ -957,7 +957,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...family, status: "starting", run: null, approvals: [], createdAt: now(),
         });
       };
-      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
+      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place, env).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {
@@ -1551,7 +1551,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // Members (pattern, continuation, spawned, managed) default to auto; operator starts default to supervised.
     // An operator start that names no mode takes the project or global permissionDefault, or the next safer mode the harness has.
     const member = Boolean(patternRun || continuation || spawned || managedInput === true);
-    const allowed = adapter.capabilities.permissionModes.filter((m: string) => !permissionSettings(harness, m, place).error);
+    const allowed = adapter.capabilities.permissionModes.filter((m: string) => !permissionSettings(harness, m, place, env).error);
     const configured = permissionMode === undefined && claudePermission === undefined ? startPermission({ project, allowed, member, place, env }) : null;
     if (configured && "error" in configured) fail(400, configured.error);
     const defaultMode = configured?.mode;
@@ -2178,8 +2178,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   /** Refuses a mode the harness, its adapter, the place or the host does not allow; start() and setMode share it. */
   function checkMode(harness: string, mode: Json, place: Json, operator = false) {
     if (!PERMISSION_MODES.includes(mode) || !adapterOf(harness).capabilities.permissionModes.includes(mode)) fail(400, `${harness} does not support permission mode ${mode}`);
-    const permission = permissionSettings(harness, mode, place);
+    const permission = permissionSettings(harness, mode, place, env);
     if (permission.error) fail(400, permission.error);
+    // The place rule above already allows a place-bound mode on the host when the runner is told to; this covers a
+    // harness whose full-access has no place rule of its own.
     if (mode === "full-access" && !hostFullAccessAllowed(place, env, operator)) fail(400, `full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
   }
 

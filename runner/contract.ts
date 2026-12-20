@@ -1,6 +1,7 @@
 // Constants and validators of the owned-session contract (docs/owned-sessions-contract.md, runner/types.d.ts).
 import { EventType } from "@ag-ui/core";
 import { EventSchema } from "@ag-ui/core/schemas";
+import { ALLOW_HOST_AGENT_ENV } from "../lib/agent-guard.ts";
 import { EVENT_PREFIX, isEvent, ourMetadata } from "../lib/names.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- events and permission settings are adapter JSON checked field by field
@@ -56,6 +57,10 @@ export const PERMISSION_TABLE: Record<string, Record<string, Json>> = {
   },
   cursor: {
     supervised: { force: false },
+    // Cursor's own classifier runs safe calls and asks for the rest (`--auto-review`, "Smart Auto"): the middle ground
+    // between an approval per call and no approvals.
+    auto: { autoReview: true },
+    // Run everything. OpenShell is the boundary; on the host it needs TEMMO_ALLOW_HOST_AGENT=1, like the other harnesses.
     "full-access": { force: true, requiresPlace: "openshell" },
   },
 };
@@ -81,11 +86,17 @@ export function approvalTimeoutMs(env: NodeJS.ProcessEnv = process.env): number 
   return (Number.isFinite(minutes) && minutes > 0 ? Math.min(minutes, APPROVAL_TIMEOUT_MAX_MIN) : APPROVAL_TIMEOUT_MIN) * 60_000;
 }
 
-/** The settings a harness gets for a mode, or an error string when the pair is not allowed. */
-export function permissionSettings(harness: string, mode: string, place: string = "folder"): { error: string; settings?: undefined } | { settings: Json; error?: undefined } {
+/**
+ * The settings a harness gets for a mode, or an error string when the pair is not allowed. A mode bound to one place
+ * (Cursor's run-everything) is also allowed on the host when the runner has TEMMO_ALLOW_HOST_AGENT=1, the same
+ * allowance the other harnesses' full-access gets.
+ */
+export function permissionSettings(harness: string, mode: string, place: string = "folder", env: NodeJS.ProcessEnv = process.env): { error: string; settings?: undefined } | { settings: Json; error?: undefined } {
   const settings = PERMISSION_TABLE[harness]?.[mode];
   if (!settings) return { error: `${harness} has no permission mode ${mode}` };
-  if (settings.requiresPlace && settings.requiresPlace !== place) return { error: `${harness} ${mode} runs only in ${settings.requiresPlace}` };
+  if (settings.requiresPlace && settings.requiresPlace !== place && env[ALLOW_HOST_AGENT_ENV] !== "1") {
+    return { error: `${harness} ${mode} runs only in ${settings.requiresPlace}; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host` };
+  }
   return { settings };
 }
 

@@ -12,6 +12,7 @@ import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicat
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { isLive, sessionState } from "@/lib/session-state";
+import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, threadSession, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
@@ -28,6 +29,8 @@ type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
   project?: string; projects: Project[]; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
   decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
+  // Sessions per project, as {running, inactive}: a live turn counts as running (web/lib/session-state.js sessionCounts).
+  projectCounts?: Record<string, { running: number; inactive: number }>;
   // The one attention count (open approvals and unanswered questions), the same on the switcher, Home and Needs you.
   attention?: number;
   // This project's count: the Needs you header and the tab badge show it.
@@ -63,9 +66,10 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
   </button>;
 }
 
-/** The project picker: the current project's full name, its waiting count, and every project in the menu. */
+/** The project picker: the current project's full name, its waiting count, and every project with what is running in it. */
 function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
   const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
+  const rows = projectRows(data.projects, data.projectCounts);
   return <Menu presentation="auto">
     <MenuTrigger className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
       <span className="min-w-0 flex-1 truncate" title={current || "All projects"}>{current || "All projects"}</span>
@@ -77,11 +81,15 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
         <span className="flex-1">All projects</span>{!current && <Check aria-hidden className="size-3.5"/>}
       </MenuItem>
       <MenuSeparator className={SEP}/>
-      {data.projects.map(project => <MenuItem key={project.id} className={ITEM} onSelect={() => navigate({ project: project.id, level: "project" })}>
-        <span className="min-w-0 flex-1 break-all">{project.id}</span>
-        {project.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
-        {(project.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{project.waiting} waiting</span>}
-        {project.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
+      {rows.map(row => <MenuItem key={row.id} className={cn(ITEM, "items-start")} onSelect={() => navigate({ project: row.id, level: "project" })}>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="break-all">{row.id}</span>
+          {(row.running > 0 || row.inactive > 0 || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
+            {[projectSummary(row), row.paused ? "paused" : ""].filter(Boolean).join(" · ")}
+          </span>}
+        </span>
+        {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
+        {row.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
       </MenuItem>)}
     </MenuContent>
   </Menu>;
@@ -415,15 +423,22 @@ export function ThreadSidebar(props: SidebarProps) {
     </div>}
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
-        {data.projects.map(project => <li key={project.id} className="flex min-w-0 items-center gap-1">
-          <button type="button" onClick={() => navigate({ project: project.id, level: "project" })}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
-            <span className="min-w-0 flex-1 break-all">{project.id}</span>
-            {(project.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{project.waiting} waiting</span>}
-            {project.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
-          </button>
-          {project.factory !== undefined && props.setFactory && <FactorySwitch project={project.id} on={project.factory} disabled={disabled} set={props.setFactory}/>}
-        </li>)}
+        {projectRows(data.projects, data.projectCounts).map(row => {
+          const factory = data.projects.find(item => item.id === row.id)?.factory;
+          const summary = projectSummary(row);
+          return <li key={row.id} className="flex min-w-0 items-center gap-1">
+            <button type="button" onClick={() => navigate({ project: row.id, level: "project" })}
+              className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="break-all">{row.id}</span>
+                {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
+              </span>
+              {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
+              {row.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
+            </button>
+            {factory !== undefined && props.setFactory && <FactorySwitch project={row.id} on={factory} disabled={disabled} set={props.setFactory}/>}
+          </li>;
+        })}
         {props.openRepo && <li><button type="button" onClick={props.openRepo} disabled={disabled}
           className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
           <Plus aria-hidden className="size-4 text-muted-foreground"/>Open a repo

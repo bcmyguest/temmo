@@ -9,7 +9,7 @@ export const RUNNER_PERMISSION_MODES = {
   claude: ["supervised", "accept-edits", "auto", "full-access"],
   codex: ["supervised", "accept-edits", "auto", "full-access"],
   opencode: ["supervised", "accept-edits", "full-access"],
-  cursor: ["supervised", "full-access"],
+  cursor: ["supervised", "auto", "full-access"],
   pi: ["supervised", "accept-edits", "full-access"],
 };
 
@@ -32,4 +32,9 @@ export const RUNNER_MODE_SUMMARIES = {
   "accept-edits": "Allow file edits, ask for the rest",
   auto: "The harness's automatic reviewer answers approvals",
   "full-access": "No approvals",
+};
+
+/** What each harness's own name for a runner mode is, for a picker that has to be specific (Cursor's Smart Auto). */
+export const HARNESS_MODE_NAMES = {
+  cursor: { auto: "Smart Auto", "full-access": "Run everything" },
 };
