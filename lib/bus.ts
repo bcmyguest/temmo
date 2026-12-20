@@ -16,7 +16,7 @@
  * cache, so an AFK gap or a runner restart cannot drop an approval or a reply. No rate limits: the
  * bus is loopback-only (sandboxes arrive through host.openshell.internal) behind a shared token.
  */
-import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
+import http, { type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { threadRoute, type ThreadStore } from "./thread-routes.ts";
 import { agentsRoute, type AgentDirectory } from "./agents-route.ts";
@@ -229,20 +229,6 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
  */
 export function createBusServer({ store, token = "", operatorToken = "", baseUrl = "", hooks = {}, directory = null, tasks = null }: { store: BusStore; token?: string; operatorToken?: string; baseUrl?: string; hooks?: BusHooks; directory?: AgentDirectory | null; tasks?: TaskHost | null }) {
   const server = http.createServer(async (req, res) => {
-    // An async request handler that rejects ends the whole process (an unhandled rejection), which for the bus means
-    // a crash loop under systemd. Every store read answers its own request instead (503, retry-after); this is the
-    // backstop for anything else that slips through, so one bad request can never take the bus down.
-    try {
-      await handle(req, res);
-    } catch {
-      if (!res.headersSent) {
-        res.writeHead(500, { "retry-after": "1" });
-        res.end();
-      } else if (!res.writableEnded) res.end();
-    }
-  });
-
-  async function handle(req: IncomingMessage, res: ServerResponse) {
     await hooks.onRequest?.(req);
     const operator = isOperatorCredential(req.headers.authorization, operatorToken);
     if (token && !operator && req.headers.authorization !== `Bearer ${token}`) {
@@ -320,18 +306,8 @@ export function createBusServer({ store, token = "", operatorToken = "", baseUrl
         return res.end(refused.body);
       }
       const stored = topicAliases(topic);
-      // A store read can fail when the database is busy: a pool acquire that times out, a dropped connection, a
-      // terminated backend. It must answer this one request with a 503, never reject the handler, because an
-      // unhandled rejection in an async http handler ends the process (and the bus would then crash-loop).
-      let cursor: { since: string; reset: boolean };
-      let out: BusEvent[];
-      try {
-        cursor = await store.resolve(stored, since);
-        out = mergeAliased(await Promise.all(stored.map((name) => store.poll(name, cursor.since))), cursor.since, topic);
-      } catch {
-        res.writeHead(503, { "retry-after": "1" });
-        return res.end();
-      }
+      const cursor = await store.resolve(stored, since);
+      const out = mergeAliased(await Promise.all(stored.map((name) => store.poll(name, cursor.since))), cursor.since, topic);
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       const line = (ev: BusEvent) => JSON.stringify(cursor.reset ? { ...ev, reset: true } : ev);
       const keep = out.map(line);
@@ -397,7 +373,7 @@ export function createBusServer({ store, token = "", operatorToken = "", baseUrl
     if (await threadRoute(store, req, res, url)) return;
     res.writeHead(404);
     res.end();
-  }
+  });
 
   return {
     server,
