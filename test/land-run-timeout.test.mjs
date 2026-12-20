@@ -57,6 +57,31 @@ test("the reason names the deadline in a unit that fits it", async () => {
   await assert.rejects(landRun("sleep", ["30"], { cwd: "/tmp" }, scaled(300)), /within \d+ seconds and was stopped/);
 });
 
+// Callers branch on status === 0 (lib/sandbox-pr.ts reads a push by its status), so the spawn version must keep
+// execRun's contract exactly: a non-zero close resolves with that code and its output, and only a file that cannot
+// start rejects. A deadline is the one thing that rejects besides that.
+test("a non-zero exit resolves with its status and output, as execRun does", async () => {
+  const three = await landRun("sh", ["-c", "exit 3"], { cwd: "/tmp" }, scaled(30_000));
+  assert.equal(three.status, 3);
+  const noisy = await landRun("sh", ["-c", "echo out; echo err >&2; exit 7"], { cwd: "/tmp" }, scaled(30_000));
+  assert.equal(noisy.status, 7);
+  assert.equal(noisy.stdout, "out\n");
+  assert.equal(noisy.stderr, "err\n");
+});
+
+test("a file that cannot start rejects, as execRun does", async () => {
+  await assert.rejects(landRun("/nonexistent-binary-for-this-test", [], { cwd: "/tmp" }, scaled(30_000)), /ENOENT/);
+});
+
+// The deadline must never reach the caller's own process group: killing the runner mid-turn is the failure this whole
+// deadline exists to avoid. A detached child has its own pgid, so signalling it cannot be ours; this asserts the
+// consequence, which is that the test process is still alive and running code after a deadline fired.
+test("a deadline does not signal the caller's own process group", async () => {
+  await assert.rejects(landRun("sh", ["-c", "sleep 30"], { cwd: "/tmp" }, scaled(400)), /was stopped/);
+  // Reaching this line at all means this process survived its own deadline.
+  assert.equal(typeof process.pid, "number");
+});
+
 // close waits for stdio, and a process that left the group keeps the inherited pipes open. The promise must still
 // settle, or the caller's lock is held forever, which is the hang this deadline exists to stop.
 test("a process that left the group and holds the pipes does not keep the call unsettled", async () => {
