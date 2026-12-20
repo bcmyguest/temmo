@@ -42,6 +42,9 @@ Without flags the title and body come from the commits. --proof adds the commits
 Usage: temmo land finish <branch> [--proof <file>] [--title "<text>"] [--description <file>] [--landing pr|packet|branch] [--task <id>]
 The default is a draft PR with the proof in its body when origin is GitHub and gh is signed in, else a
 review packet on the project's task board; never pushes main.
+Usage: temmo land sweep
+Merges the approved, green PRs waiting on main and closes any already there, with the factory off: it never
+hands a PR to a lane. The repo's merge policy decides whether it merges or only reports. One line per PR.
 `;
 const DEPLOY_USAGE = `Usage: temmo deploy [--if-moved] [--force]
        temmo deploy --main [--force]
@@ -117,6 +120,15 @@ export async function land(args: string[], { out, err, run = execRun, cwd = proc
       err.write(`temmo: land: ${(error as Error).message}\n`);
       return 1;
     }
+  }
+  // The merge half of the factory's sweep, reachable with the factory off; see lib/land-sweep.ts.
+  if (action === "sweep") {
+    if (rest.length) {
+      err.write(LAND_USAGE);
+      return 1;
+    }
+    const { landSweep } = await import("./land-sweep.ts");
+    return landSweep({ out, err, run, cwd, env, cfg });
   }
   const flags = action === "finish" && branch ? landFlags(rest, ["--landing", "--task"]) : null;
   if (!flags) {
