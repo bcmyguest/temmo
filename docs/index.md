@@ -1,6 +1,6 @@
 # Temmo
 
-**Phone chat and live activity for your coding agents.** Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Cursor, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
+**Phone chat and live activity for your coding agents.** Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Grok, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
 
 <p align="center">
 <img src="demo.gif" alt="Temmo demo on a phone" width="390" />

@@ -53,7 +53,7 @@ test("PreToolUse has a blocking AskUserQuestion matcher beside the async activit
   const [activity, question] = HOOKS.hooks.PreToolUse;
   assert.equal(activity.hooks[0].async, true);
   assert.equal(activity.matcher, undefined);
-  assert.equal(question.matcher, "AskUserQuestion");
+  assert.equal(question.matcher, "AskUserQuestion|ask_user_question");
   assert.equal(question.hooks[0].async, undefined);
   assert.match(question.hooks[0].command, /temmo-hook\.mjs" --host claude$/);
 });

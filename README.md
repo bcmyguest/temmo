@@ -9,7 +9,7 @@
 
 [![npm](https://img.shields.io/npm/v/@temmo/cli)](https://www.npmjs.com/package/@temmo/cli) [![License](https://img.shields.io/github/license/bcmyguest/temmo)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/bcmyguest/temmo)](https://github.com/bcmyguest/temmo)
 
-Your coding agents keep working while you're away from the keyboard. Temmo runs Claude Code, Codex, Cursor, OpenCode and [pi](docs/pi.md) on your own machine, and you steer them from your phone.
+Your coding agents keep working while you're away from the keyboard. Temmo runs Claude Code, Codex, Grok, OpenCode and [pi](docs/pi.md) on your own machine, and you steer them from your phone.
 
 ![Temmo demo](docs/demo.gif)
 

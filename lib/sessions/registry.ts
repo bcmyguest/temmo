@@ -315,6 +315,33 @@ export function disposeSession(cfg: SessionCfg, address: unknown): void {
   rmSync(join(registry(cfg), `${address}.json`), { force: true });
 }
 
+// Registry files kept past a sweep, so a session that just went quiet still shows in the list.
+export const REGISTRY_KEEP_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Deletes the registry files of sessions that are offline, hold no job, and have not been seen for `keepMs`. Nothing
+ * else ever removed them, so a machine accumulated one per session forever (measured 2026-12-20: 1124 of 1137 files
+ * in ai-collab were over a day old, median 15 days). Every UI snapshot reads them all through listSessions, which is
+ * the costliest step of the flush; a 2 s bus timeout then expired before the answer was read and the UI reported
+ * "bus request timed out".
+ *
+ * A file is kept when it cannot be read (a half-written record is not evidence of a dead session), when its process
+ * still runs, when a job of its address runs, or when it is younger than the cutoff. Returns how many it removed.
+ */
+export function pruneRegistry(cfg: Pick<SessionCfg, "stateDir" | "project">, { keepMs = REGISTRY_KEEP_MS, now = Date.now() }: { keepMs?: number; now?: number } = {}): number {
+  let removed = 0;
+  for (const record of sessionRecords(cfg)) {
+    if ("unreadable" in record || record.live) continue;
+    if (typeof record.seenAt === "number" && now - record.seenAt < keepMs) continue;
+    // The record's id is the address ("claude#<label>"), which is also its file name.
+    const address = String(record.id ?? "");
+    if (!ADDRESS.test(address)) continue;
+    rmSync(join(registry(cfg), `${address}.json`), { force: true });
+    removed++;
+  }
+  return removed;
+}
+
 // The worktrees directory of a project root, with its trailing separator.
 function worktreesDir(root: string): string {
   return root ? join(root, ".claude", "worktrees") + sep : "";

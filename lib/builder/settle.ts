@@ -25,7 +25,7 @@ export function parseRecordedCall(text: string) {
 }
 
 // Save the verified verdict before publishing it.
-const HARNESS_NAMES = { cursor: "Cursor", codex: "Codex", claude: "Claude", opencode: "OpenCode" } as const;
+const HARNESS_NAMES = { cursor: "Grok", codex: "Codex", claude: "Claude", opencode: "OpenCode" } as const;
 
 export async function prepareSettlement(state: BuilderState, paths: BuilderPaths, exitCode: number | null, { env, log, limitDetail }: { env: Env; log: (text: string) => void; limitDetail?: string }) {
   const back = join(paths.back, basename(state.worktree));

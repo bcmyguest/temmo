@@ -26,6 +26,9 @@ export const PI_MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}\/[a-zA-Z0-9][a-zA
 // The Grok Build unified binary symlinks both names to its own ACP-less binary, so a name on PATH only
 // counts as the Cursor CLI when the file behind it is (see cursorBinary).
 export const CURSOR_BINARIES: readonly string[] = ["agent", "cursor-agent"];
+// Grok Build's own launcher name. The unified binary symlinks `agent` and `cursor-agent` to itself too, so this name
+// is how the harness finds it first and the Cursor CLI only as a fallback (see cursorBinary).
+export const GROK_BINARIES: readonly string[] = ["grok"];
 // The executable each harness starts as on a host; the Cursor name on a given PATH is cursorBinary's.
 export const LAUNCH_BINARY: Readonly<Record<Harness, string>> = { claude: "claude", codex: "codex", cursor: "cursor-agent", opencode: "opencode", pi: "pi" };
 // Lets `codex exec` run plugin hooks without persisted trust, which only the interactive `/hooks` review writes.
@@ -138,15 +141,25 @@ function cursorVersionTree(home: string): string {
 }
 
 /**
- * The Cursor CLI to run: the first PATH directory holding a real `agent` or `cursor-agent` decides, by name.
- * When those names belong to another build (the Grok Build unified binary symlinks all three of `agent`,
- * `cursor-agent` and `grok` to its own ACP-less binary), fall back to the newest version tree under `home`
- * and return its absolute path, so a service started with a bare PATH still finds the CLI. With neither,
- * the first launcher name is returned and the start fails the way a missing CLI fails.
+ * The Grok Build binary this harness runs: the first PATH directory holding a `grok` whose file behind it is the
+ * unified build, by name. The Cursor CLI's `agent`/`cursor-agent` names are its fallback, so a machine that has only
+ * Cursor installed keeps working: those names are accepted only when the file behind them is a Cursor version tree,
+ * because the Grok Build unified binary symlinks all three names to its own ACP-less binary. With neither, the first
+ * launcher name is returned and the start fails the way a missing CLI fails.
  */
 export function cursorBinary(path = "", home = homedir()): string {
   let lookalike = "";
   for (const dir of path.split(delimiter).filter((d) => isAbsolute(d))) {
+    // Grok Build first: its unified binary answers the ACP `acp` subcommand this harness speaks.
+    for (const name of GROK_BINARIES) {
+      const candidate = join(dir, name);
+      if (!isExecutable(candidate)) continue;
+      let real = candidate;
+      try { real = realpathSync(candidate); } catch { continue; }
+      // A real Cursor install has no `grok` name; only the unified build symlinks it.
+      if (!isCursorCli(candidate, real)) return name;
+      if (!lookalike) lookalike = name;
+    }
     for (const name of CURSOR_BINARIES) {
       const candidate = join(dir, name);
       if (!isExecutable(candidate)) continue;
@@ -159,7 +172,7 @@ export function cursorBinary(path = "", home = homedir()): string {
   const tree = cursorVersionTree(home);
   const treeBin = tree && CURSOR_BINARIES.find((name) => isExecutable(join(tree, name)));
   if (treeBin) return join(tree, treeBin);
-  return lookalike || CURSOR_BINARIES[0];
+  return lookalike || GROK_BINARIES[0];
 }
 
 /** The Cursor binary a start or wake runs: the name cursorBinary finds on `path`. */

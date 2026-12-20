@@ -15,6 +15,8 @@ export type Landed = { action: "auto-merge"; detail: string } | { action: "refus
 export interface Forge {
   name: string;
   autoMerge(pr: ForgePr): Promise<string>;
+  /** Merge now, without waiting for checks, still pinned to the head the operator looked at. */
+  mergeNow(pr: ForgePr): Promise<string>;
 }
 
 /** The flag is read from the environment and is off unless it is exactly "1". */
@@ -57,6 +59,13 @@ export function githubForge(run: LandRun, cwd: string, gate: GateOptions = {}): 
       // The gate runs before --auto is set: a refused gate enables nothing on the forge.
       await gateMerge(run, cwd, pr.number, pr.headSha, gate);
       const result = await run("gh", ["pr", "merge", String(pr.number), "--auto", "--rebase", "--match-head-commit", pr.headSha], { cwd, encoding: "utf8" });
+      if (result.status !== 0) throw new Error(`gh pr merge #${pr.number} failed: ${lastLine(result.stderr) || `exit ${result.status}`}`);
+      return String(result.stdout).trim();
+    },
+    // Merge now. The operator clicked, so no auto-merge waits for checks; the head pin stays, so a PR that moved since it
+    // was read is refused by gh rather than merged unseen.
+    async mergeNow(pr) {
+      const result = await run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headSha], { cwd, encoding: "utf8" });
       if (result.status !== 0) throw new Error(`gh pr merge #${pr.number} failed: ${lastLine(result.stderr) || `exit ${result.status}`}`);
       return String(result.stdout).trim();
     },

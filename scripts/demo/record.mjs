@@ -193,7 +193,7 @@ async function renderCards(browser, dir, captions) {
     <div role="img" aria-label="${head}" style="width:300px">${LOGO}</div>
     <div style="font-size:22px;color:#c7d2fe;line-height:1.35">${sub}</div>
     <div style="margin-top:18px;font-size:15px;color:#94a3b8">${foot}</div></div>`;
-  const title = await shot(card("Temmo", "your agents,<br>from your phone", "Claude Code · Codex · Cursor · OpenCode · pi"), "title.png");
+  const title = await shot(card("Temmo", "your agents,<br>from your phone", "Claude Code · Codex · Grok · OpenCode · pi"), "title.png");
   const end = await shot(card("Temmo", "ask · watch · answer<br>approve · get pinged", "self-hosted over a local message bus"), "end.png");
   await page.close();
   return { title, end };

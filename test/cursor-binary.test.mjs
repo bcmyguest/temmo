@@ -1,4 +1,4 @@
-/** cursorBinary must pick the real Cursor CLI even when another build owns the `agent`/`cursor-agent` launcher names. */
+/** cursorBinary prefers Grok Build; the real Cursor CLI is the fallback, never mistaken for it. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -33,17 +33,20 @@ function grokLookalikes(t) {
   return dir;
 }
 
-test("a grok-style lookalike on PATH loses to the real version tree", (t) => {
+test("Grok Build on PATH wins over the Cursor version tree", (t) => {
   const { home, trees } = homeWithTrees(t, "2026.11.30-aaa");
   const grok = grokLookalikes(t);
-  const picked = cursorBinary(grok, home);
-  assert.equal(picked, join(trees["2026.11.30-aaa"], "cursor-agent"), "the version tree binary is picked by absolute path");
-  assert.equal(treeOf(picked, ""), trees["2026.11.30-aaa"], "the picked binary resolves to its upload tree");
+  assert.equal(cursorBinary(grok, home), "grok", "the Grok launcher name is what the harness runs");
+  // The Cursor version tree is still found when Grok is not on PATH at all.
+  const tree = join(trees["2026.11.30-aaa"], "cursor-agent");
+  assert.equal(cursorBinary("", home), tree, "the version tree binary is picked by absolute path");
+  assert.equal(treeOf(tree, ""), trees["2026.11.30-aaa"], "the picked binary resolves to its upload tree");
 });
 
-test("the newest version tree wins", (t) => {
+test("the newest version tree wins when Grok is not installed", (t) => {
   const { home, trees } = homeWithTrees(t, "2026.11.30-aaa", "2026.12.01-bbb");
-  assert.equal(cursorBinary(grokLookalikes(t), home), join(trees["2026.12.01-bbb"], "cursor-agent"));
+  assert.equal(cursorBinary("", home), join(trees["2026.12.01-bbb"], "cursor-agent"), "with no Grok on PATH the newest tree wins");
+  assert.equal(cursorBinary(grokLookalikes(t), home), "grok", "Grok on PATH still wins");
 });
 
 test("a symlink into a version tree on PATH is the CLI and keeps its bare name", (t) => {
@@ -60,7 +63,7 @@ test("a plain wrapper on PATH still counts, and nothing installed names the firs
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   bin(dir, "cursor-agent");
   assert.equal(cursorBinary(dir, home), "cursor-agent");
-  assert.equal(cursorBinary("", home), "agent", "no CLI anywhere falls back to the first launcher name");
+  assert.equal(cursorBinary("", home), "grok", "no CLI anywhere falls back to the first launcher name, now Grok's");
 });
 
 test("findExecutable takes an absolute name as itself", (t) => {

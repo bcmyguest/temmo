@@ -340,11 +340,24 @@ export function ownEnv(env: NodeJS.ProcessEnv, host: string): NodeJS.ProcessEnv 
   const out = { ...env };
   // Cursor's agent shell exports its conversation ID, so a harness started from it names its Cursor parent.
   if (!out.TEMMO_PARENT && host && host !== "cursor" && out.CURSOR_CONVERSATION_ID) out.TEMMO_PARENT = `cursor#${sessionLabel(out.CURSOR_CONVERSATION_ID)}`;
-  if (!parentAddress(out) || !isValidName(host)) return out;
+  // Grok Build runs Claude Code plugins' hooks unchanged, so it arrives as `claude` and every session it started was
+  // recorded as a claude one (measured 2026-12-20: claude#2a4bb51962597e3f was grok-pager session a3d2d156). It sets
+  // GROK_HOOK_EVENT on each hook, which is the only signal; the session's peer is the `cursor` harness Grok runs as.
+  const peer = recordedHarness(host, out);
+  if (!parentAddress(out) || !isValidName(peer)) return out;
   delete out.TEMMO_SESSION;
   if (host !== "cursor") delete out.CURSOR_CONVERSATION_ID;
-  out.TEMMO_PEER = host;
+  out.TEMMO_PEER = peer;
   return out;
+}
+
+/**
+ * The harness a hook call is recorded as. Only a Claude-shaped call can be Grok, since `--host cursor` is already its
+ * own registration. The reply shape never follows this: Grok reads a Claude-format hook's reply through
+ * `hookSpecificOutput.additionalContext` and ignores the `additional_context` that `--host cursor` emits.
+ */
+export function recordedHarness(host: string, env: NodeJS.ProcessEnv = process.env): string {
+  return host === "claude" && typeof env.GROK_HOOK_EVENT === "string" && env.GROK_HOOK_EVENT ? "cursor" : host;
 }
 
 /** The address of the agent that started this one (TEMMO_PARENT), or "" when unset or malformed. */
@@ -373,7 +386,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, { cwd = process
     token: String(token || "").trim(),
     ...(!settings.auto && isGithubLogin(settings.owner) && !env.TEMMO_PROJECT ? { owner: settings.owner.toLowerCase() } : {}),
     project,
-    peer: String(env.TEMMO_PEER || (settings.project && (host || (env.CURSOR_CONVERSATION_ID ? "cursor" : ""))) || "").trim(),
+    peer: String(env.TEMMO_PEER || (settings.project && (recordedHarness(host, env) || (env.CURSOR_CONVERSATION_ID ? "cursor" : ""))) || "").trim(),
     peers: [],
     session: SESSION_LABEL.test(label) ? label : "",
     stateDir: stateDir(env),

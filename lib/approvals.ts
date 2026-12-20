@@ -94,7 +94,8 @@ export function approvalRequest(host: string | undefined, key: string | undefine
   }
   if (key !== "permissionrequest" || typeof msg.tool_name !== "string") return null;
   const tool = text(msg.tool_name, TOOL_MAX);
-  if (host === "claude" && tool === "AskUserQuestion") {
+  // Grok Build's own question tool takes the same `questions` shape as Claude's (measured 2026-12-20).
+  if (host === "claude" && (tool === "AskUserQuestion" || tool === "ask_user_question")) {
     const questions = cleanQuestions(msg.tool_input?.questions);
     return questions ? { tool, summary: text(questions[0].question, SUMMARY_MAX), input: msg.tool_input, questions } : null;
   }

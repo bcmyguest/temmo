@@ -34,7 +34,8 @@ import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
 import { DecisionQueue } from "./decisions";
 import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
-import { FleetTabs, SessionList, SessionMenu, StateChip, SubagentList } from "./home";
+import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
+import { FleetTabs } from "./fleet-tabs";
 import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
@@ -294,7 +295,7 @@ export function Console({ account }) {
   const ended = level === "session" && Boolean(target) && ready && (!agent || Boolean(agent.gone));
   const patterns = level === "patterns";
   const inbox = level === "inbox";
-  const progressView = level === "progress";
+  const progressView = level === "progress", prsView = level === "pull-requests";
   // Home's own overview: the progress view and the inbox share its stream but not its cards.
   const overview = home && !inbox && !progressView;
   const identity = agentName(agent);
@@ -302,12 +303,10 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   // A home or Sessions card opens its session, or one of its subagent runs.
-  // Opening a session shows its chat; a run picked from a subagent row opens the Activity panel on that run. The card
-  // used to force tab "subagents" even with no run, so every session opened from Home landed on an often-empty Activity
-  // tab instead of its chat (measured 2026-12-20 on a phone).
+  // A run picked from a subagent row opens Activity on it; a plain card opens the chat, not an often-empty panel.
   const openCard = (node, run = "") => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, ...(run ? { tab: "subagents", run } : {}) });
   // The session's ⋯ menu opens its raw activity: every tool call, unfolded.
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -455,8 +454,8 @@ export function Console({ account }) {
   const anyWaiting = data.projects.some(project => project.waiting > 0);
   const panel = level === "session" && selected.session && PANEL.includes(selected.tab) ? selected.tab : "";
   const setPanel = tab => navigate({ ...selected, project, tab, run: "" });
-  // The board's props, shared by the Tasks level and the panel's Tasks tab.
-  // Agent prompts and task questions: the Decision inbox answers both, and every count of waiting decisions reads this.
+  // The board's props, shared by the Tasks level and the panel's Tasks tab. Agent prompts and task questions: the
+  // Decision inbox answers both, and every count of waiting decisions reads this.
   const allDecisions = ready ? [...(data.decisions || []), ...(data.taskDecisions || [])] : [];
   const boardProps = {
     project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
@@ -692,6 +691,7 @@ export function Console({ account }) {
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {overview && <Land/>}
             {overview && <PrFlow/>}
+            {prsView && <div className="flex flex-col gap-4 px-3 py-3"><PrFlow/></div>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
             {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}

@@ -13,7 +13,7 @@ const MODELS = {
 test("the model menu groups only the startable harnesses, in the order they can start", () => {
   const groups = modelGroups({ startable: ["codex", "cursor"], models: MODELS });
   assert.deepEqual(groups.map(group => group.harness), ["codex", "cursor"]);
-  assert.deepEqual(groups.map(group => group.label), ["Codex", "Cursor"]);
+  assert.deepEqual(groups.map(group => group.label), ["Codex", "Grok"]);
   assert.deepEqual(groups[0].models, ["gpt-5.6-sol", "gpt-5-codex", "gpt-5.1-codex-mini"]);
   // A startable harness with an empty list is not a group, so no empty heading shows.
   assert.deepEqual(modelGroups({ startable: ["opencode", "claude"], models: { ...MODELS, opencode: [] } }).map(group => group.harness), ["claude"]);

@@ -617,12 +617,17 @@ export default function cursorAdapter(config = {}) {
       return { optionId: approval.question.skipOptionId ?? selectPermissionOptionId(approval.request, "decline"), reason: "denied" };
     }
     const always = allow && decision.scope === "session";
-    if (always) {
+    const optionId = selectPermissionOptionId(approval.request, always ? "acceptForSession" : allow ? "accept" : "decline");
+    // Keep the grant only when Cursor actually granted the session. `selectPermissionOptionId` falls back to
+    // allow_once when the request offers no allow_always, and recording the key then made temmo answer the call itself
+    // on the next turn while Cursor still asked: the prompt came back even though temmo believed it was allowed.
+    const granted = always && approval.request.options?.some((o) => o.kind === "allow_always" && o.optionId === optionId);
+    if (granted) {
       session.grants.add(approval.key);
       // Record it so the next turn's adapter, which is a new process, answers this key itself.
       session.ctx.grant?.(approval.key);
     }
-    return { optionId: selectPermissionOptionId(approval.request, always ? "acceptForSession" : allow ? "accept" : "decline"), reason: allow ? "allowed" : "denied" };
+    return { optionId, reason: allow ? "allowed" : "denied" };
   }
 
   function respond(session, interruptId, decision) {
@@ -941,10 +946,18 @@ function resultText(update, failed) {
   const blocks = Array.isArray(update.content) ? update.content : [];
   const text = blocks.map((b) => (b?.type === "content" && b.content?.type === "text" ? b.content.text : "")).join("");
   if (text) return text;
-  // A shell call's rawOutput is the object {exitCode, stdout, stderr}, which the UI shows as text, not as JSON.
+  // A shell call's rawOutput is the object {exitCode, stdout, stderr} (the Cursor CLI) or
+  // {output: <byte array>, output_for_prompt, exit_code} (Grok Build); both are shown as text, not as JSON.
   const raw = update.rawOutput;
-  if (raw && typeof raw === "object" && !Array.isArray(raw) && (typeof raw.stdout === "string" || typeof raw.stderr === "string")) {
-    return [raw.stdout, raw.stderr].filter((part) => typeof part === "string" && part).join("\n") || `exit ${raw.exitCode ?? 0}`;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    if (typeof raw.stdout === "string" || typeof raw.stderr === "string") {
+      return [raw.stdout, raw.stderr].filter((part) => typeof part === "string" && part).join("\n") || `exit ${raw.exitCode ?? 0}`;
+    }
+    if (typeof raw.output_for_prompt === "string") return raw.output_for_prompt;
+    if (typeof raw.output === "string") return raw.output;
+    // Grok Build sends the same text as a byte array when output_for_prompt is absent.
+    const bytes = Array.isArray(raw.output) ? raw.output : null;
+    if (bytes?.length && bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) return Buffer.from(bytes).toString("utf8");
   }
   if (typeof raw === "string" && raw) return raw;
   if (raw && typeof raw === "object") return JSON.stringify(raw, null, 2);

@@ -1,7 +1,7 @@
 "use client";
 // The phone's bottom bar: Threads, Decisions, Tasks and Menu, one tap from every screen. Hidden from md up, where the sidebar holds them.
 import type { ReactNode } from "react";
-import { Inbox, ListTodo, PanelLeft, Settings2 } from "lucide-react";
+import { GitPullRequest, Inbox, ListTodo, PanelLeft, Settings2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SidebarMenu, sidebarProject, type SidebarProps } from "./thread-sidebar";
 
@@ -31,6 +31,7 @@ export function PhoneNav({ sidebar, threadsOpen, openThreads, waiting }: {
       </span>}
     </Tab>
     {project && <Tab label="Tasks" current={on("tasks")} onClick={() => navigate({ project, level: "tasks" })} icon={<ListTodo aria-hidden className="size-5"/>}/>}
+    <Tab label="PRs" current={on("pull-requests")} onClick={() => navigate({ project, level: "pull-requests" })} icon={<GitPullRequest aria-hidden className="size-5"/>}/>
     <SidebarMenu {...sidebar} placement={{ trigger: MENU_TAB, dot: "absolute right-[calc(50%-0.9rem)] top-2.5", side: "top", align: "end", children: <><Settings2 aria-hidden className="size-5"/><span>Menu</span></> }}/>
   </nav>;
 }
