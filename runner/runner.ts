@@ -957,7 +957,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...family, status: "starting", run: null, approvals: [], createdAt: now(),
         });
       };
-      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
+      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place, env).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {
@@ -1551,7 +1551,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // Members (pattern, continuation, spawned, managed) default to auto; operator starts default to supervised.
     // An operator start that names no mode takes the project or global permissionDefault, or the next safer mode the harness has.
     const member = Boolean(patternRun || continuation || spawned || managedInput === true);
-    const allowed = adapter.capabilities.permissionModes.filter((m: string) => !permissionSettings(harness, m, place).error);
+    const allowed = adapter.capabilities.permissionModes.filter((m: string) => !permissionSettings(harness, m, place, env).error);
     const configured = permissionMode === undefined && claudePermission === undefined ? startPermission({ project, allowed, member, place, env }) : null;
     if (configured && "error" in configured) fail(400, configured.error);
     const defaultMode = configured?.mode;
@@ -2079,7 +2079,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return waitForPattern(workflow, (request: Json) => durable.send(workflow, "advance", { request, event, options }));
   }
 
-  /** Queues input as a durable message, or steers the running run when asked and supported. */
+  /**
+   * Queues input as a durable message, or steers the running run when asked and supported. steer is "steer" (add to the
+   * running turn) or "interrupt" (cut the turn, then deliver this as the next one). A harness that cannot steer, Cursor
+   * today, gets "interrupt": its adapter has no way to add input mid-run, so without this an urgent message waited for
+   * the whole turn to end, which the operator reads as a send that hangs.
+   */
   async function send(address: string, { text, steer = false, fyi = false, messageIds = [], dedupe = null, wake = null }: Json = {}) {
     const s = find(address);
     if (typeof text !== "string" || !text.trim() || text.length > MAX_BODY_CHARS) fail(400, `Enter 1–${MAX_BODY_CHARS} characters`);
@@ -2087,19 +2092,31 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A wake reads only its own bus messages and closes after its run: input queued for it would be lost.
     if (s.woken) fail(409, "The session is answering a woken direct message and closes after it; send a direct message");
     if (s.closing) fail(409, "The owned session is closing");
-    if (steer && !s.record.down && s.record.status === "running" && adapterOf(s.record.harness).capabilities.steer) {
-      const handle = await liveHandle(s);
-      if (handle.steer) {
-        await handle.steer({ text, messageIds });
+    const wantsSteer = steer === true || steer === "steer" || steer === "interrupt";
+    if (wantsSteer && !s.record.down && s.record.status === "running") {
+      const canSteer = adapterOf(s.record.harness).capabilities.steer;
+      if (canSteer || steer === "interrupt") {
+        const handle = await liveHandle(s);
+        if (canSteer && handle.steer) {
+          await handle.steer({ text, messageIds });
+          publishReceipts(s.cfg, messageIds);
+          return { status: "steered" };
+        }
+        // Queue first, so the turn cannot end into an empty loop between the cut and the input.
+        const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}) }, { dedupe });
+        if (!fresh) return { status: "duplicate" };
+        if (handle.interrupt) await handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
         publishReceipts(s.cfg, messageIds);
-        return { status: "steered" };
+        return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
     }
     const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}), ...(fyi ? { fyi: true } : {}) }, { dedupe });
     if (!fresh) return { status: "duplicate" };
     // Queued behind the restart, never silently: the caller offers it.
     if (s.record.down) return { status: "offline", detail: s.record.down.reason, restart: true };
-    return { status: s.record.status === "running" || fyi ? "queued" : "sent" };
+    // A harness that cannot steer says so, so the UI can offer to interrupt instead of looking like it hung.
+    const waiting = s.record.status === "running" && !fyi;
+    return { status: waiting ? "queued" : fyi ? "queued" : "sent", ...(waiting && !adapterOf(s.record.harness).capabilities.steer ? { steerable: false } : {}) };
   }
 
   /** Restarts a harness marked offline: closes its handle, cuts a silent run, and lets queued input resume a fresh handle. */
@@ -2178,8 +2195,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   /** Refuses a mode the harness, its adapter, the place or the host does not allow; start() and setMode share it. */
   function checkMode(harness: string, mode: Json, place: Json, operator = false) {
     if (!PERMISSION_MODES.includes(mode) || !adapterOf(harness).capabilities.permissionModes.includes(mode)) fail(400, `${harness} does not support permission mode ${mode}`);
-    const permission = permissionSettings(harness, mode, place);
+    const permission = permissionSettings(harness, mode, place, env);
     if (permission.error) fail(400, permission.error);
+    // The place rule above already allows a place-bound mode on the host when the runner is told to; this covers a
+    // harness whose full-access has no place rule of its own.
     if (mode === "full-access" && !hostFullAccessAllowed(place, env, operator)) fail(400, `full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
   }
 
@@ -2582,7 +2601,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // rather than downloading it again.
     const [cached] = await cacheAttachmentsWithin({ ...cfg, peer: s.record.harness, session: s.record.label }, [message], { budgetMs: ATTACHMENT_BUDGET_MS });
     const text = formatInbox([cached as Json], { session: s.record.label, peer: s.record.harness });
-    await send(s.record.address, { text, steer: !fyi, fyi, messageIds: [message.id], dedupe: `ntfy:${message.id}:${s.record.label}`, ...(isDirect && !s.record.builder ? { wake: message } : {}) }).catch(async (error: Json) => {
+    // A harness that cannot steer (Cursor) takes an urgent message by cutting the turn instead of waiting it out.
+    await send(s.record.address, { text, steer: urgent === true && !fyi ? "interrupt" : !fyi, fyi, messageIds: [message.id], dedupe: `ntfy:${message.id}:${s.record.label}`, ...(isDirect && !s.record.builder ? { wake: message } : {}) }).catch(async (error: Json) => {
       // A close that began while the attachment cached turns the delivery into a wake.
       if (s.closing && isDirect && !fyi && !s.record.builder && !s.record.spawn) return wake(cfg, s, message);
       log(`delivery failed: ${error.message}`);

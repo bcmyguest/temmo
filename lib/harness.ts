@@ -58,7 +58,7 @@ export type ArgvOpts = {
   interrupt: Record<string, never>;
   builder: { model: string; brief: string; workdir: string; launcher?: string; builderCode?: boolean; sandbox: BuilderSandbox };
   author: { prompt: string; model?: string };
-  acp: { force?: boolean; model?: string };
+  acp: { force?: boolean; autoReview?: boolean; model?: string };
 };
 export type ArgvKind = keyof ArgvOpts;
 
@@ -260,11 +260,16 @@ function authorArgv(harness: Harness, o: ArgvOpts["author"]): Command | null {
   }
 }
 
-// The Cursor ACP server: `--force` when the mode asks for it, `--model` when one is named, then `acp`.
-// Both are top-level options; `agent acp --help` lists only -h (agent 2026.11.22-e9042b2).
+// The Cursor ACP server: `--trust` (the workspace is the session's own folder, and Cursor refuses session/new in an
+// untrusted one), `--force` for run-everything or `--auto-review` for Smart Auto, `--model` when one is named, then
+// `acp`. All are top-level options; `agent acp --help` lists only -h (agent 2026.11.22-e9042b2, re-checked
+// 2026.12.15-99da7c2: `--trust`, `--auto-review` and `--force` all parse before `acp`). Every other Cursor command
+// line here already passes --trust; a fresh worktree has no recorded trust, so without it session/new answers
+// "Workspace Trust Required" and the session never opens.
 function acpArgv(harness: Harness, o: ArgvOpts["acp"]): Command | null {
   if (harness !== "cursor") return null;
-  return [LAUNCH_BINARY.cursor, [...(o.force ? ["--force"] : []), ...(o.model ? ["--model", o.model] : []), "acp"]];
+  const mode = o.force ? ["--force"] : o.autoReview ? ["--auto-review"] : [];
+  return [LAUNCH_BINARY.cursor, ["--trust", ...mode, ...(o.model ? ["--model", o.model] : []), "acp"]];
 }
 
 /**

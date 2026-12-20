@@ -1,11 +1,12 @@
 // Cursor adapter: one `<cursor cli> acp` child per owned session over stdio JSON-RPC, optionally inside an OpenShell sandbox.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EventType } from "@ag-ui/core";
+import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { answerOptionId, grantKey, permissionQuestion, selectPermissionOptionId } from "../../lib/acp/permission.ts";
 import { flattenSelectChoices, modelConfigOption, sessionModels } from "../../lib/acp/sessionConfig.ts";
 import { autoDefaults, sessionLabel } from "../../lib/config.ts";
@@ -63,9 +64,9 @@ const SECRET_ENV = /TOKEN|SECRET|PASSWORD|KEY/;
 /** The OpenShell sandbox name for a project: ai-collab-<project>, lowercase, at most 40 characters of project. */
 export const sandboxName = (project) => sandboxNameFor(project);
 
-/** Argv of the ACP server: `--force` when the mode asks for it, `--model` when one is named, then the `acp` subcommand. */
-export function acpArgs({ force = false, model } = {}) {
-  return argv("cursor", "acp", { force, model })[1];
+/** Argv of the ACP server: `--force` or `--auto-review` when the mode asks for it, `--model` when one is named, then `acp`. */
+export function acpArgs({ force = false, autoReview = false, model } = {}) {
+  return argv("cursor", "acp", { force, autoReview, model })[1];
 }
 
 /** Configured MCP servers in the ACP McpServer shape: an ACP array as given, or a Cursor mcp.json `mcpServers` record converted. */
@@ -121,9 +122,13 @@ export function execArgv({ openshell, sandbox, args, binary = LAUNCH_BINARY.curs
 export { runTool };
 
 
-function forceOf(permission, place) {
+function forceOf(permission, place, env = {}) {
   const force = permission?.force === true;
-  if (force && place !== "openshell") throw new Error("cursor full-access runs only in openshell");
+  // OpenShell is the boundary. On the host, run-everything is the same operator choice the other harnesses get:
+  // it needs TEMMO_ALLOW_HOST_AGENT=1 on the runner, else the start is refused with the flag to set.
+  if (force && place !== "openshell" && env[ALLOW_HOST_AGENT_ENV] !== "1") {
+    throw new Error(`cursor full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
+  }
   return force;
 }
 
@@ -397,8 +402,8 @@ export default function cursorAdapter(config = {}) {
 
   // Starts the ACP child (inside the sandbox for openshell) and negotiates initialize; returns the session state.
   async function attach(spec, ctx) {
-    const force = forceOf(spec.permission, spec.place);
-    const cursorArgs = acpArgs({ force, model: spec.model });
+    const force = forceOf(spec.permission, spec.place, spec.env);
+    const cursorArgs = acpArgs({ force, autoReview: spec.permission?.autoReview === true, model: spec.model });
     const env = { ...spec.env, ...OWNED };
     let argv;
     // A claimed sandbox (and the session that holds it) is released again on any failure below.
@@ -509,23 +514,28 @@ export default function cursorAdapter(config = {}) {
       case "tool_call": {
         if (typeof update.toolCallId !== "string") return;
         flushText(session, run);
-        const toolCallName = update.title || update.kind || "tool";
-        session.tools.set(update.toolCallId, toolCallName);
-        run.trace?.toolStart(update.toolCallId, toolCallName, update.rawInput);
-        session.ctx.emit({
-          type: EventType.TOOL_CALL_CHUNK, toolCallId: update.toolCallId, toolCallName,
-          delta: JSON.stringify(update.rawInput ?? {}, null, 2),
-        });
+        // cursor-agent opens a call with an empty rawInput ("Terminal", "Read") and fills the real input in a later
+        // tool_call_update, so the row waits for that: one chunk per call, carrying the command, path or pattern.
+        session.tools.set(update.toolCallId, { name: update.title || update.kind || "tool", shown: false, input: update.rawInput });
+        run.trace?.toolStart(update.toolCallId, update.title || update.kind || "tool");
+        emitCall(session, update.toolCallId, update.rawInput);
         return;
       }
       case "tool_call_update": {
-        if (typeof update.toolCallId !== "string" || !["completed", "failed"].includes(update.status)) return;
+        if (typeof update.toolCallId !== "string") return;
+        const known = session.tools.get(update.toolCallId) ?? { name: "tool", shown: false };
+        session.tools.set(update.toolCallId, known);
+        if (toolInput(update)) known.input = update.rawInput;
+        const done = ["completed", "failed"].includes(update.status);
+        // A call that finishes without ever carrying an input still gets its row, so its result has a call to pair with.
+        emitCall(session, update.toolCallId, known.input, done ? "{}" : "");
+        if (!done) return;
         const failed = update.status === "failed";
-        run.trace?.toolEnd(update.toolCallId, { name: session.tools.get(update.toolCallId), failed });
+        run.trace?.toolEnd(update.toolCallId, { name: known.name, input: known.input, failed });
         session.ctx.emit({
           type: EventType.TOOL_CALL_RESULT, toolCallId: update.toolCallId, messageId: `${update.toolCallId}:result`, role: "tool",
           content: resultText(update, failed),
-          metadata: { temmo: { toolCallName: session.tools.get(update.toolCallId) ?? "tool", failed } },
+          metadata: { temmo: { toolCallName: known.name, failed } },
         });
         session.tools.delete(update.toolCallId);
         return;
@@ -560,10 +570,11 @@ export default function cursorAdapter(config = {}) {
       });
       return;
     }
-    const input = toolCall.rawInput === undefined ? "" : `: ${JSON.stringify(toolCall.rawInput).slice(0, 1000)}`;
+    // The card names what will run: the input the call carried, else its title, which for a shell call is the command.
+    const detail = toolCall.rawInput && Object.keys(toolCall.rawInput).length ? JSON.stringify(toolCall.rawInput).slice(0, 1000) : String(toolCall.title ?? "").slice(0, 300);
     session.ctx.emit({
       type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
-      value: { interruptId, reason: "tool_approval", toolCallId: toolCall.toolCallId, toolCallName, summary: `${toolCallName}${input}` },
+      value: { interruptId, reason: "tool_approval", toolCallId: toolCall.toolCallId, toolCallName, summary: detail ? `${toolCallName}: ${detail}` : toolCallName },
     });
   }
 
@@ -753,7 +764,10 @@ export default function cursorAdapter(config = {}) {
 
   return {
     harness: "cursor",
-    capabilities: { steer: false, images: false, resume: "transcript", permissionModes: ["supervised", "full-access"], places: ["folder", "worktree", "openshell"] },
+    // Smart Auto (auto) is Cursor's own classifier: it runs safe calls and asks for the rest. Run everything is
+    // full-access, in OpenShell or on the host with TEMMO_ALLOW_HOST_AGENT=1. A live mode change is not offered:
+    // these are launch flags, and ACP session/set_mode only switches agent, plan and ask (probe 2026-12-20).
+    capabilities: { steer: false, images: false, resume: "transcript", permissionModes: ["supervised", "auto", "full-access"], places: ["folder", "worktree", "openshell"] },
 
     async available(env = {}) {
       const out = await runTool(cursorBin, ["--version"], { env });
@@ -777,7 +791,7 @@ export default function cursorAdapter(config = {}) {
     },
 
     async resume(record, ctx, env) {
-      const settings = permissionSettings("cursor", record.permissionMode, record.place);
+      const settings = permissionSettings("cursor", record.permissionMode, record.place, env);
       if (settings.error) throw new Error(settings.error);
       const attached = await attach({
         project: record.project, cwd: record.cwd, place: record.place, permission: settings.settings,
@@ -875,11 +889,41 @@ export function treeOf(bin, path = "") {
   return existsSync(join(dir, "node")) ? dir : "";
 }
 
+/**
+ * One TOOL_CALL_CHUNK per call, emitted the first time there is something to show: cursor-agent's opening tool_call
+ * carries rawInput {}, and its next update carries the command. A row sent twice would show as two calls in the UI.
+ */
+function emitCall(session, toolCallId, input, fallback) {
+  const known = session.tools.get(toolCallId);
+  if (!known || known.shown) return;
+  const body = toolInput({ rawInput: input }) || fallback || "";
+  if (!body) return;
+  known.shown = true;
+  session.ctx.emit({ type: EventType.TOOL_CALL_CHUNK, toolCallId, toolCallName: known.name, delta: body });
+}
+
 // Text of a finished tool call: the text content blocks, else the raw output, else a status word.
 function resultText(update, failed) {
   const blocks = Array.isArray(update.content) ? update.content : [];
   const text = blocks.map((b) => (b?.type === "content" && b.content?.type === "text" ? b.content.text : "")).join("");
   if (text) return text;
-  if (typeof update.rawOutput === "string" && update.rawOutput) return update.rawOutput;
+  // A shell call's rawOutput is the object {exitCode, stdout, stderr}, which the UI shows as text, not as JSON.
+  const raw = update.rawOutput;
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && (typeof raw.stdout === "string" || typeof raw.stderr === "string")) {
+    return [raw.stdout, raw.stderr].filter((part) => typeof part === "string" && part).join("\n") || `exit ${raw.exitCode ?? 0}`;
+  }
+  if (typeof raw === "string" && raw) return raw;
+  if (raw && typeof raw === "object") return JSON.stringify(raw, null, 2);
   return failed ? "failed" : "completed";
+}
+
+/**
+ * The tool input a tool_call_update carries, as the JSON text of a TOOL_CALL_CHUNK delta, or "". cursor-agent sends
+ * the opening tool_call with rawInput {} and fills the real input in a later update, so a row is only readable once
+ * this arrives: `{"command":"ls -1 | head -3"}` for a shell call, a path for a read, a pattern for a search.
+ */
+function toolInput(update) {
+  const input = update.rawInput;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return "";
+  return Object.keys(input).length ? JSON.stringify(input, null, 2) : "";
 }

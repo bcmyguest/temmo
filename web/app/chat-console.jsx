@@ -149,6 +149,8 @@ export function Console({ account }) {
   const composeFrom = useRef(null);
   // The thread a new agent joins; "" starts a new thread.
   const [startThread, setStartThread] = useState("");
+  // The prompt typed in the new-agent composer, kept here so a project switch carries it across.
+  const [composerDraft, setComposerDraft] = useState("");
   const [working, setWorking] = useState(false);
   const latestAction = useRef(0);
   const [now, setNow] = useState(Date.now);
@@ -406,14 +408,22 @@ export function Console({ account }) {
     : watching ? projectThread(visible, turns)
     : visible.map(message => ({ message })), [visible, scoped, turns, rows, inline, watching, selected.session, selected.subagent, subagentRun]);
   const newSession = (id, thread = "") => {
-    setStartThread(thread); setCreating(id);
+    setStartThread(thread); setCreating(id); setComposerDraft("");
     const away = id !== project || level !== "project";
     composeFrom.current = away && id === project ? selected : null;
     if (away) navigate({ project: id, level: "project" }); else setNavOpen(false);
   };
+  // Starting in another project: the composer reopens there with the prompt typed so far, so nothing is retyped.
+  const switchProject = (id, draft) => {
+    if (!id || id === project) return;
+    setStartThread(""); setComposerDraft(draft); setCreating(id);
+    if (!composeFrom.current) composeFrom.current = selected;
+    navigate({ project: id, level: "project" });
+  };
   // Closing the composer returns to the chat it opened from; one opened in the project chat stays there.
   const closeComposer = () => {
     setCreating("");
+    setComposerDraft("");
     const from = composeFrom.current;
     composeFrom.current = null;
     if (from && location.hash.slice(1) === selectionHash({ project, level: "project" })) navigate(from);
@@ -624,9 +634,9 @@ export function Console({ account }) {
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>
         </div>}
-        {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []}
+        {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={data.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []}
           startDefault={data.startDefault} codeModeDefault={data.codeModeDefault !== false} permissionDefaults={data.permissionDefaults} agents={data.agents} models={models} disabled={!ready} start={startSession} close={closeComposer}
-          threads={openThreads} thread={startThread} setThread={setStartThread} open={openAddress}/>}
+          threads={openThreads} thread={startThread} setThread={setStartThread} open={openAddress} switchProject={switchProject} draft={composerDraft}/>}
         {level === "session" && selected.subagent && <div data-subagent-chat={selected.subagent} className="mx-auto mt-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-sm">
           <Button size="sm" variant="outline" className="shrink-0" aria-label={"Back to " + (sessionName || "session") + " chat"} onClick={leaveRun}><CornerLeftUp/>Back</Button>
           <h2 className="min-w-0 flex-1 font-medium" title={subagentRun?.description || selected.subagent}>

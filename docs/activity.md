@@ -34,6 +34,10 @@ The bus keeps messages and attachments for 7 days by default (`TEMMO_BUS_RETENTI
 | Subagent | `SubagentStart`, `SubagentStop`; `agent_id` on its hooks | `SubagentStart`, `SubagentStop`; `agent_id` on its hooks (schemas in the Codex 0.171 binary) | unsupported: `subagentStart` and `subagentStop` exist (cursor-agent 2026.11.19), but its tool hooks carry only an unverified `parent_tool_call_id`, and which conversation a subagent's hooks report is unclear | a child session (`parentID` set, e.g. the task tool): its first `prompt` is `SubagentStart`, its `experimental.idle` is `SubagentStop`; its hooks carry `agent_id` = the child session id and `agent_type` = its agent, under the root session |
 | Compaction | `PreCompact` (`trigger`, short `custom_instructions`) | `PreCompact` (`trigger`) | `preCompact` (`trigger`) | `session.compaction.started` (`reason` as `trigger`) |
 
+### Cursor's tool rows in an owned session
+
+A runner-owned Cursor session reads tool calls from ACP, not from the hooks above. cursor-agent sends a call twice: an opening `tool_call` naming the tool with `rawInput: {}`, then a `tool_call_update` carrying the real input (`{"command": "ls -1 | head -3"}`, a path, a pattern). The adapter holds the row until that second update, so the UI shows one row per call with the command in it; before 2026-12-20 every Cursor row read `Terminal {}`. A shell call's `rawOutput` is the object `{exitCode, stdout, stderr}`, and its stdout and stderr become the result text rather than a JSON dump. Measured against cursor-agent 2026.12.15-99da7c2 (`test/cursor-tool-visibility.test.mjs` replays that event order).
+
 ### Compaction
 
 Every compact row carries `compaction: {trigger?, phase, tokensBefore?, tokensAfter?, filesDropped?}` (lib/compaction.ts). A PreCompact row takes `tokensBefore` (the context meter's last reading, lib/usage.ts) and `filesDropped` (on-demand instruction files that the compaction drops) from the session state. `phase` is `started`, `finished` or `failed`; `trigger` is `auto` or `manual` and is absent when the harness does not report it. Sources:

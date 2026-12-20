@@ -1,0 +1,33 @@
+// The project switcher's rows: each project with what is happening in it, so switching needs no visit first.
+// The counts come from the snapshot's projectCounts and each project's waiting count (web/server/ui.ts).
+
+/**
+ * One row per project, in the server's order: id, whether new work is paused, how many sessions are running a live
+ * turn, how many are idle or offline, and how many decisions wait on the operator. A project whose counts the
+ * snapshot does not carry (a failed project) reads 0 running and 0 inactive rather than undefined.
+ */
+export function projectRows(projects = [], projectCounts = {}) {
+  return projects.map(project => {
+    const counts = projectCounts[project.id] || {};
+    return {
+      id: project.id,
+      paused: project.paused === true,
+      running: Number.isFinite(counts.running) ? counts.running : 0,
+      inactive: Number.isFinite(counts.inactive) ? counts.inactive : 0,
+      waiting: Number.isFinite(project.waiting) ? project.waiting : 0,
+    };
+  });
+}
+
+/**
+ * What a project row says about its agents, in one short line: "3 running", "1 running · 2 idle", "2 idle",
+ * or "" when the project has no session at all. Running wins the space, because that is what the operator opens the
+ * switcher to find.
+ */
+export function projectSummary(row) {
+  if (!row) return "";
+  const parts = [];
+  if (row.running > 0) parts.push(row.running + " running");
+  if (row.inactive > 0) parts.push(row.inactive + " idle");
+  return parts.join(" · ");
+}

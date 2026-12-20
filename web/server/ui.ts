@@ -567,8 +567,8 @@ function originalOf(quote: Json) {
 }
 
 /** The runner modes a harness can run at this place (runner/contract.ts PERMISSION_TABLE less place-bound modes). */
-function hostModes(harness: string, place: string): string[] {
-  return Object.keys(PERMISSION_TABLE[harness] ?? {}).filter((mode) => !permissionSettings(harness, mode, place).error);
+function hostModes(harness: string, place: string, env: NodeJS.ProcessEnv): string[] {
+  return Object.keys(PERMISSION_TABLE[harness] ?? {}).filter((mode) => !permissionSettings(harness, mode, place, env).error);
 }
 
 /** The Claude --permission-mode name of a runner mode (CLAUDE_CLI_MODES reversed). */
@@ -582,7 +582,7 @@ function permissionView(project: string, env: NodeJS.ProcessEnv) {
   const set = permissionDefaults(project, env);
   const claudeSetting = autoDefaults(env)?.claudePermissionMode;
   const harnesses = Object.fromEntries(Object.keys(PERMISSION_TABLE).map((harness) => {
-    const modes = hostModes(harness, "folder");
+    const modes = hostModes(harness, "folder", env);
     const got = set.problems.length ? null : startPermission({ project, allowed: modes, env });
     if (got && "mode" in got) return [harness, { modes, mode: got.mode, requested: got.requested, source: got.source }];
     if (harness !== "claude") return [harness, { modes, mode: "supervised", source: "fallback" }];
@@ -2494,7 +2494,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (permissionPick !== undefined && permissionChosen !== undefined) reject(400, "Name permission or permissionMode, not both");
         if (permissionPick !== undefined && chosenMode !== "agent") reject(400, "permissionMode applies to Agent starts only");
         if (permissionPick !== undefined && where === "openshell" && permissionPick !== OPENSHELL_PERMISSION) reject(400, "An OpenShell start runs full-access; drop permissionMode or pick folder or worktree");
-        const resolved = chosenMode === "agent" && permissionChosen === undefined ? startPermission({ project: name, picked: permissionPick, allowed: hostModes(harness, where), place: where, env }) : null;
+        const resolved = chosenMode === "agent" && permissionChosen === undefined ? startPermission({ project: name, picked: permissionPick, allowed: hostModes(harness, where, env), place: where, env }) : null;
         if (resolved && "error" in resolved) reject(400, resolved.error);
         const granted = resolved && "mode" in resolved ? resolved : null;
         // The response names the mode the session got, and warns when the harness took a safer one than configured.
