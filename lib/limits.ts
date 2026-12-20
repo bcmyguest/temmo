@@ -87,10 +87,13 @@ function classifyClaude(event: Event): Limit | null {
       });
     }
     // sdk.d.ts:6268 SDKResultError with is_error; the text match is UNVERIFIED.
-    case "result_error":
+    case "result_error": {
+      // A provider refusal is not a plan limit but it does stop this model, so it takes the fallback chain too.
+      if (refusalFrom(event.text)) return limit("claude", { wording: true, verified: false, source: "measured provider refusal text" });
       return LIMIT_TEXT.test(event.text ?? "")
         ? limit("claude", { window: windowFromText(event.text), wording: LIMIT_WORDING.test(event.text), verified: false, source: "UNVERIFIED result error text" })
         : null;
+    }
     default: return null;
   }
 }
@@ -147,6 +150,15 @@ const CURSOR_LIMIT_TEXT = /usage limit|plan limit|monthly quota|quota exhausted|
 const CURSOR_LIMIT_CODES = /usage_?limit|rate_?limit|limit_?exceeded|quota|insufficient_quota|429/i;
 // A bare HTTP 429 counts only with limit wording beside it, so an ordinary throttled request does not open a card.
 const HAS_429 = /(^|\D)429(\D|$)/;
+// A provider refused the request on its own content policy: the turn cannot succeed on this model, whatever the prompt.
+// The measured wording is Cursor's own classifier (2026-12-20): "Request blocked ... blocked under the model provider's
+// usage guidelines. Try a less sensitive prompt." No window and no reset, so it is a model failure, not a plan limit.
+const REFUSAL_TEXT = /blocked under the model provider|usage guidelines\. try a less sensitive|content (policy|filter) (blocked|violation)|request was blocked/i;
+
+/** The refusal a harness's error reports, when the provider's own policy stopped the turn. */
+export function refusalFrom(message: unknown): boolean {
+  return REFUSAL_TEXT.test(String(message ?? ""));
+}
 
 function classifyCursor(event: Event): Limit | null {
   if (event?.kind !== "run_error") return null;
@@ -165,6 +177,11 @@ function classifyCursor(event: Event): Limit | null {
   // explicit limit wording is a limit even when neither of the patterns above matched only because of formatting.
   if (HAS_429.test(message) && LIMIT_TEXT.test(message)) {
     return limit("cursor", { window: windowFromText(message), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED ACP error text with HTTP 429" });
+  }
+  // A provider refusal blocks this model for this prompt but names no window: it is a limit whose reset is the next
+  // attempt, so the session moves to its fallback chain instead of looping the same refused prompt.
+  if (refusalFrom(message)) {
+    return limit("cursor", { wording: true, verified: false, source: "measured provider refusal text" });
   }
   return null;
 }

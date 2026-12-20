@@ -17,10 +17,10 @@ import { peerOf } from "./chat-shared";
 const PREVIEW_LINES = 3;
 const TOOL_ICONS = [
   [/spawn_agent$/i, Bot],
-  [/^(bash|shell|exec_command|run_terminal_cmd|terminal)/i, Terminal],
+  [/^(bash|shell|exec_command|run_terminal_cmd|run_terminal_command|terminal)/i, Terminal],
   [/^(read|view|cat|read_file)/i, FileText],
-  [/(edit|write|patch|apply_patch|multiedit|notebookedit|delete_file)/i, Pencil],
-  [/(grep|glob|search|find|ls|list)/i, Search],
+  [/(edit|write|patch|apply_patch|multiedit|notebookedit|delete_file|search_replace)/i, Pencil],
+  [/(grep|glob|search|find|ls|list|target_file)/i, Search],
   [/^web|fetch|browser/i, Globe],
   [/^mcp/i, Plug],
   [/^(task|agent|spawn_agent)/i, Bot],

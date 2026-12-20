@@ -11,11 +11,13 @@ type Json = any;
 // The AG-UI tool-call event types, as the adapters emit them (lib/agui.ts).
 const TOOL_CALL_CHUNK = "TOOL_CALL_CHUNK";
 const TOOL_CALL_RESULT = "TOOL_CALL_RESULT";
-// Tools that write files: Claude Edit/Write/MultiEdit, Codex Edit and apply_patch, OpenCode edit/write.
-const FILE_TOOL = /^(edit|write|multiedit|notebookedit|patch|apply_patch)$/i;
-const WRITE_TOOL = /^write$/i;
-// Tools that run a shell command: Claude and Codex Bash, OpenCode bash and shell, Codex exec, Cursor execute.
-const SHELL_TOOL = /^(bash|shell|exec|execute|terminal|command)$/i;
+// Tools that write files: Claude Edit/Write/MultiEdit, Codex Edit and apply_patch, OpenCode edit/write, Grok Build
+// search_replace/write_file.
+const FILE_TOOL = /^(edit|write|multiedit|notebookedit|patch|apply_patch|search_replace|write_file|edit_file)$/i;
+const WRITE_TOOL = /^(write|write_file)$/i;
+// Tools that run a shell command: Claude and Codex Bash, OpenCode bash and shell, Codex exec, Cursor execute,
+// Grok Build run_terminal_command.
+const SHELL_TOOL = /^(bash|shell|exec|execute|terminal|command|run_terminal_command|run_terminal_cmd)$/i;
 // Test, lint and typecheck commands worth a verification line.
 const VERIFY_COMMAND = /(?:\bnode\s+--test\b|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?lint\b|\b(?:npm|pnpm|yarn|bun)\s+run\s+typecheck\b|\btsc\b|\bpytest\b|\bvitest\b|\bjest\b|\bgo\s+test\b)/;
 // A shell command that commits; the subject rides -m or --message when the command shows one.
@@ -91,7 +93,8 @@ function filePaths(tool: string, delta: unknown): string[] {
   const text = typeof delta === "string" ? delta : "";
   const value = jsonOf(text);
   if (value && typeof value === "object" && !Array.isArray(value)) {
-    const one = value.file_path ?? value.filePath ?? value.path;
+    // Grok Build names the file target_file (read_file, search_replace) or file_path (write_file).
+    const one = value.file_path ?? value.filePath ?? value.target_file ?? value.path;
     if (typeof one === "string" && one.trim()) return [oneLine(one)];
     if (Array.isArray(value.changes)) return value.changes.map((c: Json) => (typeof c?.path === "string" ? oneLine(c.path) : "")).filter(Boolean);
     const patch = [value.command, value.input, value.patch].find((p: Json) => typeof p === "string" && p.includes("*** "));

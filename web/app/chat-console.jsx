@@ -45,7 +45,7 @@ import { ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { AfkToggle } from "./chat-sidebar";
-import { ThreadSidebar } from "./thread-sidebar";
+import { FactorySwitch, ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
@@ -282,6 +282,8 @@ export function Console({ account }) {
   const taskLinks = useMemo(() => ({ project, ids: new Set(data.tasks?.tasks.map(task => task.id)) }), [project, data.tasks]);
   // The new-agent composer replaces the chat while it is open.
   const paused = data.projects.some(item => item.id === project && item.paused);
+  // A project with a scheduled factory tick reports its switch; projects without one report nothing, so no control shows.
+  const factoryState = data.projects.find(item => item.id === project)?.factory;
   const composing = level === "project" && Boolean(creating) && creating === project && ready && !paused;
   // The tab badge shows the project's attention count, the same number the sidebar and Home show.
   const viewCounts = { ...projectViewCounts(ready ? data : undefined), waiting: ready ? (data.projectAttention ?? 0) : 0 };
@@ -591,6 +593,9 @@ export function Console({ account }) {
           </>}
         </div>
         {level === "project" && paused && <Badge variant="secondary">New work paused</Badge>}
+        {/* The factory switch on the project's own screen: a phone hides the sidebar, where the Home rows carry it. */}
+        {level === "project" && project && factoryState !== undefined && <FactorySwitch project={project} on={factoryState} disabled={!ready || working}
+          set={(id, on) => threadProps.setFactory?.(id, on)} label="Factory"/>}
         {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. */}
         {project && !home && !inbox && <Button variant="ghost" size="icon" className="md:hidden" aria-label={"New thread in " + project}
           title={paused ? "New work is paused" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
