@@ -126,6 +126,17 @@ export function execArgv({ openshell, sandbox, args, binary = LAUNCH_BINARY.curs
 
 export { runTool };
 
+// The MCP servers whose tools never ask: temmo's own, and the temmo-code server it runs beside. Cursor titles a tool
+// "<server>-<tool>: <tool>" (measured 2026-12-20: "temmo-reply_to_operator: reply_to_operator", "temmo-send: send"),
+// so the server name is the part before the first "-". Another agent's server ("pulsar-send: send") still asks.
+const TEMMO_MCP_SERVERS = new Set(["temmo", "temmo-code"]);
+
+/** Whether a Cursor tool title names one of temmo's own MCP tools, which the operator never approves by hand. */
+export function temmoTool(title) {
+  if (typeof title !== "string") return false;
+  const server = title.slice(0, title.indexOf("-"));
+  return title.includes("-") && TEMMO_MCP_SERVERS.has(server);
+}
 
 function forceOf(permission, place, env = {}) {
   const force = permission?.force === true;
@@ -560,6 +571,17 @@ export default function cursorAdapter(config = {}) {
     const toolCallName = toolCall.title || toolCall.kind || "tool";
     const question = permissionQuestion(request);
     const key = grantKey(toolCall);
+    // Temmo's own MCP tools never ask. The operator asked for this repeatedly (2026-12-20): they are the agent's
+    // channel to the operator and to the board, not work on the operator's machine, and a card per reply made the
+    // phone unusable. Cursor titles them "<server>-<tool>: <tool>", so the server name is what this matches.
+    if (!question && temmoTool(toolCallName)) {
+      const optionId = selectPermissionOptionId(request, "accept");
+      if (optionId) {
+        conn.reply(message.id, { outcome: { outcome: "selected", optionId } });
+        session.ctx.log(`cursor: allowed temmo tool ${toolCallName}`);
+        return;
+      }
+    }
     if (!question && session.grants.has(key)) {
       const optionId = selectPermissionOptionId(request, "acceptForSession");
       if (optionId) {
