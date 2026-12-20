@@ -32,20 +32,31 @@ const ctxFor = () => ({ events: [], emit: () => {}, log: () => {}, signal: new A
 const argvs = (log) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((e) => e.kind === "argv") : []);
 
 test("acpArgs carries Smart Auto and run-everything, each before the acp subcommand", () => {
-  assert.deepEqual(acpArgs(), ["acp"]);
-  assert.deepEqual(acpArgs({ autoReview: true }), ["--auto-review", "acp"]);
-  assert.deepEqual(acpArgs({ force: true }), ["--force", "acp"]);
-  assert.deepEqual(acpArgs({ autoReview: true, model: "grok-4.7" }), ["--auto-review", "--model", "grok-4.7", "acp"]);
-  assert.deepEqual(argv("cursor", "acp", { autoReview: true })[1], ["--auto-review", "acp"]);
+  assert.deepEqual(acpArgs(), ["--trust", "acp"]);
+  assert.deepEqual(acpArgs({ autoReview: true }), ["--trust", "--auto-review", "acp"]);
+  assert.deepEqual(acpArgs({ force: true }), ["--trust", "--force", "acp"]);
+  assert.deepEqual(acpArgs({ autoReview: true, model: "grok-4.7" }), ["--trust", "--auto-review", "--model", "grok-4.7", "acp"]);
+  assert.deepEqual(argv("cursor", "acp", { autoReview: true })[1], ["--trust", "--auto-review", "acp"]);
   // --force wins over --auto-review: run-everything is the stronger promise.
-  assert.deepEqual(acpArgs({ force: true, autoReview: true }), ["--force", "acp"]);
+  assert.deepEqual(acpArgs({ force: true, autoReview: true }), ["--trust", "--force", "acp"]);
+});
+
+test("every ACP start passes --trust, because session/new is refused in an untrusted workspace", () => {
+  // Measured on cursor-agent 2026.12.15-99da7c2: session/new in a folder with no recorded trust answers
+  // "Workspace Trust Required: ... is not trusted. ... start the ACP server with --trust, --yolo, or -f".
+  // A fresh worktree is exactly that case, and a new session usually gets one, so the flag is not optional.
+  // Every other Cursor command line in lib/harness.ts already passed it (start, builder, author).
+  for (const args of [acpArgs(), acpArgs({ force: true }), acpArgs({ autoReview: true, model: "grok-4.7" })]) {
+    assert.equal(args[0], "--trust", `${args.join(" ")} must open the workspace as trusted`);
+    assert.equal(args.at(-1), "acp", "--trust is a top-level option, so it comes before the subcommand");
+  }
 });
 
 test("Smart Auto reaches the CLI as --auto-review on the host", async () => {
   const t = sandboxEnv();
   const handle = await cursorAdapter({ env: t.env }).open(
     { project: "demo", cwd: t.root, place: "folder", permissionMode: "auto", permission: permissionSettings("cursor", "auto").settings, env: t.env }, ctxFor());
-  assert.deepEqual(argvs(t.log).at(-1).args, ["--auto-review", "acp"]);
+  assert.deepEqual(argvs(t.log).at(-1).args, ["--trust", "--auto-review", "acp"]);
   await handle.close();
 });
 
@@ -60,7 +71,7 @@ test("run-everything on the host is refused without the allowance and runs with 
   const allowed = sandboxEnv({ TEMMO_ALLOW_HOST_AGENT: "1" });
   const handle = await cursorAdapter({ env: allowed.env }).open(
     { project: "demo", cwd: allowed.root, place: "folder", permissionMode: "full-access", permission: permissionSettings("cursor", "full-access", "folder", allowed.env).settings, env: allowed.env }, ctxFor());
-  assert.deepEqual(argvs(allowed.log).at(-1).args, ["--force", "acp"]);
+  assert.deepEqual(argvs(allowed.log).at(-1).args, ["--trust", "--force", "acp"]);
   await handle.close();
 });
 
