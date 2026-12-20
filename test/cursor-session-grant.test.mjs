@@ -127,3 +127,27 @@ test("a resumed adapter seeds its grants from the owned record, so it stops aski
   assert.equal(ctx.events.some((e) => e.name === "temmo.approval-requested"), false, "a kept grant is answered without a card");
   await handle.close();
 });
+
+// Cursor can offer only allow_once, with no allow_always: the shape it sends for an MCP call. Picking "allow for the
+// session" there cannot grant a session, and recording it anyway made temmo answer the call itself next turn while
+// Cursor still asked, so the prompt returned (measured 2026-12-20, temmo-reply_to_operator).
+const ONCE_ONLY = FAKE
+  .replace('{ optionId: "allow-session", name: "Allow for session", kind: "allow_always" },\n              ', "");
+
+test("allow for the session is not recorded when the request offers no session grant", async () => {
+  const home = tempDir({ after }, "temmo-cursor-nogrant-");
+  const root = path.join(home, "demo");
+  mkdirSync(root);
+  const bin = path.join(home, "fake-once-only");
+  writeFileSync(bin, ONCE_ONLY);
+  chmodSync(bin, 0o755);
+  const ctx = ctxFor();
+  const handle = await cursorAdapter({ env: { PATH: process.env.PATH, HOME: home, TEMMO_CURSOR_BIN: bin } })
+    .open({ project: "demo", cwd: root, permissionMode: "supervised", permission: { force: false }, place: "folder", env: { PATH: process.env.PATH, HOME: home, TEMMO_CURSOR_BIN: bin } }, ctx);
+  await handle.send({ text: "go" });
+  const asked = await until(() => ctx.events.find((e) => e.name === "temmo.approval-requested"), "approval card");
+  await handle.respond(asked.value.interruptId, { behavior: "allow", scope: "session" });
+  await until(() => ctx.events.find((e) => e.type === EventType.RUN_FINISHED), "RUN_FINISHED");
+  assert.deepEqual(ctx.grants, [], "a session grant the CLI never made must not be kept");
+  await handle.close();
+});
