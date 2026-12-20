@@ -168,11 +168,13 @@ function check() {
   const pr = flag("--pr");
   let body;
   let sha;
+  let number = pr;
   if (event) {
     const pull = JSON.parse(fs.readFileSync(event, "utf8")).pull_request;
     if (!pull) fail("harness verify --check: the event is not a pull_request event", 2);
     body = pull.body || "";
     sha = pull.head?.sha || "";
+    number = String(pull.number ?? "");
   } else if (bodyFile) {
     body = fs.readFileSync(bodyFile, "utf8");
     sha = flag("--sha") || "";
@@ -183,9 +185,27 @@ function check() {
   } else {
     fail("usage: harness verify --check (--event <file> | --body-file <file> --sha <sha> | --pr <number>)", 2);
   }
-  const result = checkRecord(body, sha);
+  const result = checkRecord(body, sha, { testPassed: testsPassed(number, sha) });
   if (!result.ok) fail(`harness verify: ${result.reason}`);
   process.stdout.write(`harness verify: ${result.reason}\n`);
+}
+
+/**
+ * Whether this head's own `test` check passed in CI. It is the sibling run that makes a failing record a local flake
+ * (docs/harness2-v2.md R2.4). A missing gh, an unreachable API or a PR that is not known answers false, so the record
+ * alone decides and the check keeps its old behaviour.
+ */
+function testsPassed(number, sha) {
+  if (!number || !sha) return false;
+  let runs;
+  try {
+    runs = JSON.parse(gh(["pr", "checks", String(number), "--json", "name,state"]));
+  } catch {
+    return false;
+  }
+  // A record is written for a specific head; only that head's passing run says the same code passed.
+  const test = (Array.isArray(runs) ? runs : []).filter((run) => run.name === "test");
+  return test.length > 0 && test.every((run) => run.state === "SUCCESS");
 }
 
 function verify() {

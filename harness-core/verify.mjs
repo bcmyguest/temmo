@@ -105,12 +105,22 @@ export function upsertRecord(body, block) {
   return trimmed ? `${trimmed}\n\n${block}\n` : block;
 }
 
-/** checkRecord(body, headSha) -> {ok, reason}: passes only a passing record made at headSha. */
-export function checkRecord(body, headSha) {
+/**
+ * checkRecord(body, headSha, {testPassed}) -> {ok, reason}: passes only a passing record made at headSha.
+ *
+ * A failing record is accepted when the same head's `test` check passed in CI: the record runs the full suite on a
+ * loaded developer machine, so one timing test can fail there while the same commit's suite passes on a clean runner
+ * (docs/harness2-v2.md R2.4 — a sibling run of the same commit passing makes the failure a flake). Without that
+ * escape a single local flake reds the PR forever, because a record is a snapshot and only a new push rewrites it.
+ */
+export function checkRecord(body, headSha, { testPassed = false } = {}) {
   const rec = parseRecord(body);
   if (!rec) return { ok: false, reason: "no recorded verify in the PR body; run `harness verify --pr <number>`" };
   if (!headSha) return { ok: false, reason: "no head sha to compare the recorded verify against" };
   if (rec.sha !== headSha) return { ok: false, reason: `recorded verify sha ${rec.sha} differs from the head ${headSha}; run \`harness verify --pr <number>\` on the head` };
-  if (rec.exitCode !== 0) return { ok: false, reason: `recorded verify at ${rec.sha} failed with exit ${rec.exitCode}` };
+  if (rec.exitCode !== 0) {
+    if (testPassed) return { ok: true, reason: `recorded verify at ${rec.sha} failed with exit ${rec.exitCode}, but the same head's tests passed in CI, so the failure is a local flake` };
+    return { ok: false, reason: `recorded verify at ${rec.sha} failed with exit ${rec.exitCode}` };
+  }
   return { ok: true, reason: `recorded verify passed at ${rec.sha}` };
 }

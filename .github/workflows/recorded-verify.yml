@@ -25,6 +25,7 @@ jobs:
           node-version: "24"
       - env:
           REQUIRED: ${{ vars.HARNESS_VERIFY_REQUIRED }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$REQUIRED" = false ]; then echo 'recorded-verify: off (the repo variable HARNESS_VERIFY_REQUIRED is false)'; exit 0; fi
           node harness-core/bin/harness.mjs verify --check --event "$GITHUB_EVENT_PATH"
