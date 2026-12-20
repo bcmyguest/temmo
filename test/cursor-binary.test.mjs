@@ -1,19 +1,18 @@
 /** cursorBinary prefers Grok Build; the real Cursor CLI is the fallback, never mistaken for it. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cursorBinary } from "../lib/harness.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { treeOf } from "../runner/adapters/cursor.mjs";
+import { tempDir } from "./helpers/tmp.mjs";
 
 const bin = (dir, name) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), "#!/bin/sh\n", { mode: 0o755 }); };
 
 /** A home holding Cursor version trees: <home>/.local/share/cursor-agent/versions/<v>/{cursor-agent|agent,node}. */
 function homeWithTrees(t, ...versions) {
-  const home = mkdtempSync(join(tmpdir(), "temmo-cursor-home-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir(t, "temmo-cursor-home-");
   const trees = {};
   for (const v of versions) {
     const dir = join(home, ".local", "share", "cursor-agent", "versions", v);
@@ -26,8 +25,7 @@ function homeWithTrees(t, ...versions) {
 
 /** A directory of Grok Build lookalikes: one standalone binary symlinked under both launcher names. */
 function grokLookalikes(t) {
-  const dir = mkdtempSync(join(tmpdir(), "temmo-grok-bin-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "temmo-grok-bin-");
   bin(dir, "agent-host-2.0.6-linux-x86_64");
   for (const name of ["agent", "cursor-agent", "grok"]) symlinkSync(join(dir, "agent-host-2.0.6-linux-x86_64"), join(dir, name));
   return dir;
@@ -51,24 +49,21 @@ test("the newest version tree wins when Grok is not installed", (t) => {
 
 test("a symlink into a version tree on PATH is the CLI and keeps its bare name", (t) => {
   const { home, trees } = homeWithTrees(t, "2026.12.01-bbb");
-  const dir = mkdtempSync(join(tmpdir(), "temmo-launcher-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "temmo-launcher-");
   symlinkSync(join(trees["2026.12.01-bbb"], "cursor-agent"), join(dir, "agent"));
   assert.equal(cursorBinary(dir, home), "agent");
 });
 
 test("a plain wrapper on PATH still counts, and nothing installed names the first binary", (t) => {
   const { home } = homeWithTrees(t);
-  const dir = mkdtempSync(join(tmpdir(), "temmo-wrapper-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "temmo-wrapper-");
   bin(dir, "cursor-agent");
   assert.equal(cursorBinary(dir, home), "cursor-agent");
   assert.equal(cursorBinary("", home), "grok", "no CLI anywhere falls back to the first launcher name, now Grok's");
 });
 
 test("findExecutable takes an absolute name as itself", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "temmo-abs-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "temmo-abs-");
   bin(dir, "cursor-agent");
   assert.equal(findExecutable(join(dir, "cursor-agent"), ""), join(dir, "cursor-agent"));
   assert.equal(findExecutable(join(dir, "missing"), ""), "");
