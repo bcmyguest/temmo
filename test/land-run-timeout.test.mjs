@@ -56,3 +56,13 @@ test("a child that ignores SIGTERM is still stopped by the deadline", async () =
 test("the reason names the deadline in a unit that fits it", async () => {
   await assert.rejects(landRun("sleep", ["30"], { cwd: "/tmp" }, scaled(300)), /within \d+ seconds and was stopped/);
 });
+
+// close waits for stdio, and a process that left the group keeps the inherited pipes open. The promise must still
+// settle, or the caller's lock is held forever, which is the hang this deadline exists to stop.
+test("a process that left the group and holds the pipes does not keep the call unsettled", async () => {
+  const started = Date.now();
+  // setsid puts the child in a new session, so no group signal reaches it, and it inherits our stdout.
+  await assert.rejects(landRun("sh", ["-c", "setsid sleep 30 & echo STARTED; wait"], { cwd: "/tmp" }, scaled(300)), /was stopped/);
+  const took = Date.now() - started;
+  assert.ok(took < scaled(30_000), `settled after ${took}ms, past the deadline and its two grace periods`);
+});

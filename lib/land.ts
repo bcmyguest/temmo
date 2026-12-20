@@ -4,6 +4,7 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import type { Readable } from "node:stream";
 import { hostCheckout, stateDir } from "./config.ts";
 import { SERVICE_ROLES, serviceName } from "./names.ts";
 import { signalGroup } from "./process.ts";
@@ -127,6 +128,10 @@ const describeDeadline = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60
  * tools it started (prek's npm test, git's ssh and index-pack) running, and a child that traps SIGTERM is not stopped
  * at all. A group SIGTERM is followed by SIGKILL after LAND_RUN_KILL_GRACE_MS, so the deadline is a bound whatever the
  * child does with the first signal.
+ *
+ * close waits for stdio to close, and a process that left the group (a daemon that called setsid) keeps the inherited
+ * pipes open after everything we signalled is gone, so the promise is also settled from `exit` and from a give-up
+ * after the SIGKILL, as runner/schedules.ts does. A promise left unsettled is the hang this deadline exists to stop.
  */
 export function landRun(file: string, argv: string[], options: RunOptions = {}, timeoutMs: number = LAND_RUN_TIMEOUT_MS): Promise<RunResult> {
   return new Promise((resolve, reject) => {
@@ -135,27 +140,39 @@ export function landRun(file: string, argv: string[], options: RunOptions = {}, 
     let stderr = "";
     let timedOut = false;
     let spawnError: Error | null = null;
+    let settled = false;
+    let deadline: NodeJS.Timeout | undefined;
     let grace: NodeJS.Timeout | undefined;
+    let giveUp: NodeJS.Timeout | undefined;
+    let closeFallback: NodeJS.Timeout | undefined;
     const keep = (into: "stdout" | "stderr") => (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       if (into === "stdout") stdout = (stdout + text).slice(-LAND_RUN_MAX_OUTPUT);
       else stderr = (stderr + text).slice(-LAND_RUN_MAX_OUTPUT);
     };
-    child.stdout?.on("data", keep("stdout"));
-    child.stderr?.on("data", keep("stderr"));
-    const deadline = setTimeout(() => {
-      timedOut = true;
-      if (child.pid !== undefined) signalGroup(child.pid, "SIGTERM");
-      grace = setTimeout(() => { if (child.pid !== undefined) signalGroup(child.pid, "SIGKILL"); }, LAND_RUN_KILL_GRACE_MS);
-    }, timeoutMs);
-    child.on("error", (error) => { spawnError = error; });
-    child.on("close", (code) => {
-      clearTimeout(deadline);
-      clearTimeout(grace);
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      for (const timer of [deadline, grace, giveUp, closeFallback]) clearTimeout(timer);
+      // A process left running may still hold the pipes: drain them without keeping its output.
+      for (const stream of [child.stdout, child.stderr]) { stream.removeListener("data", keep); stream.resume(); (stream as Readable & { unref?: () => void }).unref?.(); }
       if (timedOut) return reject(new Error(`${file} ${argv.slice(0, 2).join(" ")} did not finish within ${describeDeadline(timeoutMs)} and was stopped`));
       if (spawnError) return reject(spawnError);
       resolve({ status: code, stdout, stderr });
-    });
+    };
+    child.stdout?.on("data", keep("stdout"));
+    child.stderr?.on("data", keep("stderr"));
+    child.on("error", (error) => { spawnError = error; finish(null); });
+    child.on("exit", (code) => { closeFallback = setTimeout(() => finish(code), LAND_RUN_KILL_GRACE_MS); });
+    child.on("close", (code) => finish(code));
+    deadline = setTimeout(() => {
+      timedOut = true;
+      if (child.pid !== undefined) signalGroup(child.pid, "SIGTERM");
+      grace = setTimeout(() => {
+        if (child.pid !== undefined) signalGroup(child.pid, "SIGKILL");
+        giveUp = setTimeout(() => finish(null), LAND_RUN_KILL_GRACE_MS);
+      }, LAND_RUN_KILL_GRACE_MS);
+    }, timeoutMs);
   });
 }
 
