@@ -289,7 +289,9 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
                     <Button type="button" variant={urgent ? "secondary" : "ghost"} size="sm" className={cn("rounded-md", urgent && "text-primary")} aria-pressed={routing.session ? undefined : urgent} disabled={busy || (routing.session && !canSend)}
                       onClick={() => routing.session ? send(false, true) : setUrgent(!urgent)}><Zap/>Send now</Button>
                   </TooltipTrigger>
-                  <TooltipContent side="top">Deliver at the agent&apos;s next tool call instead of its next turn</TooltipContent>
+                  <TooltipContent side="top">{routing.session
+                    ? "Cut the running turn and deliver this as the next one"
+                    : "Deliver at the agent's next tool call instead of its next turn"}</TooltipContent>
                 </Tooltip>}
                 <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
