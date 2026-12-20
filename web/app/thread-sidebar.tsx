@@ -82,12 +82,14 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
       </MenuItem>
       <MenuSeparator className={SEP}/>
       {rows.map(row => <MenuItem key={row.id} className={cn(ITEM, "items-start")} onSelect={() => navigate({ project: row.id, level: "project" })}>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="break-all">{row.id}</span>
+        {/* A div, not a span: a reader that takes the row's first span must get the id alone (the Home row's contract,
+            tools/smoke-ui.mjs). */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="break-all" data-project-id={row.id}>{row.id}</span>
           {(row.running > 0 || row.inactive > 0 || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
             {[projectSummary(row), row.paused ? "paused" : ""].filter(Boolean).join(" · ")}
           </span>}
-        </span>
+        </div>
         {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
         {row.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
       </MenuItem>)}
@@ -431,7 +433,7 @@ export function ThreadSidebar(props: SidebarProps) {
               className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
               {/* A div, not a span: the row's first span must stay the id alone (tools/smoke-ui.mjs reads it). */}
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="break-all">{row.id}</span>
+                <span className="break-all" data-project-id={row.id}>{row.id}</span>
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
               </div>
               {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
