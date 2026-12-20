@@ -63,6 +63,8 @@ export interface OpenOptions {
   env: Record<string, string>;
   // Set for a session temmo started (team, pattern, builder, spawn): the adapter turns native subagents off.
   managed?: boolean;
+  // Permission keys the operator allowed for the rest of the session, so a rebuilt adapter stops asking (Cursor ACP grantKey).
+  grants?: string[];
   // MCP servers beyond the temmo bus server, for an adapter that passes them to its harness (Cursor ACP): an ACP McpServer array or a Cursor mcp.json `mcpServers` record.
   mcpServers?: unknown;
 }
@@ -87,6 +89,9 @@ export interface OwnedRecord {
   parent?: string;
   spawn?: { depth: number };
   permissionMode: PermissionMode;
+  // Permission keys the operator allowed for the rest of this session (Cursor ACP grantKey); the adapter is rebuilt
+  // each turn, so a key kept only in memory asked again on the next reply.
+  grants?: string[];
   status: SessionStatus;
   run: { id: string; startedAt: number } | null;
   cut?: { runId: string; at: number; reason: string };
