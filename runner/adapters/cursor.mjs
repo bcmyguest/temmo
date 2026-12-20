@@ -419,9 +419,7 @@ export default function cursorAdapter(config = {}) {
     const session = {
       sessionId: null, run: null, approvals: new Map(), tools: new Map(), closed: false, ctx, sandbox: null, env, cwd: spec.cwd, model: spec.model, project: spec.project, owned: ownerOf(spec),
       // Grant keys (lib/acp/permission.ts grantKey) the operator allowed for the rest of this session; the runner answers those itself.
-      // Seeded from the owned record: the adapter is rebuilt for every turn, so an in-memory-only set asked the operator
-      // again on each reply (measured 2026-12-20: temmo-reply_to_operator prompted on every turn of one session).
-      grants: new Set(Array.isArray(spec.grants) ? spec.grants : []), loading: false, configOptions: null, modelState: null, init: null, place: spec.place, mcpConfigured: spec.mcpServers,
+      grants: new Set(), loading: false, configOptions: null, modelState: null, init: null, place: spec.place, mcpConfigured: spec.mcpServers,
     };
     try {
       if (spec.place === "openshell") {
@@ -595,11 +593,7 @@ export default function cursorAdapter(config = {}) {
       return { optionId: approval.question.skipOptionId ?? selectPermissionOptionId(approval.request, "decline"), reason: "denied" };
     }
     const always = allow && decision.scope === "session";
-    if (always) {
-      session.grants.add(approval.key);
-      // Record it so the next turn's adapter, which is a new process, answers this key itself.
-      session.ctx.grant?.(approval.key);
-    }
+    if (always) session.grants.add(approval.key);
     return { optionId: selectPermissionOptionId(approval.request, always ? "acceptForSession" : allow ? "accept" : "decline"), reason: allow ? "allowed" : "denied" };
   }
 
@@ -807,7 +801,6 @@ export default function cursorAdapter(config = {}) {
       const attached = await attach({
         project: record.project, cwd: record.cwd, place: record.place, permission: settings.settings,
         model: record.model, patternRun: record.patternRun, address: record.address, env, requireLoad: true, managed: record.managed === true,
-        grants: record.grants,
         ...(record.resume?.mcpServers !== undefined ? { mcpServers: record.resume.mcpServers } : {}),
       }, ctx);
       try {

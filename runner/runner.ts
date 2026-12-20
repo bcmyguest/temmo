@@ -568,18 +568,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       log: (message: Json) => log(`${harness}: ${message}`),
       emit: (e: Json) => (holder.s ? onEvent(holder.s, e) : log(`${harness}: event before claim dropped`)),
       exited: (reason: string) => { if (holder.s) harnessDown(holder.s, reason, true); },
-      // A permission key the operator allowed for the rest of this session. The adapter is rebuilt per turn, so the key
-      // is written to the owned record; the next turn seeds its grants from it and stops asking.
-      grant: (key: string) => {
-        const s = holder.s;
-        if (!s || typeof key !== "string" || !key) return;
-        const grants = new Set(Array.isArray(s.record.grants) ? s.record.grants : []);
-        if (grants.has(key)) return;
-        grants.add(key);
-        s.record.grants = [...grants];
-        save(s);
-        log(`${harness}: session grant kept: ${key}`);
-      },
     };
   }
 
