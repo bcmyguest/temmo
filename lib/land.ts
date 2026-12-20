@@ -434,11 +434,7 @@ export async function deployHost({
   }
   const branch = (await git("symbolic-ref", "--short", "HEAD")).stdout.trim();
   if (branch !== "main") return skip(`the host checkout is on ${branch || "no branch"}, not on main`);
-  // Name the files: this skip repeats every tick until the tree is clean, and a repeated skip is published once (the
-  // repeat check in lib/land-cli.ts matches the line), so "has local changes" alone left the operator with no way to
-  // see what to commit or stash while the whole delivery pipeline waited.
-  const local = (await git("status", "--porcelain", "--untracked-files=no")).stdout.trim();
-  if (local) return skip(`the host checkout has local changes: ${local.split("\n").map((line) => line.trim()).join(", ")}`);
+  if ((await git("status", "--porcelain", "--untracked-files=no")).stdout.trim()) return skip("the host checkout has local changes");
   const before = deployed ?? await revParse("HEAD");
   // Not git pull: it merges FETCH_HEAD, which another fetch in this checkout can rewrite mid-pull ("Cannot fast-forward to multiple branches").
   const fetched = await git("fetch", "--quiet", "--no-write-fetch-head", "origin", "+refs/heads/main:refs/remotes/origin/main");

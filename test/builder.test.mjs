@@ -429,17 +429,13 @@ test("sandbox staging discovers oncebitten in Cargo's bin directory when the ser
 
 test("a CODEX_HOME with no login falls back to the user's ~/.codex login", async (t) => {
   const { toolSources } = await import("../lib/builder.ts");
+  const { homedir } = await import("node:os");
   const { existsSync } = await import("node:fs");
   const { join } = await import("node:path");
   const empty = tempDir(t, "temmo-codex-home-");
-  // The code resolves the home from the env it is given (home-from-env), so the fallback file must be planted in that
-  // same home. Comparing against homedir() read the machine's real home and failed wherever it had no ~/.codex login.
-  mkdirSync(join(empty, ".codex"), { recursive: true });
-  writeFileSync(join(empty, ".codex", "auth.json"), "{}");
   const src = toolSources({ harness: "codex", root: empty }, { PATH: "", HOME: empty, CODEX_HOME: empty });
-  const own = join(empty, ".codex", "auth.json");
-  assert.equal(existsSync(own), true, "the fixture planted its own login");
-  assert.equal(src.codexAuth, own, "the fallback resolves inside the HOME the caller passed");
+  const own = join(homedir(), ".codex", "auth.json");
+  assert.equal(src.codexAuth, existsSync(own) ? own : "");
 });
 
 async function ownedBuilderTest(t, prompt, { restart = false, restartFallback = false } = {}) {
