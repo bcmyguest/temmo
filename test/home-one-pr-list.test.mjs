@@ -14,3 +14,8 @@ test("Home mounts one PR list, and it is the one with the actions", () => {
   assert.equal(mounts("Land"), 0, "the duplicate Land panel is gone");
   assert.equal(source.includes("Land } from \"./land-panel\""), false, "and so is its import");
 });
+
+test("Home lists the agents above the PRs", () => {
+  // A phone opens Home to see who is working; PR cards above the fleet pushed that list below the fold.
+  assert.ok(source.indexOf("<SessionList") < source.indexOf("<PrFlow/>"), "the agent list comes before the PR list");
+});
