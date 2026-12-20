@@ -6,7 +6,7 @@
 // command, the path or the message body. summaryDetail strips the repeated prefixes and returns the rest.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summaryDetail } from "../web/lib/a2ui.js";
+import { summaryDetail, toolName } from "../web/lib/a2ui.js";
 
 test("a summary that only repeats the tool name adds no line", () => {
   assert.equal(summaryDetail({ tool: "temmo-reply_to_operator: reply_to_operator", summary: "temmo-reply_to_operator: reply_to_operator: temmo-reply_to_operator: reply_to_operator" }), "");
@@ -25,4 +25,16 @@ test("a summary that carries the call's detail keeps it", () => {
 test("a summary with no tool to compare against is shown as it is", () => {
   assert.equal(summaryDetail({ summary: "the command it will run" }), "the command it will run");
   assert.equal(summaryDetail({}), "");
+});
+
+test("a card names the tool in plain words, not its MCP path", () => {
+  assert.equal(toolName("temmo-reply_to_operator: reply_to_operator"), "Reply to operator");
+  assert.equal(toolName("temmo-list_agents: list_agents"), "List agents");
+  assert.equal(toolName("mcp__temmo__ask_question"), "Ask question");
+  // A name that is already readable, or a shell command, is left as written.
+  assert.equal(toolName("Bash"), "Bash");
+  assert.equal(toolName("Edit File"), "Edit File");
+  assert.equal(toolName("`ls -1 | head -3`"), "`ls -1 | head -3`");
+  assert.equal(toolName(""), "a tool");
+  assert.equal(toolName(undefined), "a tool");
 });

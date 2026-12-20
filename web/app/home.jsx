@@ -4,6 +4,7 @@ import { ChevronRight, CircleDot, CircleHelp, CornerLeftUp, LoaderCircle, MoreHo
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/lib/utils";
 import { STATE_LABELS, isOpenGroup, listedGroups, sessionTree } from "@/lib/session-state";
 import { deadSplit } from "@/lib/session-dead";
@@ -25,6 +26,26 @@ const CHIP = {
 };
 const GROUPS = [["waiting", "Waiting on you"], ["afk", "AFK hold"], ["working", "Working"]];
 const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
+
+/**
+ * Home's two views, as tabs. They are separate navigation levels (a deep link can open either), so the tab bar is a
+ * controlled Tabs: the value is the current level and picking one navigates. Without this the only way to reach Recent
+ * progress was a sidebar menu item, so nothing showed the two views were siblings (operator, 2026-12-20).
+ *
+ * The SDK ships the parts unstyled, so the list and each tab carry the app's own segmented treatment: one row of
+ * equal-width cells on a muted ground, the selected cell on the card colour.
+ */
+// A tab cell, matching the session panel's tabs so the two bars read as one vocabulary.
+const TAB = "min-h-9 cursor-pointer rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground data-selected:bg-card data-selected:text-foreground data-selected:shadow-surface max-md:min-h-11";
+
+export function FleetTabs({ view, navigate }) {
+  return <Tabs value={view} onValueChange={next => navigate({ level: next })}>
+    <TabsList aria-label="Home views" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+      <TabsTab value="home" className={TAB}>Agents</TabsTab>
+      <TabsTab value="progress" className={TAB}>Recent progress</TabsTab>
+    </TabsList>
+  </Tabs>;
+}
 
 export function StateChip({ state }) {
   return <span data-chip={state} className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium", CHIP[state])}>
@@ -204,7 +225,10 @@ export function SubagentList({ rows, session, run, pick, when, now, back, childR
     <p className="text-sm font-medium">{subagentLabel(chosen, now)}{chosen.description && " · " + chosen.description}</p>
     {chosen.rows.map(item => <ActivityRow key={item.id} row={item} when={when}/>)}
   </div>;
-  if (!runs.length && !childRuns.length) return <p className="py-16 text-center text-sm text-muted-foreground">{run ? "That subagent run is not in the recent activity." : "No subagents in the recent activity."}</p>;
+  if (!runs.length && !childRuns.length) return <div className="flex flex-col items-center gap-2 py-16 text-center">
+    <p className="text-sm text-muted-foreground">{run ? "That subagent run is not in the recent activity." : "This session has not started any subagents."}</p>
+    {!run && <p className="max-w-64 text-xs text-muted-foreground">Its own steps are in the chat. This tab lists the runs it delegated to.</p>}
+  </div>;
   const children = <ul aria-label="Child sessions" className="flex min-w-0 flex-col gap-2">
     {childRuns.map(child => <li key={child.id}>
       <button type="button" onClick={() => openChild(child)} className="flex w-full min-w-0 items-start gap-2.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-left text-sm">

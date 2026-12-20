@@ -54,8 +54,14 @@
   }
 }
 
+/* The UI SDK marks a chosen tab with a bare data-selected attribute (no value), which the form below did not match, so
+   every `data-selected:` class compiled to a rule no element could satisfy and no tab bar showed which tab was active
+   (measured 2026-12-20 on the session panel's Diff/PR/Activity bar and Home's Agents/Recent progress bar). The bare
+   attribute and data-state="selected" are both accepted now. */
 @custom-variant data-selected {
-  &:where([data-selected="true"]) {
+  &:where([data-selected="true"]),
+  &:where([data-selected]:not([data-selected="false"])),
+  &:where([data-state="selected"]) {
     @slot;
   }
 }

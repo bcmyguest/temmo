@@ -41,6 +41,24 @@ export const ALWAYS_LABEL = "Always for this session";
 export const offersSessionGrant = approval => approval.owned === true && approval.harness === "cursor" && !approval.questions;
 
 /**
+ * A tool's plain name for a card title. An MCP call arrives as "<server>-<tool>: <tool>", which repeats the tool and
+ * names a server the operator does not care about: the card read "Permission · temmo-reply_to_operator:
+ * reply_to_operator" (measured 2026-12-20). "reply_to_operator" becomes "Reply to operator".
+ */
+export function toolName(tool) {
+  const raw = typeof tool === "string" ? tool.trim() : "";
+  if (!raw) return "a tool";
+  // "temmo-reply_to_operator: reply_to_operator" -> "reply_to_operator"; "mcp__temmo__ask_question" -> "ask_question".
+  let after = raw.includes(": ") ? raw.slice(raw.indexOf(": ") + 2).trim() : raw;
+  if (after.includes("__")) after = after.slice(after.lastIndexOf("__") + 2);
+  const bare = after || raw;
+  // A snake_case or kebab-case tool name becomes words; anything with a space is left as written (a shell command).
+  if (!/^[a-z0-9]+([_-][a-z0-9]+)*$/i.test(bare)) return bare;
+  const words = bare.split(/[_-]+/).filter(Boolean);
+  return words[0].charAt(0).toUpperCase() + words[0].slice(1) + (words.length > 1 ? " " + words.slice(1).join(" ") : "");
+}
+
+/**
  * The part of an approval's summary that adds to the tool name, or "" when it only repeats it. An MCP call's summary is
  * "<server>-<tool>: <tool>" and its title already names the tool, so showing both printed the name three times on one
  * card (measured 2026-12-20 on the phone).
@@ -106,7 +124,7 @@ function titleRow(components, title, badge) {
 // Permission request: tool line and summary, then Allow and Deny while open, else the terminal note or the outcome.
 function permissionOps(approval, open, outcome, terminal) {
   const components = [column("root", [])];
-  const children = titleRow(components, "Permission · " + approval.tool, badgeOf(approval, open));
+  const children = titleRow(components, "Permission · " + toolName(approval.tool), badgeOf(approval, open));
   // The summary repeats the tool name for an MCP call ("temmo-send: send"), so it is only worth a line when it adds
   // something: the command, path or message the call carries.
   const detail = summaryDetail(approval);
