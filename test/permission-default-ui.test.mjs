@@ -73,7 +73,7 @@ test("GET /api/permission-default answers the global and project settings and ea
   assert.equal(demo.project, "demo");
   assert.equal(demo.value, "accept-edits");
   assert.deepEqual(demo.harnesses.codex, { modes: ["supervised", "accept-edits", "auto", "full-access"], mode: "accept-edits", requested: "accept-edits", source: "project" });
-  assert.deepEqual(demo.harnesses.cursor, { modes: ["supervised"], mode: "supervised", requested: "accept-edits", source: "project" });
+  assert.deepEqual(demo.harnesses.cursor, { modes: ["supervised", "auto"], mode: "supervised", requested: "accept-edits", source: "project" });
   assert.equal((await get("?project=demo")).body.projects[0].project, "demo");
 });
 
@@ -96,12 +96,19 @@ test("GET names an invalid value in problems", async (t) => {
 
 test("a runner start takes the global default, falls back to a safer mode, and answers with the mode it got", async (t) => {
   const { post, starts } = await setup(t, { defaults: { permissionDefault: "auto" } });
+  // Cursor has Smart Auto (--auto-review), so a global `auto` is the mode it gets, with no fallback warning.
   const started = await post({ harness: "cursor" });
   assert.equal(started.status, 201, JSON.stringify(started.body));
-  assert.equal(starts[0].permissionMode, "supervised");
-  assert.equal(started.body.permissionMode, "supervised");
+  assert.equal(starts[0].permissionMode, "auto");
+  assert.equal(started.body.permissionMode, "auto");
   assert.equal(started.body.permissionSource, "global");
-  assert.equal(started.body.warning, "cursor has no auto; started supervised");
+  assert.equal(started.body.warning, undefined);
+  // A default the harness lacks still falls back to the next safer mode it has, and says so.
+  const lacking = await setup(t, { defaults: { permissionDefault: "accept-edits" } });
+  const fell = await lacking.post({ harness: "cursor" });
+  assert.equal(fell.status, 201, JSON.stringify(fell.body));
+  assert.equal(fell.body.permissionMode, "supervised");
+  assert.equal(fell.body.warning, "cursor has no accept-edits; started supervised");
 });
 
 test("a Claude CLI start passes the project default's Claude name, over claudePermissionMode", async (t) => {
@@ -133,7 +140,8 @@ test("without a permissionDefault a Claude start keeps claudePermissionMode and 
 
 test("a start refuses a mode the harness lacks and a pick alongside permission", async (t) => {
   const { post, starts } = await setup(t, { defaults: { permissionDefault: "full-access" } });
-  assert.match((await post({ harness: "cursor", permissionMode: "auto" })).body.error, /permissionMode "auto" is not available/);
+  // Cursor has Smart Auto now, so accept-edits is the mode it lacks.
+  assert.match((await post({ harness: "cursor", permissionMode: "accept-edits" })).body.error, /permissionMode "accept-edits" is not available/);
   assert.match((await post({ harness: "claude", permissionMode: "auto", permission: "default" })).body.error, /not both/);
   assert.match((await post({ harness: "cursor", permissionMode: "supervised", startMode: "plan" })).body.error, /Agent starts only/);
   assert.equal(starts.length, 0);
@@ -150,13 +158,13 @@ test("TEMMO_ALLOW_HOST_AGENT=1 lets a full-access default start on the host", as
 test("the composer picker shows the resolved default, a pick, and fixed full-access in OpenShell", () => {
   const defaults = { harnesses: {
     claude: { modes: ["supervised", "accept-edits", "auto", "full-access"], mode: "auto", source: "fallback" },
-    cursor: { modes: ["supervised"], mode: "supervised", requested: "auto", source: "global" },
+    cursor: { modes: ["supervised", "auto"], mode: "auto", requested: "auto", source: "global" },
   } };
-  assert.deepEqual(permissionChoice(defaults, "cursor"), { current: "supervised", label: "supervised", modes: ["supervised"], fixed: false, source: "global", send: {} });
+  assert.deepEqual(permissionChoice(defaults, "cursor"), { current: "auto", label: "auto", modes: ["supervised", "auto"], fixed: false, source: "global", send: {} });
   assert.deepEqual(permissionChoice(defaults, "claude", { pick: "accept-edits" }).send, { permissionMode: "accept-edits" });
   assert.equal(permissionChoice(defaults, "claude", { codeMode: true }).current, "supervised", "a Claude code-mode start runs supervised by default");
   assert.equal(permissionChoice(defaults, "claude", { place: "openshell" }).current, "full-access");
   assert.equal(permissionChoice(defaults, "claude", { mode: "plan" }), null);
-  assert.equal(permissionChoice(defaults, "cursor", { pick: "auto" }).send.permissionMode, undefined, "a pick the harness lacks is dropped");
+  assert.equal(permissionChoice(defaults, "cursor", { pick: "accept-edits" }).send.permissionMode, undefined, "a pick the harness lacks is dropped");
   assert.equal(permissionChoice(undefined, "claude"), null);
 });

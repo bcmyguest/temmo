@@ -61,9 +61,10 @@ const optionsFor = (t, extra = {}) => ({
 
 test("sandboxName and acpArgs build the OpenShell name and the acp argv", () => {
   assert.equal(sandboxName("My_Repo"), "ai-collab-my-repo");
-  assert.deepEqual(acpArgs(), ["acp"]);
-  assert.deepEqual(acpArgs({ force: true }), ["--force", "acp"]);
-  assert.deepEqual(acpArgs({ model: "composer-2.5" }), ["--model", "composer-2.5", "acp"]);
+  // --trust is always first: a fresh worktree has no recorded trust, and session/new is refused without it.
+  assert.deepEqual(acpArgs(), ["--trust", "acp"]);
+  assert.deepEqual(acpArgs({ force: true }), ["--trust", "--force", "acp"]);
+  assert.deepEqual(acpArgs({ model: "composer-2.5" }), ["--trust", "--model", "composer-2.5", "acp"]);
   assert.deepEqual(execArgv({ openshell: "openshell", sandbox: "s", args: ["acp", "--force"] }), [
     "openshell", "sandbox", "exec", "--no-tty", "-n", "s", "--env", "TEMMO_OWNED=cursor", "--", "cursor-agent", "acp", "--force",
   ]);
@@ -73,7 +74,7 @@ test("available reports the CLI version, and a missing binary as not ok", async 
   const t = sandboxEnv();
   const adapter = cursorAdapter({ env: t.env });
   assert.equal(adapter.harness, "cursor");
-  assert.deepEqual(adapter.capabilities.permissionModes, ["supervised", "full-access"]);
+  assert.deepEqual(adapter.capabilities.permissionModes, ["supervised", "auto", "full-access"]);
   const ok = await adapter.available(t.env);
   assert.equal(ok.ok, true);
   assert.match(ok.detail, /fake/);
@@ -95,7 +96,7 @@ test("a prompt streams text and every event passes the contract validator", asyn
   assert.equal(text.delta, "echo: hello");
   for (const e of ctx.events) assert.equal(eventProblem(e), null, `${e.type}: ${eventProblem(e)}`);
   const [argv] = cursorArgvs(t);
-  assert.deepEqual(argv.args, ["acp"]);
+  assert.deepEqual(argv.args, ["--trust", "acp"]);
   assert.equal(argv.cwd, t.root);
   assert.equal(argv.owned, "cursor");
   await handle.close();
@@ -185,8 +186,8 @@ test("full-access creates the project sandbox and runs acp --force inside it", a
   assert.deepEqual(calls[1], ["sandbox", "create", "--name", "ai-collab-demo", "--no-tty", "--detach", "--label", "temmo.managed=true", "--label", "temmo.project=demo", "--label", "temmo.kind=session", "--label", "temmo.owner=demo", "--label", `temmo.version=${VERSION}`]);
   const exec = calls.find((c) => c[1] === "exec" && c.includes("acp"));
   assert.deepEqual(exec.slice(0, 7), ["sandbox", "exec", "--no-tty", "-n", "ai-collab-demo", "--env", "TEMMO_OWNED=cursor"]);
-  assert.deepEqual(exec.slice(exec.indexOf("--") + 1), ["cursor-agent", "--force", "acp"]);
-  assert.deepEqual(cursorArgvs(t).at(-1).args, ["--force", "acp"]);
+  assert.deepEqual(exec.slice(exec.indexOf("--") + 1), ["cursor-agent", "--trust", "--force", "acp"]);
+  assert.deepEqual(cursorArgvs(t).at(-1).args, ["--trust", "--force", "acp"]);
   await handle.send({ text: "inside" });
   await until(() => finished(ctx), "RUN_FINISHED");
   assert.equal(ctx.events.find((e) => e.type === EventType.TEXT_MESSAGE_CHUNK).delta, "echo: inside");
@@ -204,11 +205,16 @@ test("a stopped sandbox is started, not created again", async () => {
   await handle.close();
 });
 
-test("full-access is refused outside openshell", async () => {
+test("full-access on the host needs TEMMO_ALLOW_HOST_AGENT=1", async () => {
   const t = sandboxEnv();
   const adapter = cursorAdapter({ env: t.env });
-  await assert.rejects(adapter.open(optionsFor(t, { permission: { force: true } }), ctxFor()), /only in openshell/);
+  await assert.rejects(adapter.open(optionsFor(t, { permission: { force: true } }), ctxFor()), /TEMMO_ALLOW_HOST_AGENT=1/);
   assert.equal(cursorArgvs(t).length, 0);
+  // With the runner's allowance, the same host start runs `acp --force` in the session's own folder.
+  const allowed = sandboxEnv({ TEMMO_ALLOW_HOST_AGENT: "1" });
+  const handle = await cursorAdapter({ env: allowed.env }).open(optionsFor(allowed, { permission: { force: true } }), ctxFor());
+  assert.deepEqual(cursorArgvs(allowed).at(-1).args, ["--trust", "--force", "acp"]);
+  await handle.close();
 });
 
 test("a session/new error reaches the caller", async () => {
