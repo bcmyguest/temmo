@@ -427,13 +427,12 @@ export function ThreadSidebar(props: SidebarProps) {
           const factory = data.projects.find(item => item.id === row.id)?.factory;
           const summary = projectSummary(row);
           return <li key={row.id} className="flex min-w-0 items-center gap-1">
-            <button type="button" onClick={() => navigate({ project: row.id, level: "project" })} data-project-row={row.id}
+            <button type="button" onClick={() => navigate({ project: row.id, level: "project" })}
               className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
-              {/* A div, not a span: the row's first span must stay the id alone (tools/smoke-ui.mjs reads it). */}
-              <div className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 flex-1 flex-col">
                 <span className="break-all">{row.id}</span>
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
-              </div>
+              </span>
               {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
               {row.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
             </button>
