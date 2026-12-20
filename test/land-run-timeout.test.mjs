@@ -3,8 +3,11 @@
 // running". That is what happened to this session on 2026-12-20: the lock was still held eleven hours later.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { LAND_RUN_TIMEOUT_MS, landRun } from "../lib/land.ts";
 import { scaled } from "./helpers/time.mjs";
+import { tempDir } from "./helpers/tmp.mjs";
 
 test("the land path has a generous deadline, so a slow push still finishes", () => {
   assert.equal(LAND_RUN_TIMEOUT_MS, 10 * 60_000);
@@ -21,4 +24,35 @@ test("a normal command still resolves with its output", async () => {
   const out = await landRun("git", ["--version"], { cwd: "/tmp" }, scaled(30_000));
   assert.equal(out.status, 0);
   assert.match(out.stdout, /^git version/);
+});
+
+// The tools a stopped command started are the ones that actually hold the lock's work: a git push's ssh and
+// index-pack, prek's npm test. Signalling only the direct child left them running.
+test("a stopped command takes the tools it started with it", async (t) => {
+  const pidFile = join(tempDir(t, "land-run-group"), "grandchild.pid");
+  // A shell that starts a background child and waits on it, the shape prek -> npm test has.
+  await assert.rejects(landRun("sh", ["-c", `sleep 30 & echo $! > ${pidFile}; wait`], { cwd: "/tmp" }, scaled(400)), /was stopped/);
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  // Poll: SIGTERM reaches the group, and the child dies from it or the grace SIGKILL, but not instantly.
+  const deadline = Date.now() + scaled(10_000);
+  let alive = true;
+  while (alive && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    try { process.kill(pid, 0); } catch { alive = false; }
+  }
+  assert.equal(alive, false, `the stopped command's own child (${pid}) is still running`);
+});
+
+// A child that traps SIGTERM is not stopped by the first signal, so the deadline escalates instead of returning while
+// the work still runs.
+test("a child that ignores SIGTERM is still stopped by the deadline", async () => {
+  const started = Date.now();
+  await assert.rejects(landRun("sh", ["-c", "trap '' TERM; sleep 30"], { cwd: "/tmp" }, scaled(300)), /was stopped/);
+  const took = Date.now() - started;
+  assert.ok(took < scaled(20_000), `returned after ${took}ms, past the deadline and its grace`);
+});
+
+// The reason names the deadline in the unit it was given, so a scaled-down test does not read "0 minutes".
+test("the reason names the deadline in a unit that fits it", async () => {
+  await assert.rejects(landRun("sleep", ["30"], { cwd: "/tmp" }, scaled(300)), /within \d+ seconds and was stopped/);
 });
