@@ -91,6 +91,10 @@ async function lab(t) {
 }
 
 const idle = (runner, session) => until(() => runner.get(session).status === "idle", "idle");
+// `idle` is set when the turn ends, before landTurn copies the sandbox commits back, and that copy-back writes the
+// worktree's HEAD. A test that commits to the worktree must wait for the copy-back to finish, or git refuses with
+// "cannot lock ref 'HEAD'" (seen under load). The landing note is published when the copy-back is done.
+const landed = (fake, n) => until(() => fake.state.publishes.filter((p) => p.message.includes(" from the sandbox on ")).length >= n, `landing note ${n}`);
 
 test("a plain OpenShell session's commits land on its host worktree branch at the end of each turn", async (t) => {
   const { fake, cfg, runner, calls } = await lab(t);
@@ -130,6 +134,7 @@ test("a turn that cannot copy back says why once and the session carries on", as
   const stops = () => fake.state.publishes.filter((p) => p.message.includes('"event":"stop"')).length;
   const notices = () => fake.state.publishes.filter((p) => p.message.includes("not copied to the host worktree yet"));
   await until(() => stops() >= 1, "the first turn's end");
+  await landed(fake, 1);
   // The host worktree moves on with a commit the sandbox lacks.
   git(worktree, "commit", "--quiet", "--allow-empty", "-m", "host work");
   await runner.send(session, { text: "commit two.txt" });
@@ -148,6 +153,7 @@ test("a sandbox clone that lacks host commits names each one with its subject an
   const worktree = readOwned(cfg, session.split("#")[1]).cwd;
   await until(() => existsSync(path.join(worktree, "one.txt")), "the first commit");
   await idle(runner, session);
+  await landed(fake, 1);
   git(worktree, "commit", "--quiet", "--allow-empty", "-m", "host work a");
   git(worktree, "commit", "--quiet", "--allow-empty", "-m", "host work b");
   const [b, a] = git(worktree, "log", "--format=%H", "-2").split("\n");
