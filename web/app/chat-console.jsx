@@ -34,7 +34,7 @@ import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
 import { DecisionQueue } from "./decisions";
 import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
-import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
+import { FleetTabs, SessionList, SessionMenu, StateChip, SubagentList } from "./home";
 import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
@@ -305,6 +305,9 @@ export function Console({ account }) {
   const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   // A home or Sessions card opens its session, or one of its subagent runs.
+  // Opening a session shows its chat; a run picked from a subagent row opens the Activity panel on that run. The card
+  // used to force tab "subagents" even with no run, so every session opened from Home landed on an often-empty Activity
+  // tab instead of its chat (measured 2026-12-20 on a phone).
   const openCard = (node, run = "") => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, ...(run ? { tab: "subagents", run } : {}) });
   // The session's ⋯ menu opens its raw activity: every tool call, unfolded.
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -626,7 +629,7 @@ export function Console({ account }) {
             </>}/>
         </div>}
         {level === "session" && selected.session && <Button variant={panel ? "secondary" : "ghost"} size="icon" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
-          title="Diff, PR, activity, tasks and raw" onClick={() => setPanel(panel ? "activity" : wide ? "diff" : "subagents")}><PanelRight/></Button>}
+          title="Diff, PR, activity, tasks and raw" onClick={() => setPanel(panel === "diff" ? "activity" : "diff")}><PanelRight/></Button>}
         {level === "project" && project && <Button variant="ghost" size="icon" aria-label={"Clear the " + project + " chat"} title="Clear chat"
           disabled={!ready || working} onClick={() => clearChat("")}><Eraser/></Button>}
         {level === "project" && project && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
@@ -689,6 +692,7 @@ export function Console({ account }) {
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {overview && <Land/>}
             {overview && <PrFlow/>}
+            {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
             {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
               seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
             {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}
