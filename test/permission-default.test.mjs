@@ -30,7 +30,7 @@ test("the order runs from safest to least safe, and a harness without the mode t
   assert.deepEqual(PERMISSION_ORDER, ["supervised", "accept-edits", "auto", "full-access"]);
   assert.equal(saferMode("auto", Object.keys(PERMISSION_TABLE.opencode)), "accept-edits");
   assert.equal(saferMode("auto", Object.keys(PERMISSION_TABLE.pi)), "accept-edits");
-  assert.equal(saferMode("auto", Object.keys(PERMISSION_TABLE.cursor)), "supervised");
+  assert.equal(saferMode("auto", Object.keys(PERMISSION_TABLE.cursor)), "auto", "Cursor has Smart Auto");
   assert.equal(saferMode("accept-edits", ["supervised"]), "supervised");
   assert.equal(saferMode("full-access", Object.keys(PERMISSION_TABLE.codex)), "full-access");
   assert.equal(saferMode("supervised", []), null);
@@ -91,7 +91,8 @@ test("runner: an operator start takes the global default, falling back per harne
   const runner = await bootRunner({ global: "auto" });
   assert.equal(await modeOf(runner, { harness: "codex" }), "auto");
   assert.equal(await modeOf(runner, { harness: "opencode" }), "accept-edits");
-  assert.equal(await modeOf(runner, { harness: "cursor" }), "supervised");
+  // Cursor has Smart Auto (`--auto-review`), so a global `auto` reaches it instead of falling back to supervised.
+  assert.equal(await modeOf(runner, { harness: "cursor" }), "auto");
 });
 
 test("runner: the project default beats the global one and claudePermissionMode; a named mode beats both", async () => {
@@ -116,10 +117,12 @@ test("runner: members keep auto whatever the default says", async () => {
 test("runner: an operator start takes a full-access default on the host", async () => {
   const runner = await bootRunner({ global: "full-access" });
   assert.equal(await modeOf(runner, { harness: "codex" }), "full-access");
-  // Cursor's full-access needs OpenShell, so its default falls back to supervised instead.
-  assert.equal(await modeOf(runner, { harness: "cursor" }), "supervised");
+  // Cursor's full-access needs OpenShell or the runner's host allowance, so without either it takes the next safer
+  // mode it has, which is Smart Auto.
+  assert.equal(await modeOf(runner, { harness: "cursor" }), "auto");
   const allowed = await bootRunner({ global: "full-access", extra: { TEMMO_ALLOW_HOST_AGENT: "1" } });
   assert.equal(await modeOf(allowed, { harness: "codex" }), "full-access");
+  assert.equal(await modeOf(allowed, { harness: "cursor" }), "full-access");
 });
 
 test("runner: an invalid permissionDefault refuses an operator start and names the valid values", async () => {

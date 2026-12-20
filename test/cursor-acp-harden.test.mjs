@@ -51,11 +51,11 @@ const requests = (ctx) => ctx.events.filter((e) => e.name === APPROVAL_REQUESTED
 const finishedCount = (ctx) => ctx.events.filter((e) => e.type === EventType.RUN_FINISHED).length;
 
 test("top-level flags come before the acp subcommand", async () => {
-  assert.deepEqual(acpArgs({ force: true, model: "composer-2.5" }), ["--force", "--model", "composer-2.5", "acp"]);
+  assert.deepEqual(acpArgs({ force: true, model: "composer-2.5" }), ["--trust", "--force", "--model", "composer-2.5", "acp"]);
   const t = setup();
   const adapter = cursorAdapter({ env: t.env });
   const handle = await adapter.open(options(t, { model: "composer-2.5" }), ctxFor());
-  assert.deepEqual(lines(t).find((e) => e.kind === "argv").args, ["--model", "composer-2.5", "acp"]);
+  assert.deepEqual(lines(t).find((e) => e.kind === "argv").args, ["--trust", "--model", "composer-2.5", "acp"]);
   await handle.close();
   await adapter.shutdown();
 });

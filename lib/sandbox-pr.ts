@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
 import { broadcastTopic } from "./config.ts";
-import { BRANCH, LandRefused, execRun, requestLand, type LandRun } from "./land.ts";
+import { BRANCH, LandRefused, execRun, landRun, requestLand, type LandRun } from "./land.ts";
 import { runOfBranch } from "./merge-sweep.ts";
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { requestPr } from "./pr-card.ts";
@@ -203,7 +203,7 @@ export function prStatePhrase(state: PrState): string {
  * With branch, the worktree must be on team/<run id>: that local branch (landBranch copies it from the sandbox clone,
  * else the host repo has it) is pushed as team/<run id>--<slug> and gets its own PR, so each lane of a run lands apart.
  */
-export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBranch, run = execRun }: {
+export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBranch, run = landRun }: {
   cwd: string; note?: string; branch?: string; syncBack?: () => Promise<void>; landBranch?: (name: string, target: string) => Promise<void>; run?: LandRun;
 }): Promise<{ url: string; created: boolean; branch: string; previous?: string; supersedes?: string; verify: VerifyRecord }> {
   const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
