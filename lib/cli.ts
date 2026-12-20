@@ -134,6 +134,8 @@ export const USAGE = `usage: temmo <command>
                               --proof <file> --title "<text>" --description <file> shape the PR (land --help)
   land finish <branch> [--proof F] [--title T] [--description F] [--landing pr|packet|branch] [--task ID]
                               draft a PR with the proof, or a review packet on the task board (land --help)
+  land sweep                  merge the approved, green PRs waiting on main, with the factory off
+                              the repo's merge policy decides whether it merges or only reports (land --help)
   deploy [--if-moved]         host only: pull origin/main, build, deploy the UI, restart the services
   builder start --task <id> [--harness cursor|codex|claude|opencode] [--model M] --brief <file> [--branch B]
                               start a builder in its own OpenShell sandbox, detached in unit builder-<id> (docs/builders.md)
