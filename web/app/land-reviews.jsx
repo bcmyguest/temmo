@@ -6,7 +6,8 @@ export function LandReviews({ landing, disabled, onLand }) {
   return <section aria-label="Review landing" className="space-y-2">
     <Button type="button" variant="outline" disabled={disabled || running}
       onClick={onLand}>
-      {running ? "Opening PRs…" : "Open PRs for green reviews"}
+      {/* Plain words: the operator reads this on a phone and "green reviews" named nothing they could act on. */}
+      {running ? "Opening PRs…" : "Open PRs for approved reviews"}
     </Button>
     <div role="status" className="text-sm break-words">
       {error && <p>{error}</p>}

@@ -24,7 +24,8 @@ export function forgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 
 /** Checks in this order: the flag, the approval of this head, the risk level, then green checks on this head. */
 export function verdict(pr: ForgePr, enabled: boolean): Verdict {
-  if (!enabled) return { merge: false, reason: `${FORGE_FLAG} is off` };
+  // The reason is shown verbatim on the phone, so it names the setting an operator can change, never the env var.
+  if (!enabled) return { merge: false, reason: "auto-merge is off on this machine" };
   if (!pr.approved) return { merge: false, reason: "the PR head is not approved" };
   if (!pr.risk) return { merge: false, reason: "risk is unknown" };
   if (!AUTO_MERGE_RISK.includes(pr.risk)) return { merge: false, reason: `risk ${pr.risk} may not auto-merge` };

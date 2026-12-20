@@ -61,7 +61,7 @@ test("a high-risk PR refuses the merge; an unknown risk refuses too", () => {
 test("with the flag off nothing happens, even for an approved green low-risk PR", async () => {
   const gh = recorder();
   const out = await landPr(githubForge(gh.run, "/repo"), pr(), false);
-  assert.deepEqual(out, { action: "refused", reason: "TEMMO_FORGE_AUTO_MERGE is off" });
+  assert.deepEqual(out, { action: "refused", reason: "auto-merge is off on this machine" });
   assert.equal(gh.calls.length, 0);
 });
 

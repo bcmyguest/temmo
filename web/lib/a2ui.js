@@ -40,6 +40,28 @@ export const ALWAYS_LABEL = "Always for this session";
 // Only the runner's Cursor adapter remembers a session grant (decision "always"); other cards keep Allow and Deny.
 export const offersSessionGrant = approval => approval.owned === true && approval.harness === "cursor" && !approval.questions;
 
+/**
+ * The part of an approval's summary that adds to the tool name, or "" when it only repeats it. An MCP call's summary is
+ * "<server>-<tool>: <tool>" and its title already names the tool, so showing both printed the name three times on one
+ * card (measured 2026-12-20 on the phone).
+ */
+export function summaryDetail(approval) {
+  const summary = typeof approval.summary === "string" ? approval.summary.trim() : "";
+  const tool = typeof approval.tool === "string" ? approval.tool.trim() : "";
+  if (!summary) return "";
+  // Strip repeated "<tool>: " and bare "<tool>" prefixes; what is left is the detail, if any.
+  let rest = summary;
+  for (;;) {
+    if (tool && rest === tool) return "";
+    if (tool && rest.startsWith(tool + ": ")) { rest = rest.slice(tool.length + 2).trim(); continue; }
+    // The runner's own prefix repeats the server too ("temmo-send: send: <body>" against tool "temmo-send: send").
+    const colon = rest.indexOf(": ");
+    if (colon > 0 && tool && rest.slice(0, colon) === tool) { rest = rest.slice(colon + 2).trim(); continue; }
+    break;
+  }
+  return rest;
+}
+
 // A terminal Claude session's saved /permission mode rides on the next Allow (hook setMode), so the button names it.
 export const allowLabel = approval => approval.switchTo ? "Allow · switch to " + approval.switchTo : "Allow";
 
@@ -85,7 +107,10 @@ function titleRow(components, title, badge) {
 function permissionOps(approval, open, outcome, terminal) {
   const components = [column("root", [])];
   const children = titleRow(components, "Permission · " + approval.tool, badgeOf(approval, open));
-  if (approval.summary) { components.push(text("summary", approval.summary)); children.push("summary"); }
+  // The summary repeats the tool name for an MCP call ("temmo-send: send"), so it is only worth a line when it adds
+  // something: the command, path or message the call carries.
+  const detail = summaryDetail(approval);
+  if (detail) { components.push(text("summary", detail)); children.push("summary"); }
   if (open && !terminal) {
     const always = offersSessionGrant(approval);
     components.push({ id: "actions", component: "Row", children: always ? ["allow", "always", "deny"] : ["allow", "deny"], justify: "end" });

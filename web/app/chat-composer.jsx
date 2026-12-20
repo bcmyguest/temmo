@@ -295,7 +295,11 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
                 </Tooltip>}
                 <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
-                    <Button type="submit" size="icon" className="rounded-md" aria-label={sendName} disabled={busy || !canSend}><ArrowUp/></Button>
+                    {/* A phone shows no tooltip, so the primary send names its action; on a desktop the arrow alone is
+                        clear and the tooltip carries the rest. The two buttons differed only by an icon until this. */}
+                    <Button type="submit" className="rounded-md" aria-label={sendName} disabled={busy || !canSend}>
+                      <ArrowUp/><span className="hidden max-sm:inline">Send</span>
+                    </Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">{sendName}</TooltipContent>
                 </Tooltip>

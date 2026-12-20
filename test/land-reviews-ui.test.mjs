@@ -87,7 +87,7 @@ test("one Home request opens PRs for authorized reviews in order and streams eac
     assert.equal((await post({}, "https://other.example")).status, 403);
     const LandReviews = await loadLandReviews();
     const control = LandReviews({ landing: initial.value.data.landing, onLand: () => post({}) });
-    assert.match(renderToStaticMarkup(control), /<button[^>]*>Open PRs for green reviews<\/button>/);
+    assert.match(renderToStaticMarkup(control), /<button[^>]*>Open PRs for approved reviews<\/button>/);
     assert.equal((await control.props.children[0].props.onClick()).status, 202);
     for await (const { data } of updates) {
       if (!data.landing?.finished) continue;
