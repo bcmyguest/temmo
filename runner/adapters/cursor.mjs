@@ -81,13 +81,10 @@ export function acpMcpServers(configured) {
   }).filter(Boolean);
 }
 
-// The bus MCP server's env: HOME, PATH, XDG and TEMMO variables without secrets, then its peer and project. TEMMO_OWNED
-// is stripped from the host list (it marks the harness process, not the MCP child) and re-added for a sandboxed
-// session, where it is the only thing that tells request_pr and fetch_origin a runner owns the session: without it
-// request_pr falls back to a Create PR card, and a sandbox has no host branch for that card to open.
-function busMcpEnv(env, project, owned = false) {
+// The bus MCP server's env: HOME, PATH, XDG and TEMMO variables without secrets, then its peer and project.
+function busMcpEnv(env, project) {
   const vars = Object.entries(env).filter(([name]) => BUS_MCP_ENV.test(name) && !SECRET_ENV.test(name) && name !== "TEMMO_OWNED");
-  const fixed = { TEMMO_PEER: "cursor", ...(project ? { TEMMO_PROJECT: project } : {}), ...(owned ? { TEMMO_OWNED: "cursor" } : {}) };
+  const fixed = { TEMMO_PEER: "cursor", ...(project ? { TEMMO_PROJECT: project } : {}) };
   return [...vars.filter(([name]) => !Object.hasOwn(fixed, name)), ...Object.entries(fixed)].map(([name, value]) => ({ name, value: String(value) }));
 }
 
@@ -99,17 +96,15 @@ export function sessionMcpServers({ place, project, env = {}, configured, mcpCap
   const extra = acpMcpServers(configured);
   // A sandbox session runs the copy prepareSandbox staged under /sandbox/tools; a host session runs this checkout's.
   const bus = extra.some((s) => s.name === "temmo") ? []
-    : place === "openshell" ? [sandboxBusServer(project, { owned: true })]
+    : place === "openshell" ? [sandboxBusServer(project)]
       : [{ name: "temmo", command: process.execPath, args: [BUS_MCP_SCRIPT, "cursor"], env: busMcpEnv(env, project) }];
   return [...bus, ...extra].filter((s) => (s.type === "http" ? mcpCapabilities.http === true : s.type === "sse" ? mcpCapabilities.sse === true : true));
 }
 
-// The bus MCP server inside a sandbox, in the ACP shape (env as name/value pairs). owned adds TEMMO_OWNED so
-// request_pr and fetch_origin know a runner holds the session.
-function sandboxBusServer(project, { owned = false } = {}) {
+// The bus MCP server inside a sandbox, in the ACP shape (env as name/value pairs).
+function sandboxBusServer(project) {
   const server = sandboxBusMcpServer({ project, peer: "cursor" });
-  const env = { ...server.env, ...(owned ? { TEMMO_OWNED: "cursor" } : {}) };
-  return { name: "temmo", command: server.command, args: server.args, env: Object.entries(env).map(([name, value]) => ({ name, value: String(value) })) };
+  return { name: "temmo", command: server.command, args: server.args, env: Object.entries(server.env).map(([name, value]) => ({ name, value: String(value) })) };
 }
 
 /**

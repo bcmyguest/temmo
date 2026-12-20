@@ -92,10 +92,9 @@ test("argv is the one owner: interrupt and the kinds a harness lacks return null
 });
 
 test("acp argv", () => {
-  // --trust comes first: a fresh worktree is untrusted, and cursor-agent refuses session/new without it.
-  assert.deepEqual(acpArgs({}), ["--trust", "acp"]);
-  assert.deepEqual(acpArgs({ force: true }), ["--trust", "--force", "acp"]);
-  assert.deepEqual(acpArgs({ force: true, model: MODEL.cursor }), ["--trust", "--force", "--model", "deepseek-v41-flash-1017-high", "acp"]);
+  assert.deepEqual(acpArgs({}), ["acp"]);
+  assert.deepEqual(acpArgs({ force: true }), ["--force", "acp"]);
+  assert.deepEqual(acpArgs({ force: true, model: MODEL.cursor }), ["--force", "--model", "deepseek-v41-flash-1017-high", "acp"]);
 });
 
 // Rows for the configured Claude permission mode: a start passes it, a plan start keeps its own flag, no other harness takes it.
