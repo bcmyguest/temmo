@@ -75,11 +75,37 @@ test("a file that cannot start rejects, as execRun does", async () => {
 
 // The deadline must never reach the caller's own process group: killing the runner mid-turn is the failure this whole
 // deadline exists to avoid. A detached child has its own pgid, so signalling it cannot be ours; this asserts the
-// consequence, which is that the test process is still alive and running code after a deadline fired.
+// consequence, which is that the test process is still alive and running code after a deadline fired. That is the
+// difference between a safe group kill and one that signals too much.
 test("a deadline does not signal the caller's own process group", async () => {
   await assert.rejects(landRun("sh", ["-c", "sleep 30"], { cwd: "/tmp" }, scaled(400)), /was stopped/);
   // Reaching this line at all means this process survived its own deadline.
   assert.equal(typeof process.pid, "number");
+});
+
+// A deadline must never resolve a status, and never resolve 0 in particular. requestLand reads the push by its status:
+// a 0 skips the `if (pushed.status !== 0)` guard at lib/land.ts:211, falls through to `gh pr list`, finds no PR, and
+// calls `gh pr create` for a branch that was never pushed. The operator then sees a PR URL and believes their commits
+// are in it, against a stale branch of the same name or a failure far from the cause. So this asserts the consequence
+// the reviewer traced, not just that the call stopped: a child that traps SIGTERM and then exits 0 after the deadline
+// still rejects, and no command after the push ever runs.
+test("a deadline never resolves a status, so a killed push cannot look like it worked", async (t) => {
+  // The trapped child finishes successfully 300ms after a 100ms deadline: exactly the shape that would close with 0.
+  const push = "trap '' TERM; sleep 0.3; exit 0";
+  await assert.rejects(landRun("sh", ["-c", push], { cwd: "/tmp" }, scaled(100)), /was stopped/);
+  // And end to end: requestLand must not reach `gh pr create` when its push is stopped.
+  const dir = tempDir(t, "land-run-no-create");
+  const calls = [];
+  const run = async (file, argv, options = {}) => {
+    calls.push([file, ...argv].join(" "));
+    // The push is the one command that stalls past its deadline; every other command would succeed if reached.
+    if (file === "git" && argv[0] === "push") return landRun(file, argv, options, scaled(100));
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  // A push that times out must reject out of requestLand, before any gh call.
+  const { requestLand } = await import("../lib/land.ts");
+  await assert.rejects(requestLand("probe-branch", { run, cwd: dir }), /was stopped|failed/);
+  assert.equal(calls.some(call => call.startsWith("gh pr create")), false, `no PR is created for an unpushed branch; calls: ${calls.join(" | ")}`);
 });
 
 // close waits for stdio, and a process that left the group keeps the inherited pipes open. The promise must still
