@@ -17,7 +17,7 @@ import { chatThread, subagentThread } from "@/lib/chat-turns";
 import { NewAgentComposer } from "./new-session";
 import { PatternsPage } from "./patterns-page";
 import { LandReviews } from "./land-reviews";
-import { DeployedBanner, Land } from "./land-panel";
+import { DeployedBanner } from "./land-panel";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
 import { TaskBoard, TaskQuestionCard } from "./tasks";
@@ -689,7 +689,8 @@ export function Console({ account }) {
                 <span className="truncate">{item.id}</span><Badge variant="secondary">New work paused</Badge>
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
-            {overview && <Land/>}
+            {/* One PR list. PrFlow shows everything the older Land panel did (branch, checks, diffstat) plus the linked
+                task, the approval state, the diff and Merge now, so Home rendered the same PRs twice. */}
             {overview && <PrFlow/>}
             {prsView && <div className="flex flex-col gap-4 px-3 py-3"><PrFlow/></div>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
