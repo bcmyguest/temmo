@@ -12,7 +12,7 @@ import { DEFAULT_RETENTION_MS, openBus, resolveBusStoreKind } from "../lib/bus.t
 import { hostAgentDirectory } from "../lib/agents-route.ts";
 import { openPostgresBusStore } from "../lib/bus-postgres.ts";
 import { pgPasswordFile, pgReachable, pgUrl } from "../lib/postgres.ts";
-import { listOwned, listSessions } from "../lib/sessions/registry.ts";
+import { listOwned, listSessions, pruneRegistry } from "../lib/sessions/registry.ts";
 import { threadSessionsOf } from "../lib/threads.ts";
 import { ensureOperatorToken } from "../lib/operator-token.ts";
 
@@ -104,7 +104,14 @@ export async function main(env = process.env, { err = process.stderr } = {}) {
   const bus = openBus({ token, operatorToken, baseUrl: env.TEMMO_BUS_BASE_URL || "", store, directory: hostAgentDirectory(env), tasks: { env } });
   const port = busPort(env);
   const url = await bus.listen(port, "127.0.0.1");
-  const prune = async () => { try { const { events, files } = await bus.prune(); if (events || files) log(`pruned ${events} event(s), ${files} file(s)`); } catch (error) { log(`prune failed: ${error.message}`); } };
+  const prune = async () => {
+    try { const { events, files } = await bus.prune(); if (events || files) log(`pruned ${events} event(s), ${files} file(s)`); } catch (error) { log(`prune failed: ${error.message}`); }
+    // Registry records of long-dead sessions, which nothing else ever removed and every UI snapshot re-reads.
+    for (const cfg of loadProjects(env, { host: "operator" })) {
+      try { const removed = pruneRegistry(cfg); if (removed) log(`pruned ${removed} dead session record(s) in ${cfg.project}`); }
+      catch (error) { log(`session record prune failed for ${cfg.project}: ${error.message}`); }
+    }
+  };
   await prune();
   const timer = setInterval(prune, 3_600_000);
   timer.unref?.();
