@@ -26,6 +26,8 @@ export function openHistory(cfg: { stateDir: string; url: string; token?: string
   const file = join(dir, key + ".sqlite");
   closeSync(openSync(file, "a", 0o600));
   const db = new DatabaseSync(file);
+  // Set by close(): every prepared statement below is finalized then, so a read that arrives after it must not run.
+  let closed = false;
   db.exec(`
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS events (
@@ -61,7 +63,7 @@ export function openHistory(cfg: { stateDir: string; url: string; token?: string
   const unclear = db.prepare("DELETE FROM cleared WHERE conversation = ?");
   return {
     add(topic, events) {
-      if (!events.length) return [];
+      if (closed || !events.length) return [];
       db.exec("BEGIN");
       try {
         const added = events.filter(event => insert.run(topic, event.id, event.time, JSON.stringify(event)).changes);
@@ -73,13 +75,17 @@ export function openHistory(cfg: { stateDir: string; url: string; token?: string
       }
     },
     events(topic, limit) {
+      if (closed) return [];
       const rows = limit === undefined ? select.all(topic) : recent.all(topic, limit).reverse();
       return rows.map(row => ({ ...JSON.parse(row.payload as string), sequence: row.sequence }));
     },
-    position: (conversation, reader) => (position.get(conversation, reader)?.sequence as number | undefined) ?? 0,
-    mark: (conversation, reader, sequence) => mark.run(conversation, reader, sequence),
-    cleared: conversation => (cleared.get(conversation)?.time as number | undefined) ?? 0,
-    clear: (conversation, time) => { if (time > 0) clear.run(conversation, time); else unclear.run(conversation); },
-    close: () => db.close(),
+    position: (conversation, reader) => closed ? 0 : (position.get(conversation, reader)?.sequence as number | undefined) ?? 0,
+    mark: (conversation, reader, sequence) => { if (!closed) mark.run(conversation, reader, sequence); },
+    // Reads answer empty once the store is closed. A UI snapshot already past the hub's `closed` check still asks
+    // during shutdown, and a finalized statement threw out of that read (measured 2026-12-20: "statement has been
+    // finalized" 3 s after "Stopping temmo-ui", which surfaced as "events failed (502)").
+    cleared: conversation => closed ? 0 : (cleared.get(conversation)?.time as number | undefined) ?? 0,
+    clear: (conversation, time) => { if (closed) return; if (time > 0) clear.run(conversation, time); else unclear.run(conversation); },
+    close: () => { closed = true; db.close(); },
   };
 }
