@@ -86,7 +86,12 @@ async function mergeOnto(scope: Scope, base: string, head: string): Promise<{ ok
   const tree = text.split("\n").find(line => SHA.test(line.trim()))?.trim();
   if (!tree) return { ok: false, tip: base };
   try {
-    const tip = await git(run, cwd, ["commit-tree", tree, "-p", base, "-p", head, "-m", "collision-sim"]);
+    // commit-tree exits 128 when the checkout has no user.name/email; the sim commit is never pushed.
+    const tip = await git(run, cwd, [
+      "-c", "user.name=temmo-collision",
+      "-c", "user.email=temmo-collision@localhost",
+      "commit-tree", tree, "-p", base, "-p", head, "-m", "collision-sim",
+    ]);
     return { ok: true, tip };
   } catch {
     return { ok: false, tip: base };
