@@ -44,9 +44,9 @@ import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionF
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
-import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, parseWorktreeList, pickedWorktree, prHead, refInputError, untrackedDiff } from "../../lib/sessions/git-refs.ts";
+import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
 import { listModels } from "../../lib/models.ts";
-import { createDiffCache, diffKey, worktreeStamp } from "./thread-diff.ts";
+import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -126,8 +126,6 @@ const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
 const PARENT = /^[a-z0-9-]{1,24}#[a-f0-9]{16}$/;
-// Bases tried in order when a thread names none, or its own no longer resolves.
-const THREAD_BASES = ["origin/HEAD", "main"];
 const STARTABLE_CACHE_MS = 60_000;
 const ANSWER_MAX_CHARS = 2000;
 const MAX_REQUEST_BYTES = 32768;
@@ -158,8 +156,6 @@ const IMPORTANT_PREFIX = "IMPORTANT, the agent waits for this answer: ";
 const PUSH_ACTIONS = ["key", "subscribe", "test"];
 // A review diff is plain text in one response; past this it is a download, not a phone view.
 const DIFF_MAX_BYTES = 4 * 1024 * 1024;
-// Largest untracked file the thread diff shows as an addition.
-const UNTRACKED_FILE_BYTES = 512 * 1024;
 const REF_KINDS = ["branches", "worktrees"];
 const PR_QUERY = /^#([1-9][0-9]{0,6})$/;
 // A question or approval reply the UI sent for a signed-in user names them in its reply title.
@@ -2101,30 +2097,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (!gitFile) reject(409, "git is not installed");
       const tree = thread.worktree || root;
       const found = await worktreeStamp(tree);
-      const { diff, cached } = await diffCache.get(diffKey(tree, found?.stamp, query.get("rev") ?? ""), async () => {
-        const run = gitRunner(gitFile, env);
-        const listed = parseWorktreeList((await run(["worktree", "list", "--porcelain"], root)).stdout).map(row => row.path);
-        if (!listed.includes(tree)) reject(409, "The thread's worktree is not part of the project checkout");
-        let base = "", baseRef = "";
-        for (const ref of [thread.baseRef, ...THREAD_BASES]) {
-          if (!ref || refInputError(ref, "base")) continue;
-          const merged = await run(["merge-base", "--end-of-options", ref, "HEAD"], tree);
-          if (merged.code === 0 && merged.stdout.trim()) { base = merged.stdout.trim(); baseRef = ref; break; }
-        }
-        if (!base) reject(409, "No base ref resolves for this thread");
-        const { stdout } = await runFile(gitFile, ["diff", "--no-ext-diff", "--no-textconv", base, "--"],
-          { cwd: tree, env, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => reject(422, "The thread diff is unavailable or larger than 4 MiB"));
-        const added = await untrackedDiff(gitFile, tree, env, { fileBytes: UNTRACKED_FILE_BYTES, totalBytes: DIFF_MAX_BYTES - Buffer.byteLength(stdout) });
-        return { text: stdout + added, head: found?.head || "", base: baseRef, at: Date.now() };
-      }, query.get("fresh") === "1");
+      const { diff, cached } = await diffCache.get(diffKey(tree, found?.stamp, query.get("rev") ?? ""),
+        () => readThreadDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, head: found?.head || "" }), query.get("fresh") === "1");
       return new Response(diff.text, { headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "no-store",
-        "X-Diff-Head": diff.head,
-        "X-Diff-Base": diff.base,
-        "X-Diff-At": String(diff.at),
-        "X-Diff-Cache": cached ? "hit" : "miss",
+        "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+        "X-Diff-Head": diff.head, "X-Diff-Base": diff.base, "X-Diff-At": String(diff.at), "X-Diff-Cache": cached ? "hit" : "miss",
       } });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });

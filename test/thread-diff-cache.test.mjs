@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test, after } from "node:test";
+import { test } from "node:test";
 import { loadConfig } from "../lib/config.ts";
 import { createUi } from "../web/server/ui.ts";
 import { createDiffCache, diffKey, worktreeStamp } from "../web/server/thread-diff.ts";
@@ -15,7 +15,7 @@ import { tempDir } from "./helpers/tmp.mjs";
 
 const base = "http://127.0.0.1:8798";
 const THREAD = "th_" + "1".padStart(16, "0");
-const REAL_GIT = "/sandbox/tools/bin/git";
+const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
 
 const git = (cwd, ...args) => execFileSync(REAL_GIT, args, { cwd, encoding: "utf8" }).trim();
 
@@ -38,7 +38,7 @@ function repo(home) {
 async function world(t) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
-  const home = tempDir({ after }, "temmo-diff-cache-");
+  const home = tempDir(t, "temmo-diff-cache-");
   const { root, tree } = repo(home);
   // git on PATH is a shim that records each run, so a cache hit can be told from a git read.
   const bin = path.join(home, "bin");
