@@ -193,7 +193,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   const waiting = row.shown === "waiting";
   // Activity since the operator last opened the thread: a bold title and a dot, so the state never rests on weight or color alone.
   const unread = row.unread === true;
-  const go = (session: string) => navigate(openSessionPick({ project, thread: row, harness: session.split("#")[0], session, ...(open && selected.level === "session" && selected.tab ? { tab: selected.tab } : {}) }));
+  const go = (session: string) => navigate(openSessionPick({ project, thread: row, harness: session.split("#")[0], session }));
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
   const busy = workingCount(sessions, all, now);

@@ -44,6 +44,15 @@ test("sidebar session tap opens the Diff column on a wide screen", browserTest, 
   await expectDiffPanel(page, true);
 });
 
+test("switching sidebar sessions from chat opens Diff", browserTest, async t => {
+  const { fixture, page } = await open(t, 1440);
+  const lead = fixture.threads[0].sessions[0];
+  const child = fixture.threads[0].sessions[1];
+  await page.goto(fixture.url + "/#" + selectionHash({ project: fixture.project, level: "session", harness: "claude", session: lead, tab: "activity" }));
+  await page.locator(`[data-session="${child}"]`).click();
+  await expectDiffPanel(page, true);
+});
+
 test("a deep link hash still opens the Diff tab without a second panel tap", browserTest, async t => {
   const { fixture, page } = await open(t, 390);
   const lead = fixture.threads[0].sessions[0];
