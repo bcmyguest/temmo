@@ -11,7 +11,7 @@ const out = process.argv.includes("--out") ? process.argv[process.argv.indexOf("
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || (existsSync(CHROME) ? CHROME : undefined) });
-const fixture = await phoneFixture({ homeSessions: true, threads: true, automation: true, factory: true });
+const fixture = await phoneFixture({ homeSessions: true, threads: true, automation: true, factory: true, checkouts: true });
 
 // The "UI redesign" thread's session gets a real worktree, so its Diff tab has something to show.
 const redesign = fixture.threads.find(thread => thread.id === "th_00000000000000a1");
