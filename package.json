@@ -49,6 +49,7 @@
     "tlc": "node tools/tlc.mjs",
     "tla-tie": "danger local --base origin/main --text-only --failOnErrors",
     "build": "node deploy/build-ui.mjs",
+    "build:prune": "node deploy/prune-builds.mjs",
     "runner": "node runner/main.mjs",
     "ui": "next start web -H 127.0.0.1 -p ${TEMMO_UI_PORT:-8795}",
     "demo": "TEMMO_NEXT_DIST=.next-demo next build web && TEMMO_NEXT_DIST=.next-demo node scripts/demo/record.mjs",

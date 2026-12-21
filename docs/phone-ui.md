@@ -36,7 +36,7 @@ UMask=0077
 WantedBy=default.target
 ```
 
-Run `npm ci && npm run build` in the checkout before `systemctl --user restart temmo-ui`. Each successful build publishes a fresh directory under `web/.next-builds/`. The running service keeps using its original directory until restart. After restarting, you can remove older build directories once no server uses them. Keep the directory named in `web/.next-builds/current`. `next build` records the absolute path of `web/server/ui.ts`; rebuild after moving the checkout.
+Run `npm ci && npm run build` in the checkout before `systemctl --user restart temmo-ui`. Each successful build publishes a fresh directory under `web/.next-builds/`. The running service keeps using its original directory until restart, which is why a build is never pruned while a server may be serving it: after publishing, the build script keeps `current`, every build a live `next start` process started from this checkout could be serving (the newest one that existed when that process started), and the three newest builds. It removes the rest and prints what it reclaimed; `npm run build:prune` does the same on its own. `next build` records the absolute path of `web/server/ui.ts`; rebuild after moving the checkout.
 
 ## Live updates
 

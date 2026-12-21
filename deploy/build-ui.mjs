@@ -50,6 +50,19 @@ try {
   if (!published) rmSync(output, { recursive: true, force: true });
 }
 
+// Each build leaves its directory behind and nothing else removes them, so the folder grows without limit. Prune after
+// publishing: the build just made is `current` and the newest, so both rules keep it.
+if (published) {
+  try {
+    const { pruneBuilds, humanBytes } = await import("../lib/ui-builds.ts");
+    const { removed, bytes } = pruneBuilds(builds, { log: (line) => console.log(`builds: ${line}`) });
+    if (removed.length) console.log(`builds: removed ${removed.length} old build(s), ${humanBytes(bytes)} reclaimed`);
+  } catch (error) {
+    // A prune failure must never fail a good build.
+    console.log(`builds: could not prune old builds: ${error.message}`);
+  }
+}
+
 if (published && deployAndVerify) {
   const restart = spawnSync("systemctl", ["--user", "restart", uiUnit()], {
     stdio: "inherit",
