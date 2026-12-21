@@ -28,6 +28,7 @@ import { claimableRecord, workdirName } from "../lib/sandbox-claims.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
 import { refreshRedVerifies } from "../lib/verify-refresh.ts";
+import { artifactPhrase, publishProofArtifact } from "../lib/pr-artifact.ts";
 import { PR_BODY_MAX, PR_BRANCH_MAX, SANDBOX_GIT_NOTE, prRequestEnd, prState, prStatePhrase, pushSessionPr, recordSessionProgress } from "../lib/sandbox-pr.ts";
 import { restartPrCiWatch, stopPrCiWatches, type CiWatches } from "../lib/pr-ci.ts";
 import { formatInbox } from "../lib/format.ts";
@@ -814,7 +815,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       log(`${address}: ${opened.created ? "opened" : "updated"} ${opened.url} from ${opened.branch}`);
       // Armed before the answer: a message sent once the requester has the answer finds the timer to cancel.
       if (s.record.spawn) armPrClose(cfg, s, opened.url);
-      await answer("done", opened);
+      // Best effort: the text proof is already in the body, so a forge without PR artifacts still gets a PR.
+      const ref = `refs/heads/${opened.previous ?? opened.branch}`;
+      const artifact = artifactPhrase(await publishProofArtifact({ url: opened.url, proof: note, ref, run: landRun, cwd: s.record.cwd }));
+      log(`${address}: ${artifact}`);
+      await answer("done", { ...opened, artifact });
       // docs/harness2-v2.md step 3: the host watches this head's CI. A real failure wakes the author once; green is a progress note.
       // Any PR request counts, a solo thread's as much as a team's, so the author is the session that asked.
       restartPrCiWatch(ciWatches, opened.url, { deliver: {
