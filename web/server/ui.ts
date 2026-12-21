@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 import { buzzes, readAlertLevel, writeAlertLevel } from "../../lib/alerts.ts";
 import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
-import { stripControl } from "../../lib/format.ts";
+import { formatInbox, stripControl } from "../../lib/format.ts";
 import { withOperatorToken } from "../../lib/operator-token.ts";
 import { ensureApprovalKey, signApproval } from "../../lib/approval-signer.ts";
 import { approvalInputHash } from "../../lib/signed-approval.ts";
@@ -2573,6 +2573,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           outcome = idleHost ? { status: IDLE_UNREAD }
             : wake.status === "online" || wake.status === "queued" ? { status: "Queued for the agent’s next poll" }
             : wake;
+          if (runnerHeld(cfg, target)) {
+            const text = formatInbox([{ ...item, urgent: true, ts: typeof item.time === "number" ? new Date(item.time * 1000).toISOString() : item.ts }], { session, peer });
+            const sent = await runner({ socket: runnerSocket(env) }).sendNow(target, { text, id }).catch(() => reject(503, "The session runner is unavailable"));
+            if (![200, 202].includes(sent.status ?? 0)) reject(sent.status ?? 502, sent.body?.error || "The runner refused Send now");
+            if (["steered", "interrupted", "sent"].includes(sent.body?.status)) outcome = { status: "Sending now" };
+          }
         }
         broadcast();
         return json(200, outcome);

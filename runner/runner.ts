@@ -2111,7 +2111,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (canSteer || steer === "interrupt") {
         const handle = await liveHandle(s);
         if (canSteer && handle.steer) {
+          // Steer does not write the input queue, so the bus dedupe key is kept here and a repeat stays one steer.
+          const key = dedupe ? `steer:${address}:${dedupe}` : null;
+          if (key && await durable.getKv(key)) return { status: "duplicate" };
           await handle.steer({ text, messageIds });
+          if (key) await durable.setKv(key, true);
           publishReceipts(s.cfg, messageIds);
           return { status: "steered" };
         }
