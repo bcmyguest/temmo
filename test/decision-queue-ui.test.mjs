@@ -13,6 +13,7 @@ const dependencies = {
   "@/lib/task-board": { ageOf: () => "just now" },
   "@/lib/task-tags": {},
   "@/lib/selection": {},
+  "@/lib/session-panel-route": { openSessionPick: () => ({}) },
   "./cards": { LegacyQuestionCard: ({ body }) => body },
 };
 await swc.loadBindings();

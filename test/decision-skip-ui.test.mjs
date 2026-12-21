@@ -34,6 +34,7 @@ const dependencies = {
   "@/lib/task-board": { ageOf: () => "just now" },
   "@/lib/task-tags": {},
   "@/lib/selection": {},
+  "@/lib/session-panel-route": { openSessionPick: () => ({}) },
   "./cards": { LegacyQuestionCard: ({ body }) => body, LegacyApprovalCard: ({ approval }) => approval.summary, SuspensionCard: () => "suspended" },
 };
 await swc.loadBindings();

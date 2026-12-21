@@ -31,6 +31,7 @@ const { DecisionQueue } = await load("../web/app/decisions.jsx", {
   "@/lib/task-board": { ageOf: () => "just now" },
   "@/lib/task-tags": { taskLink: (project, id) => "#" + project + "/" + id },
   "@/lib/selection": { selectionHash: () => "" },
+  "@/lib/session-panel-route": { openSessionPick: () => ({}) },
   "./cards": { LegacyQuestionCard: ({ body }) => body, LegacyApprovalCard: ({ approval }) => approval.summary, SuspensionCard: () => "suspended" },
 });
 const { TaskBoard } = await load("../web/app/tasks.jsx", {
