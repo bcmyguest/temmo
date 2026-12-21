@@ -194,15 +194,20 @@ export function createDispatcher({
   async function pushProject(cfg: Json, active: Set<string> | null): Promise<Counts> {
     const counts: Counts = { delivered: 0, redelivered: 0, dropped: 0 };
     const entries = readLedger(cfg);
+    // First push reads receipts too: a runner send receipts without always writing seen.
+    await refreshAcks(cfg, entries);
     const sessions: Json[] = listSessions(cfg).filter((s) => PUSHED.has(s.harness) && s.online);
     for (const session of sessions) {
       if (nextAction(FIRST_PUSH, now(), { acked: false, busy: false, ready: await ready(session, active, cfg) }) !== "push") continue;
       const scfg = { ...cfg, peer: session.peer, session: session.session };
       // The predicate runs before the cap: fyi, broadcasts and messages in backoff or reserved do not use up the claim.
       // A project-chat @mention is not pushed here. claimInbox and the runner deliver it to the session it names.
-      const candidates = await claim(scfg, {
+      const claimed = await claim(scfg, {
         commit: false, limit: CLAIM_LIMIT, accept: (m) => direct(m) && !cooling(session, m.id) && !expired(session, m.id),
       }).catch(() => []);
+      const receipted = claimed.filter((m) => acked(m.id, session.id));
+      if (receipted.length) await markDelivered(scfg, receipted.map((m) => m.id)).catch(() => {});
+      const candidates = claimed.filter((m) => !acked(m.id, session.id));
       if (!candidates.length) continue;
       // Reserve before the push so the waiter's claim cannot take the same messages.
       const owned = new Set(await reserveDelivery(scfg, candidates.map((m) => m.id)));
