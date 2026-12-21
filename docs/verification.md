@@ -105,7 +105,7 @@ Warnings never block a merge; the reviewer decides. A new switch is `TRUE` in it
 **Mention routing** (found by `test/messaging-routing.model.test.mjs`, fixed in `lib/messaging.ts` and `web/server/ui.ts`):
 - A malformed session tag such as `@claude#0000000a` woke every claude session: the mention regex's lookahead let `#` through, so it backed off to `@claude`. The lookahead now refuses `#`, in `lib/messaging.ts` and `web/lib/message-routing.js`. Regression: `test/mention-bad-session-tag.test.mjs`.
 - An `@harness#session` tag in the project chat reached that session twice: once as the broadcast, which mentions it, and once as the UI's direct copy. The copy now carries `mentionOf` (the broadcast id); `applyEvents` takes whichever the session reads first and skips the other. Regression: `test/mention-single-delivery.test.mjs`.
-- The runner's bus watcher delivered both halves of that pair to an owned session: the broadcast started the turn, and the copy steered the same text in again. `onNtfy` now keeps the first id and the copy's `mentionOf`, and skips the other. Regression: `test/runner-mention-once.test.mjs`.
+- The runner's bus watcher delivered both halves of that pair to an owned session: the broadcast started the turn, and the copy steered the same text in again. `onNtfy` now keeps the first id and the copy's `mentionOf`, and skips the other. A closed session still wakes: the delivered id stays unseen until the wake reserves it. Regressions: `test/runner-mention-once.test.mjs`, `test/runner-mention-wake.test.mjs`.
 
 Earlier fixes these checks cover: `caa522cd` (a redelivery re-checks the answer before reserving) and `614d0db7` (break a stale lock only when its owner is gone).
 
