@@ -14,6 +14,7 @@ import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
 import { verifyAt, writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
+export { artifactPhrase, publishProofArtifact } from "./pr-artifact.ts";
 
 /** Branches request_pr never pushes: the operator lands them. */
 export const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD"]);

@@ -65,7 +65,7 @@ export async function publishProofArtifact({ url, proof, ref, run, cwd, name = P
     const branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined;
     const put = await run("gh", [
       "api", "--method", "PUT", `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/artifacts/${name}`,
-      "-f", "format=markdown", "-f", `commit_sha=${commit}`, "-f", `content=${proofArtifact({ proof, commit, ...(branch ? { branch } : {}) })}`,
+      "-f", "type=generic", "-f", `commit_oid=${commit}`, "-f", `body=${proofArtifact({ proof, commit, ...(branch ? { branch } : {}) })}`,
     ], { cwd, encoding: "utf8" });
     if (put.status === 0) return { status: "published", name, commit };
     const said = lastLine(put.stderr) || `exit ${put.status}`;
@@ -81,4 +81,9 @@ export async function publishProofArtifact({ url, proof, ref, run, cwd, name = P
 export function artifactPhrase(result: ArtifactResult): string {
   if (result.status === "published") return `proof attached as PR artifact ${result.name} at ${result.commit.slice(0, 12)}`;
   return `proof stays as text in the PR body; no PR artifact: ${result.reason}`;
+}
+
+/** Writes the land CLI's stderr line. A skipped publish says nothing, so stdout stays the PR URL. */
+export function reportArtifact(err: { write: (chunk: string) => void }, result: ArtifactResult): void {
+  if (result.status !== "skipped") err.write(`temmo: land: ${artifactPhrase(result)}\n`);
 }
