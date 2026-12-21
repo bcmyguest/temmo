@@ -8,6 +8,7 @@ import { serviceControlRefusal } from "./agent-guard.ts";
 import { checkoutBranch, deployLink, dbosVersion, dirty, holdTurns, inFlight, installUnits, pointLink, readLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
 import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
 import { operatorConfigs } from "./mode.ts";
+import { artifactPhrase, publishProofArtifact, type ArtifactResult } from "./pr-artifact.ts";
 import { installedServices } from "./names.ts";
 import { pluginUpdateCommands, refreshPluginCopies } from "./plugin-copy.ts";
 import { refreshCursorPlugin } from "./install-cursor.ts";
@@ -19,6 +20,11 @@ import type { Cfg } from "./messaging.ts";
 
 type Writer = { write: (chunk: string) => void };
 type Run = typeof execRun;
+
+// stdout stays the PR URL scripts read; how the proof reached the PR goes to stderr, and a skipped publish says nothing.
+function reportArtifact(err: Writer, result: ArtifactResult): void {
+  if (result.status !== "skipped") err.write(`temmo: land: ${artifactPhrase(result)}\n`);
+}
 type Publish = (line: string, env: NodeJS.ProcessEnv) => Promise<void>;
 type DeployResult = { status: string; line?: string; to?: string; tree?: string; ref?: string; sha?: string; deferredSince?: string; drainingSince?: string };
 type LandCfg = { project?: string; peer?: string; session?: string };
@@ -115,6 +121,7 @@ export async function land(args: string[], { out, err, run = execRun, cwd = proc
       const description = flags.description === undefined ? undefined : readFileSync(flags.description, "utf8");
       const { url } = await requestLand(branch, { run, cwd, ...(proof !== undefined ? { proof } : {}), ...(flags.title ? { title: flags.title } : {}), ...(description !== undefined ? { description } : {}) });
       out.write(`${url}\n`);
+      if (proof !== undefined) reportArtifact(err, await publishProofArtifact({ url, proof, ref: `refs/heads/${branch}`, run, cwd }));
       return 0;
     } catch (error) {
       err.write(`temmo: land: ${(error as Error).message}\n`);
@@ -148,7 +155,10 @@ export async function land(args: string[], { out, err, run = execRun, cwd = proc
     const noBoard = () => { throw new Error("the packet landing needs a project task board: set TEMMO_PROJECT or pass --landing pr|branch"); };
     const tasks = cfg.project ? openTasks(cfg.project, env) : { add: noBoard, submitReview: noBoard };
     const result = await finishBranch(branch, passJs({ run, cwd, proof, tasks, by, ...(landing ? { landing } : {}), ...(task ? { task } : {}), ...(title ? { title } : {}), ...(description !== undefined ? { description } : {}) }));
-    if (result.landing === "pr") out.write(`pr: ${result.url}${result.created ? "" : " (existing)"}\n`);
+    if (result.landing === "pr") {
+      out.write(`pr: ${result.url}${result.created ? "" : " (existing)"}\n`);
+      reportArtifact(err, await publishProofArtifact({ url: result.url, proof, ref: `refs/heads/${branch}`, run, cwd }));
+    }
     else if (result.landing === "packet") out.write(`packet: task ${result.task}\n`);
     else out.write(`branch: pushed ${result.branch}\n`);
     return 0;

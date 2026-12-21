@@ -33,8 +33,9 @@ export const PR_WAIT_SECONDS = 180;
 export const SANDBOX_GIT_NOTE = "\n\n[temmo] This sandbox has no git remote: commit your work; use fetch_origin to rebase on origin/main; call request_pr with your test proof to push your branch and open its PR.";
 
 export type PrRequestReason = "accepted" | "done" | "failed" | "not-owned";
-export type PrRequestResult = { id: string; status: "done" | "failed" | "pending" | "card"; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string; verify?: VerifyRecord };
-type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string; verify?: VerifyRecord };
+export type PrRequestResult = { id: string; status: "done" | "failed" | "pending" | "card"; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string; verify?: VerifyRecord; artifact?: string };
+/** artifact: how the proof reached the PR (lib/pr-artifact.ts artifactPhrase). */
+type Answer = { reason: PrRequestReason; url?: string; created?: boolean; branch?: string; why?: string; previous?: string; supersedes?: string; verify?: VerifyRecord; artifact?: string };
 
 /** Publish the request and return its id; the runner owning the session answers with pr-request-end. */
 export async function publishPrRequest(cfg: Cfg, note: string, branch?: string): Promise<string> {
@@ -67,6 +68,7 @@ async function nextAnswer(cfg: Cfg, id: string, cursor: { at: string }, until: n
         ...(typeof e.why === "string" ? { why: e.why } : {}),
         ...(typeof e.previous === "string" ? { previous: e.previous } : {}),
         ...(typeof e.supersedes === "string" ? { supersedes: e.supersedes } : {}),
+        ...(typeof e.artifact === "string" ? { artifact: e.artifact } : {}),
         ...(e.verify && typeof e.verify === "object" ? { verify: e.verify as VerifyRecord } : {}),
       };
       if (accept(answer)) return answer;
@@ -138,6 +140,7 @@ export async function requestPullRequest(cfg: Cfg, args: { summary?: unknown; no
     harness, owned, signal, ...(branch ? { branch } : {}), ...(ackSeconds !== undefined ? { ackSeconds } : {}), ...(typeof args.seconds === "number" ? { seconds: args.seconds } : {}),
   });
   if (result.previous && result.branch) notes.push(`pushed to ${result.branch}: ${result.previous} has commits this branch lacks, so it was not force-updated${result.supersedes ? `; ${result.url} supersedes ${result.supersedes}` : ""}`);
+  if (result.artifact) notes.push(result.artifact);
   // A failing recorded verify stays on the PR for CI to fail; the author hears why here, not from a hidden record.
   if (result.verify && !result.verify.ok) notes.push(`recorded verify did not pass (${result.verify.error ?? `exit ${result.verify.exitCode}`}): CI fails on the PR until a passing verify is recorded at its head; fix it and call request_pr again`);
   return notes.length ? { ...result, notes } : result;
