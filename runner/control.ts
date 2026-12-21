@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { SESSION_LABEL } from "../lib/config.ts";
 import { HARNESSES } from "./contract.ts";
+import { sendQueuedNow } from "./send-now.ts";
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
 const VERSION = 1;
@@ -14,7 +15,7 @@ type Json = any;
 type Awaitable<T> = T | Promise<T>;
 /** The runner methods the control routes call (runner/runner.ts). */
 export interface ControlRunner {
-  harnesses(): Awaitable<Array<{ harness: string } & Json>>;
+  harnesses(): Awaitable<Array<{ harness: string; capabilities?: { steer?: boolean } } & Json>>;
   startPattern(input: Json): Awaitable<Json>;
   advancePattern(input: Json): Awaitable<Json>;
   switchPattern(input: Json): Awaitable<Json>;
@@ -35,9 +36,9 @@ export interface ControlRunner {
   get(target: string): Json;
   close(target: string): Awaitable<Json>;
   context(target: string): Awaitable<Json>;
-  send(target: string, msg: { text: unknown; steer: boolean }): Awaitable<Json>;
-  closeChild(target: string, parent: unknown): Awaitable<Json>;
+  send(target: string, msg: { text: unknown; steer: boolean | "interrupt"; messageIds?: unknown; dedupe?: unknown }): Awaitable<Json>;
   interrupt(target: string): Awaitable<Json>;
+  closeChild(target: string, parent: unknown): Awaitable<Json>;
   restart(target: string): Awaitable<Json>;
   compact(target: string): Awaitable<Json>;
   setModel(target: string, model: unknown): Awaitable<Json>;
@@ -156,6 +157,7 @@ export async function route(runner: ControlRunner, method: string | undefined, u
   if (action === "context" && method === "GET") return [200, { context: await runner.context(target) }];
   if (method !== "POST") fail(405, "Method not allowed");
   if (action === "send") return [202, await runner.send(target, { text: input.text, steer: input.steer === true })];
+  if (action === "send-now") return [202, await sendQueuedNow(runner, target, input)];
   if (action === "close-child") return [200, await runner.closeChild(target, input.parent)];
   if (action === "interrupt") return [202, await runner.interrupt(target)];
   if (action === "restart") return [200, await runner.restart(target)];

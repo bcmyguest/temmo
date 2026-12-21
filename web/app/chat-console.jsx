@@ -744,7 +744,7 @@ export function Console({ account }) {
         <ul className="max-h-48 overflow-y-auto">
           {queue.map(message => <QueueRow key={project + ":" + message.id} message={message} disabled={working || Boolean(message.by && message.by !== account.user?.login)}
             change={(item, queueAction, body) => action("queue", { target: item.to, id: item.id, queueAction, body },
-              { edit: "Queue updated", cancel: "Message canceled", steer: "Prioritized for delivery" }[queueAction])}/>)}
+              { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
       {!home && !listing && !patterns && !tasksView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>

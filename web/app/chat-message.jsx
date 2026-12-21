@@ -36,7 +36,7 @@ export function QueueRow({ message, disabled, change }) {
       </div>
       <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => setDraft(message.body)}>Edit</Button>
       <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => change(message, "cancel")}>Cancel</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => change(message, "steer")}>Retry delivery</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => change(message, "steer")}>Send now</Button>
     </> : <form className="flex w-full flex-wrap items-center gap-2" onSubmit={async event => {
       event.preventDefault();
       if (await change(message, "edit", draft)) setDraft(null);

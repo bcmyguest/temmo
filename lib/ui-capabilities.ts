@@ -82,7 +82,7 @@ export const UI_CAPABILITIES: Capability[] = [
     name: "steer", kind: "capability", controls: [
       { id: "send-now", label: "Composer Send now", source: "web/app/chat-composer.jsx:276", offer: { always: true }, route: { action: "send", bus: "urgent message, delivered with steer by runner/runner.ts deliver", coveredBy: "test/runner-steer-direct.test.mjs" },
         fallback: "runner/runner.ts send queues the message and interrupts the turn when the adapter cannot steer (Cursor), so an urgent send never waits out a long turn" },
-      { id: "queue-prioritize", label: "Queue: Prioritize", source: "web/app/chat-console.jsx:629", offer: { always: true }, route: { action: "queue", bus: "marks the queued message urgent", coveredBy: "test/runner-steer-direct.test.mjs" },
+      { id: "queue-prioritize", label: "Queue: Send now", source: "web/app/chat-message.jsx:39", offer: { always: true }, route: { action: "queue", bus: "marks the queued message urgent; a runner-owned session calls send-now", coveredBy: "test/queue-send-now.test.mjs" },
         fallback: "an urgent message to a harness that cannot steer cuts the turn, as Composer Send now does" },
     ],
   },

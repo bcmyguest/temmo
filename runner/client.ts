@@ -29,6 +29,7 @@ export const runnerClient = (options: ClientOptions = {}) => ({
   cancelQueued: (id: string) => runnerRequest("DELETE", `/v1/start-queue/${encodeURIComponent(id)}`, undefined, options),
   get: (address: string) => runnerRequest("GET", sessionPath(address), undefined, options),
   send: (address: string, text: string, { steer = false }: { steer?: boolean } = {}) => runnerRequest("POST", `${sessionPath(address)}/send`, { text, steer }, options),
+  sendNow: (address: string, { text, id }: { text: string; id: string }) => runnerRequest("POST", `${sessionPath(address)}/send-now`, { text, id }, options),
   interrupt: (address: string) => runnerRequest("POST", `${sessionPath(address)}/interrupt`, {}, options),
   restart: (address: string) => runnerRequest("POST", `${sessionPath(address)}/restart`, {}, options),
   compact: (address: string) => runnerRequest("POST", `${sessionPath(address)}/compact`, {}, options),
