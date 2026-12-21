@@ -41,6 +41,7 @@ import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
 import { diffRevision } from "@/lib/diff-revision";
+import { openSessionRoute, threadForSession } from "@/lib/session-panel-route";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { ago, peerOf, seatOf, short } from "./chat-shared";
@@ -304,9 +305,8 @@ export function Console({ account }) {
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
   const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
-  // A home or Sessions card opens its session, or one of its subagent runs.
-  // A run picked from a subagent row opens Activity on it; a plain card opens the chat, not an often-empty panel.
-  const openCard = (node, run = "") => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, ...(run ? { tab: "subagents", run } : {}) });
+  // A card opens the Diff panel when the session's thread has a worktree branch; else subagents when a run row was tapped.
+  const openCard = (node, run = "") => navigate(openSessionRoute({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, thread: threadForSession(data.threads || [], node.id), run }));
   // The session's ⋯ menu opens its raw activity: every tool call, unfolded.
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
   const placeholder = composeTask ? `Message about #${composeTask}…` : "Write a message…";
