@@ -1273,7 +1273,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               // A lost conversation takes the brief and the pad ahead of the inbox, in place of the pad-led text.
               const { runId } = await handle.send({ text: s.lostConversation ? await freshBrief(s, inbox, pad) : text, messageIds });
               delete s.lostConversation;
-              await markDelivered(scfg, messageIds);
+              await markDelivered(scfg, batch.flatMap((m: Json) => typeof m.mentionOf === "string" && m.mentionOf ? [m.id, m.mentionOf] : [m.id]));
               publishReceipts(cfg, messageIds);
               return { runId, ...(attempt > 1 ? { attempts: attempt } : {}) };
             } catch (error: Json) {
@@ -1290,7 +1290,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               }
               if (error.mayHaveStarted) {
                 // The harness may have taken the turn: the batch is delivered, never resent.
-                await markDelivered(scfg, messageIds);
+                await markDelivered(scfg, batch.flatMap((m: Json) => typeof m.mentionOf === "string" && m.mentionOf ? [m.id, m.mentionOf] : [m.id]));
                 await enqueuePublish(s, () => publishEvent(cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `woken session may have taken the message; not resent: ${error.message}` }));
               } else {
                 await releaseOwned(scfg, messageIds, wf.id);
@@ -2565,7 +2565,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       ...(m.priority === "fyi" ? { priority: "fyi" } : {}),
       ...(m.from === "operator" && typeof m.mentionedIn === "string" ? { mentionedIn: m.mentionedIn } : {}),
       ...(attachment ? { attachment: localizedAttachment(cfg, attachment) } : {}),
+      ...(typeof m.mentionOf === "string" ? { mentionOf: m.mentionOf } : {}),
     });
+    // A wake reserves an unseen id. Mark the pair only after a live send; the wake marks both ids when its send lands.
+    const markLive = (s: Json, ids: string[]) => s.record.status === "ended" || s.closing || wakeTail.has(s.record.address)
+      ? Promise.resolve()
+      : markDelivered(s.cfg, ids).catch(() => {});
     if (typeof m.toSession === "string") {
       // A direct message or @mention for one owned session.
       if (!SESSION_LABEL.test(m.toSession)) return;
@@ -2578,7 +2583,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         return;
       }
       await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
-      await markDelivered(s.cfg, copyOf ? [String(ev.id), copyOf] : [String(ev.id)]).catch(() => {});
+      await markLive(s, copyOf ? [String(ev.id), copyOf] : [String(ev.id)]);
     } else if (broadcast && m.to === "all") {
       // A project-chat post reaches an owned session only when it @mentions that session or its harness.
       // A start-only post addresses the session its tag starts. A direct message is handled above and always wakes.
@@ -2590,7 +2595,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           continue;
         }
         await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
-        await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
+        await markLive(s, [String(ev.id)]);
       }
     }
   }
