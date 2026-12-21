@@ -200,6 +200,16 @@ export function runningSubagents(rows, now) {
   return count;
 }
 
+const REASON_CHARS = 90;
+const ERROR_PREFIX = /^(?:command\s+)?(?:error|failed|exception)\b[:\-]?\s*/i;
+
+/** First useful line of a failed tool, clipped, for the collapsed row. */
+export function failureReason(output) {
+  const line = String(output || "").split("\n").map(row => row.trim()).find(Boolean) || "";
+  const text = (line.replace(ERROR_PREFIX, "") || line || "tool failed").replace(/\s+/g, " ").trim();
+  return text.length > REASON_CHARS ? text.slice(0, REASON_CHARS - 1).trimEnd() + "…" : text;
+}
+
 /** Chat messages and activity rows in one thread by time (seconds); on a tie the activity row comes first. */
 export function interleave(messages, rows) {
   const out = [];

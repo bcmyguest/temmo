@@ -48,6 +48,7 @@ import { cleanName } from "../../lib/sessions/registry.ts";
 import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
 import { listModels } from "../../lib/models.ts";
 import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
+import { createSessionCardWork } from "./session-card-work.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -626,6 +627,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }, Math.max(PUSH_DELAY_MS, pushCost * PUSH_COST_FACTOR));
     pushTimer.unref?.();
   }
+  const cardWork = createSessionCardWork({ env, broadcast });
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
 
@@ -1160,7 +1162,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const pending = pendingBySender(project, list);
     const membership = rolesByAddress(listRuns(cfg));
     const turns = turnStarts(rows);
-    return shown.map((agent: Json) => {
+    return cardWork.decorate(project, shown.map((agent: Json) => {
       const row = latest.get(agent.id);
       const lastAt = row ? Math.max(row.time, ...(row.rows || []).map((r: Json) => r.time)) * 1000 : 0;
       const open = row && row.type === "tool_call" && !row.result;
@@ -1174,7 +1176,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
         ...cardContext(cfg, agent),
       };
-    });
+    }), rows);
   }
 
   /** Each session's finished subagent runs, newest first and capped, for the sidebar; gone sessions keep theirs. */
