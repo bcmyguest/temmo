@@ -606,6 +606,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   const hiddenProjects = () => new Set([...closedProjectNames(env), ...removed]);
   const projects = new Map();
   let pushTimer: NodeJS.Timeout | null = null;
+  let workTimer: NodeJS.Timeout | null = null;
   // Milliseconds the last flush took; a busy bus then cannot keep the event loop building snapshots.
   let pushCost = 0;
   let lastStartAt = 0;
@@ -1176,7 +1177,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
         ...cardContext(cfg, agent),
       };
-    }), rows);
+    }));
   }
 
   /** Each session's finished subagent runs, newest first and capped, for the sidebar; gone sessions keep theirs. */
@@ -2965,6 +2966,16 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  const refreshWork = () => {
+    for (const project of projects.values()) {
+      try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
+      catch { /* a checkout that cannot be read stays off the card */ }
+    }
+  };
+  refreshWork();
+  workTimer = setInterval(refreshWork, 1000);
+  workTimer.unref?.();
+
   return {
     auth: authApi,
     events,
@@ -2997,6 +3008,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       clients.clear();
       clearTimeout(pushTimer ?? undefined);
+      clearInterval(workTimer ?? undefined);
       for (const project of projects.values()) {
         project.watcher.close();
         project.runWatcher.close();

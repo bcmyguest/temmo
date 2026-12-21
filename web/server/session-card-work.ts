@@ -1,5 +1,5 @@
 // Home card work totals, cached on the worktree stamp and the session's file-changing activity.
-// Snapshots read the cache. Git runs only after that stamp or revision changes.
+// Snapshots read the cache. A refresh outside the snapshot runs git after that stamp or revision changes.
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
@@ -148,8 +148,7 @@ export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessE
     return rows;
   }
 
-  function decorate(project: Json, cards: Json[], rows: Json[]): Json[] {
-    schedule(project, rows);
+  function decorate(project: Json, cards: Json[]): Json[] {
     const records = loadUsage(project);
     return cards.map(card => {
       const cached = cache.get(keyOf(project, card.id))?.work;
@@ -203,5 +202,5 @@ export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessE
     }
   }
 
-  return { decorate };
+  return { decorate, refresh: schedule };
 }
