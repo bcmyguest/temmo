@@ -61,3 +61,15 @@ test("threadForSession finds the owning thread", () => {
   assert.equal(threadForSession([thread], "claude#lead"), thread);
   assert.equal(threadForSession([thread], "claude#other"), undefined);
 });
+
+test("openSessionPick ignores a stale activity tab when the thread can diff", () => {
+  const multi = { ...thread, sessions: ["claude#lead", "codex#child"] };
+  const pick = openSessionPick({ project: "demo", harness: "codex", session: "codex#child", thread: multi });
+  assert.equal(pick.tab, "diff");
+});
+
+test("openSessionPick routes a tasks owner open to diff", () => {
+  const pick = openSessionPick({ project: "demo", harness: "claude", session: "claude#lead", threads: [thread] });
+  assert.equal(pick.tab, "diff");
+  assert.equal(openSessionPick({ project: "demo", harness: "claude", session: "claude#lead", tab: "activity" }).tab, "activity");
+});
