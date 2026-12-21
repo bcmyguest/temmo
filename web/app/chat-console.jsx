@@ -40,6 +40,7 @@ import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
+import { diffRevision } from "@/lib/diff-revision";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { ago, peerOf, seatOf, short } from "./chat-shared";
@@ -315,6 +316,9 @@ export function Console({ account }) {
     : level === "session" && selected.session ? (data.threads || []).find(item => (item.sessions || []).includes(selected.session)) : undefined;
   // Only the thread view posts to the thread's channel; a session's chat, even a thread member's, is a direct chat no other session reads.
   const channelThread = level === "thread" ? currentThread : undefined;
+  // The Diff tab refreshes when a thread session's newest file-changing activity moves (web/lib/diff-revision.js).
+  const diffSessions = (currentThread?.sessions || [selected.session]).join(" ");
+  const panelDiffRevision = useMemo(() => diffRevision(activity, diffSessions.split(" ")), [activity, diffSessions]);
   const openThreads = (data.threads || []).filter(item => item.status !== "archived");
   const startingIn = startThread ? openThreads.find(item => item.id === startThread) : undefined;
   const routing = { project, target, session: level === "session" && Boolean(target), tasks: data.tasks?.tasks || [],
@@ -764,7 +768,7 @@ export function Console({ account }) {
         }}/>
       </ChatRuntimeProvider>}
     </main>
-    {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread}
+    {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} diffRevision={panelDiffRevision}
       tabs={level === "session" ? undefined : ["tasks"]} tasks={<TaskBoard key={"panel:" + project} {...boardProps} taskId=""/>}
       activity={ready ? <SubagentList rows={rows} session={selected.session} run={selected.run} when={at => ago(at, now)} now={now}
         childRuns={(agent?.subagents || []).filter(run => run.child)} openChild={child => navigate({ project, level: "session", harness: child.kind, session: child.id })}

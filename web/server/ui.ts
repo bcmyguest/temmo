@@ -46,6 +46,7 @@ import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
 import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, parseWorktreeList, pickedWorktree, prHead, refInputError, untrackedDiff } from "../../lib/sessions/git-refs.ts";
 import { listModels } from "../../lib/models.ts";
+import { createDiffCache, diffKey, worktreeStamp } from "./thread-diff.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -2049,6 +2050,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return json(200, { messages: page, next: before > 50 ? page.at(-1).id : null, unread, latest });
   }
 
+  const diffCache = createDiffCache();
+
   /**
    * The submitted build's changes as plain text, read from the project checkout for the packet named in the query.
    * The commit and base come from the stored packet, never the request, so a URL cannot ask for an arbitrary diff.
@@ -2078,7 +2081,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   /**
    * A thread's changes as plain text: its worktree against the merge-base with its base ref, uncommitted edits and
-   * untracked files included.
+   * untracked files included. Cached on the worktree's HEAD, index and the viewer's activity revision (thread-diff.ts);
+   * fresh=1 recomputes. Headers name the commit, the base ref and when git last ran.
    * The worktree must be one git lists for the project checkout, so a stored path cannot point the diff elsewhere.
    */
   async function threadDiff(request: Request) {
@@ -2095,24 +2099,32 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (!root) reject(409, "The project checkout is unavailable");
       const gitFile = findExecutable("git", env.PATH);
       if (!gitFile) reject(409, "git is not installed");
-      const run = gitRunner(gitFile, env);
-      const listed = parseWorktreeList((await run(["worktree", "list", "--porcelain"], root)).stdout).map(row => row.path);
       const tree = thread.worktree || root;
-      if (!listed.includes(tree)) reject(409, "The thread's worktree is not part of the project checkout");
-      let base = "";
-      for (const ref of [thread.baseRef, ...THREAD_BASES]) {
-        if (!ref || refInputError(ref, "base")) continue;
-        const found = await run(["merge-base", "--end-of-options", ref, "HEAD"], tree);
-        if (found.code === 0 && found.stdout.trim()) { base = found.stdout.trim(); break; }
-      }
-      if (!base) reject(409, "No base ref resolves for this thread");
-      const { stdout } = await runFile(gitFile, ["diff", "--no-ext-diff", "--no-textconv", base, "--"],
-        { cwd: tree, env, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => reject(422, "The thread diff is unavailable or larger than 4 MiB"));
-      const added = await untrackedDiff(gitFile, tree, env, { fileBytes: UNTRACKED_FILE_BYTES, totalBytes: DIFF_MAX_BYTES - Buffer.byteLength(stdout) });
-      return new Response(stdout + added, { headers: {
+      const found = await worktreeStamp(tree);
+      const { diff, cached } = await diffCache.get(diffKey(tree, found?.stamp, query.get("rev") ?? ""), async () => {
+        const run = gitRunner(gitFile, env);
+        const listed = parseWorktreeList((await run(["worktree", "list", "--porcelain"], root)).stdout).map(row => row.path);
+        if (!listed.includes(tree)) reject(409, "The thread's worktree is not part of the project checkout");
+        let base = "", baseRef = "";
+        for (const ref of [thread.baseRef, ...THREAD_BASES]) {
+          if (!ref || refInputError(ref, "base")) continue;
+          const merged = await run(["merge-base", "--end-of-options", ref, "HEAD"], tree);
+          if (merged.code === 0 && merged.stdout.trim()) { base = merged.stdout.trim(); baseRef = ref; break; }
+        }
+        if (!base) reject(409, "No base ref resolves for this thread");
+        const { stdout } = await runFile(gitFile, ["diff", "--no-ext-diff", "--no-textconv", base, "--"],
+          { cwd: tree, env, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => reject(422, "The thread diff is unavailable or larger than 4 MiB"));
+        const added = await untrackedDiff(gitFile, tree, env, { fileBytes: UNTRACKED_FILE_BYTES, totalBytes: DIFF_MAX_BYTES - Buffer.byteLength(stdout) });
+        return { text: stdout + added, head: found?.head || "", base: baseRef, at: Date.now() };
+      }, query.get("fresh") === "1");
+      return new Response(diff.text, { headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
+        "X-Diff-Head": diff.head,
+        "X-Diff-Base": diff.base,
+        "X-Diff-At": String(diff.at),
+        "X-Diff-Cache": cached ? "hit" : "miss",
       } });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });
