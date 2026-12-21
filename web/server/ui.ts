@@ -98,7 +98,6 @@ import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
-
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
 type Json = any;
 type Push = ReturnType<typeof createPush>;
@@ -959,9 +958,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
     for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model, runningJobs } of listSessions(cfg)) {
-      const where = sessionPlace({ cwd, sandbox }, root);
-      // Branch and head tell two agents in one project apart; a sandbox's cwd is not a host path.
-      const checkout = !sandbox && typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
+      const where = sessionPlace({ cwd, sandbox }, root), checkout = !sandbox && typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
       const started = typeof parent === "string" && PARENT.test(parent) ? parent : found.get(id)?.parent;
       found.set(id, {
         id, peer, session, online, seenAt, ...(runningJobs ? { runningJobs } : {}), activeAt: Math.floor((seenAt || 0) / 60_000) * 60_000, registered: true, ...(started ? { parent: started } : {}),
@@ -972,8 +969,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // The name set_identity chose, which the sidebar lists as an agent (PM first), with its activity line.
         ...(cleanName(identityName) ? { identityName: cleanName(identityName) } : {}),
         ...(cleanName(identityName) && typeof activity === "string" && activity.trim() ? { activity: cleanText(activity, ACTIVITY_NAME_MAX) } : {}),
-        ...(where ? { where: cleanText(where, ACTIVITY_NAME_MAX) } : {}),
-        ...(checkout ? { checkout: { ...(checkout.branch ? { branch: cleanText(checkout.branch, ACTIVITY_NAME_MAX) } : {}), head: checkout.head.slice(0, 12), ...(checkout.detached ? { detached: true } : {}) } } : {}),
+        ...(where ? { where: cleanText(where, ACTIVITY_NAME_MAX) } : {}), ...(checkout ? { checkout: { ...(checkout.branch ? { branch: cleanText(checkout.branch, ACTIVITY_NAME_MAX) } : {}), head: checkout.head.slice(0, 12), ...(checkout.detached ? { detached: true } : {}) } } : {}),
         ...(typeof model === "string" && model ? { model: cleanText(model, ACTIVITY_NAME_MAX) } : {}),
         ...(offlineReason ? { offlineReason: cleanText(offlineReason, ACTIVITY_NAME_MAX) } : {}),
       });
