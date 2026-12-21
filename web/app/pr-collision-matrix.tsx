@@ -21,8 +21,9 @@ function lookup(numbers: number[], pairs: PairCell[]) {
     const i = index.get(pair.a);
     const j = index.get(pair.b);
     if (i === undefined || j === undefined) continue;
-    const filesUnknown = pair.sameFiles === null;
-    const overlap = !filesUnknown && pair.sameFiles.length > 0;
+    const sameFiles = pair.sameFiles;
+    const filesUnknown = sameFiles === null;
+    const overlap = sameFiles !== null && sameFiles.length > 0;
     const gitUnknown = pair.gitConflict === undefined;
     const cell: Cell = {
       overlap,
