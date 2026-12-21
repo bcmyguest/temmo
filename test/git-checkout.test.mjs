@@ -57,6 +57,14 @@ test("checkout: branch and head of a main checkout, a linked worktree, a subfold
   assert.equal(checkoutOf(plain, now + 100_000), null, "a malformed .git file is no checkout");
 });
 
+test("checkout: a missing cwd under a real checkout does not resolve to the parent", (t) => {
+  const { root, tree, treeHead } = repo(t);
+  const now = 1_000;
+  const gone = path.join(root, ".claude", "worktrees", "removed");
+  assert.deepEqual(checkoutOf(tree, now), { branch: "feat/spike", head: treeHead });
+  assert.equal(checkoutOf(gone, now), null, "a removed worktree path must not inherit the main checkout");
+});
+
 test("snapshot: two sessions in one project carry their own branch and head", async (t) => {
   const { root, tree, mainHead, treeHead } = repo(t);
   const fake = await startFakeNtfy();

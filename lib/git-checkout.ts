@@ -47,7 +47,13 @@ export function checkoutOf(cwd: string, now = Date.now()): Checkout | null {
 }
 
 function readCheckout(cwd: string): Checkout | null {
-  const dirs = gitDirs(cwd);
+  const root = path.resolve(cwd);
+  try {
+    if (!statSync(root).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const dirs = gitDirs(root);
   if (!dirs) return null;
   const head = read(path.join(dirs.own, "HEAD")).trim();
   if (SHA.test(head)) return { head, detached: true };
