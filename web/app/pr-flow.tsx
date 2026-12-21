@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "./chat-api";
+import { PrCollisionMatrix, type CollisionMatrix } from "./pr-collision-matrix";
 
 export type Gate = { merge: boolean; reason?: string };
 export type PrRow = {
@@ -9,7 +10,7 @@ export type PrRow = {
   task: string | null; approved: boolean; checks: string; gate: Gate;
 };
 type DiffFile = { path: string; added: number; removed: number; folded: boolean; patch?: string };
-type Flow = { prs: PrRow[]; enabled: boolean; error?: string };
+type Flow = { prs: PrRow[]; enabled: boolean; error?: string; collisions?: CollisionMatrix };
 
 const CHECK_LABEL = { success: "Checks green", pending: "Checks pending", failure: "Checks failing", none: "No checks" } satisfies Record<string, string>;
 
@@ -44,9 +45,11 @@ export function PrFlow() {
   }
 
   if (!flow) return <section aria-label="PR flow" className="space-y-2"><p role="status" className="text-sm">Loading PRs…</p></section>;
+  const numbers = flow.prs.map(pr => pr.number);
   return <section aria-label="PR flow" className="space-y-3">
     {flow.error && <p role="alert" className="text-sm break-words">{flow.error}</p>}
     {flow.prs.length === 0 && !flow.error && <p className="text-sm">No open PRs into main.</p>}
+    <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />
     {flow.prs.length > 0 && <ul className="space-y-3">{flow.prs.map(pr =>
       <li key={pr.number} className="space-y-1 rounded-md border p-3">
         <a href={pr.url} className="font-medium break-words underline">#{pr.number} {pr.title}</a>

@@ -3,6 +3,7 @@
 // gh runs through an injected `run`, as in lib/land.ts; tests pass a fake.
 import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRun } from "./land.ts";
 import { forgeEnabled, githubForge, landPr, verdict, type Forge, type ForgePr, type Landed, type Verdict } from "./forge.ts";
+import { collisionMatrixCached, type CollisionMatrix } from "./pr-collision.ts";
 import type { GateOptions } from "./merge-gate.ts";
 
 const NO_RISK = "risk is unknown";
@@ -64,10 +65,14 @@ export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean) {
 const LIST_FIELDS = PR_FIELDS;
 const VIEW_FIELDS = "number,title,url,headRefName,headRefOid,additions,deletions,state,statusCheckRollup";
 
-/** The open PRs into main, with the gate for each. */
+/** The open PRs into main, with the gate for each and a cached pairwise collision matrix. */
 export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT }: Scope, tasks: TaskLike[], env: NodeJS.ProcessEnv) {
   const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", "main", "--limit", "50", "--json", LIST_FIELDS]));
-  return { prs: prRows(prs, tasks, forgeEnabled(env)) };
+  const rows = prRows(prs, tasks, forgeEnabled(env));
+  const heads = prs.map(pr => ({ number: pr.number, headSha: pr.headRefOid }));
+  let collisions: CollisionMatrix = { pairs: [], mergeOrder: heads.length === 1 ? [heads[0].number] : heads.length ? null : [] };
+  if (heads.length >= 2) collisions = await collisionMatrixCached({ run, cwd }, heads);
+  return { prs: rows, collisions };
 }
 
 /** Approve and land: re-reads the PR, refuses a head that moved, then asks the forge provider. A refused PR makes no merge call. */
