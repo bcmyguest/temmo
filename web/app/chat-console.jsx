@@ -41,7 +41,7 @@ import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
 import { diffRevision } from "@/lib/diff-revision";
-import { openSessionRoute, threadForSession } from "@/lib/session-panel-route";
+import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { ago, peerOf, seatOf, short } from "./chat-shared";
@@ -264,6 +264,7 @@ export function Console({ account }) {
     setNavOpen(false);
     location.hash = selectionHash(next);
   }
+  const openSession = pick => navigate(openSessionPick({ threads: data.threads || [], project, ...pick }));
   const project = selected.project || data.project || "";
   const models = useModels(project);
   const level = selected.level;
@@ -305,9 +306,7 @@ export function Console({ account }) {
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
   const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
-  // A card opens the Diff panel when the session's thread has a worktree branch; else subagents when a run row was tapped.
-  const openCard = (node, run = "") => navigate(openSessionRoute({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, thread: threadForSession(data.threads || [], node.id), run }));
-  // The session's ⋯ menu opens its raw activity: every tool call, unfolded.
+  const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
   const placeholder = composeTask ? `Message about #${composeTask}…` : "Write a message…";
   const currentThread = level === "thread" ? (data.threads || []).find(item => item.id === selected.thread)
@@ -315,6 +314,7 @@ export function Console({ account }) {
   // Only the thread view posts to the thread's channel; a session's chat, even a thread member's, is a direct chat no other session reads.
   const channelThread = level === "thread" ? currentThread : undefined;
   const panelDiffRevision = useMemo(() => diffRevision(activity, currentThread?.sessions || [selected.session]), [activity, currentThread, selected.session]);
+  useEffect(() => applySessionPanelTabPromotion({ ready, level, project, selected, currentThread, hash: location.hash, navigate }), [ready, level, project, selected, currentThread]);
   const openThreads = (data.threads || []).filter(item => item.status !== "archived");
   const startingIn = startThread ? openThreads.find(item => item.id === startThread) : undefined;
   const routing = { project, target, session: level === "session" && Boolean(target), tasks: data.tasks?.tasks || [],
@@ -370,7 +370,7 @@ export function Console({ account }) {
   function openAddress(address) {
     const [peer, session] = String(address).split("#");
     if (!peer || peer === "all" || peer === "operator" || peer === "ntfy" || peer === "system") return;
-    navigate(session ? { project, level: "session", harness: peer, session: address } : { project, level: "session" });
+    if (session) openSession({ harness: peer, session: address }); else navigate({ project, level: "session" });
   }
   // The raw view keeps every tool call as its own row; the timeline and subagents fold them into turns and runs.
   // A run link's window (selected.window) cuts the timeline to the rows of that schedule run.
@@ -468,7 +468,7 @@ export function Console({ account }) {
     markSeen: () => action("shipped-seen", {}, "Marked seen"),
     review: (id, decision, note, packet) => action("review", { id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned"),
     linkDecisions: (count, label) => <DecisionsLink count={count} label={label} open={() => navigate({ level: "inbox" })}/>,
-    open: address => navigate({ project, level: "session", harness: address.split("#")[0], session: address, tab: "activity" }),
+    open: address => openSession({ harness: address.split("#")[0], session: address, tab: "activity" }),
   };
   // The project chat's panel holds only Tasks; it lives in state because project&tab=tasks is the old link to the board.
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
@@ -604,7 +604,7 @@ export function Console({ account }) {
         {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" aria-label={"Add agent to " + (currentThread.title || "this thread")}
           title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
         {(level === "session" || level === "thread") && <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
-          open={session => session && navigate({ project, level: "session", harness: session.split("#")[0], session })}/>}
+          open={session => session && openSession({ harness: session.split("#")[0], session })}/>}
         {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1">
           {agent.modelControl && modelsOf(models, "claude").length > 0 && <select
             aria-label="Claude model" className="h-8 w-28 truncate rounded-md border bg-background px-2 text-sm max-md:hidden"
@@ -635,7 +635,7 @@ export function Console({ account }) {
           title="Tasks and the plan" onClick={() => setProjectPanel(!projectPanel)}><ListTodo/></Button>}
       </header>
       {level === "thread" && <ThreadAgents thread={currentThread} agents={data.agents || []} now={now}
-        open={session => navigate({ project, level: "session", harness: session.split("#")[0], session })}/>}
+        open={session => openSession({ harness: session.split("#")[0], session })}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 justify-end pb-3")}>
         {composing && <div className="mx-auto w-full max-w-3xl px-1 pb-2">
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
@@ -693,7 +693,7 @@ export function Console({ account }) {
             {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? data.attention : data.projectAttention}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
-              openAddress={(address, at) => navigate({ project: at, level: "session", harness: peerOf(address), session: address })}
+              openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
               empty={home ? "No sessions in any project yet." : "No sessions in " + project + " yet."}
               dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
               openInbox={() => navigate({ level: "inbox" })}/>}
@@ -767,7 +767,7 @@ export function Console({ account }) {
     {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} diffRevision={panelDiffRevision}
       tabs={level === "session" ? undefined : ["tasks"]} tasks={<TaskBoard key={"panel:" + project} {...boardProps} taskId=""/>}
       activity={ready ? <SubagentList rows={rows} session={selected.session} run={selected.run} when={at => ago(at, now)} now={now}
-        childRuns={(agent?.subagents || []).filter(run => run.child)} openChild={child => navigate({ project, level: "session", harness: child.kind, session: child.id })}
+        childRuns={(agent?.subagents || []).filter(run => run.child)} openChild={child => openSession({ harness: child.kind, session: child.id })}
         back={() => navigate({ ...selected, project, tab: "subagents", run: "" })}
         pick={run => navigate({ ...selected, project, tab: "subagents", run })}/> : <p className="py-8 text-center text-sm text-muted-foreground">Loading activity…</p>}
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>

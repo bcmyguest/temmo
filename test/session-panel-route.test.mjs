@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openSessionRoute, openSessionTab, threadForSession, threadHasDiff } from "../web/lib/session-panel-route.js";
+import {
+  applySessionPanelTabPromotion, openSessionPick, openSessionRoute, openSessionTab, promoteSessionPanelTab,
+  sessionHashOmitsTab, threadForSession, threadHasDiff,
+} from "../web/lib/session-panel-route.js";
 import { selectionHash, parseSelection } from "../web/lib/selection.js";
 
 const thread = { id: "th_00000000000000a1", branch: "feat/x", worktree: "/tmp/wt", sessions: ["claude#lead"] };
@@ -11,21 +14,47 @@ test("threadHasDiff needs branch and worktree", () => {
   assert.equal(threadHasDiff(undefined), false);
 });
 
-test("openSessionTab prefers diff over subagents when the thread can diff", () => {
-  assert.equal(openSessionTab({ thread, run: "run-1" }), "diff");
+test("openSessionTab keeps a run on subagents before diff", () => {
+  assert.equal(openSessionTab({ thread, run: "run-1" }), "subagents");
   assert.equal(openSessionTab({ thread }), "diff");
   assert.equal(openSessionTab({ run: "run-1" }), "subagents");
   assert.equal(openSessionTab({}), "");
 });
 
-test("openSessionRoute round-trips through the hash", () => {
-  const pick = openSessionRoute({ project: "demo", harness: "claude", session: "claude#lead", thread, run: "run-1" });
+test("openSessionRoute round-trips a threaded session on diff", () => {
+  const pick = openSessionRoute({ project: "demo", harness: "claude", session: "claude#lead", thread });
   assert.equal(pick.tab, "diff");
-  assert.equal(pick.run, undefined);
   const hash = selectionHash(pick);
-  const back = parseSelection(hash);
-  assert.equal(back.tab, "diff");
-  assert.equal(back.run, "");
+  assert.equal(parseSelection(hash).tab, "diff");
+});
+
+test("openSessionRoute keeps subagents and the run id", () => {
+  const pick = openSessionRoute({ project: "demo", harness: "claude", session: "claude#lead", thread, run: "run-1" });
+  assert.equal(pick.tab, "subagents");
+  assert.equal(pick.run, "run-1");
+  const back = parseSelection(selectionHash(pick));
+  assert.equal(back.tab, "subagents");
+  assert.equal(back.run, "run-1");
+});
+
+test("openSessionPick omits tab when the thread is unknown", () => {
+  const pick = openSessionPick({ project: "demo", harness: "claude", session: "claude#lead" });
+  assert.equal(pick.tab, undefined);
+  assert.equal(sessionHashOmitsTab(selectionHash(pick)), true);
+});
+
+test("promoteSessionPanelTab fires only when the hash omitted tab", () => {
+  const hash = selectionHash({ project: "demo", level: "session", harness: "claude", session: "claude#lead" });
+  assert.equal(promoteSessionPanelTab({ level: "session", session: "claude#lead", thread, hash: "#" + hash }), "diff");
+  assert.equal(promoteSessionPanelTab({ level: "session", session: "claude#lead", thread, hash: "#" + hash + "&tab=activity" }), null);
+});
+
+test("applySessionPanelTabPromotion navigates once threads arrive", () => {
+  const hash = "#" + selectionHash({ project: "demo", level: "session", harness: "claude", session: "claude#lead" });
+  const selected = parseSelection(hash.slice(1));
+  let seen = 0;
+  applySessionPanelTabPromotion({ ready: true, level: "session", project: "demo", selected, currentThread: thread, hash, navigate: next => { seen++; assert.equal(next.tab, "diff"); } });
+  assert.equal(seen, 1);
 });
 
 test("threadForSession finds the owning thread", () => {
