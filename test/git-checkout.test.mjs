@@ -74,3 +74,20 @@ test("snapshot: two sessions in one project carry their own branch and head", as
   assert.deepEqual(of(ids[0]), { branch: "main", head: mainHead.slice(0, 12) });
   assert.deepEqual(of(ids[1]), { branch: "feat/spike", head: treeHead.slice(0, 12) });
 });
+
+test("snapshot: a sandbox session on a host worktree still carries branch and head", async (t) => {
+  const { tree, treeHead } = repo(t);
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const stateDir = tempDir(t, "temmo-checkout-sandbox-");
+  const id = "44444444-0000-4000-8000-000000000003";
+  const claude = { ...loadConfig(peerEnv(fake, { peer: "claude", stateDir, TEMMO_PEERS: "claude" })), session: sessionLabel(id) };
+  await recordSession(claude, { id, cwd: tree, harness: "claude", event: "SessionStart", proc: self(), sandbox: true });
+  const ui = createUi({ cfg: loadConfig(peerEnv(fake, { peer: "operator", stateDir, TEMMO_PEERS: "claude" })) });
+  const ctrl = new AbortController();
+  t.after(() => { ctrl.abort(); ui.close(); });
+  const data = await stateWhere(ui, "view=sessions", d => d.sessions?.length === 1, ctrl.signal);
+  const row = data.sessions.find(s => s.id === "claude#" + sessionLabel(id));
+  assert.equal(row.where, "openshell");
+  assert.deepEqual(row.checkout, { branch: "feat/spike", head: treeHead.slice(0, 12) });
+});
