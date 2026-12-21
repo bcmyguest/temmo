@@ -16,7 +16,7 @@ import { getPattern } from "../lib/catalog/patterns.ts";
 import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnter, cutPatternEntry, cutPatternLeave, cutPatternRun, launchPatternRun, listRuns, NOTE_MAX, preparePatternRun, RUN_ID, runStatus, settleRun } from "../lib/pattern-runs.ts";
 import { patternWorkflowId, runIdOfPatternWorkflow, runPatternWorkflow, seedPatternRun } from "../lib/pattern-workflow.ts";
 import { createPatternMember } from "../lib/pattern-member.ts";
-import { statePath } from "../lib/state.ts";
+import { readState, statePath } from "../lib/state.ts";
 import { autoDefaults, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting } from "../lib/config.ts";
 import { RESERVE_MS, ATTACHMENT_BUDGET_MS, claimInbox, markDelivered, mentionsAgent, parseEnvelope, publish, releaseOwned, reserveOwned, reservedMessage, sendMessage } from "../lib/messaging.ts";
 import { parsePhoneReply, parseQuestionText } from "../lib/questions.ts";
@@ -2500,6 +2500,20 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     });
   }
 
+  // A mention copy names its broadcast in mentionOf; both ids are one post. Seeded from the session's seen list so a restart still skips the other half.
+  const takenPosts = new Map<string, Set<string>>();
+  function takePost(s: Json, id: string, mentionOf: string) {
+    let set = takenPosts.get(s.record.address);
+    if (!set) {
+      set = new Set(readState(statePath(s.cfg)).seen);
+      takenPosts.set(s.record.address, set);
+    }
+    const keys = mentionOf ? [id, mentionOf] : [id];
+    if (keys.some((key) => set.has(key))) return false;
+    for (const key of keys) set.add(key);
+    return true;
+  }
+
   // A bus event: a phone reply to an owned approval, or a message for an owned session.
   async function onNtfy(cfg: Json, topic: Json, ev: Json) {
     const reply = parsePhoneReply(ev.message || "");
@@ -2556,14 +2570,27 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       // A direct message or @mention for one owned session.
       if (!SESSION_LABEL.test(m.toSession)) return;
       const s = sessions.get(`${m.to}#${m.toSession}`);
-      if (s) await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+      if (!s) return;
+      const copyOf = typeof m.mentionOf === "string" ? m.mentionOf : "";
+      // The broadcast and this copy are one operator post. The session takes whichever arrives first.
+      if (!takePost(s, String(ev.id), copyOf)) {
+        await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
+        return;
+      }
+      await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+      await markDelivered(s.cfg, copyOf ? [String(ev.id), copyOf] : [String(ev.id)]).catch(() => {});
     } else if (broadcast && m.to === "all") {
       // A project-chat post reaches an owned session only when it @mentions that session or its harness.
       // A start-only post addresses the session its tag starts. A direct message is handled above and always wakes.
       if (m.from === "operator" && m.startOnly === true) return;
       for (const s of sessions.values()) {
         if (!mentionsAgent(m.body, { peer: s.record.harness, session: s.record.label })) continue;
+        if (!takePost(s, String(ev.id), "")) {
+          await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
+          continue;
+        }
         await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+        await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
       }
     }
   }
