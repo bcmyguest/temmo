@@ -13,6 +13,7 @@ import { pendingLabel } from "@/lib/pending-summary";
 import { contextMeter } from "@/lib/context-view";
 import { HARNESS_LABELS } from "@/lib/new-session";
 import { ActivityRow, GoToAgent } from "./activity";
+import { CheckoutLine } from "./checkout-line";
 import { Avatar, Dot, ago } from "./chat-shared";
 
 const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", stale: "bg-primary" };
@@ -76,6 +77,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             <StateChip state={node.state}/>
             {activity && <span className="shrink-0">{activity}</span>}
           </span>
+          <CheckoutLine checkout={node.checkout}/>
         </button>
         <SessionMenu node={node} disabled={disabled} dispose={dispose} raw={raw} detailsAction={
           <DropdownMenuItem onSelect={() => setDetailsOpen(value => !value)}>{detailsOpen ? "Hide session details" : "Show session details"}</DropdownMenuItem>
@@ -106,6 +108,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
               className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "text-primary")}>· context {meter.text}</span>}
             {label && <Badge variant="secondary" className="h-4 px-1.5 text-xs" title="Running subagents">{label}</Badge>}
           </span>
+          <CheckoutLine checkout={node.checkout}/>
         </span>
       </button>
       <GoToAgent onClick={() => open(node)}/>

@@ -21,6 +21,7 @@ This page was written from the code in this checkout, not from a live Orca insta
 | Switch project in one tap | Project and worktree live in one rail | The switcher is a menu in the sidebar header, and a switch leaves the screen you were on | `web/app/thread-sidebar.tsx` `ProjectSwitcher` |
 | Start work in another project | Any worktree is one click from the same window | The composer starts in the current project only | `web/app/new-session.jsx` (fixed in this branch) |
 | Running count per project | Visible beside each project | The snapshot already carries `projectCounts`, and no screen read it before this branch | `web/server/ui.ts:1669`, `web/lib/project-rows.js` |
+| Which branch and commit each agent is on | `orca worktree list --json` gives each worktree's branch and head | Each session card shows its branch and short head sha, read from the checkout's git files when the snapshot is built (`lib/git-checkout.ts`, cached 5 s per cwd, no git spawn) | `web/app/checkout-line.tsx`, `web/server/ui.ts` `agents()` |
 | A terminal beside the chat | A real terminal pane | The panel shows diff, PR, activity, tasks, raw; no terminal | `web/app/session-panel.jsx`, `docs/run-in-terminal.md` |
 | A browser pane | A browser beside the chat | None | not applicable on a phone |
 

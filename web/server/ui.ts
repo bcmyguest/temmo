@@ -31,6 +31,7 @@ import { openQuestions, parseQuestionText } from "../../lib/questions.ts";
 import { approvalEnd, readReply } from "../../lib/operator.ts";
 import { PR_TOOL } from "../../lib/pr-card.ts";
 import { disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
+import { checkoutOf } from "../../lib/git-checkout.ts";
 import { readState, statePath } from "../../lib/state.ts";
 import { readReceipts } from "../../lib/receipts.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
@@ -959,6 +960,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
     for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model, runningJobs } of listSessions(cfg)) {
       const where = sessionPlace({ cwd, sandbox }, root);
+      // Branch and head tell two agents in one project apart; a sandbox's cwd is not a host path.
+      const checkout = !sandbox && typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
       const started = typeof parent === "string" && PARENT.test(parent) ? parent : found.get(id)?.parent;
       found.set(id, {
         id, peer, session, online, seenAt, ...(runningJobs ? { runningJobs } : {}), activeAt: Math.floor((seenAt || 0) / 60_000) * 60_000, registered: true, ...(started ? { parent: started } : {}),
@@ -970,6 +973,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         ...(cleanName(identityName) ? { identityName: cleanName(identityName) } : {}),
         ...(cleanName(identityName) && typeof activity === "string" && activity.trim() ? { activity: cleanText(activity, ACTIVITY_NAME_MAX) } : {}),
         ...(where ? { where: cleanText(where, ACTIVITY_NAME_MAX) } : {}),
+        ...(checkout ? { checkout: { ...(checkout.branch ? { branch: cleanText(checkout.branch, ACTIVITY_NAME_MAX) } : {}), head: checkout.head.slice(0, 12), ...(checkout.detached ? { detached: true } : {}) } } : {}),
         ...(typeof model === "string" && model ? { model: cleanText(model, ACTIVITY_NAME_MAX) } : {}),
         ...(offlineReason ? { offlineReason: cleanText(offlineReason, ACTIVITY_NAME_MAX) } : {}),
       });
