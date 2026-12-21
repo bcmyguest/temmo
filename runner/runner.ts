@@ -367,7 +367,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const acc: Map<string, UsageSample> = s.turnUsage ?? new Map();
     s.turnUsage = undefined;
     try {
-      const records = turnRecords(acc, { harness: r.harness, model: r.model ?? null, ts: now(), run: r.patternRun ?? null, node: r.patternRole ?? null, pr: null });
+      const records = turnRecords(acc, { harness: r.harness, model: r.model ?? null, ts: now(), run: r.patternRun ?? null, node: r.patternRole ?? null, pr: null, address: r.address });
       appendTurnUsage(join(s.cfg.stateDir, s.cfg.project, "turn-usage.jsonl"), records);
     } catch (error: Json) { log(`${r.harness}: turn usage write failed: ${error.message}`); }
   }

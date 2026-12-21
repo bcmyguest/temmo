@@ -13,7 +13,7 @@ import { pendingLabel } from "@/lib/pending-summary";
 import { contextMeter } from "@/lib/context-view";
 import { HARNESS_LABELS } from "@/lib/new-session";
 import { ActivityRow, GoToAgent } from "./activity";
-import { CheckoutLine } from "./checkout-line";
+import { CheckoutLine, WorkLine } from "./checkout-line";
 import { Avatar, Dot, ago } from "./chat-shared";
 
 const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", stale: "bg-primary" };
@@ -78,6 +78,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             {activity && <span className="shrink-0">{activity}</span>}
           </span>
           <CheckoutLine checkout={node.checkout}/>
+          <WorkLine work={node.work}/>
         </button>
         <SessionMenu node={node} disabled={disabled} dispose={dispose} raw={raw} detailsAction={
           <DropdownMenuItem onSelect={() => setDetailsOpen(value => !value)}>{detailsOpen ? "Hide session details" : "Show session details"}</DropdownMenuItem>
@@ -109,6 +110,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             {label && <Badge variant="secondary" className="h-4 px-1.5 text-xs" title="Running subagents">{label}</Badge>}
           </span>
           <CheckoutLine checkout={node.checkout}/>
+          <WorkLine work={node.work}/>
         </span>
       </button>
       <GoToAgent onClick={() => open(node)}/>

@@ -6,7 +6,7 @@ import { MessageContent } from "@/components/ui/message";
 import { cn } from "@/lib/utils";
 import { groupLabel } from "@/lib/chat-turns";
 import { clearText, compactionText, modelText } from "@/lib/compaction-view";
-import { activeAgents, inputBlocks, readableText, resultLanguage, runState, spawnedSession, subagentLabel, subagentModel, summarize } from "@/lib/activity-rows";
+import { activeAgents, failureReason, inputBlocks, readableText, resultLanguage, runState, spawnedSession, subagentLabel, subagentModel, summarize } from "@/lib/activity-rows";
 import { toolDiff } from "@/lib/tool-diff";
 import { elapsed } from "@/lib/thread-groups";
 import { ChoiceCard, askedQuestions } from "./cards";
@@ -73,6 +73,27 @@ function ToolName({ tool, error, summary, className }) {
   </div>;
 }
 
+function FailedToolCall({ tool, output }) {
+  const [open, setOpen] = useState(false);
+  const name = tool || "tool";
+  const text = output || "";
+  const reason = failureReason(text);
+  return <details data-failed-tool className="group min-w-0 rounded-lg border border-destructive/50 bg-destructive/10 text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary aria-label={"Failed " + name} className="flex min-h-11 cursor-pointer list-none items-start gap-2 px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true"/>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <span className="font-medium">{name}</span>
+          <span className="text-xs font-medium text-destructive">Failed</span>
+        </span>
+        <span className="mt-0.5 block text-xs text-foreground [overflow-wrap:anywhere]">{reason}</span>
+      </span>
+      <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"/>
+    </summary>
+    {open && <pre className="max-h-96 overflow-auto border-t border-destructive/40 px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{text || "(no output)"}</pre>}
+  </details>;
+}
+
 function ToolCall({ item }) {
   const [open, setOpen] = useState(false);
   // A file edit shows its diff: the files it changes in the summary, their diffs when open.
@@ -81,8 +102,9 @@ function ToolCall({ item }) {
   const questions = askedQuestions(item.tool, item.input);
   if (questions) return <div className="flex min-w-0 flex-col gap-1.5">
     <ChoiceCard questions={questions} title="AskUserQuestion"/>
-    {item.result && <Result item={item.result} input={item.input}/>}
+    {item.result?.type === "error" ? <FailedToolCall tool={item.tool} output={item.result.output}/> : item.result && <Result item={item.result} input={item.input}/>}
   </div>;
+  if (item.result?.type === "error") return <FailedToolCall tool={item.tool} output={item.result.output}/>;
   const Icon = iconOf(item.tool);
   const summary = diff ? diff.files.map(file => file.path).join(", ") : summarize(item.input);
   const blocks = open && !diff ? inputBlocks(item.tool, item.input) : [];
@@ -117,9 +139,13 @@ function Body({ item }) {
     case "tool_call":
       return <ToolCall item={item}/>;
     case "tool_result":
-    case "error":
       // A result without its call names the tool and its command inside its own box.
       return <Result item={item} input={item.input} header={Boolean(item.tool)} summary={summarize(item.input)}/>;
+    case "error":
+      // A failed call keeps the tool and the outcome on the collapsed row. The full error opens on tap.
+      return item.tool
+        ? <FailedToolCall tool={item.tool} output={item.output}/>
+        : <Result item={item} input={item.input} header={false} summary={summarize(item.input)}/>;
     default: {
       const Icon = { start: CirclePlay, compact: Minimize2, clear: Eraser, model: Bot, limit: CircleAlert, handoff: ArrowRightLeft }[item.type] || CircleStop;
       const label = item.type === "clear" ? clearText(item.clear) : item.type === "model" && item.modelSwitch ? modelText(item.modelSwitch)

@@ -26,6 +26,7 @@ export interface TurnUsage {
   run: string | null;
   node: string | null;
   pr: number | null;
+  address?: string;
   usage: { prefix: number; accumulated: number; cacheRead: number; output: number } | null;
   usd: number | null;
 }
@@ -43,7 +44,7 @@ export interface Totals {
   usd: number | null;
 }
 
-export interface TurnStamp { harness: string; model: string | null; ts: number; run: string | null; node: string | null; pr: number | null }
+export interface TurnStamp { harness: string; model: string | null; ts: number; run: string | null; node: string | null; pr: number | null; address?: string }
 
 const count = (value: unknown): number => (Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0);
 
@@ -88,6 +89,7 @@ export function turnRecords(acc: Iterable<UsageSample> | Map<string, UsageSample
     const name = model ?? stamp.model;
     return {
       ts: stamp.ts, harness: stamp.harness, model: name, role, run: stamp.run, node: stamp.node, pr: stamp.pr,
+      ...(stamp.address ? { address: stamp.address } : {}),
       usage: tok && { prefix: tok.cw5 + tok.cw1 + tok.cacheRead, accumulated: tok.input, cacheRead: tok.cacheRead, output: tok.output },
       usd: tok && name ? priceTurn(stamp.harness, name, tok) : null,
     };
