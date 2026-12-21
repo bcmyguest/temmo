@@ -12,7 +12,7 @@ export type CollisionMatrix = {
   stale?: boolean;
 };
 
-type Cell = { overlap: boolean; git?: boolean };
+type Cell = { overlap: boolean; filesUnknown: boolean; gitUnknown: boolean; git?: boolean };
 
 function lookup(numbers: number[], pairs: PairCell[]) {
   const index = new Map(numbers.map((n, i) => [n, i]));
@@ -21,8 +21,15 @@ function lookup(numbers: number[], pairs: PairCell[]) {
     const i = index.get(pair.a);
     const j = index.get(pair.b);
     if (i === undefined || j === undefined) continue;
-    const overlap = Boolean(pair.sameFiles?.length);
-    const cell: Cell = { overlap, ...(pair.gitConflict === undefined ? {} : { git: pair.gitConflict }) };
+    const filesUnknown = pair.sameFiles === null;
+    const overlap = !filesUnknown && pair.sameFiles.length > 0;
+    const gitUnknown = pair.gitConflict === undefined;
+    const cell: Cell = {
+      overlap,
+      filesUnknown,
+      gitUnknown,
+      ...(gitUnknown ? {} : { git: pair.gitConflict }),
+    };
     grid[i][j] = cell;
     grid[j][i] = cell;
   }
@@ -31,6 +38,7 @@ function lookup(numbers: number[], pairs: PairCell[]) {
 
 function label(cell: Cell | undefined) {
   if (!cell) return "n/a";
+  if (cell.gitUnknown || cell.filesUnknown) return "Unavailable";
   if (cell.git) return cell.overlap ? "Conflict · same files" : "Conflict";
   if (cell.overlap) return "Same files";
   return "Clear";

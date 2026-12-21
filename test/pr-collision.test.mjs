@@ -9,6 +9,7 @@ import {
   computeCollisionMatrix,
   mergeSequenceOk,
   pairGitConflict,
+  pickMergeOrder,
   prChangedFiles,
   resetCollisionCache,
   resolveMergeOrder,
@@ -127,12 +128,42 @@ test("collisionMatrixCached reuses the matrix until a PR head changes", async (t
   resetCollisionCache();
 });
 
-test("omits gitConflict when merge-tree cannot run", async (t) => {
-  const bad = {
-    run: async () => ({ status: 1, stdout: "", stderr: "nope" }),
-    cwd: "/nowhere",
+test("keeps pair without gitConflict when merge-tree cannot run", async (t) => {
+  const sha1 = "a".repeat(40);
+  const sha2 = "b".repeat(40);
+  const scope = {
+    run: async (file, argv) => {
+      if (file === "git" && argv.includes("fetch")) return { status: 0, stdout: "", stderr: "" };
+      if (file === "git" && argv.includes("rev-parse")) return { status: 0, stdout: "f".repeat(40), stderr: "" };
+      if (file === "git" && argv.includes("merge-tree")) return { status: 1, stdout: "", stderr: "nope" };
+      if (file === "git" && argv.includes("diff")) return { status: 0, stdout: "shared.ts", stderr: "" };
+      return { status: 0, stdout: "", stderr: "" };
+    },
+    cwd: "/tmp",
   };
-  const matrix = await computeCollisionMatrix(bad, [{ number: 1, headSha: "a".repeat(40) }, { number: 2, headSha: "b".repeat(40) }]);
-  assert.equal(matrix.pairs.length, 0);
+  const matrix = await computeCollisionMatrix(scope, [{ number: 1, headSha: sha1 }, { number: 2, headSha: sha2 }]);
+  assert.equal(matrix.pairs.length, 1);
+  assert.equal(matrix.pairs[0].gitConflict, undefined);
+  assert.deepEqual(matrix.pairs[0].sameFiles, ["shared.ts"]);
+  assert.equal(matrix.mergeOrder, null);
+  assert.equal(pickMergeOrder([1, 2], matrix.pairs), null);
+  assert.equal(await resolveMergeOrder(scope, "f".repeat(40), [{ number: 1, headSha: sha1 }, { number: 2, headSha: sha2 }], matrix.pairs), null);
+});
+
+test("records sameFiles null when a PR file list could not be read", async (t) => {
+  const root = tempDir(t, "temmo-pr-files-unknown-");
+  const { env, cwd } = initRepo(root);
+  const run = runFor(env);
+  const head7 = branchWith(env, cwd, "e", { "solo.txt": "seven\n" });
+  const head8 = branchWith(env, cwd, "f", { "other.txt": "eight\n" });
+  const badSha = "0".repeat(40);
+  const scope = { run, cwd };
+  const matrix = await computeCollisionMatrix(scope, [
+    { number: 7, headSha: head7 },
+    { number: 8, headSha: badSha },
+  ]);
+  const pair = matrix.pairs.find(p => p.a === 7 && p.b === 8);
+  assert.equal(pair?.sameFiles, null);
+  assert.equal(pair?.gitConflict, undefined);
   assert.equal(matrix.mergeOrder, null);
 });

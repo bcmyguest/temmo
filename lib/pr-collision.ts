@@ -9,7 +9,7 @@ export type PairCell = {
   b: number;
   /** Paths both PRs touch; empty when either file list could not be read. */
   sameFiles: string[] | null;
-  /** True when merge-tree reports a conflict; false when clean; omitted from the matrix when null. */
+  /** True when merge-tree reports a conflict; false when clean; omitted when the check did not run. */
   gitConflict?: boolean;
 };
 export type CollisionMatrix = {
@@ -116,11 +116,16 @@ function permutations<T>(items: T[]): T[][] {
   return out;
 }
 
-/** Picks a merge order when every conflicting PR can land; null when no full sequence works. */
+function everyPairGitChecked(pairs: PairCell[]) {
+  return pairs.every(pair => pair.gitConflict !== undefined);
+}
+
+/** Picks a merge order when every pair was git-checked and none conflict; null otherwise. */
 export function pickMergeOrder(numbers: number[], conflicts: PairCell[]) {
-  const gitPairs = conflicts.filter(pair => pair.gitConflict);
   if (!numbers.length) return [];
   if (numbers.length === 1) return numbers;
+  if (!everyPairGitChecked(conflicts)) return null;
+  const gitPairs = conflicts.filter(pair => pair.gitConflict);
   if (!gitPairs.length) return [...numbers].sort((a, b) => a - b);
   return null;
 }
@@ -128,6 +133,7 @@ export function pickMergeOrder(numbers: number[], conflicts: PairCell[]) {
 /** Runs pickMergeOrder, then brute-forces permutations when git conflicts exist (small N). */
 export async function resolveMergeOrder(scope: Scope, main: string, prs: PrCollisionInput[], conflicts: PairCell[]) {
   const numbers = prs.map(pr => pr.number);
+  if (!everyPairGitChecked(conflicts)) return null;
   const quick = pickMergeOrder(numbers, conflicts);
   if (quick) return quick;
   if (numbers.length > MAX_PERMUTE) return null;
@@ -162,7 +168,7 @@ function cacheKey(main: string, prs: PrCollisionInput[]) {
   return `${main}|${rows}`;
 }
 
-/** Pairwise matrix for open PR heads against origin/main. Omits a pair when git could not be checked. */
+/** Pairwise matrix for open PR heads against origin/main; gitConflict omitted when merge-tree did not run. */
 export async function computeCollisionMatrix(scope: Scope, prs: PrCollisionInput[]): Promise<CollisionMatrix> {
   if (prs.length < 2) return { pairs: [], mergeOrder: prs.length ? [prs[0].number] : [] };
   const main = await prepareRepo(scope, prs);
