@@ -468,7 +468,7 @@ export function Console({ account }) {
     markSeen: () => action("shipped-seen", {}, "Marked seen"),
     review: (id, decision, note, packet) => action("review", { id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned"),
     linkDecisions: (count, label) => <DecisionsLink count={count} label={label} open={() => navigate({ level: "inbox" })}/>,
-    open: address => openSession({ harness: address.split("#")[0], session: address, tab: "activity" }),
+    open: address => openSession({ harness: address.split("#")[0], session: address }),
   };
   // The project chat's panel holds only Tasks; it lives in state because project&tab=tasks is the old link to the board.
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
