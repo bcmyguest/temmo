@@ -2,6 +2,7 @@
 // Snapshots read the cache. Git runs only after that stamp or revision changes.
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
+import { lstat, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { changeSummary } from "../../lib/build-review.ts";
@@ -17,6 +18,8 @@ const runFile = promisify(execFile);
 const CACHE_MAX = 128;
 const BASES = ["origin/HEAD", "main"];
 const NUMSTAT_MAX = 512 * 1024;
+const UNTRACKED_MAX = 200;
+const UNTRACKED_FILE_BYTES = 512 * 1024;
 
 export type SessionWork = {
   files?: number;
@@ -98,9 +101,36 @@ async function readNumstat(gitFile: string, env: NodeJS.ProcessEnv, tree: string
   }
 }
 
+/** Untracked files are part of the checkout's change and never appear in `git diff`. */
+async function untrackedWork(gitFile: string, env: NodeJS.ProcessEnv, tree: string): Promise<Pick<SessionWork, "files" | "insertions">> {
+  let listed = "";
+  try {
+    const { stdout } = await runFile(gitFile, ["ls-files", "-z", "--others", "--exclude-standard"], {
+      cwd: tree, env, timeout: 10_000, maxBuffer: 4 * 1024 * 1024,
+    });
+    listed = stdout;
+  } catch {
+    return { files: 0, insertions: 0 };
+  }
+  const names = listed.split("\0").filter(name => name && !name.endsWith("/"));
+  let insertions = 0;
+  for (const name of names.slice(0, UNTRACKED_MAX)) {
+    const path = join(tree, name);
+    const info = await lstat(path).catch(() => null);
+    if (!info?.isFile() || info.size > UNTRACKED_FILE_BYTES) continue;
+    const body = await readFile(path).catch(() => null);
+    if (!body || body.includes(0)) continue;
+    const text = body.toString("utf8");
+    if (!text) continue;
+    insertions += text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
+  }
+  return { files: names.length, insertions };
+}
+
 export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessEnv; broadcast: () => void }) {
   const cache = new Map<string, Cached>();
   const pending = new Set<string>();
+  const keyOf = (project: Json, address: string) => project.cfg.project + "\0" + address;
   const usageCache = new Map<string, { mtime: number; rows: TurnUsage[] }>();
 
   function usageFile(project: Json): string {
@@ -122,7 +152,7 @@ export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessE
     schedule(project, rows);
     const records = loadUsage(project);
     return cards.map(card => {
-      const cached = cache.get(card.id)?.work;
+      const cached = cache.get(keyOf(project, card.id))?.work;
       const cost = turnCostFromUsage(records, card.id);
       if (!cached && cost.turns === undefined && cost.lastTurnTokens === undefined) return card;
       return { ...card, work: { ...(cached ?? {}), ...cost } };
@@ -130,26 +160,30 @@ export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessE
   }
 
   async function refreshSession(project: Json, address: string, cwd: string, revision: string): Promise<void> {
-    if (pending.has(address)) return;
-    pending.add(address);
+    const key = keyOf(project, address);
+    if (pending.has(key)) return;
+    pending.add(key);
     try {
       let root = "";
       try { root = projectRoot(project.cfg.project, env); } catch { return; }
       if (worktreeGone({ cwd, online: false }, root)) return;
       const stampInfo = await worktreeStamp(cwd);
       if (!stampInfo) return;
-      const hit = cache.get(address);
+      const hit = cache.get(key);
       if (hit?.stamp === stampInfo.stamp && hit.revision === revision) return;
       const gitFile = findExecutable("git", env.PATH);
       if (!gitFile) return;
       const read = await readNumstat(gitFile, env, cwd, threadBase(project, cwd));
       if (!read) return;
       const totals = workFromNumstat(read.numstat);
-      if (cache.size >= CACHE_MAX && !cache.has(address)) cache.delete(cache.keys().next().value as string);
-      cache.set(address, { stamp: stampInfo.stamp, revision, work: { ...totals, base: read.base } });
+      const extra = await untrackedWork(gitFile, env, cwd);
+      totals.files = (totals.files ?? 0) + (extra.files ?? 0);
+      totals.insertions = (totals.insertions ?? 0) + (extra.insertions ?? 0);
+      if (cache.size >= CACHE_MAX && !cache.has(key)) cache.delete(cache.keys().next().value as string);
+      cache.set(key, { stamp: stampInfo.stamp, revision, work: { ...totals, base: read.base } });
       broadcast();
     } finally {
-      pending.delete(address);
+      pending.delete(key);
     }
   }
 
@@ -162,7 +196,7 @@ export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessE
       const revision = diffRevision(rows, [session.id]);
       void worktreeStamp(cwd).then(info => {
         if (!info) return;
-        const hit = cache.get(session.id);
+        const hit = cache.get(keyOf(project, session.id));
         if (hit?.stamp === info.stamp && hit.revision === revision) return;
         void refreshSession(project, session.id, cwd, revision);
       }).catch(() => {});
