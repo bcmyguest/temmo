@@ -65,9 +65,9 @@ test("publish PUTs a markdown artifact pinned to the branch head through gh api"
   assert.deepEqual(calls[0], ["git", "rev-parse", "--verify", "refs/heads/feat/x^{commit}"]);
   const put = calls.find((c) => c[1] === "api");
   assert.deepEqual(put.slice(0, 5), ["gh", "api", "--method", "PUT", "repos/acme/demo/pulls/7/artifacts/temmo-proof"]);
-  assert.equal(field(put, "format"), "markdown");
-  assert.equal(field(put, "commit_sha"), SHA);
-  assert.match(field(put, "content"), /ℹ pass 12/);
+  assert.equal(field(put, "type"), "generic");
+  assert.equal(field(put, "commit_oid"), SHA);
+  assert.match(field(put, "body"), /ℹ pass 12/);
   assert.match(artifactPhrase(result), /attached as PR artifact temmo-proof at 0123456789ab/);
 });
 
@@ -147,8 +147,8 @@ test("request_pr attaches the proof as an artifact pinned to the pushed head and
   assert.equal(result.status, "done");
   assert.equal(result.artifact, `proof attached as PR artifact temmo-proof at ${head.slice(0, 12)}`);
   const put = host.calls.find((c) => c[1] === "api");
-  assert.equal(field(put, "commit_sha"), head);
-  assert.match(field(put, "content"), /node --test: 3 pass/);
+  assert.equal(field(put, "commit_oid"), head);
+  assert.match(field(put, "body"), /node --test: 3 pass/);
 });
 
 test("request_pr still opens the PR with the text proof when the forge has no PR artifacts", async (t) => {
