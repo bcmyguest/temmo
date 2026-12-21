@@ -2,6 +2,7 @@
 // Recent progress: agents' milestone posts (send_to_all progress=true) across projects, newest first, each linking to its thread or session.
 import { ageOf } from "@/lib/task-board";
 import { selectionHash } from "@/lib/selection";
+import { openSessionPick } from "@/lib/session-panel-route";
 
 export type ProgressPost = { id: string; time: number; from: string; body: string; project: string; thread?: { id: string; title: string } };
 type Agent = { id: string; name?: string; project?: string };
@@ -11,7 +12,7 @@ const peerOf = (address: string) => address.split("#")[0];
 /** Where a post links: its thread when the session sits in one, else the session's chat. */
 function placeOf(post: ProgressPost) {
   return post.thread ? selectionHash({ project: post.project, level: "thread", thread: post.thread.id })
-    : selectionHash({ project: post.project, level: "session", harness: peerOf(post.from), session: post.from });
+    : selectionHash(openSessionPick({ project: post.project, harness: peerOf(post.from), session: post.from }));
 }
 
 export function ProgressFeed({ posts, agents = [], now }: { posts: ProgressPost[]; agents?: Agent[]; now: number }) {

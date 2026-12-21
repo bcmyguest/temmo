@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import { writeState } from "../../lib/state.ts";
+import { selectionHash } from "../lib/selection.js";
+import { openSessionPick } from "../lib/session-panel-route.js";
 
 const SENT_TTL_MS = 24 * 60 * 60_000;
 const SENT_MAX = 2000;
@@ -57,8 +59,8 @@ export function cleanSubscription(raw: Json, { allowHttp = false } = {}): Subscr
 /** Hash route that opens the item's session thread, else the project's session list, in the UI. */
 export function itemUrl(project: string, sender: string = ""): string {
   const [peer, session] = String(sender || "").split("#");
-  const route: Record<string, string> = session ? { project, level: "session", harness: peer, session: sender } : peer ? { project, level: "session" } : { project };
-  return "/#" + new URLSearchParams(route).toString();
+  if (!session) return "/#" + selectionHash(peer ? { project, level: "session" } : { project });
+  return "/#" + selectionHash(openSessionPick({ project, harness: peer, session: sender }));
 }
 
 /** The notification payload: who asks and a clipped one-line summary, never file contents. */
