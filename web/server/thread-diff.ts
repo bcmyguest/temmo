@@ -1,11 +1,18 @@
 // Thread diffs cached on the worktree's own change, so opening the Diff tab again, or a second viewer, costs no git spawn.
 // The key is the worktree's HEAD commit and index mtime, read from files, plus the browser's activity revision: a session's
 // uncommitted edits move neither, so the revision (web/lib/diff-revision.js) names the newest file-changing tool call it saw.
+import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
+import { gitRunner, parseWorktreeList, refInputError, untrackedDiff } from "../../lib/sessions/git-refs.ts";
 
 const SHA = /^[0-9a-f]{40,64}$/;
 const CACHE_MAX = 32;
+const THREAD_BASES = ["origin/HEAD", "main"];
+const DIFF_MAX_BYTES = 4 * 1024 * 1024;
+const UNTRACKED_FILE_BYTES = 512 * 1024;
+const runFile = promisify(execFile);
 
 export type ThreadDiff = { text: string; head: string; base: string; at: number };
 
@@ -74,4 +81,28 @@ export function createDiffCache(max = CACHE_MAX) {
 /** The cache key for one request; null skips the cache when the git files could not be read. */
 export function diffKey(tree: string, stamp: string | null | undefined, revision: string): string | null {
   return stamp ? [tree, stamp, revision.slice(0, 200)].join("\0") : null;
+}
+
+function fail(status: number, message: string): never {
+  throw Object.assign(new Error(message), { status });
+}
+
+/** Worktree vs merge-base, uncommitted edits and untracked files included. The worktree must be listed for root. */
+export async function readThreadDiff({ gitFile, env, root, tree, baseRef, head }: {
+  gitFile: string; env: NodeJS.ProcessEnv; root: string; tree: string; baseRef?: string; head: string;
+}): Promise<ThreadDiff> {
+  const run = gitRunner(gitFile, env);
+  const listed = parseWorktreeList((await run(["worktree", "list", "--porcelain"], root)).stdout).map(row => row.path);
+  if (!listed.includes(tree)) fail(409, "The thread's worktree is not part of the project checkout");
+  let base = "", resolved = "";
+  for (const ref of [baseRef, ...THREAD_BASES]) {
+    if (!ref || refInputError(ref, "base")) continue;
+    const merged = await run(["merge-base", "--end-of-options", ref, "HEAD"], tree);
+    if (merged.code === 0 && merged.stdout.trim()) { base = merged.stdout.trim(); resolved = ref; break; }
+  }
+  if (!base) fail(409, "No base ref resolves for this thread");
+  const { stdout } = await runFile(gitFile, ["diff", "--no-ext-diff", "--no-textconv", base, "--"],
+    { cwd: tree, env, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => fail(422, "The thread diff is unavailable or larger than 4 MiB"));
+  const added = await untrackedDiff(gitFile, tree, env, { fileBytes: UNTRACKED_FILE_BYTES, totalBytes: DIFF_MAX_BYTES - Buffer.byteLength(stdout) });
+  return { text: stdout + added, head, base: resolved, at: Date.now() };
 }

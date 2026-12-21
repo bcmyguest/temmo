@@ -62,7 +62,6 @@ import { FallbacksSettings } from "./settings";
 import { shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
 import { Composer, modelsOf, useModels } from "./chat-composer";
-
 const PULL_THRESHOLD_PX = 70;
 const PULL_MAX_PX = 110;
 const TICK_MS = 1000;
@@ -71,7 +70,6 @@ const NO_ENTRIES = [];
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
-
 // The session's context: tokens used (with the window and a warning when the harness reported one) and its files.
 // The runner stops a turn of any harness it holds; outside it only a live Codex or OpenCode session takes one.
 function stoppable(agent) {
@@ -316,9 +314,7 @@ export function Console({ account }) {
     : level === "session" && selected.session ? (data.threads || []).find(item => (item.sessions || []).includes(selected.session)) : undefined;
   // Only the thread view posts to the thread's channel; a session's chat, even a thread member's, is a direct chat no other session reads.
   const channelThread = level === "thread" ? currentThread : undefined;
-  // The Diff tab refreshes when a thread session's newest file-changing activity moves (web/lib/diff-revision.js).
-  const diffSessions = (currentThread?.sessions || [selected.session]).join(" ");
-  const panelDiffRevision = useMemo(() => diffRevision(activity, diffSessions.split(" ")), [activity, diffSessions]);
+  const panelDiffRevision = useMemo(() => diffRevision(activity, currentThread?.sessions || [selected.session]), [activity, currentThread, selected.session]);
   const openThreads = (data.threads || []).filter(item => item.status !== "archived");
   const startingIn = startThread ? openThreads.find(item => item.id === startThread) : undefined;
   const routing = { project, target, session: level === "session" && Boolean(target), tasks: data.tasks?.tasks || [],
