@@ -22,7 +22,6 @@ import { Logo } from "./logo";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
 import { openSessionPick } from "@/lib/session-panel-route";
-
 // factory is present only for a project with a scheduled factory tick: whether that factory starts new runs.
 type Project = { id: string; waiting?: number; paused?: boolean; factory?: boolean };
 type Selected = { level: string; project?: string; session?: string; tab?: string; thread?: string };
