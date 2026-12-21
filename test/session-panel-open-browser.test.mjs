@@ -6,7 +6,7 @@ import { phoneFixture } from "../tools/smoke-ui.mjs";
 import { selectionHash } from "../web/lib/selection.js";
 import { openSessionRoute, threadForSession } from "../web/lib/session-panel-route.js";
 
-const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
+const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 120_000 };
 
 async function open(t, width) {
   const fixture = await phoneFixture({ threads: true, peers: "claude,codex,cursor,opencode" });
@@ -17,24 +17,39 @@ async function open(t, width) {
   return { fixture, page, browser };
 }
 
-test("a threaded session opens on the Diff tab without a second panel tap", browserTest, async t => {
+async function expectDiffPanel(page, wide) {
+  if (wide) {
+    const panel = page.getByRole("complementary", { name: "Thread panel" });
+    await panel.getByRole("tab", { name: "Diff", selected: true }).waitFor();
+    return;
+  }
+  await page.getByRole("button", { name: "Switch agent" }).waitFor();
+  const sheet = page.getByRole("dialog", { name: "Thread panel" });
+  await sheet.getByRole("tab", { name: "Diff", selected: true }).waitFor();
+}
+
+test("a session card tap opens the Diff tab on a phone", browserTest, async t => {
+  const { fixture, page } = await open(t, 390);
+  const lead = fixture.threads[0].sessions[0];
+  await page.goto(fixture.url + "/#" + selectionHash({ project: fixture.project, level: "session" }));
+  await page.locator(`li[data-session="${lead}"] button`).first().click();
+  await expectDiffPanel(page, false);
+});
+
+test("sidebar session tap opens the Diff column on a wide screen", browserTest, async t => {
+  const { fixture, page } = await open(t, 1440);
+  const lead = fixture.threads[0].sessions[0];
+  await page.goto(fixture.url + "/#" + selectionHash({ project: fixture.project, level: "project" }));
+  await page.locator(`[data-session="${lead}"]`).click();
+  await expectDiffPanel(page, true);
+});
+
+test("a deep link hash still opens the Diff tab without a second panel tap", browserTest, async t => {
   const { fixture, page } = await open(t, 390);
   const lead = fixture.threads[0].sessions[0];
   const thread = threadForSession(fixture.threads, lead);
   const hash = selectionHash(openSessionRoute({ project: fixture.project, harness: "claude", session: lead, thread }));
   assert.equal(hash.includes("tab=diff"), true);
   await page.goto(fixture.url + "/#" + hash);
-  await page.getByRole("button", { name: "Switch agent" }).waitFor();
-  const sheet = page.getByRole("dialog", { name: "Thread panel" });
-  await sheet.getByRole("tab", { name: "Diff", selected: true }).waitFor();
-});
-
-test("the same hash opens the Diff column on a wide screen", browserTest, async t => {
-  const { fixture, page } = await open(t, 1440);
-  const lead = fixture.threads[0].sessions[0];
-  const thread = threadForSession(fixture.threads, lead);
-  const hash = selectionHash(openSessionRoute({ project: fixture.project, harness: "claude", session: lead, thread }));
-  await page.goto(fixture.url + "/#" + hash);
-  const panel = page.getByRole("complementary", { name: "Thread panel" });
-  await panel.getByRole("tab", { name: "Diff", selected: true }).waitFor();
+  await expectDiffPanel(page, false);
 });

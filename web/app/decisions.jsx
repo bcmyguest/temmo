@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ageOf } from "@/lib/task-board";
 import { taskLink } from "@/lib/task-tags";
 import { selectionHash } from "@/lib/selection";
+import { openSessionPick } from "@/lib/session-panel-route";
 import { LegacyApprovalCard, LegacyQuestionCard, SuspensionCard } from "./cards";
 
 /** The Decision inbox: every open approval, question, suspended run and task question, grouped by project and task. */
@@ -30,7 +31,7 @@ export function DecisionQueue({ decisions = [], now, disabled, action, setMode, 
             className="w-fit rounded-md border border-primary/60 bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/25"
             onClick={() => markSeen(JSON.stringify([project, item.key]))}>New</button>}
           <p className="text-xs text-muted-foreground">
-            {item.from?.includes("#") ? <a className="underline" href={"#" + selectionHash({ project, level: "session", session: item.from })}>{item.agentName || item.from}</a>
+            {item.from?.includes("#") ? <a className="underline" href={"#" + selectionHash(openSessionPick({ project, harness: item.from.split("#")[0], session: item.from }))}>{item.agentName || item.from}</a>
               : item.agentName || item.from}
             {" · Waiting "}{ageOf(item.time * 1000, now)}
             {item.run && <> · <a className="underline" href={"#" + selectionHash({ project, level: "patterns", run: item.run })}>Run {item.run}</a></>}

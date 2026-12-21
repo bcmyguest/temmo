@@ -21,6 +21,7 @@ import { Dot, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
+import { openSessionPick } from "@/lib/session-panel-route";
 
 // factory is present only for a project with a scheduled factory tick: whether that factory starts new runs.
 type Project = { id: string; waiting?: number; paused?: boolean; factory?: boolean };
@@ -193,7 +194,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   const waiting = row.shown === "waiting";
   // Activity since the operator last opened the thread: a bold title and a dot, so the state never rests on weight or color alone.
   const unread = row.unread === true;
-  const go = (session: string) => navigate({ project, level: "session", harness: session.split("#")[0], session, ...(open && selected.level === "session" && selected.tab ? { tab: selected.tab } : {}) });
+  const go = (session: string) => navigate(openSessionPick({ project, thread: row, harness: session.split("#")[0], session, ...(open && selected.level === "session" && selected.tab ? { tab: selected.tab } : {}) }));
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
   const busy = workingCount(sessions, all, now);
@@ -402,7 +403,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const paused = data.projects.some(item => item.id === current && item.paused);
   const [renaming, setRenaming] = useState<ThreadRow | null>(null);
   const sessionRow = (agent: Agent) => <SessionItem key={agent.id} agent={agent} name={shortName(agent)} selected={selected} now={now}
-    onOpen={() => navigate({ project: current, level: "session", harness: agent.peer || agent.id.split("#")[0], session: agent.id })}/>;
+    onOpen={() => navigate(openSessionPick({ project: current, threads, harness: agent.peer || agent.id.split("#")[0], session: agent.id }))}/>;
   return <div className="flex h-full min-h-0 flex-col">
     <header className="flex flex-col gap-1 px-2 pb-2 pt-3">
       <div className="flex min-h-9 items-center gap-2 px-1">
@@ -460,7 +461,7 @@ export function ThreadSidebar(props: SidebarProps) {
         {threads.length + loose.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No threads yet. Start one with New thread.</p>}
         </section>
         <AutomationRuns runs={automation} all={all} selected={selected} now={now} stop={props.stop}
-          open={(session, run) => navigate({ project: current, level: "session", harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) })}/>
+          open={(session, run) => navigate(openSessionPick({ project: current, threads, harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) }))}/>
       </>}
     </nav>
     <footer className="flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]">
