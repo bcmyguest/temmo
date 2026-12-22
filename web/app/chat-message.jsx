@@ -3,7 +3,7 @@
 // completion and live rows that ride the same thread.
 import { useMemo, useState } from "react";
 import { MessagePrimitive } from "@assistant-ui/react";
-import { Check, CheckCheck, CircleCheck, LoaderCircle, Reply, Zap } from "lucide-react";
+import { Check, CheckCheck, CircleCheck, Clock, LoaderCircle, Reply, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { BubbleContext, BubbleText } from "@/components/chat/thread";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { ApprovalCard, PrCard, QuestionCard } from "./cards";
 import { Quote } from "./quote";
 import { Avatar, ago, clock, short } from "./chat-shared";
 
-const RECEIPTS = { sent: ["Sent", Check], delivered: ["Read by some sessions", CheckCheck], read: ["Read", CheckCheck] };
+const RECEIPTS = { sending: ["Sending", Clock], sent: ["Sent", Check], delivered: ["Read by some sessions", CheckCheck], read: ["Read", CheckCheck] };
 
 // WhatsApp-style ticks on the operator's own messages: ✓ sent, ✓✓ read by some (broadcast), primary ✓✓ read.
 function Ticks({ state }) {
@@ -83,7 +83,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
         {message.terminal && <Badge variant="outline" data-terminal title="Typed in the agent's terminal" className="h-4 px-1.5 text-xs">terminal</Badge>}
         {message.replyTo && <Badge variant="outline" data-answer title={"Answers question " + message.replyTo} className="h-4 px-1.5 text-xs">answer</Badge>}
         {at > 0 && <time dateTime={new Date(at).toISOString()} title={clock.format(at)}>{ago(at, now)}</time>}
-        {replyFrom && message.kind !== "Approval" && message.kind !== "Question" && <button type="button" data-tap aria-label={"Reply to " + sender} title="Reply" onClick={() => replyFrom({ id: message.replyId || message.id, sender, prefill, body: message.body })}
+        {replyFrom && message.receipt !== "sending" && message.kind !== "Approval" && message.kind !== "Question" && <button type="button" data-tap aria-label={"Reply to " + sender} title="Reply" onClick={() => replyFrom({ id: message.replyId || message.id, sender, prefill, body: message.body })}
           className="rounded-md p-0.5 hover:bg-muted hover:text-foreground"><Reply className="size-3.5"/></button>}
         {message.scope === "all" && <Badge variant="secondary" className="h-4 px-1.5 text-xs">to all</Badge>}
         {message.urgent && !message.cancelled && <span role="img" aria-label="Sent now" title="Sent now: delivered at the agent's next tool call" data-urgent className="text-primary"><Zap className="size-3.5"/></span>}

@@ -22,6 +22,7 @@ import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
 import { TaskBoard, TaskQuestionCard } from "./tasks";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
+import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { canStop, sessionState } from "@/lib/session-state";
@@ -68,6 +69,8 @@ const PULL_MAX_PX = 110;
 const TICK_MS = 1000;
 // The composer's runtime only sends; the thread list has its own runtime.
 const NO_ENTRIES = [];
+// A sent message whose copy never arrives in the stream leaves the chat after this long.
+const PENDING_MS = 30_000;
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
@@ -159,6 +162,8 @@ export function Console({ account }) {
   // The runtime's onNew bridge: the Composer registers its send handler here, so the primitive owns the
   // input state while the console keeps the send path (urgent, command, image flags live in the Composer).
   const sendBridgeRef = useRef(null);
+  const [pending, setPending] = useState([]);
+  const pendingCount = useRef(0);
   const { home, watching, subagents, inline, raw, listing, tasks, compactions, requested } = streamOf(selected);
   route.current = requested;
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
@@ -393,6 +398,11 @@ export function Console({ account }) {
   // Answers whose card is listed show in the card, so their bubbles stay out of both threads.
   const queue = level === "session" && ready ? data.messages.filter(item => item.queued && item.to === target) : [];
   const visible = useMemo(() => withoutAnswered(afterClear(level === "session" ? data.messages.filter(item => !item.queued) : data.messages, cleared)), [data.messages, level, cleared]);
+  // A sent message shows at once with a clock until the stream returns the server's copy.
+  const chat = useMemo(() => {
+    const sending = pending.length ? unconfirmed(pending, data.messages, requested) : [];
+    return sending.length ? [...visible, ...sending] : visible;
+  }, [visible, pending, data.messages, requested]);
   // Clearing asks first; the strip above the chat offers Show earlier to undo it.
   function clearChat(session) {
     if (!window.confirm("Clear this chat? Earlier messages leave this view on every device; agents keep them and Show earlier brings them back.")) return;
@@ -402,15 +412,15 @@ export function Console({ account }) {
   const scoped = useMemo(() => {
     const from = selected.window?.from;
     const to = selected.window?.to;
-    return Number.isSafeInteger(from) && Number.isSafeInteger(to) ? visible.filter(item => item.time * 1000 >= from && item.time * 1000 <= to) : visible;
-  }, [visible, selected.window]);
+    return Number.isSafeInteger(from) && Number.isSafeInteger(to) ? visible.filter(item => item.time * 1000 >= from && item.time * 1000 <= to) : chat;
+  }, [visible, chat, selected.window]);
   const turns = useMemo(() => sessionTurns(rows), [rows]);
   // The project chat shows finished turns and busy sessions, not every tool call.
   const live = useMemo(() => watching ? liveRows(turns, rows, now) : [], [turns, rows, watching, now]);
   const thread = useMemo(() => inline && selected.subagent ? (subagentRun ? subagentThread(subagentRun) : [])
     : inline ? chatThread(scoped, rows, selected.session)
-    : watching ? projectThread(visible, turns)
-    : visible.map(message => ({ message })), [visible, scoped, turns, rows, inline, watching, selected.session, selected.subagent, subagentRun]);
+    : watching ? projectThread(chat, turns)
+    : chat.map(message => ({ message })), [chat, scoped, turns, rows, inline, watching, selected.session, selected.subagent, subagentRun]);
   const newSession = (id, thread = "") => {
     setStartThread(thread); setCreating(id); setComposerDraft("");
     const away = id !== project || level !== "project";
@@ -754,8 +764,13 @@ export function Console({ account }) {
           // Project chat never runs commands: a leading / there is ordinary chat.
           if (command && level === "session" && selected.session) return runCommand(body);
           const composeHash = composeTask && location.hash;
+          // An image waits for the server's copy, which carries its URL.
+          const echo = image ? null : pendingSend(data.messages, { id: "pending:" + ++pendingCount.current, view: requested, operator: data.operator, to: target, body, time: Date.now() / 1000, quote: replyTo });
+          const drop = () => setPending(list => list.filter(item => item !== echo));
+          if (echo) { setPending(list => [...list, echo]); requestAnimationFrame(() => stick.current?.scrollToBottom()); }
           // In the open thread view the post goes to the thread channel (docs/threads.md "Thread channels").
           const sent = await action("send", { target, body, ...(channelThread ? { thread: channelThread.id, channel: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(urgent ? { urgent: true } : {}), ...(replyTo ? { replyTo: replyTo.id, quote: { sender: replyTo.sender, body: replyTo.body } } : {}) }, "Sent", image);
+          if (sent === true) setTimeout(drop, PENDING_MS); else drop();
           if (sent === true && requested === route.current) {
             setReplyTo(null); stick.current?.scrollToBottom();
             if (composeHash && location.hash === composeHash) navigate({ project, level: "project" });
