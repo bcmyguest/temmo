@@ -88,15 +88,7 @@ test("sandboxConfig keeps providers and permissions, points loopback providers a
   assert.deepEqual(config.permissions, [{ action: "shell", resource: "*", effect: "ask" }]);
 });
 
-test("opencodePolicy lets only the uploaded binary reach each host provider port", (t) => {
-  // opencodePolicy merges the operator's sandbox-hosts.json, so the test reads a scratch HOME instead: with the
-  // endpoint-overlap fix, a personal host naming a provider port stays in the personal rule, so the live file
-  // must not decide the outcome (it lists host.openshell.internal:13305 on the operator's machine).
-  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
-  const home = tempDir(t, "temmo-opencode-policy-home-");
-  process.env.HOME = home;
-  process.env.XDG_CONFIG_HOME = path.join(home, ".config");
-  t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+test("opencodePolicy lets only the uploaded binary reach each host provider port", () => {
   const policy = opencodePolicy([8731, 13305]);
   assert.deepEqual(policy.network_policies.host_providers.endpoints.map((e) => `${e.host}:${e.port}`), ["host.openshell.internal:8731", "host.openshell.internal:13305"]);
   assert.deepEqual(policy.network_policies.host_providers.binaries, [{ path: OPENCODE_IN }]);

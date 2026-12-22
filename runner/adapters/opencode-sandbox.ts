@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { builderPolicy, NTFY_HOST, OPENCODE_DIR, uncoveredEndpoints } from "../../lib/builder/policy.ts";
+import { builderPolicy, NTFY_HOST, OPENCODE_DIR } from "../../lib/builder/policy.ts";
 import { NODE_IN, opencodeSandboxMcpEntry, uploadApp } from "../../lib/sandbox-app.ts";
 import { opencodeRequest } from "../../lib/opencode-api.ts";
 import type { OpencodeEndpoint } from "../../lib/opencode-api.ts";
@@ -115,13 +115,10 @@ export function sandboxConfig(host: Json) {
 export function opencodePolicy(ports: number[]): Json {
   // The bus policy also covers the staged node: the temmo MCP server runs under it, not under the OpenCode binary.
   const policy = builderPolicy({ harness: "opencode", binaries: [OPENCODE_IN], ntfyBinaries: [NODE_IN], packages: true });
-  // A provider port sandbox-hosts.json already lists stays in the personal rule; a second rule over the same
-  // host:port with different metadata is an endpoint ambiguity OpenShell rejects.
-  const endpoints = uncoveredEndpoints(policy, [OPENCODE_IN], ports.map((port) => ({ host: NTFY_HOST, port, protocol: "rest", access: "full" })));
-  if (endpoints.length) {
+  if (ports.length) {
     policy.network_policies.host_providers = {
       name: "host-providers",
-      endpoints,
+      endpoints: ports.map((port) => ({ host: NTFY_HOST, port, protocol: "rest", access: "full" })),
       binaries: [{ path: OPENCODE_IN }],
     };
   }

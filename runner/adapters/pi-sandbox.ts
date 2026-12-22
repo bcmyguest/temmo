@@ -3,7 +3,7 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { APP_IN, builderPolicy, NTFY_HOST, PI_DIR, uncoveredEndpoints } from "../../lib/builder/policy.ts";
+import { APP_IN, builderPolicy, NTFY_HOST, PI_DIR } from "../../lib/builder/policy.ts";
 import { PI_INSTALL, PI_PACKAGE } from "../../lib/pi.ts";
 import { HOME_IN, uploadSecret } from "../../lib/sandbox.ts";
 import { NODE_IN, PI_AGENT_IN } from "../../lib/sandbox-app.ts";
@@ -83,12 +83,10 @@ export function sandboxPiModels(host: Json) {
 /** The policy: the bus (builderPolicy) and each models.json provider (host ports through host.openshell.internal), for the staged node. */
 export function piPolicy({ ports, hosts }: { ports: number[]; hosts: string[] }): Json {
   const policy = builderPolicy({ harness: "pi", binaries: [NODE_IN], packages: true });
-  // Endpoints sandbox-hosts.json already lists stay in the personal rule; duplicating them into pi-providers with
-  // different metadata is an endpoint ambiguity OpenShell rejects.
-  const endpoints = uncoveredEndpoints(policy, [NODE_IN], [
+  const endpoints = [
     ...ports.map((port) => ({ host: NTFY_HOST, port, protocol: "rest", access: "full" })),
     ...hosts.map((host) => ({ host, port: 443, protocol: "rest", access: "full" })),
-  ]);
+  ];
   if (endpoints.length) policy.network_policies.pi_providers = { name: "pi-providers", endpoints, binaries: [{ path: NODE_IN }] };
   return policy;
 }
