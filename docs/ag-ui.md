@@ -33,7 +33,7 @@ Structured bus publishers default to AG-UI. Readers accept AG-UI and legacy `{v:
 1. Before deploying the AG-UI default, deploy 0.11.0 or later to the UI, runner, and every plugin reader. Restart or retire sessions that still run older plugin code.
 2. To keep or restore legacy publishing during rollout, set `"wire": "legacy"` on the project in `projects.json`, or set `TEMMO_WIRE=legacy` in the publisher environment. The environment overrides the project setting. Reload affected publishers after changing their configuration. Each publish uses one wire format.
 
-On connect, the UI sends one legacy `event: state` frame so older tabs can detect the new build and offer a reload. Current phone clients receive AG-UI `data:` frames. `STATE_SNAPSHOT` refreshes view state. Activity frames carry the bus event ID, time, and any attachment in `metadata.temmoUi`. A `CUSTOM` event named `temmo.activity-batch` commits the preceding activity frames as a history reset or an append. The browser projects activity into the timeline, turns, and project feed.
+On connect, the UI sends one legacy `event: state` frame so older tabs can detect the new build and offer a reload. Current phone clients receive AG-UI `data:` frames. `STATE_SNAPSHOT` refreshes view state. Activity frames carry the bus event ID, time, and any attachment in `metadata.temmoUi`. A `CUSTOM` event named `temmo.activity-batch` commits the preceding activity frames as a history reset or an append. The browser projects activity into the timeline, turns, and project feed. The stream is brotli- or gzip-encoded when the request accepts it (`web/server/stream-encoding.ts`); brotli's 4 MB window makes a repeated `STATE_SNAPSHOT` cost under 1 KB.
 
 ## A2UI surfaces
 
