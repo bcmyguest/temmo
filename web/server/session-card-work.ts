@@ -1,4 +1,4 @@
-// Home card work totals, cached per checkout on its worktree stamp and its sessions' file-changing activity.
+// Home card work totals, cached on the worktree stamp and the session's file-changing activity.
 // Snapshots read the cache. A refresh outside the snapshot runs git after that stamp or revision changes.
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
@@ -15,8 +15,7 @@ import { diffRevision } from "../lib/diff-revision.js";
 import { worktreeStamp } from "./thread-diff.ts";
 
 const runFile = promisify(execFile);
-const GIT_CONCURRENCY = 2;
-const RETRY_MS = 60_000;
+const CACHE_MAX = 128;
 const BASES = ["origin/HEAD", "main"];
 const NUMSTAT_MAX = 512 * 1024;
 const UNTRACKED_MAX = 200;
@@ -31,10 +30,7 @@ export type SessionWork = {
   lastTurnTokens?: number;
 };
 
-type Totals = Pick<SessionWork, "files" | "insertions" | "deletions" | "base">;
-// retryAt is set when git could not read the checkout; work is then the last totals known, if any.
-type Cached = { stamp: string; revision: string; work?: Totals; retryAt?: number };
-type Tree = { cwd: string; base?: string; revision: string };
+type Cached = { stamp: string; revision: string; work: Pick<SessionWork, "files" | "insertions" | "deletions" | "base"> };
 
 /** Totals from `git diff --numstat`. An empty diff is zero files, not an unknown. */
 export function workFromNumstat(numstat: string): Pick<SessionWork, "files" | "insertions" | "deletions"> {
@@ -133,10 +129,8 @@ async function untrackedWork(gitFile: string, env: NodeJS.ProcessEnv, tree: stri
 
 export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessEnv; broadcast: () => void }) {
   const cache = new Map<string, Cached>();
-  // Session to checkout key, per project: sessions sharing a checkout share one git run.
-  const trees = new Map<string, Map<string, string>>();
-  const waiting = new Map<string, Tree>();
-  const running = new Set<string>();
+  const pending = new Set<string>();
+  const keyOf = (project: Json, address: string) => project.cfg.project + "\0" + address;
   const usageCache = new Map<string, { mtime: number; rows: TurnUsage[] }>();
 
   function usageFile(project: Json): string {
@@ -157,75 +151,53 @@ export function createSessionCardWork({ env, broadcast }: { env: NodeJS.ProcessE
   function decorate(project: Json, cards: Json[]): Json[] {
     const records = loadUsage(project);
     return cards.map(card => {
-      const cached = cache.get(trees.get(project.cfg.project)?.get(card.id) ?? "")?.work;
+      const cached = cache.get(keyOf(project, card.id))?.work;
       const cost = turnCostFromUsage(records, card.id);
       if (!cached && cost.turns === undefined && cost.lastTurnTokens === undefined) return card;
       return { ...card, work: { ...(cached ?? {}), ...cost } };
     });
   }
 
-  const current = (key: string, stamp: string, revision: string) => {
-    const hit = cache.get(key);
-    return hit?.stamp === stamp && hit.revision === revision && !(hit.retryAt && hit.retryAt <= Date.now());
-  };
-
-  async function refreshTree(key: string, { cwd, base, revision }: Tree): Promise<void> {
-    const info = await worktreeStamp(cwd);
-    if (!info || current(key, info.stamp, revision)) return;
-    const previous = cache.get(key)?.work;
-    const gitFile = findExecutable("git", env.PATH);
-    const read = gitFile ? await readNumstat(gitFile, env, cwd, base) : null;
-    if (!gitFile || !read) {
-      cache.set(key, { stamp: info.stamp, revision, work: previous, retryAt: Date.now() + RETRY_MS });
-      return;
-    }
-    const totals = workFromNumstat(read.numstat);
-    const extra = await untrackedWork(gitFile, env, cwd);
-    const work = {
-      ...totals, base: read.base,
-      files: (totals.files ?? 0) + (extra.files ?? 0), insertions: (totals.insertions ?? 0) + (extra.insertions ?? 0),
-    };
-    cache.set(key, { stamp: info.stamp, revision, work });
-    if (JSON.stringify(work) !== JSON.stringify(previous)) broadcast();
-  }
-
-  function pump(): void {
-    for (const [key, tree] of waiting) {
-      if (running.size >= GIT_CONCURRENCY) return;
-      if (running.has(key)) continue;
-      waiting.delete(key);
-      running.add(key);
-      void refreshTree(key, tree).catch(() => {}).finally(() => {
-        running.delete(key);
-        pump();
-      });
+  async function refreshSession(project: Json, address: string, cwd: string, revision: string): Promise<void> {
+    const key = keyOf(project, address);
+    if (pending.has(key)) return;
+    pending.add(key);
+    try {
+      let root = "";
+      try { root = projectRoot(project.cfg.project, env); } catch { return; }
+      if (worktreeGone({ cwd, online: false }, root)) return;
+      const stampInfo = await worktreeStamp(cwd);
+      if (!stampInfo) return;
+      const hit = cache.get(key);
+      if (hit?.stamp === stampInfo.stamp && hit.revision === revision) return;
+      const gitFile = findExecutable("git", env.PATH);
+      if (!gitFile) return;
+      const read = await readNumstat(gitFile, env, cwd, threadBase(project, cwd));
+      if (!read) return;
+      const totals = workFromNumstat(read.numstat);
+      const extra = await untrackedWork(gitFile, env, cwd);
+      totals.files = (totals.files ?? 0) + (extra.files ?? 0);
+      totals.insertions = (totals.insertions ?? 0) + (extra.insertions ?? 0);
+      if (cache.size >= CACHE_MAX && !cache.has(key)) cache.delete(cache.keys().next().value as string);
+      cache.set(key, { stamp: stampInfo.stamp, revision, work: { ...totals, base: read.base } });
+      broadcast();
+    } finally {
+      pending.delete(key);
     }
   }
 
   function schedule(project: Json, rows: Json[]): void {
-    const name = project.cfg.project;
     let root = "";
-    try { root = projectRoot(name, env); } catch { return; }
-    const checkouts = new Map<string, { cwd: string; ids: string[] }>();
-    const keys = new Map<string, string>();
+    try { root = projectRoot(project.cfg.project, env); } catch { return; }
     for (const session of listSessions(project.cfg)) {
       const cwd = session.cwd;
       if (typeof cwd !== "string" || !isAbsolute(cwd) || worktreeGone({ cwd, online: Boolean(session.online) }, root)) continue;
-      const key = name + "\0" + cwd;
-      keys.set(session.id, key);
-      const held = checkouts.get(key);
-      if (held) held.ids.push(session.id);
-      else checkouts.set(key, { cwd, ids: [session.id] });
-    }
-    // Checkouts no session uses any more leave the cache, so it stays as large as the registry and never thrashes.
-    for (const key of new Set(trees.get(name)?.values())) if (!checkouts.has(key)) { cache.delete(key); waiting.delete(key); }
-    trees.set(name, keys);
-    for (const [key, { cwd, ids }] of checkouts) {
-      const revision = diffRevision(rows, ids);
+      const revision = diffRevision(rows, [session.id]);
       void worktreeStamp(cwd).then(info => {
-        if (!info || current(key, info.stamp, revision)) return;
-        waiting.set(key, { cwd, base: threadBase(project, cwd), revision });
-        pump();
+        if (!info) return;
+        const hit = cache.get(keyOf(project, session.id));
+        if (hit?.stamp === info.stamp && hit.revision === revision) return;
+        void refreshSession(project, session.id, cwd, revision);
       }).catch(() => {});
     }
   }
