@@ -74,13 +74,14 @@ import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
+import { localModel, MODEL_PROBE_MS, modelProblem } from "./model-health.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
 /** createRunner's options; tests inject the clock, git, durable log and logger. */
 type RunnerOptions = {
   projects: Json[]; adapters: Map<string, Json>; durable: Json; env?: NodeJS.ProcessEnv; git?: typeof runGit; now?: () => number;
-  startGapMs?: number; approvalMs?: number; stallMs?: number; restartTokens?: number; watch?: boolean; log?: (message: string) => void; scheduleErrors?: Json[];
+  startGapMs?: number; approvalMs?: number; stallMs?: number; modelProbeMs?: number; restartTokens?: number; watch?: boolean; log?: (message: string) => void; scheduleErrors?: Json[];
   scheduleEntries?: Json[]; pumpMs?: number; reapMs?: number; sweepMs?: number; verifySweepMs?: number; delivery?: Json; startTimeoutMs?: number;
   // Receives each SpawnCap.tla action a spawn takes, with liveChildren after it; test/spawn-cap-trace.test.mjs checks the log with TLC.
   spawnTrace?: (event: { action: string; s: string; count: number; aborted?: boolean }) => void;
@@ -226,7 +227,7 @@ const SWEEP_MS = 60 * 60_000;
 const VERIFY_SWEEP_MS = 2 * 60_000;
 const VERIFY_REFRESH_MS = 10 * 60_000;
 
-export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS }: RunnerOptions) {
+export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), modelProbeMs = MODEL_PROBE_MS, restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS }: RunnerOptions) {
   // Every runner log line goes out with the known secrets masked (lib/redact.ts).
   const log = redactingLog(writeLog, () => secretSeeds(env, [autoDefaults(env)?.tokenFile], projects.map((p) => (p as { token?: unknown }).token)));
   // Tests hand createRunner a raw sqlite log; the runner itself passes an openWorkflows engine. One async surface either way.
@@ -1426,12 +1427,25 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (idle <= stallMs || s.stallNotifiedAt === s.lastActivityAt) continue;
       s.stallNotifiedAt = s.lastActivityAt;
       const minutes = Math.max(1, Math.floor(idle / 60_000));
-      const stalled = `${s.record.address} has had no activity for ${minutes} minute${minutes === 1 ? "" : "s"}; its turn may be stalled.`;
-      harnessDown(s, `no harness activity for ${minutes} minute${minutes === 1 ? "" : "s"}`, false);
-      const sent = s.record.parent
-        ? sendMessage(s.cfg, s.record.parent, `${REPORT_PREFIX} ${stalled}`)
-        : publish(s.cfg, broadcastTopic(s.cfg.project), `${stalled} Stop it with: temmo interrupt ${s.record.address}`, { title: "temmo: stalled turn" });
-      void sent.catch((error: Json) => log(`stall notice failed: ${error.message}`));
+      const silent = `no harness activity for ${minutes} minute${minutes === 1 ? "" : "s"}`;
+      harnessDown(s, silent, false);
+      const notify = (cause = "") => {
+        const stalled = `${s.record.address} has had no activity for ${minutes} minute${minutes === 1 ? "" : "s"}; ${cause || "its turn may be stalled."}`;
+        const sent = s.record.parent
+          ? sendMessage(s.cfg, s.record.parent, `${REPORT_PREFIX} ${stalled}`)
+          : publish(s.cfg, broadcastTopic(s.cfg.project), `${stalled} Stop it with: temmo interrupt ${s.record.address}`, { title: "temmo: stalled turn" });
+        void sent.catch((error: Json) => log(`stall notice failed: ${error.message}`));
+      };
+      const local = localModel(env, s.record.harness, s.record.model);
+      if (!local) { notify(); continue; }
+      const at = s.lastActivityAt;
+      void modelProblem(local, modelProbeMs).then(problem => {
+        // Activity during the probe means the turn recovered.
+        if (stopped || s.lastActivityAt !== at || s.record.status !== "running") return;
+        if (!problem) return notify();
+        harnessDown(s, `model ${s.record.model} ${problem}`, false);
+        notify(`its model ${s.record.model} ${problem}. Restart that model server or switch the session's model.`);
+      });
     }
   }
 

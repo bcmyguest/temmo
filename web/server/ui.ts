@@ -2002,8 +2002,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       },
       cancel: close,
     });
+    // Next gzips this stream and flushes each write; "no-transform" here would turn that off.
     return new Response(body, {
-      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" },
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
     });
   }
 
@@ -2977,6 +2978,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   const refreshWork = () => {
+    if (!clients.size) return;
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
       catch { /* a checkout that cannot be read stays off the card */ }
