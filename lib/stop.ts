@@ -1,7 +1,6 @@
 /**
  * Stop-hook policy: deliver waiting messages, wait in AFK mode when the agent asked to, hold an important question open.
  * The agent asks with ask_question or wait_for_operator (lib/questions.mjs requestWait); a plain Stop never waits.
- * A Grok Stop passes idleHold: Grok ignores asyncRewake, so this hook waits for the next message and continues the turn.
  * One call waits at most STOP_SLICE_MAX_S, below every registered Stop hook timeout (660 s).
  * Loop guard: at most cfg.stopCap consecutive message continuations, then the agent stops.
  * The chain resets when a Stop is not a continuation (stop_hook_active false, or no recent block).
@@ -35,7 +34,7 @@ export type StopDecision = { action: "stop" } | { action: "continue"; why: strin
 export type StopOptions = {
   host?: string; input?: Json; now?: () => number; wait?: Step; claim?: typeof claimInbox;
   answers?: (cfg: Cfg, questions: OpenQuestion[]) => Promise<Answer[]>; sliceMaxS?: number;
-  queued?: (() => boolean) | null; onHold?: () => void | Promise<void>; marked?: boolean; idleHold?: boolean;
+  queued?: (() => boolean) | null; onHold?: () => void | Promise<void>; marked?: boolean;
 };
 
 function stopFile(cfg: Cfg): string {
@@ -227,7 +226,7 @@ export async function decideStop(cfg: Cfg, options: StopOptions = {}): Promise<S
 
 async function decide(cfg: Cfg, {
   host, input = {}, now = Date.now, wait, claim = claimInbox, answers = findAnswers,
-  sliceMaxS = STOP_SLICE_MAX_S, queued = watchQueue(host as string, input), onHold = () => {}, idleHold = false,
+  sliceMaxS = STOP_SLICE_MAX_S, queued = watchQueue(host as string, input), onHold = () => {},
 }: StopOptions = {}): Promise<StopDecision> {
   if (!cfg.enabled) return { action: "stop" };
   const st = readStop(cfg);
@@ -286,11 +285,11 @@ async function decide(cfg: Cfg, {
   if (afkOn && !st.waitStartedAt) st.waitStartedAt = t0;
   const afkEnd = afkOn ? st.waitStartedAt + cfg.afkWaitS * 1000 : 0;
   const sliceMs = sliceMaxS * 1000;
-  const end = t0 + (important.length || idleHold ? sliceMs : Math.min(sliceMs, Math.max(0, afkEnd - t0)));
+  const end = t0 + (important.length ? sliceMs : Math.min(sliceMs, Math.max(0, afkEnd - t0)));
 
   const answered = await checkAnswers();
   if (answered) return answered;
-  if (end > t0 && (afkOn || important.length || idleHold)) await Promise.resolve().then(onHold).catch(() => {});
+  if (end > t0 && (afkOn || important.length)) await Promise.resolve().then(onHold).catch(() => {});
   const waitFor = wait ?? streamWaiter(cfg, t0);
   // The operator queued a prompt here (terminal or Remote Control): no wait or hold may delay it.
   // A hand-off from the waiter brings no bus event, so the wait also watches for it.
