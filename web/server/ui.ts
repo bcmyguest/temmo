@@ -49,7 +49,6 @@ import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, p
 import { listModels } from "../../lib/models.ts";
 import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
 import { createSessionCardWork } from "./session-card-work.ts";
-import { compressStream, streamEncoding } from "./stream-encoding.ts";
 import { pageSessions, slimRuns } from "./session-pages.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
@@ -2003,9 +2002,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       },
       cancel: close,
     });
-    const encoding = streamEncoding(request.headers.get("accept-encoding"));
-    return new Response(encoding ? compressStream(body, encoding) : body, {
-      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", ...(encoding ? { "Content-Encoding": encoding } : {}) },
+    // Next gzips this stream and flushes each write; "no-transform" here would turn that off.
+    return new Response(body, {
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
     });
   }
 
