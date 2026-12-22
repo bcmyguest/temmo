@@ -166,9 +166,9 @@ export function InactiveSessions({ count, open, onToggle, children }) {
 }
 
 /** Session cards grouped Waiting on you, AFK hold, and Working. Idle joins Offline in the collapsed inactive section; Offline splits a Dead section (silent a day) behind one tap. */
-export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, attention, pending }) {
+export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, attention }) {
   const tree = sessionTree(sessions || [], now, { separateOffline: true });
-  if (!tree.length) return <p role={pending ? "status" : undefined} className="py-16 text-center text-sm text-muted-foreground">{pending ? "Loading more sessions…" : empty}</p>;
+  if (!tree.length) return <p className="py-16 text-center text-sm text-muted-foreground">{empty}</p>;
   const card = node => <SessionCard key={node.project + node.id} node={node} now={now} open={open} openAddress={openAddress} openInbox={openInbox} dispose={dispose} raw={raw} disabled={disabled} showProject={showProject} compact={compact}/>;
   const { open: openGroups, idle } = listedGroups(tree);
   const [offline, dead] = deadSplit(tree, now);
@@ -195,7 +195,6 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
         {deadOpen && <ul className="flex flex-col gap-2">{dead.map(card)}</ul>}
       </section>}
     </InactiveSessions>}
-    {pending && <p role="status" className="text-center text-sm text-muted-foreground">Loading more sessions…</p>}
   </div>;
 }
 

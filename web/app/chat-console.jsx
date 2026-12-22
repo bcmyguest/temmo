@@ -690,7 +690,7 @@ export function Console({ account }) {
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? data.attention : data.projectAttention}
+            {!inbox && !progressView && <SessionList sessions={data.sessions} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? data.attention : data.projectAttention}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}

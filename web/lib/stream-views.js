@@ -4,22 +4,6 @@ import { createMemory } from "./view-memory.js";
 const RECENT_STREAMS = 6;
 export const ACTIVITY_MAX = 500;
 
-// A reconnect's first page must not drop cards the screen already listed in full.
-function heldSessions(previous, next) {
-  if (!next?.sessionsPending || previous?.sessionsPending || !previous?.sessions?.length) return next;
-  const fresh = new Map((next.sessions || []).map(card => [card.id, card]));
-  const seen = new Set();
-  const sessions = [];
-  for (const card of previous.sessions) {
-    seen.add(card.id);
-    sessions.push(fresh.get(card.id) ?? card);
-  }
-  for (const card of next.sessions || []) if (!seen.has(card.id)) sessions.push(card);
-  const held = { ...next, sessions };
-  delete held.sessionsPending;
-  return held;
-}
-
 /** One ACTIVITY_BATCH: a reset replaces the rows, an append follows them, and the newest ACTIVITY_MAX stay. */
 export function mergeActivity(activity, { reset, items }) {
   return (reset ? items : [...activity, ...items]).slice(-ACTIVITY_MAX);
@@ -47,7 +31,7 @@ export function createStreamViews(limit = RECENT_STREAMS) {
     connect(key) {
       let view = remember(key);
       return (event, data) => {
-        if (event === "state") view = { ...view, data: heldSessions(view?.data, data) };
+        if (event === "state") view = { ...view, data };
         else if (event === "surface") view = { ...view, surfaces: { ...view?.surfaces, [data.id]: data.operations } };
         else if (event === "activity") view = { ...view, activity: mergeActivity(view?.activity ?? [], data) };
         else return undefined;

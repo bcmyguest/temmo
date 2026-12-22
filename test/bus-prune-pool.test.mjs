@@ -18,8 +18,6 @@ const pgUp = await dbosTestDb();
 const schema = "bus_prune_" + randomBytes(4).toString("hex");
 
 after(async () => {
-  // Hermetic verify sets TEMMO_PG_PORT=1, so the test skips and this cleanup must not connect.
-  if (!pgUp) return;
   const { default: pg } = await import("pg");
   const pool = new pg.Pool({ connectionString: pgUrl(process.env), max: 1 });
   try { await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); } finally { await pool.end(); }
