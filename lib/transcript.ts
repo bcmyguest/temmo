@@ -72,6 +72,12 @@ function watchAppended(path: string, match: (entry: Record<string, Json>) => boo
  * Claude reads transcript_path, Codex reads history.jsonl; other harnesses and unreadable files return null.
  */
 export function watchQueue(host: string, input: { transcript_path?: unknown; session_id?: unknown } = {}, { env = process.env, now = Date.now }: { env?: NodeJS.ProcessEnv; now?: () => number } = {}): QueueCheck | null {
+  // Grok arrives as host claude and appends {role:"user"} lines, not Claude queue-operation records.
+  if (typeof env.GROK_HOOK_EVENT === "string" && env.GROK_HOOK_EVENT) {
+    const path = input.transcript_path;
+    if (typeof path !== "string" || !isAbsolute(path)) return null;
+    return watchAppended(path, (e) => e.role === "user");
+  }
   if (host === "claude") {
     const path = input.transcript_path;
     if (typeof path !== "string" || !isAbsolute(path)) return null;
