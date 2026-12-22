@@ -49,6 +49,7 @@ import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, p
 import { listModels } from "../../lib/models.ts";
 import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
 import { createSessionCardWork } from "./session-card-work.ts";
+import { pageSessions, slimRuns } from "./session-pages.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -1632,7 +1633,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return stdout;
   }
 
-  function snapshot({ project, harness, session, scope, thread, history: wantHistory, progress: wantProgress, operator }: { project: Json; harness: string; session: string; scope?: string; thread?: string; history?: boolean; progress?: boolean; operator?: string }) {
+  function snapshot({ project, harness, session, scope, thread, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
     const last = lastMessages(project);
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
@@ -1662,6 +1663,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const attentionByProject = new Map<Json, number>(shown.map(item => [item, item === project ? attentionOf(project, placed(list))
       : item.failed ? 0 : attentionOf(item, placed(agentsOf(item)))]));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
+    const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -1706,7 +1708,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       messages: thread ? threadPosts(project, thread, list) : scope === "home" ? [] : messages(project, { harness, session }, list),
       // The project or session chat shows only what came after this (epoch seconds; 0 when never cleared).
       cleared: thread || scope === "home" ? 0 : project.hub.history.cleared(chatKey(project.cfg.project, session)),
-      ...(cards ? { sessions: cards } : {}),
+      ...(page ? { sessions: page.sessions, ...(page.sessionsPending ? { sessionsPending: true } : {}) } : {}),
       ...(scope === "home" ? {
         ...(!hosted ? { shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
@@ -1740,7 +1742,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
       patterns: hosted ? [] : patternRows(project.cfg, env),
       templates: teamTemplates(),
-      runs: runs.slice(0, 20),
+      runs: (scope === "home" || scope === "sessions" ? slimRuns(runs) : runs).slice(0, 20),
       tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
         hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
         project.tasks ? (task, sessions) => builderAssignment(project.cfg.project, task, sessions, env) : undefined,
@@ -1809,7 +1811,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
   function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.history, client.operator]);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.history, client.operator, client.sessionPage]);
     const current = views?.get(key) ?? snapshot(client);
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
@@ -1858,6 +1860,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }));
       }
       client.ready = true;
+      // A long Home or Sessions list paints its active cards before the rest of the registry.
+      if ((client.scope === "home" || client.scope === "sessions") && !client.history) { client.sessionPage = "active"; push(client); client.sessionPage = "all"; }
       push(client);
     } catch (err: Json) {
       client.send(buildEvent(EventType.CUSTOM, { name: STREAM_ERROR, value: { error: failure(err, "events").message } }));
