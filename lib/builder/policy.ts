@@ -181,6 +181,28 @@ export function builderPolicy({ harness, binaries, ntfyBinaries = [], packages =
   };
 }
 
+/**
+ * The endpoints of a rule no other rule in the policy already covers for the same binaries. OpenShell rejects a
+ * policy when two rules overlap on a host:port with conflicting metadata (measured 2026-12-21: an opencode
+ * sandbox's `host-providers` and `personal` rules both listed host.openshell.internal:13305, allow_encoded_slash
+ * false vs true, and sandbox creation failed). Every rule builderPolicy makes from the same binaries already
+ * grants the endpoint to them, so an adapter drops a covered endpoint from the rule it adds instead of
+ * duplicating it into an ambiguity.
+ */
+export function uncoveredEndpoints(
+  policy: { network_policies: Record<string, { endpoints?: Array<{ host: string; port: number }>; binaries?: Array<{ path: string }> }> },
+  binaries: string[],
+  endpoints: Array<{ host: string; port: number }>,
+) {
+  const covered = new Set<string>();
+  for (const rule of Object.values(policy.network_policies)) {
+    const paths = new Set((rule.binaries ?? []).map((b) => b.path));
+    if (!binaries.every((b) => paths.has(b))) continue;
+    for (const e of rule.endpoints ?? []) covered.add(`${e.host}:${e.port}`);
+  }
+  return endpoints.filter((e) => !covered.has(`${e.host}:${e.port}`));
+}
+
 /** The lean Claude settings file: feature switches, denied tools, and the capture hooks. */
 export function claudeSettings(events: string[]) {
   return { ...CLAUDE_SETTINGS, permissions: { deny: [...CLAUDE_TOOL_DENY, ...CLAUDE_MCP_DENY] }, ...captureHooks("claude", events) };
