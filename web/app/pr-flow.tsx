@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { ChevronRight, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -8,6 +8,7 @@ import { api } from "./chat-api";
 import { DiffReview, type ReviewFile } from "./diff-review";
 import { Counts } from "./tool-diff";
 import { PrCollisionMatrix, type CollisionMatrix } from "./pr-collision-matrix";
+import { Problem } from "./problem";
 
 export type Gate = { merge: boolean; reason?: string };
 /** Why the server would refuse each button; an empty list means it would act (lib/pr-flow.ts). */
@@ -116,13 +117,6 @@ export function PrFlow() {
 
 const keyOf = (pr: PrRow) => pr.repo + "#" + pr.number;
 const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
-
-/** A failure, in the console's red box. */
-function Problem({ text, children }: { text: string; children?: ReactNode }) {
-  return <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-    <span className="min-w-0 flex-1 break-words">{text}</span>{children}
-  </div>;
-}
 
 const refusalsOf = (pr: PrRow): Refusals => pr.refusals ?? { auto: pr.gate.reason ? [pr.gate.reason] : [], direct: [] };
 /** What stops only auto-merge, not a direct merge. */

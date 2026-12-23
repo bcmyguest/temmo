@@ -82,7 +82,7 @@ import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
 import { formatTeamOrchestrator } from "../../lib/format.ts";
-import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
+import { activityRows, groupSubagents, summarize, turnEnds, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount, waitingItems } from "../lib/attention.js";
@@ -1294,6 +1294,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const asking = runAskers(project);
     const asked = new Set(questions.flatMap(item => [item.from, item.owner]));
     const turns = turnStarts(rows);
+    const ends = turnEnds(rows);
     return cardWork.decorate(project, shown.map((agent: Json) => {
       const row = latest.get(agent.id);
       const lastAt = row ? Math.max(row.time, ...(row.rows || []).map((r: Json) => r.time)) * 1000 : 0;
@@ -1301,7 +1302,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // Unfinished runs; the browser counts only those with a row in the last 2 min (runState).
       const subagents = (runs.get(agent.id) || []).map((run: Json) => ({ id: run.id, agent: run.agent, run: run.run, kind: run.kind, model: run.model, description: run.description, steps: run.steps, time: run.time, lastTime: run.lastTime, last: run.last, open: run.open }));
       return {
-        ...agent, project: cfg.project, harness: peerOf(agent.id), online: shownOnline(agent), lastActivityAt: lastAt, ...(open ? { openCallAt: lastAt } : {}), ...(turns.has(agent.id) ? { turnStartAt: turns.get(agent.id) } : {}),
+        ...agent, project: cfg.project, harness: peerOf(agent.id), online: shownOnline(agent), lastActivityAt: lastAt, ...(open ? { openCallAt: lastAt } : {}), ...(turns.has(agent.id) ? { turnStartAt: turns.get(agent.id) } : {}), ...(ends.has(agent.id) ? { turnEndAt: ends.get(agent.id) } : {}),
         // Only the Stop hook's own "hold" status marks a hold; an ordinary turn end publishes "stop".
         afkHold: mode !== "off" && statuses.get(agent.id)?.event === "hold" && row?.type === "stop",
         ...(lastAction.has(agent.id) ? { lastAction: lastAction.get(agent.id) } : {}), subagents, pending: pending.get(agent.id) || [],
@@ -1873,13 +1874,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;
         const modelControl = owned?.address === agent.id && ["idle", "running"].includes(owned.status)
           ? { current: owned.model || "", busy: owned.status === "running" } : null;
-        const { lastActivityAt, openCallAt, turnStartAt, afkHold, pending, taskQuestion, team, role } = card || {};
+        const { lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, taskQuestion, team, role } = card || {};
         // The runner's status for a session it holds; the UI offers Stop and End on it.
         const held: Json = owned ?? readOwned(project.cfg, agent.session);
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);

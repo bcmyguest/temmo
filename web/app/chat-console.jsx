@@ -27,7 +27,7 @@ import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { compactBlocked } from "@/lib/harness-caps";
-import { canStop, moveBlocked, sessionState, stalledTurns } from "@/lib/session-state";
+import { canInterrupt, canStop, moveBlocked, sessionState, stalledTurns } from "@/lib/session-state";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
@@ -47,6 +47,7 @@ import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
 import { openItems } from "@/lib/attention";
+import { readError, readResult } from "@/lib/action-result";
 import { diffRevision } from "@/lib/diff-revision";
 import { goPhone, isChat, openOnPhone, pushThreadList } from "@/lib/phone-history";
 import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
@@ -55,6 +56,7 @@ import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { Dot, StateText, ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
+import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { AfkToggle } from "./chat-sidebar";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
@@ -62,6 +64,7 @@ import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
 import { ThreadAgents } from "./thread-agents";
+import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
 import { AgentName } from "./agent-mark";
 import { ScheduledJobs } from "./scheduled";
@@ -86,11 +89,6 @@ const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
-// The runner stops a turn of any harness it holds; outside it only a live Codex or OpenCode session takes one.
-function stoppable(agent) {
-  return agent.runnerStatus === "running" || (agent.online && ["codex", "opencode"].includes(agent.peer));
-}
-
 function ContextChip({ context, rows }) {
   const meter = contextMeter(context);
   const loaded = context.files || [];
@@ -160,7 +158,7 @@ export function Console({ account }) {
   const [infoOpen, setInfoOpen] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
-  const [notice, setNotice] = useState("");
+  const { notice, setNotice, failed, settle, dismiss } = useActionNotices();
   const [replyTo, setReplyTo] = useState(null);
   const [creating, setCreating] = useState("");
   // The selection the new-agent composer opened from; closing it goes back there.
@@ -184,6 +182,7 @@ export function Console({ account }) {
   route.current = requested;
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
   const { data, activity, surfaces, ready, loadError, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
+  const openFailures = useOpenFailures(failed, data.agents, dismiss);
   useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
   // Home and a Sessions list remember their scroll and Dead group.
   const memoryKey = home ? (selected.level === "home" ? "home" : "") : listing ? "sessions " + (selected.project || data.project || "") : "";
@@ -361,64 +360,46 @@ export function Console({ account }) {
     thread: channelThread ? { id: channelThread.id, title: channelThread.title } : null,
     peers: data.projects.find(item => item.id === project)?.peers || [],
     patterns: data.patterns || [], hosted: data.hosted };
-  // A session command: resolves true only when the session ran it or the compaction was requested (the composer clears).
-  async function runCommand(body) {
+  // Posts an action and says how it ended; resolves { ok, result }. A failure shows wherever the operator is by then.
+  async function attempt(sent) {
     const at = requested;
-    latestAction.current++;
+    const sequence = ++latestAction.current;
+    const show = read => { settle(sent, read, at, at === route.current && sequence === latestAction.current); return read.ok; };
+    const { path, payload, fallback, image, kind = path } = sent;
     setWorking(true);
     try {
-      const result = await api("command", { project, target: selected.session, command: body });
-      if (at === route.current) setNotice([result.status, result.detail].filter(Boolean).join(" · "));
-      return result.status === "succeeded" || result.status === "requested";
-    } catch (err) { if (at === route.current) setNotice(err.message); return false; }
+      const result = await api(path, payload, image);
+      // The session's terminal holds an unsent draft, so the composer asks first: nothing was sent, and nothing failed.
+      if (result.draftHeld) return { ok: true, result };
+      const ok = show(readResult(kind, result, fallback));
+      void result.followup?.then(later => later && show(readResult(kind, later, fallback)));
+      return { ok, result };
+    } catch (err) { return { ok: show(readError(kind, err)) }; }
     finally { setWorking(false); }
+  }
+  // A session command: resolves true only when the session ran it or the compaction was requested (the composer clears).
+  async function runCommand(body) {
+    const { result } = await attempt({ path: "command", payload: { project, target: selected.session, command: body }, fallback: "Command sent" });
+    return result?.status === "succeeded" || result?.status === "requested";
   }
   // /mode from an approval card's menu: resolves true only when the runner changed the mode, so "Allow and switch" can follow.
   async function changeMode({ project: at = project, target: address, mode }) {
-    const shown = requested;
-    latestAction.current++;
-    setWorking(true);
-    try {
-      const result = await api("command", { project: at, target: address, command: modeCommand(mode) });
-      if (shown === route.current) setNotice([result.status, result.detail].filter(Boolean).join(" · "));
-      return result.status === "succeeded";
-    } catch (err) { if (shown === route.current) setNotice(err.message); return false; }
-    finally { setWorking(false); }
+    const { result } = await attempt({ path: "command", kind: "mode", payload: { project: at, target: address, command: modeCommand(mode) }, fallback: "Permission mode sent" });
+    return result?.status === "succeeded";
   }
   async function action(path, payload, fallback, image) {
-    const at = requested;
-    const sequence = ++latestAction.current;
-    const current = () => at === route.current && sequence === latestAction.current;
-    const show = result => {
-      if (!result || !current()) return;
-      const outcome = (result.wake && !["online", "queued"].includes(result.wake.status) && result.wake) || result.compact || (result.wake ? { status: result.status, detail: result.detail } : result);
-      const note = result.quoted ? [outcome.status || "Sent", "as plain text quoting the original"].join(" · ")
-        : [outcome.status, outcome.detail || outcome.message || outcome.reason].filter(Boolean).join(" · ");
-      setNotice(note || fallback);
-    };
-    setWorking(true);
-    try {
-      const result = await api(path, { project, ...payload }, image);
-      if (result.draftHeld) return "draftHeld";
-      show(result);
-      void result.followup?.then(show);
-      return true;
-    } catch (err) { if (current()) setNotice(err.message); return false; }
-    finally { setWorking(false); }
+    // A stop belongs to the turn on screen, named by the end of the one before it.
+    const turn = path === "interrupt" ? { turnEndAt: data.agents.find(item => item.id === payload.target)?.turnEndAt ?? 0 } : {};
+    const { ok, result } = await attempt({ path, payload: { project, ...payload }, fallback, image, ...turn });
+    return result?.draftHeld ? "draftHeld" : ok;
   }
   // Moves the open session's thread to another harness:model and follows it to the new session.
   async function moveThread(from, to) {
     const at = requested;
-    setWorking(true);
-    try {
-      const { session, detail } = await api("handoff", { project, target: from, switchTo: to });
-      if (at !== route.current) return;
-      setMoving("");
-      if (!session) return setNotice(detail);
-      setNotice(`Moved to ${to}`);
-      navigate({ project, level: "session", harness: peerOf(session), session });
-    } catch (err) { if (at === route.current) setNotice(err.message); }
-    finally { setWorking(false); }
+    const { ok, result } = await attempt({ path: "handoff", payload: { project, target: from, switchTo: to }, fallback: `Moved to ${to}` });
+    if (!ok || at !== route.current) return;
+    setMoving("");
+    if (result.session) navigate({ project, level: "session", harness: peerOf(result.session), session: result.session });
   }
   function closeMove() {
     const from = moving;
@@ -548,7 +529,7 @@ export function Console({ account }) {
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
-    stop: session => action("interrupt", { target: session }, "Interrupt requested"),
+    stop: session => action("interrupt", { target: session }, "Stop requested"),
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
@@ -597,10 +578,13 @@ export function Console({ account }) {
     if (active && active !== document.body && !hidden?.contains(active) && !barRef.current?.contains(active) && !active.closest("[role=menu]")) return;
     (listScreen ? asideRef : headerRef).current?.querySelector("button:not(:disabled)")?.focus();
   }, [listScreen]);
+  // On a phone the panel covers the chat and the list replaces it, so what came of an action shows on the one in view.
+  const noticeIn = !wide && shownPanel ? "panel" : listScreen ? "list" : "main";
+  const actionNotice = <ActionNotice notice={notice} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
   return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
     <UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
     <aside ref={asideRef} aria-label="Projects and threads" className={cn("shrink-0 bg-sidebar text-sidebar-foreground", listScreen ? "flex w-full" : "hidden w-72 md:flex")}>
-      <div className="min-w-0 flex-1"><ThreadSidebar {...threadProps}/></div>
+      <div className="flex min-w-0 flex-1 flex-col"><div className="min-h-0 flex-1"><ThreadSidebar {...threadProps}/></div>{noticeIn === "list" && actionNotice}</div>
     </aside>
     <Sheet open={schedulesOpen} onOpenChange={setSchedulesOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
@@ -733,8 +717,8 @@ export function Console({ account }) {
                 <span className="flex max-w-64 flex-col">Move to another model{moveBlocked(agent) && <span className="text-xs">Stop the running turn first</span>}</span>
               </DropdownMenuItem>}
               <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat(selected.session)}>Clear chat</DropdownMenuItem>
-              {stoppable(agent) && <DropdownMenuItem disabled={!ready}
-                onSelect={() => action("interrupt", { target: selected.session }, "Interrupt requested")}>Interrupt</DropdownMenuItem>}
+              {canInterrupt(agent, now) && <DropdownMenuItem disabled={!ready}
+                onSelect={() => action("interrupt", { target: selected.session }, "Stop requested")}>Stop turn</DropdownMenuItem>}
               {agent.runnerStatus && <DropdownMenuItem variant="destructive" disabled={!ready}
                 onSelect={() => window.confirm("End " + selected.session + "? Its run stops and it takes no more messages.") && action("end", { target: selected.session }, "Agent ended")}>End agent</DropdownMenuItem>}
             </>}/>
@@ -774,9 +758,11 @@ export function Console({ account }) {
             switchModel={() => setMoving(item.id)} check={() => action("check", { target: item.id }, "Checked")}/>}
           {item.moveFrom && moving === item.id && <MoveModel from={item.moveFrom} mode={item.runnerMode} models={models} busy={working} move={to => moveThread(item.id, to)} close={closeMove}/>}
         </Fragment>)}
-        {agent?.wake?.status && <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
+        {agent?.wake?.status === "failed" ? <div className="mx-auto mt-2 w-full max-w-3xl">
+          <Problem text={"Wake failed" + (agent.wake.detail ? " · " + agent.wake.detail : "")}>
+            {!agent.online && <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={working} onClick={() => action("wake", { target: selected.session }, "Wake requested")}>Retry wake</Button>}</Problem>
+        </div> : agent?.wake?.status && <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
           Wake · {agent.wake.status}{agent.wake.detail && " · " + agent.wake.detail}
-          {agent.wake.status === "failed" && !agent.online && <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Wake requested")}>Retry wake</Button>}
         </div>}
         {selected.window && <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">One schedule run · {new Date(selected.window.from).toLocaleString()} to {new Date(selected.window.to).toLocaleString()}</span>
@@ -786,21 +772,20 @@ export function Console({ account }) {
           <span className="min-w-0 flex-1">Chat cleared · {new Date(cleared * 1000).toLocaleString()}</span>
           <Button size="sm" variant="outline" disabled={working} onClick={() => action("clear-history", { ...(level === "session" ? { session: selected.session } : {}), restore: true }, "Chat restored")}>Show earlier</Button>
         </div>}
-        {loadError && <div role="alert" className="mx-auto mt-2 flex w-full max-w-3xl items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-          <span className="flex-1">{loadError}</span>
-          <Button size="sm" variant="outline" onClick={retry}><RotateCw/>Retry</Button>
+        {loadError && <div className="mx-auto mt-2 w-full max-w-3xl">
+          <Problem text={loadError}><Button size="sm" variant="outline" onClick={retry}><RotateCw/>Retry</Button></Problem>
         </div>}
         {!composing && <RunRequests requests={data.runRequests} now={now}/>}
         {!composing && <PreviewLinks previews={data.previews} now={now}/>}
       </div>
       {patterns && <div className="min-h-0 flex-1 overflow-y-auto">
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
-          : <p className="py-16 text-center text-sm text-muted-foreground">Loading patterns…</p>}
+          : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
       {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "")} entries={thread} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "")} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
-          {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">Loading sessions…</p>}
+          {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
@@ -829,7 +814,7 @@ export function Console({ account }) {
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
-          {!home && !listing && !(ready && compactions) && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
+          {!home && !listing && !compactions && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
             {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : loadError ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
           {ready && !home && !listing && <ThreadPrimitive.Messages>
               {({ message }) => {
@@ -860,7 +845,7 @@ export function Console({ account }) {
         </div>
       </ChatContainerRoot>)}
       {prsView && !patterns && !composing && <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
-      <div role="status" hidden={!notice} className="mx-auto w-full max-w-3xl px-4 text-center text-xs text-muted-foreground">{notice}</div>
+      {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>
         <ul className="max-h-48 overflow-y-auto">
@@ -893,7 +878,7 @@ export function Console({ account }) {
     </main>
     {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} session={selected.session} diffRevision={panelDiffRevision}
       agent={{ name: sessionName, send: (body, sendAnyway) => action("send", { target: selected.session, body, literal: true, ...(sendAnyway ? { sendAnyway } : {}) }, "Notes sent") }}
-      tabs={level === "session" ? undefined : ["tasks"]} tasks={<TaskBoard key={"panel:" + project} {...boardProps} taskId=""/>}
+      tabs={level === "session" ? undefined : ["tasks"]} notice={noticeIn === "panel" && actionNotice} tasks={<TaskBoard key={"panel:" + project} {...boardProps} taskId=""/>}
       activity={ready ? <SubagentList rows={rows} session={selected.session} run={selected.run} when={at => ago(at, now)} now={now}
         childRuns={(agent?.subagents || []).filter(run => run.child)} agents={data.agents} openChild={child => openSession({ harness: child.kind, session: child.id })}
         back={() => navigate({ ...selected, project, tab: "subagents", run: "" })}

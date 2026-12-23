@@ -176,7 +176,7 @@ Redelivery covers sessions the runner or the dispatcher serves (Claude with an o
 
 ### Interrupt
 
-The UI action `interrupt` (POST `/api/interrupt` with `{project, target}`; an **Interrupt** button on Codex and OpenCode session pages) and `temmo interrupt <peer#session>` stop a running turn. OpenCode: `POST /api/session/<id>/interrupt`. Codex: `turn/interrupt` on the in-progress turn of a thread loaded in the app-server daemon (`codex app-server proxy`; `codex queue` has no interrupt). A Codex session outside the daemon reports `unsupported`. Claude and Cursor report `unsupported`. There is no MCP interrupt tool yet, because `test/mcp.test.mjs` pins the exact tool list.
+The UI action `interrupt` (POST `/api/interrupt` with `{project, target}`; the **Stop** button in a session's header and thread row, **Stop turn** in its menu, which also shows on an online Codex or OpenCode session that waits on an approval, runs one long tool call or has gone quiet) and `temmo interrupt <peer#session>` stop a running turn. OpenCode: `POST /api/session/<id>/interrupt`. Codex: `turn/interrupt` on the in-progress turn of a thread loaded in the app-server daemon (`codex app-server proxy`; `codex queue` has no interrupt). A Codex session outside the daemon reports `unsupported`. Claude and Cursor report `unsupported`. There is no MCP interrupt tool yet, because `test/mcp.test.mjs` pins the exact tool list.
 
 ## Urgent messages ("send now")
 

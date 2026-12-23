@@ -213,3 +213,11 @@ export const moveBlocked = s => s.runnerStatus === "running" && !s.offlineReason
 
 /** The threads you started whose turn the runner marked offline; an agent's child or a team role is its parent's to recover. */
 export const stalledTurns = agents => (agents || []).filter(item => item.offlineReason && !item.online && item.runnerStatus === "running" && item.moveFrom);
+
+/**
+ * Whether the menu offers "Stop turn": wherever the Stop button shows, and on any online Codex or OpenCode session, which
+ * may still hold a turn while it waits on an approval, runs one long tool call, or says nothing. The server takes the stop there.
+ */
+export function canInterrupt(s, now) {
+  return canStop(s, now) || (shownOnline(s) && ["codex", "opencode"].includes(String(s.id || "").split("#")[0]));
+}
