@@ -10,7 +10,6 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { listProjects } from "./config.ts";
 import { readJson, updateJson, writeJson } from "./store.ts";
@@ -87,10 +86,11 @@ export function showsTurns(project: string, cwd: string, env: NodeJS.ProcessEnv)
   }
 }
 
-/** The worktree at cwd as a git tree whose new objects go to `objects`; also: object directories it may build on. Throws with a reason the operator can read. */
+/** The worktree at cwd as a git tree whose new objects go to `objects`, an existing directory; also: object directories it may build on. Throws with a reason the operator can read. */
 export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects: string, { also = [], cancel }: { also?: string[]; cancel?: AbortSignal } = {}): Promise<TurnSnapshot & { root: string }> {
   const at = Date.now();
-  const scratch = await mkdtemp(path.join(tmpdir(), "temmo-turn-"));
+  // Beside the objects, so what a killed process leaves goes with its snapshot in the sweep.
+  const scratch = await mkdtemp(path.join(objects, "index-"));
   const index = path.join(scratch, "index");
   const signal = AbortSignal.any([AbortSignal.timeout(SNAPSHOT_MS), ...(cancel ? [cancel] : [])]);
   const gitEnv: NodeJS.ProcessEnv = { ...env };
@@ -110,7 +110,7 @@ export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects:
   try {
     const [root, gitDir, shared] = (await git(["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-path", "objects"], cwd)).trim().split("\n");
     const head = (await git(["rev-parse", "--verify", "HEAD"], root).catch(error => { throw signal.aborted ? error : new Error("the repository has no commits yet"); })).trim();
-    await mkdir(path.join(objects, "info"), { recursive: true, mode: 0o700 });
+    await mkdir(path.join(objects, "info"), { mode: 0o700 }).catch(error => { if (error.code !== "EEXIST") throw error; });
     await writeFile(path.join(objects, "info", "alternates"), [...also, shared, ""].join("\n"));
     Object.assign(gitEnv, { GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: objects });
     // The copy keeps git's stat cache, so only changed files are read again.
@@ -205,7 +205,7 @@ export async function sweepSnapshots(stateDir: string, max = SNAPSHOTS_BYTES): P
     await rm(old.dir, { recursive: true, force: true });
     bytes -= old.bytes;
   }
-  writeJson(totalFile(stateDir), { bytes, at: now });
+  if (existsSync(stateDir)) writeJson(totalFile(stateDir), { bytes, at: now });
 }
 
 const totalFile = (stateDir: string) => path.join(stateDir, "turn-snapshots.json");
@@ -213,6 +213,7 @@ const totalFile = (stateDir: string) => path.join(stateDir, "turn-snapshots.json
 // A running figure, so a turn's end reads one file; the snapshots are counted when it is over the limit, or an hour old.
 async function addToTotal(stateDir: string, store: string): Promise<void> {
   const added = await diskBytes(store);
+  if (!existsSync(store)) return;
   const total = updateJson<{ bytes: number; at: number }>(totalFile(stateDir), (last = { bytes: 0, at: 0 }) => ({ ...last, bytes: last.bytes + added }));
   if (total.bytes > SNAPSHOTS_BYTES || Date.now() - total.at > COUNT_EVERY_MS) await sweepSnapshots(stateDir);
 }
@@ -229,6 +230,7 @@ export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt
     const store = randomUUID();
     const objects = turnStore(scope, address, { ...turn, store });
     try {
+      await mkdir(objects, { recursive: true, mode: 0o700 });
       const { root, ...start } = await snapshotTree(cwd, env, objects, { cancel });
       Object.assign(turn, { root, start, store });
     } catch (error) {
@@ -261,10 +263,12 @@ export async function endTurn(scope: TurnScope, address: string, env: NodeJS.Pro
     const { root: _root, ...end } = await snapshotTree(last.root, env, turnStore(scope, address, last));
     patch = { end };
   } catch (error) {
-    patch = { missing: reason(error) };
+    patch = { missing: existsSync(turnStore(scope, address, last)) ? reason(error) : "its start was cleaned up before it ended" };
     // First, so that on a full disk the record has room.
     await rm(turnStore(scope, address, last), { recursive: true, force: true });
   }
+  // Deleted during the turn: writing now would bring the state folder back.
+  if (!existsSync(turnsFile(scope, address))) return;
   try {
     updateJson<TurnRecord[]>(turnsFile(scope, address), (turns = []) => turns.map(turn => (turn.id === last.id ? { ...turn, ...patch } : turn)));
   } catch (error) {

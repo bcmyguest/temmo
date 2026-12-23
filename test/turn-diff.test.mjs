@@ -369,6 +369,31 @@ test("a full disk leaves the turn unrecorded and no directory behind", async (t)
   assert.deepEqual(readdirSync(kept), []);
 });
 
+test("a turn's end writes nothing back into a folder deleted while it was read", async (t) => {
+  const { root, tree, env, scope, begin } = await world(t);
+  const kept = turnsFile(scope, LEAD).slice(0, -5);
+  const bin = path.join(root, "..", "bin");
+  mkdirSync(bin);
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const deleting = (step, folder) => {
+    writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase " $* " in *" ${step} "*) rm -rf "${folder}";; esac\nexec ${real} "$@"\n`);
+    chmodSync(path.join(bin, "git"), 0o755);
+    return { ...env, PATH: `${bin}:${env.PATH}` };
+  };
+  await begin("its snapshot is swept");
+  await endTurn(scope, LEAD, deleting("add -u", path.join(kept, readTurns(scope, LEAD).at(-1).store)));
+  assert.match(readTurns(scope, LEAD).at(-1).missing, /cleaned up/);
+  assert.deepEqual(readdirSync(kept), []);
+  for (const step of ["rev-parse", "add -u", "write-tree"]) {
+    await begin(`deleted at ${step}`);
+    await endTurn(scope, LEAD, deleting(step, scope.stateDir));
+    assert.equal(existsSync(scope.stateDir), false, step);
+  }
+  await sweepSnapshots(scope.stateDir);
+  assert.equal(existsSync(scope.stateDir), false, "the count");
+  assert.ok(existsSync(tree));
+});
+
 test("a git child that ignores SIGTERM is ended", async (t) => {
   const { root, tree, env, scope } = await world(t);
   const bin = path.join(root, "..", "bin");
@@ -538,6 +563,17 @@ test("Stop and Close end a snapshot being taken and cut its turn, which goes unr
   await hold("hang again");
   assert.equal((await runner.close(session)).status, "ended");
   drop();
+});
+
+test("a stopped runner leaves no unrecorded snapshot on disk", async (t) => {
+  const { ctx, runner, session, hold, drop } = await heldSnapshots(t);
+  const kept = turnsFile(ctx.cfg, session).slice(0, -5);
+  await hold("hang");
+  assert.equal(readdirSync(kept).length, 2);
+  await runner.stop();
+  drop();
+  assert.deepEqual(readdirSync(kept), readTurns(ctx.cfg, session).filter(turn => !turn.missing).map(turn => turn.store));
+  assert.match(readTurns(ctx.cfg, session).at(-1).missing, /stopped before/);
 });
 
 test("a steer and a second message during a snapshot arrive once, in order", async (t) => {

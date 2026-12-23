@@ -260,6 +260,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Worktrees placeCwd created in this process, so only a new one runs its setup.
   const freshWorktrees = new Set<string>();
   let stopped = false;
+  const snapshots = new Set<Promise<void>>();
   // One CI watch per PR url (docs/harness2-v2.md step 3): a new request for the PR replaces the old watch, and stop() ends them all.
   const ciWatches: CiWatches = new Map();
   // The deploy drain: while it holds, no new turn starts (lib/turn-hold.ts, docs/deploy-drain.md).
@@ -356,6 +357,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return s.publishing;
   }
 
+  // stop() waits for these: a process that exits during a snapshot leaves its files behind.
+  function tracked(snapshot: Promise<void>): Promise<void> {
+    snapshots.add(snapshot);
+    return snapshot.finally(() => { snapshots.delete(snapshot); });
+  }
+
   function markBegin(cfg: Json, address: string, { cwd, place, prompt, key, cancel }: { cwd: string; place?: string; prompt: string; key: string; cancel?: AbortSignal }) {
     return beginTurn(cfg, address, { cwd, prompt, env, key, cancel, ...(place === "openshell" ? { unreadable: "the agent works in a sandbox" } : {}) });
   }
@@ -364,7 +371,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   function markTurn(s: Json, prompt?: string, key = "", cancel?: AbortSignal): Promise<void> {
     const { address, cwd, place } = s.record;
     const mark = () => prompt === undefined ? endTurn(s.cfg, address, env) : markBegin(s.cfg, address, { cwd, place, prompt, key, cancel });
-    s.turnMark = (s.turnMark ?? Promise.resolve()).then(mark).catch((error: Json) => log(`${address}: turn snapshot failed: ${error.message}`));
+    s.turnMark = tracked((s.turnMark ?? Promise.resolve()).then(mark).catch((error: Json) => log(`${address}: turn snapshot failed: ${error.message}`)));
     return s.turnMark;
   }
 
@@ -1059,8 +1066,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const cfg = sessionCfg(project, harness, label);
     // The claim shows the session as idle, so the first turn's snapshot comes before it; a replay marks at the send instead.
     const firstTurnMarked = Boolean(input.prompt) && !wf.replaying;
-    if (firstTurnMarked) await markBegin(cfg, `${harness}#${label}`, { cwd, place, prompt: input.prompt, key: `${wf.id}:0` })
-      .catch((error: Json) => log(`${harness}#${label}: turn snapshot failed: ${error.message}`));
+    if (firstTurnMarked) await tracked(markBegin(cfg, `${harness}#${label}`, { cwd, place, prompt: input.prompt, key: `${wf.id}:0`, cancel: wf.signal })
+      .catch((error: Json) => log(`${harness}#${label}: turn snapshot failed: ${error.message}`)));
     const claim = await wf.step("claim", async () => {
       const record: Json = {
         v: 1, label, address: `${harness}#${label}`, workflowId: wf.id, harness, nativeId: opened.nativeId, project, cwd, place, permissionMode,
@@ -2918,6 +2925,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       s.live = null;
       await s.publishing;
     }
+    while (snapshots.size) await Promise.allSettled(snapshots);
     for (const adapter of adapters.values()) await adapter.shutdown().catch(() => {});
   }
 
