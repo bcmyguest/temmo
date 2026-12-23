@@ -199,16 +199,18 @@ async function removeWork(a: { exec: Exec; sandbox: string; name: string; log: L
   return out.code === 0;
 }
 
-// Lists each folder under WORK as name, clean|dirty|nogit|error, HEAD. Dot folders (.fetched, .fetch) are not sessions.
+// Lists each folder under WORK as name, clean|dirty|nogit|error, HEAD, and the tips of its branches and stash. Dot folders (.fetched, .fetch) are not sessions.
 const LIST_WORK = 'export GIT_EXEC_PATH="$2" LD_LIBRARY_PATH="$3"; for d in "$1"/*/; do d="${d%/}"; [ -d "$d" ] && [ ! -L "$d" ] || continue; n="${d##*/}";'
   + ' if [ ! -e "$d/.git" ]; then printf "%s\tnogit\t\n" "$n"; continue; fi;'
   + ' s=$("$4" -C "$d" status --porcelain 2>/dev/null) || { printf "%s\terror\t\n" "$n"; continue; };'
-  + ' h=$("$4" -C "$d" rev-parse --verify -q HEAD 2>/dev/null) || h=""; if [ -n "$s" ]; then c=dirty; else c=clean; fi; printf "%s\t%s\t%s\n" "$n" "$c" "$h"; done';
+  + ' h=$("$4" -C "$d" rev-parse --verify -q HEAD 2>/dev/null) || h=""; if [ -n "$s" ]; then c=dirty; else c=clean; fi;'
+  + ' r=$("$4" -C "$d" for-each-ref --format="%(objectname)" refs/heads refs/stash 2>/dev/null) || { printf "%s\terror\t\n" "$n"; continue; };'
+  + ' printf "%s\t%s\t%s\t%s\n" "$n" "$c" "$h" "$(echo $r)"; done';
 
 /**
  * The folders under WORK that no live claim owns, each with why it must stay ("" when it may go): a folder may go only
- * when its clone is clean (no changed tracked files and no untracked ones; ignored files do not count) and its HEAD is a
- * commit the host repo has. A failed listing is an error, so a caller never takes it for an empty WORK.
+ * when its clone is clean (no changed tracked files and no untracked ones; ignored files do not count) and its HEAD, its
+ * branches and its stash are commits the host repo has. A failed listing is an error, so a caller never takes it for an empty WORK.
  */
 export async function unclaimedWork(a: {
   env: Env; exec: Exec; sandbox: string; owned: Set<string>; hostRepo: string;
@@ -217,19 +219,24 @@ export async function unclaimedWork(a: {
   if (listed.code !== 0) return { error: listed.stderr.trim() || `exit ${listed.code}` };
   const work: { name: string; keep: string }[] = [];
   for (const line of listed.stdout.split("\n").filter(Boolean)) {
-    const [name, state, head = ""] = line.split("\t");
+    const [name, state, head = "", tips = ""] = line.split("\t");
     if (!workdirName(name) || a.owned.has(name)) continue;
-    work.push({ name, keep: await keepReason(a, state, head) });
+    work.push({ name, keep: await keepReason(a, state, head, tips.split(" ").filter(Boolean)) });
   }
   return { work };
 }
 
-async function keepReason(a: { env: Env; hostRepo: string }, state: string, head: string): Promise<string> {
+async function keepReason(a: { env: Env; hostRepo: string }, state: string, head: string, tips: string[]): Promise<string> {
   if (state !== "clean") return state === "dirty" ? "uncommitted changes" : state === "nogit" ? "not a git clone" : "git status failed";
   if (!/^[0-9a-f]{40,64}$/.test(head)) return "no HEAD commit";
   if (!a.hostRepo) return "no host repo to check its HEAD against";
   const known = await runTool("git", ["-C", a.hostRepo, "cat-file", "-e", `${head}^{commit}`], { env: a.env, timeoutMs: GIT_TIMEOUT_MS });
-  return known.code !== 0 ? `HEAD ${head.slice(0, 8)} is not in ${a.hostRepo}` : "";
+  if (known.code !== 0) return `HEAD ${head.slice(0, 8)} is not in ${a.hostRepo}`;
+  const others = [...new Set(tips)].filter((tip) => tip !== head);
+  if (!others.length) return "";
+  // rev-list fails when the host lacks any of the commits it is given.
+  const all = await runTool("git", ["-C", a.hostRepo, "rev-list", "--no-walk", "--quiet", ...others], { env: a.env, timeoutMs: GIT_TIMEOUT_MS });
+  return all.code !== 0 ? `a branch or stash has a commit that is not in ${a.hostRepo}` : "";
 }
 
 /**

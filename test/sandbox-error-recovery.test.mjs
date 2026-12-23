@@ -3,12 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClaudeSandbox } from "../runner/adapters/cli-sandbox.ts";
 import cursorAdapter, { sandboxName } from "../runner/adapters/cursor.mjs";
 import { ensureSandbox, harnessSandboxName, sandboxLabels } from "../lib/sandbox.ts";
+import { sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 const FAKE = fileURLToPath(new URL("./helpers/fake-openshell.mjs", import.meta.url));
@@ -141,4 +142,58 @@ test("a runner start reports an errored sandbox in one plain line", async (t) =>
   assert.match(l.logs[0], /files are kept/);
   assert.ok(!l.logs[0].includes("\n"));
   assert.deepEqual(names(l), [BOX]);
+});
+
+// aic-cl-ai-collab on 2026-12-23: a git worktree whose own repository was deleted, with a file in no host commit.
+test("no path deletes a restarted sandbox holding a worktree whose repository is gone and a file the host lacks", async (t) => {
+  const l = lab(t);
+  const parent = path.join(l.work, "team-gone");
+  const orphan = path.join(l.work, "home-wt");
+  execFileSync("git", ["clone", "--quiet", l.root, parent]);
+  l.git(parent, "worktree", "add", "--quiet", orphan);
+  rmSync(parent, { recursive: true });
+  const file = path.join(orphan, "only-here.test.mjs");
+  writeFileSync(file, "unlanded\n");
+  const kept = (after) => {
+    assert.deepEqual(names(l), [BOX], `the sandbox after ${after}:\n${l.logs.join("\n")}`);
+    assert.equal(readFileSync(file, "utf8"), "unlanded\n", `the file after ${after}`);
+  };
+
+  const box = await open(l);
+  assert.equal(l.read().sandboxes[0].phase, "Ready");
+  kept("the restart");
+  await box.close((m) => l.logs.push(m));
+  kept("the last close");
+  await createClaudeSandbox({ env: l.env }).reapplyPolicy(["demo"], (m) => l.logs.push(m));
+  kept("a runner start");
+  const sweep = await sweepOrphanSandboxes({ openshell: l.env.TEMMO_OPENSHELL_BIN, env: l.env, live: { builder: () => false, project: () => false }, log: (m) => l.logs.push(m) });
+  assert.deepEqual(sweep.destroyed, []);
+  kept("the hourly sweep");
+  assert.match(l.logs.join("\n"), /home-wt \(git status failed\)/);
+  assert.ok(!l.verbs().includes("sandbox delete"));
+});
+
+test("the hourly sweep keeps a sandbox whose copy holds a commit the host lacks, on any branch or in a stash", async (t) => {
+  const l = lab(t, { phase: null });
+  const box = await open(l);
+  const copy = path.join(l.work, "earlier");
+  execFileSync("git", ["clone", "--quiet", l.root, copy]);
+  writeFileSync(path.join(copy, "hold.txt"), "keeps the sandbox past the close\n");
+  await box.close((m) => l.logs.push(m));
+  const sweep = () => sweepOrphanSandboxes({ openshell: l.env.TEMMO_OPENSHELL_BIN, env: l.env, live: { builder: () => false, project: () => false }, log: (m) => l.logs.push(m) });
+  const cases = {
+    "the checked-out branch": () => l.git(copy, "commit", "--quiet", "--allow-empty", "-m", "unlanded"),
+    "another branch": () => { l.git(copy, "checkout", "--quiet", "-b", "side"); l.git(copy, "commit", "--quiet", "--allow-empty", "-m", "unlanded"); l.git(copy, "checkout", "--quiet", "main"); },
+    "a stash": () => { writeFileSync(path.join(copy, "host.txt"), "changed\n"); l.git(copy, "stash", "--quiet"); },
+  };
+  for (const [where, prepare] of Object.entries(cases)) {
+    rmSync(copy, { recursive: true });
+    execFileSync("git", ["clone", "--quiet", l.root, copy]);
+    prepare();
+    assert.equal(l.git(copy, "status", "--porcelain"), "", `${where}: the copy looks clean`);
+    assert.deepEqual((await sweep()).kept, [BOX], `${where}: ${l.logs.at(-1)}`);
+  }
+  rmSync(copy, { recursive: true });
+  execFileSync("git", ["clone", "--quiet", l.root, copy]);
+  assert.deepEqual((await sweep()).destroyed, [BOX], "a copy the host has in full lets the sandbox go");
 });
