@@ -74,13 +74,35 @@ for (const [size, options] of Object.entries({
   for (const [view, title] of Object.entries(VIEWS)) {
     await page.goto(fixture.url + "/#" + view);
     await main.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
-    await spot(view);
+    if (!phone || !/level=(thread|project)/.test(view)) await spot(view);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, view + " does not scroll sideways");
   }
-  // A thread and a project chat carry more buttons of their own, so the shared place is checked on the others.
-  const shared = spots.filter(([where]) => phone ? !/level=(thread|project)/.test(where) : /level=(home|inbox|progress|pull-requests)$/.test(where));
+  // A wide thread and project chat carry more buttons of their own, so the shared place is checked on the others.
+  const shared = spots.filter(([where]) => phone || /level=(home|inbox|progress|pull-requests)$/.test(where));
   const right = shared.map(([, x]) => x), middle = shared.map(([, , y]) => y);
   assert.ok(Math.max(...right) - Math.min(...right) <= 16 && Math.max(...middle) - Math.min(...middle) <= 8, "the control keeps its place: " + JSON.stringify(spots));
+
+  // A phone's chat keeps one icon in its header: Away leads that menu with its state, and the icon tells when it is not off.
+  if (phone) for (const view of ["project=jev-debugger&level=project", "project=jev-debugger&level=thread&thread=th_00000000000000a1"]) {
+    await page.goto(fixture.url + "/#" + view);
+    const menu = main.getByRole("button", { name: /^Chat actions/ });
+    const pick = async (state, choice) => {
+      await menu.click();
+      const first = page.getByRole("menuitem").first();
+      assert.equal(await first.innerText(), "Away\n" + state);
+      await first.click();
+      await page.getByRole("menuitemradio", { name: choice }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      assert.match(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), /^Chat actions/);
+    };
+    await pick("Off", /Hold away/);
+    await main.getByRole("button", { name: "Chat actions, away on", exact: true }).locator("[data-away-mark]").waitFor();
+    await pick("On", /Hold present/);
+    await main.getByRole("button", { name: "Chat actions", exact: true }).waitFor();
+    assert.equal(await page.locator("[data-away-mark]").count(), 0);
+  }
+
   // Pull requests of every project keep the project list, and start no thread in a project they do not name.
   await page.goto(fixture.url + "/#level=pull-requests");
   await main.getByRole("heading", { level: 1, name: "Pull requests" }).waitFor();

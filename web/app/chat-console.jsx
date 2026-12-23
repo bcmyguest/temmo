@@ -2,7 +2,7 @@
 // The console shell: hash routing, the header for each level, the streamed screen (via useStream),
 // pull-to-refresh, scroll memory, and the wiring from every action to its /api call.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, CircleStop, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
+import { ChevronLeft, CircleStop, Coffee, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
 import { ThreadPrimitive, getExternalStoreMessages } from "@assistant-ui/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,7 +53,7 @@ import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
-import { AfkToggle } from "./chat-sidebar";
+import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { RecentThreads } from "./fleet-threads";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
@@ -524,8 +524,13 @@ export function Console({ account }) {
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
   // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
   const listScreen = !wide && navOpen;
-  // One control, mounted in the header of the screen shown.
-  const awayControl = <AfkToggle mode={data.mode || "off"} scope={data.afkScope} afk={data.afk} now={now} disabled={!ready || working} set={(change, done) => action("afk", change, done)}/>;
+  const phoneChat = !wide && !listScreen && isChat({ ...selected, project });
+  // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
+  const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
+  const awayControl = <AfkToggle {...awayProps}/>;
+  const [awayOpen, setAwayOpen] = useState(false);
+  const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
+  const awayMark = phoneChat && awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
   const threadProps = {
     data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, away: listScreen ? awayControl : null, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
     newThread: newSession, projectAction,
@@ -554,6 +559,8 @@ export function Console({ account }) {
   </>;
   // A phone's chat header has room for one icon, so its menu holds what the wide header shows as buttons.
   const phoneItems = <>
+    <DropdownMenuItem className="md:hidden" disabled={awayProps.disabled} onSelect={() => requestAnimationFrame(() => setAwayOpen(true))}><Coffee/>Away <span className="ml-auto text-xs text-muted-foreground">{awayState}</span></DropdownMenuItem>
+    {level !== "project" && <DropdownMenuSeparator className="md:hidden"/>}
     {project && level !== "project" && <DropdownMenuItem className="md:hidden" disabled={working || paused} onSelect={() => newSession(project)}><Plus/>New thread</DropdownMenuItem>}
     {currentThread && !paused && <DropdownMenuItem className="md:hidden" disabled={working} onSelect={() => newSession(project, currentThread.id)}><UserPlus/>Add agent to this thread</DropdownMenuItem>}
     {level === "session" && <DropdownMenuItem className="md:hidden" onSelect={() => setPanel(panel === "diff" ? "activity" : "diff")}><PanelRight/>{panel ? "Close panel" : "Open panel"}</DropdownMenuItem>}
@@ -563,8 +570,8 @@ export function Console({ account }) {
   </>;
   const switcher = <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
     open={session => session && openSession({ harness: session.split("#")[0], session })}/>;
-  const phoneChat = !wide && !listScreen && isChat({ ...selected, project });
   const appMenuRef = useRef(null);
+  const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
   const asideRef = useRef(null);
   const headerRef = useRef(null);
   const barRef = useRef(null);
@@ -692,8 +699,8 @@ export function Console({ account }) {
           disabled={!ready || working} onClick={() => newSession(project)}><Plus/></Button>}
         {selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className={cn("transition-colors md:hidden", level !== "project" && "order-2")} aria-label={"New thread in " + project}
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
-        {/* The Away control keeps one place on every screen: on a phone, only the screen's menu or its + stands right of it. */}
-        {!listScreen && awayControl}
+        {/* On a phone, only the screen's menu or its + stands right of the Away control. */}
+        {!listScreen && !phoneChat && awayControl}
         {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Add agent to " + (currentThread.title || "this thread")}
           title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
         {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1 max-md:order-2">
@@ -709,7 +716,7 @@ export function Console({ account }) {
           {canStop(agent, now) && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Stop " + selected.session} title="Stop this agent's turn" disabled={!ready}
             onClick={() => action("interrupt", { target: selected.session }, "Interrupt requested")}><CircleStop/></Button>}
           <SessionMenu node={{ ...agent, project }} disabled={working} map={() => navigate({ project, level: "compactions" })} dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
-            raw={openRaw} label={"Session actions for " + selected.session} detailsAction={<>
+            raw={openRaw} label={"Session actions for " + selected.session + awayName} mark={awayMark} detailsAction={<>
               {phoneItems}
               <DropdownMenuItem disabled={!ready || working || Boolean(compactBlocked(agent))} onSelect={() => action("compact", { target: selected.session }, "Compaction requested")}>
                 <span className="flex max-w-64 flex-col">Compact{compactBlocked(agent) && <span className="text-xs">{compactBlocked(agent)}</span>}</span>
@@ -721,14 +728,14 @@ export function Console({ account }) {
                 onSelect={() => window.confirm("End " + selected.session + "? Its run stops and it takes no more messages.") && action("end", { target: selected.session }, "Agent ended")}>End agent</DropdownMenuItem>}
             </>}/>
         </div>}
-        {level === "session" && selected.session && !agent?.session && <span className="order-2 md:hidden"><SessionMenu node={{ id: selected.session }} label={"Session actions for " + selected.session} detailsAction={phoneItems}/></span>}
+        {level === "session" && selected.session && !agent?.session && <span className="order-2 md:hidden"><SessionMenu node={{ id: selected.session }} label={"Session actions for " + selected.session + awayName} mark={awayMark} detailsAction={phoneItems}/></span>}
         {level === "session" && selected.session && <Button variant={panel ? "secondary" : "ghost"} size="icon" className="max-md:hidden" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
           title="Diff, PR, activity, tasks and raw" onClick={() => setPanel(panel === "diff" ? "activity" : "diff")}><PanelRight/></Button>}
         {level === "project" && project && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Clear the " + project + " chat"} title="Clear chat"
           disabled={!ready || working} onClick={() => clearChat("")}><Eraser/></Button>}
         {level === "project" && project && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
           title="Tasks and the plan" onClick={() => setProjectPanel(!projectPanel)}><ListTodo/></Button>}
-        {(level === "project" || level === "thread") && project && <span className="order-2 md:hidden"><SessionMenu node={{}} label="Chat actions" detailsAction={<>
+        {(level === "project" || level === "thread") && project && <span className="order-2 md:hidden"><SessionMenu node={{}} label={"Chat actions" + awayName} mark={awayMark} detailsAction={<>
           {phoneItems}
           {level === "project" && <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat("")}>Clear chat</DropdownMenuItem>}
         </>}/></span>}
@@ -884,7 +891,7 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={() => headerRef.current?.querySelector('[aria-label="Chat actions"], [aria-label^="Session actions for "]')}/></div>
+    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/></div>
       : <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} threadsOpen={listScreen} openThreads={openList} waiting={anyWaiting}/></div>}
   </div></SurfaceContext.Provider>;
 }

@@ -489,7 +489,7 @@ export function ThreadSidebar(props: SidebarProps) {
       {!props.away && controls}
     </footer>
     {/* On a phone these sit in the top row, last in tab order so the project comes first. */}
-    {props.away && <div className="absolute right-3 top-1.5 flex min-h-9 items-center gap-2">{props.away}{controls}</div>}
+    {props.away && <div className="absolute right-3 top-1.5 flex min-h-9 items-center gap-2">{props.away}<div className="order-2 flex">{controls}</div></div>}
     <RenameDialog thread={renaming} close={() => setRenaming(null)} act={props.threadAction}/>
   </div>;
 }
