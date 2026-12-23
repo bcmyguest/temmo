@@ -265,14 +265,14 @@ export async function unlandedWork(a: { env: Env; exec: Exec; sandbox: string; o
   return copies.work.filter((copy) => copy.keep).map((copy) => `${copy.name} (${copy.keep})`).join(", ");
 }
 
-/** Why the sandbox must stay after its last session closed: that session's folder did not land, or unlandedWork says so. */
+/**
+ * Why the sandbox must stay after its last session closed, per unlandedWork. The session's own folder is skipped once it
+ * landed; when landing failed it is checked like any other copy, so a sandbox that never held the folder may still go.
+ */
 export async function keepAfterClose(a: { env: Env; exec: Exec; sandbox: string; project: string; landed: boolean; work: string }): Promise<string> {
-  if (!a.landed) return "this session's work did not land";
-  try {
-    return await unlandedWork({ env: a.env, exec: a.exec, sandbox: a.sandbox, owned: new Set(a.work ? [a.work] : []), hostRepo: projectRoot(a.env, a.project) });
-  } catch (error) {
-    return (error as Error).message;
-  }
+  const check = async () => unlandedWork({ env: a.env, exec: a.exec, sandbox: a.sandbox, owned: new Set(a.landed && a.work ? [a.work] : []), hostRepo: projectRoot(a.env, a.project) });
+  const kept = await check().catch((error: Error) => error.message);
+  return kept && !a.landed ? `this session's work did not land; ${kept}` : kept;
 }
 
 /** The host repo of a registered project, whose objects every one of its worktrees shares; "" when none is registered. */
