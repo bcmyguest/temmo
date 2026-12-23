@@ -54,7 +54,7 @@ import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, p
 import { listModels } from "../../lib/models.ts";
 import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
 import { createSessionCardWork } from "./session-card-work.ts";
-import { pageSessions, slimRuns } from "./session-pages.ts";
+import { pageSessions, slimPatterns, slimRuns } from "./session-pages.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -1766,7 +1766,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return stdout;
   }
 
-  function snapshot({ project, harness, session, scope, thread, activity, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+  function snapshot({ project, harness, session, scope, thread, activity, board, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; board?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+    const teamsPage = !(scope || thread || activity || board);
     const last = lastMessages(project);
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
@@ -1882,9 +1883,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       startPlace: startPlaces(project).includes(startPlaceSetting(env)) ? startPlaceSetting(env) : "folder",
       openshellHarnesses: startPlaces(project).includes("openshell") ? openshellHarnesses(env) : [],
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
-      patterns: hosted ? [] : patternRows(project.cfg, env),
-      templates: teamTemplates(),
-      runs: (scope || thread || activity ? slimRuns(runs.slice(0, 20)) : runs.slice(0, 20)),
+      patterns: hosted ? [] : teamsPage ? patternRows(project.cfg, env) : slimPatterns(patternRows(project.cfg, env)),
+      templates: teamsPage ? teamTemplates() : [],
+      runs: teamsPage ? runs.slice(0, 20) : slimRuns(runs.slice(0, 20)),
       tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
         hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
         project.tasks ? (task, sessions) => builderAssignment(project.cfg.project, task, sessions, env) : undefined,
@@ -1953,7 +1954,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
   function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.history, client.operator, client.sessionPage]);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.board, client.history, client.operator, client.sessionPage]);
     const current = views?.get(key) ?? snapshot(client);
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
@@ -2020,12 +2021,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         (cfg.peers.length && !cfg.peers.includes(harness)))) reject(400, "Unknown harness");
     // view=activity adds the activity stream: one session's, or the project overview without a session.
     const mode = url.searchParams.get("view");
+    // view=board is the plain project stream without what only Teams draws; Tasks and Pull requests read it.
     // view=home adds every project's session cards; view=sessions this project's.
     const scope = mode === "home" || mode === "sessions" ? mode : "";
     // thread=<id> makes the feed that thread's channel posts (docs/threads.md "Thread view").
     const thread = url.searchParams.get("thread") || "";
     if (thread && !THREAD_ID.test(thread)) reject(400, "Unknown thread");
-    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", legacy: url.searchParams.get("frames") !== "agui", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
+    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", board: mode === "board", legacy: url.searchParams.get("frames") !== "agui", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
   }
 
   // GET /api/land: the open PRs into main with their checks, and the last deploy result.
