@@ -20,7 +20,7 @@ export type Pick = { label: string; harness: string; model: string; description?
 // oxlint-disable-next-line quality/no-known-value-widening -- open map keyed by server window names
 export const LIMIT_WINDOW_NAMES: Record<string, string> = {
   five_hour: "5-hour", seven_day: "weekly", seven_day_opus: "weekly Opus", seven_day_sonnet: "weekly Sonnet",
-  seven_day_overage_included: "weekly overage", overage: "overage",
+  seven_day_overage_included: "weekly Fable", overage: "overage",
 };
 // UNVERIFIED: limit wording in a harness's error text. A bare HTTP 429 matches none of these.
 const LIMIT_TEXT = /usage limit|plan limit|rate limit|quota/i;

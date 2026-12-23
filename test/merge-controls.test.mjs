@@ -41,7 +41,7 @@ test("Merge now is offered exactly when the server accepts it, and the card carr
 test("every reason shows, not only the first", () => {
   const { auto, direct } = prRows([pr("pending")], [task(false, "high")], false)[0].refusals;
   assert.deepEqual(direct, ["the PR head is not approved", "checks pending"]);
-  assert.deepEqual(auto, ["auto-merge is off on this machine", "the PR head is not approved", "risk high may not auto-merge", "checks pending"]);
+  assert.deepEqual(auto, ["auto-merge is off (separate from auto-deploy)", "the PR head is not approved", "risk high may not auto-merge", "checks pending"]);
 });
 
 const review = (over = {}) => ({ branch: "builder/x", commit: SHA, submission: "s", at: 1, check: { code: 0 }, ...over });

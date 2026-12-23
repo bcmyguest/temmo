@@ -28,7 +28,7 @@ function pushStream() {
 }
 
 // Records every query() call; onUser scripts the reply to each user message the adapter sends.
-function fakeSdk({ onUser = echoReply, init, failInit = null, onCompact = compactReply } = {}) {
+function fakeSdk({ onUser = echoReply, init, failInit = null, onCompact = compactReply, usage } = {}) {
   const queries = [];
   const initResult = init ?? {
     models: [{ value: "default", displayName: "Default (recommended)", description: "x" }],
@@ -67,6 +67,7 @@ function fakeSdk({ onUser = echoReply, init, failInit = null, onCompact = compac
       async setModel(model) { record.model = model; },
       async setPermissionMode(mode) { record.modes.push(mode); },
       async getContextUsage() { return { totalTokens: 500, maxTokens: 200000 }; },
+      ...(usage && { async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(args) { record.usage = { args, closed: record.closed }; return usage(); } }),
       close() { record.closed = true; out.end(); },
     };
     return record.q;
@@ -500,6 +501,42 @@ test("listModels and listCommands read initialization and close the probe query"
   ]);
   assert.equal(sdk.queries.every((q) => q.closed), true);
   assert.equal(sdk.queries[1].options.cwd, "/tmp/demo");
+});
+
+const PLAN = { rate_limits_available: true, rate_limits: { five_hour: { utilization: 36, resets_at: null } } };
+const PLAN_REPORT = { harness: "claude", windows: [{ key: "five_hour", name: "5-hour", limit: "", percent: 36, resetsAt: null }] };
+
+test("accountUsage asks a query that loads and stores nothing, sends no prompt, and closes it after the answer", async () => {
+  const sdk = fakeSdk({ usage: async () => PLAN });
+  assert.deepEqual(await harness(sdk).adapter.accountUsage({ PATH: "/usr/bin" }), PLAN_REPORT);
+  const [{ options, seen, usage, closed }] = sdk.queries;
+  assert.deepEqual([options.settingSources, options.persistSession, options.strictMcpConfig, options.mcpServers], [[], false, true, {}]);
+  assert.deepEqual([seen, usage, closed], [[], { args: { skipBehaviors: true }, closed: false }, true]);
+});
+
+test("accountUsage fails and still closes its query when the CLI fails, hangs, drops the method or returns no figures", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [usage, problem] of [[async () => { throw new Error("fetch failed"); }, /fetch failed/], [async () => ({ rate_limits_available: true, rate_limits: null }), /no plan figures/], [undefined, /usage_EXPERIMENTAL/], [() => new Promise(() => {}), /no response from the CLI within 20 s/]]) {
+    const sdk = fakeSdk({ usage });
+    const failed = assert.rejects(harness(sdk).adapter.accountUsage({}), problem);
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(20_000);
+    await failed;
+    assert.equal(sdk.queries[0].closed, true);
+  }
+});
+
+test("an API key has no plan to read, which is no failure", async () => {
+  assert.equal(await harness(fakeSdk({ usage: async () => ({ rate_limits_available: false, rate_limits: null }) })).adapter.accountUsage({}), null);
+});
+
+test("an open session reads the plan through its own query", async () => {
+  const sdk = fakeSdk({ usage: async () => PLAN });
+  const { adapter, ctx } = harness(sdk);
+  const handle = await adapter.open(OPTIONS, ctx);
+  assert.deepEqual(await handle.accountUsage(), PLAN_REPORT);
+  assert.deepEqual([sdk.queries.length, sdk.queries[0].seen.length], [1, 0]);
+  await handle.close();
 });
 
 test("available reports the claude binary on PATH without running it", async (t) => {

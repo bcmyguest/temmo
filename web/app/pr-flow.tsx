@@ -4,6 +4,7 @@ import { ChevronRight, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { parseSelection } from "@/lib/selection.js";
+import { AUTO_MERGE_CHANGED, AutoMergeSetting } from "./auto-merge";
 import { api } from "./chat-api";
 import { DiffReview, type ReviewFile } from "./diff-review";
 import { Counts } from "./tool-diff";
@@ -67,10 +68,15 @@ export function PrFlow() {
     return () => { current = false; };
   }, [load]);
 
-  async function reload() {
+  const reload = useCallback(async () => {
     const next = await load();
     if (hashProject() === project) setFlow(next);
-  }
+  }, [load, project]);
+  useEffect(() => {
+    const changed = () => void reload();
+    window.addEventListener(AUTO_MERGE_CHANGED, changed);
+    return () => window.removeEventListener(AUTO_MERGE_CHANGED, changed);
+  }, [reload]);
 
   async function approveAndLand(pr: PrRow, direct = false) {
     setBusy(true);
@@ -99,7 +105,7 @@ export function PrFlow() {
   const numbers = flow.prs.map(pr => pr.number);
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className={SECTION}>
-    {home && heading}
+    {home ? heading : <AutoMergeSetting className="border-b pb-3"/>}
     {!home && flow.error && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
     {!home && flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
     {/* The PR may have left the list since the click, and its card with it. */}

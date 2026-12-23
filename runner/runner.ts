@@ -17,7 +17,7 @@ import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnt
 import { patternWorkflowId, runIdOfPatternWorkflow, runPatternWorkflow, seedPatternRun } from "../lib/pattern-workflow.ts";
 import { createPatternMember } from "../lib/pattern-member.ts";
 import { readState, statePath } from "../lib/state.ts";
-import { autoDefaults, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting } from "../lib/config.ts";
+import { autoDefaults, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting, stateDir } from "../lib/config.ts";
 import { RESERVE_MS, ATTACHMENT_BUDGET_MS, claimInbox, markDelivered, mentionsAgent, parseEnvelope, publish, releaseOwned, reserveOwned, reservedMessage, sendMessage } from "../lib/messaging.ts";
 import { parsePhoneReply, parseQuestionText } from "../lib/questions.ts";
 import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
@@ -78,6 +78,7 @@ import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
+import { createUsagePoll } from "./usage-poll.ts";
 import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
@@ -537,6 +538,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     for (const { key, percent } of e.value.windows) if (percent === null) log(`${s.record.harness}: account usage: unreadable percent for ${key}`);
     try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${s.record.harness}: account usage write failed: ${error.message}`); }
   }
+
+  const usagePoll = createUsagePoll({
+    adapters, env: env as Record<string, string>, log, now,
+    idle: (harness) => [...sessions.values()].find((s) => s.live?.accountUsage && s.record.harness === harness && s.record.status === "idle")?.live,
+    record: (report) => { if (!stopped) recordAccountUsage(stateDir(env), report, now()); },
+  });
 
   function onEvent(s: Json, e: Json) {
     // Any session may carry an account report, so it says nothing about this one: it leaves the stall stamp and the down mark alone.
@@ -3173,6 +3180,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
     start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, check, handoff: moves.handoff, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    refreshUsage: () => usagePoll.refresh(),
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),

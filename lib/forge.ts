@@ -1,5 +1,6 @@
 // Forge landing: a provider merges an approved PR once its checks are green and the risk floor allows it.
 // The GitHub provider turns on auto-merge pinned to the approved head (docs/adr/0005-forge-auto-merge.md).
+import { autoDefaults } from "./config.ts";
 import { checkState, type LandRun } from "./land.ts";
 import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
 
@@ -19,9 +20,14 @@ export interface Forge {
   mergeNow(pr: ForgePr): Promise<string>;
 }
 
-/** The flag is read from the environment and is off unless it is exactly "1". */
+/** Whether TEMMO_FORGE_AUTO_MERGE decides, so the switch in the app cannot (an empty value counts as unset). */
+export const forgeFixed = (env: NodeJS.ProcessEnv = process.env): boolean => Boolean(env[FORGE_FLAG]);
+
+/** TEMMO_FORGE_AUTO_MERGE when set ("1" is on, anything else off), else defaults.json autoMerge, the switch in the app; off by default. */
 export function forgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env[FORGE_FLAG] === "1";
+  if (forgeFixed(env)) return env[FORGE_FLAG] === "1";
+  // An environment that names no home has no operator settings to read.
+  return Boolean(env.HOME || env.XDG_CONFIG_HOME) && autoDefaults(env)?.autoMerge === true;
 }
 
 const approvalRefusals = (pr: ForgePr): string[] => pr.approved ? [] : ["the PR head is not approved"];
@@ -39,7 +45,7 @@ function riskRefusals(pr: ForgePr): string[] {
 /** Every reason auto-merge is refused, in this order: the flag, the approval of this head, the risk level, then green checks on this head. */
 export function autoRefusals(pr: ForgePr, enabled: boolean): string[] {
   // The reasons are shown verbatim on the phone, so they name the setting an operator can change, never the env var.
-  return [...(enabled ? [] : ["auto-merge is off on this machine"]), ...approvalRefusals(pr), ...riskRefusals(pr), ...checkRefusals(pr)];
+  return [...(enabled ? [] : ["auto-merge is off (separate from auto-deploy)"]), ...approvalRefusals(pr), ...riskRefusals(pr), ...checkRefusals(pr)];
 }
 
 /** Every reason a direct merge is refused. The operator's click stands in for the risk level and the flag. */
