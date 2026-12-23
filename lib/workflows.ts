@@ -18,6 +18,10 @@ import { PG_CONNECT_TIMEOUT_MS } from "./postgres.ts";
 
 /** The DBOS applicationVersion: bump it whenever a workflow's recorded op sequence changes (test/dbos-step-sequences.test.mjs). */
 export const DBOS_APP_VERSION = "ai-collab-1";
+/** The status of a workflow DBOS gave up recovering; it never runs again. */
+export const RECOVERY_LIMIT_STATUS = "MAX_RECOVERY_ATTEMPTS_EXCEEDED";
+// Every runner restart counts one recovery on every parked workflow. DBOS's default of 100 ended idle threads within weeks of deploys.
+const MAX_RECOVERY_ATTEMPTS = 1_000;
 
 type Json = Record<string, unknown>;
 /** A workflow's result, kv value, or message: the JSON the engines checkpoint verbatim. */
@@ -265,7 +269,7 @@ async function openDbosEngine({ pgUrl = "", now = Date.now, log = () => {}, appl
       } finally {
         ctrls.delete(id);
       }
-    }, { name });
+    }, { name, maxRecoveryAttempts: MAX_RECOVERY_ATTEMPTS });
     dbosFns.set(name, fn);
     return fn;
   }

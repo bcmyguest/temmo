@@ -1,7 +1,7 @@
 // Runner core: one durable "session" workflow per owned session; control calls and bus input become durable messages.
 import { isProjectPaused, PROJECT_PAUSED } from "../lib/project-pause.ts";
 import { startPermission } from "../lib/permission-default.ts";
-import { adaptSqlite } from "../lib/workflows.ts";
+import { adaptSqlite, RECOVERY_LIMIT_STATUS } from "../lib/workflows.ts";
 import { concurrencyLimits, lanesFor } from "../lib/concurrency.ts";
 import { START_QUEUE, countsAgainst, createStartQueue, startQueueWorkflow, type QueuedInput } from "../lib/start-queue.ts";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -2409,6 +2409,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * After recovery: a record still running with no run has no turn to finish it (a restart cut the send before
    * RUN_STARTED, or the run events were dropped). It goes idle while its workflow is pending, else it ends; without this
    * the UI shows it working, close waits on it and the spawn stall alarm keeps paging its parent.
+   * An idle record whose workflow passed the restart limit ends too: nothing reads its queue, and an ended one can be reopened.
    */
   async function reconcileGhostRuns() {
     for (const cfg of configs.values()) {
@@ -2416,12 +2417,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const s = sessions.get(String(stored.address));
         const own = s && s.workflowId === stored.workflowId ? s : null;
         const record: Json = own ? own.record : stored;
-        if (record.status !== "running" || record.run || record.builder) continue;
+        if (record.builder) continue;
+        const dead = !own && record.status === "idle" && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
+        if (!dead && (record.status !== "running" || record.run)) continue;
         // A recovered turn that is resuming its harness or already sent holds a handle; its own run events settle it.
         if (own && (own.live || own.resuming)) continue;
-        const reason = "runner restarted with no run in flight";
+        const reason = dead ? "stopped after too many runner restarts; send it a message to reopen it" : "runner restarted with no run in flight";
         try {
-          const gone = !(await workflowOpen(record.workflowId));
+          const gone = dead || !(await workflowOpen(record.workflowId));
           if (own) await (gone ? endSession(own, reason) : cutRun(own, null, reason));
           else {
             const scfg = sessionCfg(record.project, record.harness, record.label);
@@ -2432,7 +2435,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               await publishEnded(scfg, record.harness, reason).catch(() => {});
             }
           }
-          log(`${record.address}: running with no run after a restart; now ${gone ? "ended" : "idle"}`);
+          log(dead ? `${record.address}: ended: ${reason}` : `${record.address}: running with no run after a restart; now ${gone ? "ended" : "idle"}`);
         } catch (error: Json) {
           log(`failed to reconcile ${record.address}: ${error.message}`);
         }
