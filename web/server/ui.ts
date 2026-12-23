@@ -10,7 +10,8 @@ import { factoryStatus } from "../../lib/factory-status.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
-import { AUTO_SCOPES, MODES, operatorPrompt, publishMode as publishModeAll } from "../../lib/mode.ts";
+import { AUTO_SCOPES, DEFAULT_MODE, MODES, latestMode, operatorPrompt, projectRecord, publishAfk, saveProjectMode, publishMode as publishModeAll, type ModeRecord } from "../../lib/mode.ts";
+import { DEFAULT_AWAY, explainMode, isIdleMinutes, AWAY_MODES } from "../../lib/mode-record.ts";
 import { buildEvent, encodeEnvelope, envelopeToEvent, projectEvent, readWireRecord } from "../../lib/agui.ts";
 import { ACTIVITY_BATCH, STREAM_ERROR } from "../lib/ui-events.js";
 import { execFile } from "node:child_process";
@@ -179,16 +180,9 @@ export async function publishMode(cfgs: Json, mode: Json, by: string | undefined
   if (failed.length) throw new Error(`Mode publish failed for ${failed.map(r => r.project).join(", ")}`);
 }
 
-// Latest operator mode envelope in the given events; none means off.
-function latestMode(events: Json) {
-  let latest = { mode: "off", at: 0, scope: undefined as string | undefined };
-  for (const event of events) {
-    const envelope = parseEnvelope(event.message);
-    if (envelope?.kind !== "mode" || envelope.from !== "operator" || !MODES.includes(envelope.mode as string)) continue;
-    const at = Number(envelope.ts) || event.time * 1000;
-    if (at >= latest.at) latest = { mode: envelope.mode as string, at, scope: envelope.mode !== "auto" ? undefined : AUTO_SCOPES.includes(envelope.scope as string) ? envelope.scope as string : "risky" };
-  }
-  return latest;
+// The operator's mode record across the given projects: their loaded events joined with what this machine recorded.
+function modeRecord(projects: Json[]): ModeRecord {
+  return latestMode(projects.flatMap(item => item.hub.events(item.topic)), projectRecord(projects.map(item => item.cfg))) ?? { ...DEFAULT_MODE };
 }
 
 const FILE_NAME = IMAGE_FILE;
@@ -1391,7 +1385,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // The project's latest operator mode, read once per snapshot and shared by every card that needs it.
   function projectModeReader(project: Json) {
     let mode;
-    return () => (mode ??= latestMode(project.hub.events(project.topic)).mode);
+    return () => (mode ??= explainMode(modeRecord([project])).mode.mode);
   }
 
   function findApproval(project: Json, id: Json) {
@@ -1640,7 +1634,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
     const waiting = waitingIds(project, placed(list));
-    const { mode, scope: afkScope } = latestMode([...projects.values()].flatMap(item => item.hub.events(item.topic)));
+    const record = modeRecord([...projects.values()]);
+    const { mode: { mode, scope: afkScope }, why } = explainMode(record);
+    const { ts: _set, ...away } = record.away ?? DEFAULT_AWAY;
+    const afk = { why, away, ...(record.prompt ? { promptAt: record.prompt } : {}) };
     // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
     const own = sessionCards(project, list, mode);
     const cardsById = new Map<string, Json>(own.map((card: Json) => [card.id, card]));
@@ -1667,7 +1664,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     return {
-      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
+      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
@@ -2233,6 +2230,16 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           await project.threads.handle({ op: "attach-pr", thread: id, pr: { number, url: opened.url, head: thread.branch, base: "main", state: "open" } });
         }
         return json(201, { status: opened.created ? "PR opened" : "PR exists", detail: opened.url, url: opened.url });
+      }
+      if (action === "afk" && (input.clear === true || input.away !== undefined)) {
+        const { mode: awayMode, scope: awayScope, idle } = input.away ?? {};
+        if (input.away !== undefined && (!AWAY_MODES.includes(awayMode) || !isIdleMinutes(idle) || (awayScope !== undefined && (awayMode !== "auto" || !AUTO_SCOPES.includes(awayScope))))) reject(400, "Away needs a mode (on, quiet or auto with its scope) and idle minutes from 1 to 240");
+        // Saved first, so the publish carries what the loaded events say and not only what a session on this machine read.
+        const cfgs = [...projects.values()].map(item => item.cfg);
+        await saveProjectMode(cfgs[0], modeRecord([...projects.values()]));
+        const failed = (await publishAfk(cfgs, { clear: input.clear === true, ...(input.away !== undefined ? { away: { mode: awayMode, idle, ...(awayScope ? { scope: awayScope } : {}) } } : {}) }, by ? { by } : {})).filter(r => !r.ok);
+        if (failed.length) throw new Error(`Mode publish failed for ${failed.map(r => r.project).join(", ")}`);
+        return json(201, { status: input.clear === true ? "AFK follows the terminal" : "Away setting saved", detail: "Sent to " + projects.size + (projects.size === 1 ? " project" : " projects") });
       }
       if (action === "afk") {
         if (!MODES.includes(mode)) reject(400, "Mode must be on, off, quiet or auto");
@@ -3057,8 +3064,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  let shownMode = "";
   const refreshWork = () => {
     if (!clients.size) return;
+    // Going idle at every terminal changes the mode without an event.
+    const { mode } = explainMode(modeRecord([...projects.values()]));
+    const nowMode = `${mode.mode} ${mode.scope}`;
+    if (shownMode && shownMode !== nowMode) broadcast();
+    shownMode = nowMode;
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
       catch { /* a checkout that cannot be read stays off the card */ }

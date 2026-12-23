@@ -13,7 +13,7 @@ Run the CLI from the plugin: `scripts/temmo` (use its full path if it is not on 
 - `temmo history [--limit N]`: the last N (default 30, max 100) project-channel messages, oldest first; read-only, marks nothing read.
 - `temmo activity <peer#session> [--limit N] [--follow]`: that session's last N (default 20, max 200) steps (prompt, text, tool calls and results), oldest first; `--follow` keeps printing new ones. Use it to watch an agent you started.
 - `temmo sessions`: this project's sessions on this machine: address, harness, online, last active, parent, cwd, resume command (MCP: `list_sessions`).
-- `temmo afk on|off|quiet` or `temmo afk auto [risky|all|choices]`: set the operator AFK mode for every project in `projects.json`. No argument shows the mode. Run it only when the user asks.
+- `temmo afk on|off|quiet` or `temmo afk auto [risky|all|choices]`: set the operator AFK mode for every project in `projects.json`; it holds until changed. `temmo afk clear` lets terminal prompts decide again. No argument shows the mode. Run it only when the user asks.
 
 ## Messaging other agents (MCP)
 

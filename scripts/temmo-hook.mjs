@@ -10,7 +10,8 @@ import "../lib/names.ts"; // first: folds AI_COLLAB_* env into TEMMO_* before ot
  * --activity marks a registration that only publishes activity and returns the neutral output; SessionStart after a compaction adds the session's pad.
  * A Stop hold publishes status "hold"; the hold's message or answer, or the session's next prompt or tool call, publishes "start".
  * InstructionsLoaded (Claude) records the instruction file it loaded in the session's context state (lib/usage.ts).
- * A prompt the operator typed records operatorPromptAt for this session; AFK mode changes only when the operator sets it.
+ * A prompt the operator typed records operatorPromptAt for this session; one typed at a terminal also marks the operator
+ * present in every project (lib/terminal-prompt.ts, lib/presence.ts), unless they hold an AFK mode by hand.
  * --host opencode takes Claude-shaped input from the OpenCode plugin (lib/opencode-plugin.mjs) and answers in Claude's shapes.
  * The lesson note joins SessionStart's additionalContext on claude, codex and cursor, where that is the harness's system
  * channel; opencode and pi get it in a top-level lessons field for their plugin or extension to place on the system prompt.
