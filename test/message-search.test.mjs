@@ -162,14 +162,15 @@ test("a locked index is kept and used once the lock is gone", async t => {
   assert.equal(statSync(file).ino, ino);
 });
 
-test("a history locked for 7 s at the start is indexed once the lock is gone, with no search asked", async t => {
+test("a history locked at the start is indexed once the lock is gone, with no search asked", async t => {
   const { cfg, file, open, put } = store(t);
   put(broadcastTopic("demo"), msg("operator", "all", "needle"));
   const writer = new DatabaseSync(historyFile(cfg));
   writer.exec("BEGIN EXCLUSIVE");
   const lines = t.mock.method(process.stderr, "write", () => true).mock;
   open().search.start();
-  await delay(7000);
+  const logged = () => lines.calls.map(call => String(call.arguments[0])).join("");
+  for (const until = Date.now() + 30_000; !logged().includes("next try") && Date.now() < until; await delay(100));
   writer.exec("COMMIT");
   writer.close();
   const indexed = () => {
@@ -178,11 +179,11 @@ test("a history locked for 7 s at the start is indexed once the lock is gone, wi
     try { return db.prepare("SELECT count(*) AS n FROM messages").get().n; } catch { return 0; } finally { db.close(); }
   };
   for (const until = Date.now() + 30_000; !indexed() && Date.now() < until; await delay(100));
-  const logged = lines.calls.map(call => String(call.arguments[0])).join("");
+  const text = logged();
   lines.restore();
   assert.equal(indexed(), 1);
-  assert.match(logged, /search index [0-9a-f]{64}\.search\.sqlite: database is locked; next try in 2 s/);
-  assert.doesNotMatch(logged, /worker died/);
+  assert.match(text, /search index [0-9a-f]{64}\.search\.sqlite: database is locked; next try in 2 s/);
+  assert.doesNotMatch(text, /worker died/);
 });
 
 test("the retry line names files without their folder", async t => {
@@ -205,9 +206,14 @@ test("a dead search worker is logged once, and the next search starts another", 
   const { find } = open();
   const lines = t.mock.method(process.stderr, "write", () => true).mock;
   // A crash fires "error", then "exit".
-  const post = t.mock.method(Worker.prototype, "postMessage", function () { this.emit("error", new Error("boom")); void this.terminate(); });
+  let exited;
+  const post = t.mock.method(Worker.prototype, "postMessage", function () {
+    exited = new Promise(resolve => this.once("exit", resolve));
+    this.emit("error", new Error("boom"));
+    void this.terminate();
+  });
   await assert.rejects(find("needle"), /boom/);
-  await delay(500);
+  await exited;
   post.mock.restore();
   const logged = lines.calls.map(call => String(call.arguments[0])).filter(line => line.includes("search worker died"));
   lines.restore();
