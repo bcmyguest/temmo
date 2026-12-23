@@ -268,12 +268,12 @@ async function threadFixture({ cfg, root, address, label, inject, settled = 0, a
   }
 }
 
-// Home points to the Decision inbox with a count; the inbox is the one place that answers.
+// Home's Waiting on you heading holds the count and its link opens the Decision inbox; the inbox is the one place that answers.
 async function checkDecisions(page, fixture) {
-  const link = page.locator("[data-decisions-link]");
-  await link.getByText("2 waiting on you", { exact: true }).waitFor();
+  const link = page.getByRole("main").locator("[data-waiting-elsewhere]"), count = number => page.getByRole("heading", { name: "Waiting on you · " + number, exact: true });
+  await count(2).waitFor();
   await page.reload();
-  await link.getByText("2 waiting on you", { exact: true }).waitFor();
+  await count(2).waitFor();
   assert.equal(await link.evaluate(node => node.getBoundingClientRect().top < innerHeight && node.scrollWidth <= node.clientWidth), true);
   await link.click();
   const inbox = page.getByRole("region", { name: "Decision inbox" });
@@ -285,7 +285,7 @@ async function checkDecisions(page, fixture) {
   await inbox.getByRole("button", { name: "Submit", exact: true }).click();
   await inbox.getByText("Waiting on you · 1", { exact: true }).waitFor();
   await page.goto(fixture.url + "/#home");
-  await link.getByText("1 waiting on you", { exact: true }).waitFor();
+  await count(1).waitFor();
   await link.click();
   await inbox.getByRole("button", { name: "Allow", exact: true }).click();
   await inbox.getByText("No unresolved decisions.").waitFor();
@@ -407,8 +407,8 @@ async function checkInactive(page, fixture) {
 }
 
 async function checkOperatorWorkflow(page) {
-  // Home shows the link only while a decision is open; with none, the inbox opens by its route.
-  const link = page.locator("[data-decisions-link]");
+  // Home shows the link only while Decisions holds an item no card on Home shows; otherwise the inbox opens by its route.
+  const link = page.getByRole("main").locator("[data-waiting-elsewhere]");
   if (await link.count()) await link.click();
   else await page.goto(new URL("/#level=inbox", page.url()).href);
   const inbox = page.getByRole("region", { name: "Decision inbox" });
