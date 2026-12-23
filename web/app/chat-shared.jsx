@@ -3,7 +3,7 @@
 import { HarnessLogo, hasLogo } from "./logos";
 import { Avatar as BaseAvatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
-import { isLive } from "@/lib/session-state";
+import { STATE_DOT, STATE_LABELS, STATE_TEXT, isLive } from "@/lib/session-state";
 
 export const HARNESS_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Grok", opencode: "OpenCode" };
 export const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -37,8 +37,14 @@ export function Avatar({ address, className, by }) {
   return <BaseAvatar title={address} className={cn("size-8 shrink-0 rounded-md text-xs font-medium [&_[data-slot=avatar-fallback]]:rounded-md [&_[data-slot=avatar-fallback]]:bg-muted", !tint && "[&_[data-slot=avatar-fallback]]:text-muted-foreground", className)}><AvatarFallback data-harness={tint ? peer : undefined} className={tint}>{fallback}</AvatarFallback></BaseAvatar>;
 }
 
-export function Dot({ online }) {
-  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", online ? "bg-live" : "bg-muted-foreground/40")}/>;
+/** A session state's dot and its name for a screen reader; silent when text beside it already names the state. */
+export function Dot({ state, silent = false }) {
+  return <><span aria-hidden data-dot={state} className={cn("inline-block size-2 shrink-0 rounded-full", STATE_DOT[state])}/>{!silent && <span className="sr-only">{STATE_LABELS[state]}</span>}</>;
+}
+
+/** A session's state by name, for a row with no room for a chip. */
+export function StateText({ state }) {
+  return <span data-state={state} className={cn("shrink-0 text-xs", STATE_TEXT[state])}>{STATE_LABELS[state]}</span>;
 }
 
 /** Team and role for a session address, from the agent list. Empty when the session holds no live role. */

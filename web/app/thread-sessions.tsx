@@ -4,13 +4,13 @@ import { useState } from "react";
 import { Bell, BellOff, ChevronRight, CircleStop } from "lucide-react";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { cn } from "@/lib/utils";
-import { canStop, isLive, sessionState } from "@/lib/session-state";
+import { canStop, isLive, isOpenGroup, sessionState } from "@/lib/session-state";
 import { runState, subagentModel } from "@/lib/activity-rows";
 import { agentDetail } from "@/lib/agent-detail";
 import { shortName, type Agent } from "@/lib/thread-groups";
 import { listens, threadRole } from "../../lib/thread-listening";
 import { HarnessMark } from "./agent-mark";
-import { Dot, ago, short } from "./chat-shared";
+import { Dot, StateText, ago, short } from "./chat-shared";
 
 type Run = { id: string; agent?: string; run?: string; kind?: string; model?: string; description?: string; steps?: number; time?: number; lastTime?: number; done?: boolean; child?: boolean };
 type Selected = { level: string; session?: string; run?: string; subagent?: string };
@@ -76,12 +76,13 @@ function EndedSessions({ count, current, children }: { count: number; current: b
   </li>;
 }
 
-/** One session: live dot, harness mark, name, its state, "model · where", then its subagent runs and children. */
+/** One session: state dot, harness mark, name, its state, "model · where", then its subagent runs and children. */
 function SessionItem({ agent, name, selected, now, open, listen, stop, children }: {
   agent: Agent; name: string; selected: Selected; now: number; open: OpenSession; listen?: Listen; stop?: (session: string) => void; children?: React.ReactNode;
 }) {
   const state = sessionState(agent, now);
   const live = sessionLive(agent, now);
+  const named = isOpenGroup(state) || state === "failed";
   const current = selected.level === "session" && selected.session === agent.id;
   const detail = agentDetail(agent);
   const runs = openRuns(agent);
@@ -92,14 +93,13 @@ function SessionItem({ agent, name, selected, now, open, listen, stop, children 
     <button type="button" data-session={agent.id} data-gone={agent.gone ? "true" : undefined} aria-current={current ? "page" : undefined} onClick={() => open(agent.id)}
       title={agent.gone ? "Ended: opens its history" : agent.id}
       className={cn(ROW, "py-1 max-md:py-2", current ? "bg-sidebar-accent font-medium text-foreground" : "text-muted-foreground", agent.gone && "opacity-70")}>
-      <span className="mt-1.5 flex shrink-0"><Dot online={live}/></span>
+      <span className="mt-1.5 flex shrink-0"><Dot state={agent.gone ? "offline" : state} silent={Boolean(agent.gone) || named}/></span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
           <HarnessMark peer={String(agent.peer || agent.id.split("#")[0])}/>
           <span className={cn("min-w-0 flex-1 truncate", current || live ? "text-foreground" : "")}>{name || short(agent.id)}</span>
           {agent.gone ? <span className="shrink-0 text-xs">ended</span>
-            : state === "waiting" || state === "afk" ? <span className="shrink-0 text-xs font-medium text-primary">waiting</span>
-            : state === "working" ? <span className="shrink-0 text-xs text-live">working</span>
+            : named ? <StateText state={state}/>
             : !live && agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
         </span>
         {detail && <span className="min-w-0 truncate text-xs text-muted-foreground" title={detail}>{detail}</span>}
@@ -147,14 +147,15 @@ function FinishedRuns({ runs, parent, now, selected, onOpen }: { runs: Run[]; pa
   </li>;
 }
 
-/** One subagent run: a live dot until it finishes, its kind and task, and its step count. */
+/** One subagent run: a live dot while workingCount counts it, its kind and task, and its step count. */
 function RunItem({ run, parent, now, current, onOpen }: { run: Run; parent: Agent; now: number; current: boolean; onOpen: () => void }) {
   const running = !run.done && runState(run, now) === "running";
   const model = subagentModel(run, parent);
   return <li>
     <button type="button" data-run={run.run} data-running={running ? "true" : undefined} aria-current={current ? "page" : undefined} onClick={onOpen} title={run.description || run.kind}
       className={cn(ROW, "items-center py-0.5 text-xs max-md:py-2", current ? "bg-sidebar-accent text-foreground" : "text-muted-foreground")}>
-      <Dot online={!run.done}/>
+      <Dot state={running ? "working" : run.done ? "offline" : "idle"} silent/>
+      <span className="sr-only">{running ? "Working" : run.done ? "Finished" : "Idle"}</span>
       <HarnessMark peer={String(parent.peer || parent.id.split("#")[0])} className="size-3.5"/>
       <span className="min-w-0 flex-1 truncate"><span className={running ? "text-foreground" : ""}>{run.kind || "agent"}</span>{model && <span data-model> · {model}</span>}{run.description && " · " + run.description}</span>
       {(run.steps || 0) > 0 && <span className="shrink-0 tabular-nums">{run.steps}</span>}

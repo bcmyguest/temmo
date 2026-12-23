@@ -11,14 +11,14 @@ import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicat
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
-import { isLive, sessionState, workingCount } from "@/lib/session-state";
+import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
-import { Dot, ago } from "./chat-shared";
+import { Dot, StateText, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { ThreadPlace } from "./thread-place";
@@ -176,7 +176,7 @@ function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; close: 
     <AlertDialogContent className={DIALOG}>
       <AlertDialogTitle className="text-base font-semibold">Archive {count} inactive {count === 1 ? "thread" : "threads"}?</AlertDialogTitle>
       <AlertDialogDescription className="mt-1 text-muted-foreground">
-        Each has had no update for 24 hours and no session online. They move to the Archived group; Unarchive brings one back.
+        Each has had no update for 24 hours and no session online. They move to the Archived group; Unarchive brings one back. Pinned threads, failed threads and threads with an open question stay.
       </AlertDialogDescription>
       <div className="mt-4 flex justify-end gap-2">
         <AlertDialogClose className={BUTTON}>Cancel</AlertDialogClose>
@@ -226,7 +226,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
         <PrBadges prs={row.prs}/>
       </span>}
       {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
-      {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot online/>{busy} working</span>}
+      {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot state="working" silent/>{busy} working</span>}
       </button>
       {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled}/>}
       {sessions.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}
@@ -239,7 +239,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   </li>;
 }
 
-/** One session outside any thread: glyph, short name, and a waiting or working mark. */
+/** One session outside any thread: glyph, short name, and its state. */
 function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; name: string; selected: Selected; now: number; onOpen: () => void }) {
   const state = sessionState(agent, now);
   const current = selected.level === "session" && selected.session === agent.id;
@@ -247,9 +247,8 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
     <button type="button" data-session={agent.id} aria-current={current ? "page" : undefined} onClick={onOpen}
       className={cn("flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent max-md:py-2", current && "font-medium text-foreground", !current && "text-muted-foreground")}>
       <AgentName address={agent.id} name={name} className="flex-1"/>
-      {state === "waiting" || state === "afk" ? <span className="shrink-0 text-xs text-primary">waiting</span>
-        : state === "working" ? <span className="shrink-0 text-xs text-live">working</span>
-        : !isLive(agent, now) && agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
+      {isOpenGroup(state) || state === "failed" ? <StateText state={state}/>
+        : agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
     </button>
   </li>;
 }
@@ -294,7 +293,7 @@ export type MenuPlacement = { trigger: string; dot: string; side: "top"; align: 
 /** The app menu with its Archive inactive confirmation; the sidebar foot and the phone bar each render one. */
 export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?: MenuPlacement }) {
   const current = sidebarProject(props.data, props.selected);
-  const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now);
+  const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now, props.data.tasks?.tasks || []);
   const [archiving, setArchiving] = useState<string[]>([]);
   return <>
     <AppMenu {...props} placement={placement} current={current} inactive={inactive.length}

@@ -15,7 +15,7 @@ import { quotedReply, usableReplyId } from "@/lib/reply-quote";
 import { patternMentionTargets } from "@/lib/mentions";
 import { quoteText } from "@/lib/quote";
 import { sendNowEffect } from "@/lib/harness-caps";
-import { isLive } from "@/lib/session-state";
+import { isLive, sessionState } from "@/lib/session-state";
 import { drafts } from "@/lib/view-memory";
 import { api } from "./chat-api";
 import { AttachImageButton, ImageDraft, ImagePicker } from "./chat-image";
@@ -91,7 +91,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const session = routing.session ? agents.find(agent => agent.id === routing.target) : undefined;
   const sendNowNote = session && sendNowEffect(session);
   const mention = mentionAt(draft);
-  const options = [...agents.map(agent => ({ id: agent.id, name: agent.name, lastMessageAt: agent.lastMessageAt, activeAt: agent.activeAt, online: agent.online, live: isLive(agent, now) })),
+  const options = [...agents.map(agent => ({ id: agent.id, name: agent.name, lastMessageAt: agent.lastMessageAt, activeAt: agent.activeAt, online: agent.online, live: isLive(agent, now), state: sessionState(agent, now) })),
     ...harnesses.map(harness => ({ id: harness.id, lastMessageAt: harness.lastMessageAt, activeAt: harness.activeAt, harness: true })),
     ...(teams || []).map(team => ({ id: team.id, team: true, members: team.members })),
     ...patternMentionTargets(routing.patterns).filter(option => !(teams || []).some(team => team.id === option.id)),
@@ -253,7 +253,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
         <Avatar address={option.run ? option.owner : option.model ? option.harness : option.team ? "operator" : option.id} className="size-6 text-xs"/>
         <span className="flex min-w-0 flex-1 flex-col">{option.run ? <span className="truncate text-xs text-muted-foreground">{option.label}</span> : <span className="truncate font-mono text-xs">@{option.id}</span>}
           {option.run ? null : option.model ? <span className="truncate text-xs text-muted-foreground">{(HARNESS_NAMES[option.harness] || option.harness) + " · " + option.model}</span> : option.team ? <span className="truncate text-xs text-muted-foreground">{(option.members || []).join(", ")}</span> : <SessionName agent={option}/>}</span>
-        {!option.harness && !option.run && !option.team && <Dot online={option.live === true}/>}
+        {!option.harness && !option.run && !option.team && <Dot state={option.state}/>}
         <span className="shrink-0 text-xs text-muted-foreground">{option.run ? "subagent" : option.pattern ? "pattern" : option.team ? "team" : option.model ? "new session" : (option.harness ? "harness · " : "") + seen(option, now)}</span>
       </button>)}
     </div>}
