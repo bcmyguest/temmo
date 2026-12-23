@@ -575,6 +575,8 @@ Privacy: the server encrypts each payload end to end for the subscribed browser 
 
 A working thread shows how long its turn has run, timed from the turn's first prompt (`turnStartAt` in the snapshot). A harness that reports no prompt falls back to its oldest open tool call. A thread's diff panel adds untracked, non-ignored files as new files, at most 200 files of up to 512 KiB each, and leaves the git index untouched.
 
+A thread row shows **N working**: its sessions and their spawned children with a live turn, by the rule the project's running count uses, plus each running subagent (`workingCount` in `web/lib/session-state.js`). An idle session counts for nothing.
+
 A session row shows **N running** when it has running subagents, and the session header shows the same count. A subagent that resumes after its stop counts as running again on its next row.
 
 The session view's **Working now** line names each agent running now: the session with an open tool call (`harness#label (session)`) and each running subagent (`<kind> subagent in <address>`). The activity data carries no model name, so the line shows no `:model`. Timeline groups and texts show the address of the agent that produced them.
