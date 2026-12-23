@@ -117,6 +117,14 @@ The conversation shows the live thread. There is no History panel. Read position
 
 The UI service archives events under its state directory while it runs, including when browsers are closed. After a restart or a bus outage, the first run can recover only the events still available from the bus. Attachment downloads follow the existing attachment cache policy.
 
+### Search messages
+
+**Search messages** in the sidebar (the phone's thread list) finds operator and agent messages in every open project, ended sessions, archived threads and cleared chats included. Every word matches as a prefix and all must appear; words in double quotes match as a phrase. The newest 50 matches show their thread, sender, time and a snippet with the match marked. A result opens its thread, session or project chat with the 40 stored messages on each side, scrolled to the message (`&at=<message id>` in the hash); **Show latest** returns to the live chat. Tool calls, subagent rows, receipts, approvals and system messages are not indexed. A closed project's messages are not shown, and a hosted view has no search.
+
+The index is `ui-history/<name>.search.sqlite` in the state directory, an SQLite FTS5 copy of the messages in the UI event history. A worker thread per bus (`web/server/search-worker.ts`) builds it and answers queries. Secrets are masked before a message is indexed, so a masked secret cannot be searched for. The file is a cache: delete it with the UI stopped and the next start rebuilds it. A changed secret or `INDEX_VERSION` rebuilds it too. While it builds, results say that older messages are still being indexed.
+
+Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and before a search when the last fetch is over 5 seconds old (`archiveThreadPosts` in `web/server/ui.ts`).
+
 ### Subagents
 
 Each subagent run folds into one collapsed row in its parent's thread, **Subagent · <type> · running/done · N steps** (N counts tool calls); tap it to show that run's rows indented below it. A step is one tool use: its call row, or its result alone. The page remembers which runs are open until it reloads.

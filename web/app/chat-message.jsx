@@ -1,7 +1,7 @@
 "use client";
 // One chat message bubble and its header row (receipts, reply, badges), plus the project chat's
 // completion and live rows that ride the same thread.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { Check, CheckCheck, CircleCheck, Clock, LoaderCircle, Reply, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +48,10 @@ export function QueueRow({ message, disabled, change }) {
   </li>;
 }
 
-export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks }) {
+export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks, found, stick }) {
+  const root = useRef(null);
+  // The message a search result opened brings itself into view when it is drawn.
+  useEffect(() => { found?.(stick.current, root.current); }, [found, stick]);
   const bubble = useMemo(() => ({ plugins: remarkPluginsFor(taskLinks) }), [taskLinks]);
   const sender = message.from || message.sender || "ntfy";
   const outgoing = sender === operator;
@@ -68,7 +71,8 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
   const cardHead = <><Avatar address={sender} by={other} className="size-6 text-xs"/><span className="truncate" title={sender}>{name || short(sender)}</span></>;
   // Cards take the whole row on a phone, so long option descriptions wrap less.
   const card = message.kind === "Approval" || message.kind === "CreatePr" || (message.kind === "Question" && Boolean(message.question));
-  return <MessagePrimitive.Root data-message-id={message.id} data-reply-id={message.replyId} className={cn("flex max-w-full gap-3", outgoing && "flex-row-reverse")}
+  return <MessagePrimitive.Root ref={root} data-message-id={message.id} data-reply-id={message.replyId} data-found={found ? "" : undefined} tabIndex={found ? -1 : undefined}
+    className={cn("flex max-w-full gap-3", outgoing && "flex-row-reverse", found && "-mx-2 rounded-xl bg-accent p-2")}
     onClick={event => { const tag = event.target.closest?.("[data-mention]"); if (tag) open(tag.textContent.replace(/^@/, "").split(/[:/]/)[0]); }}>
     {openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
     <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1 sm:max-w-[82%]" : "max-w-[82%]", outgoing ? "items-end" : "items-start")}>
