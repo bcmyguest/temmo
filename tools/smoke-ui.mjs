@@ -518,7 +518,7 @@ async function checkKanban(page, fixture) {
   const card = open.getByRole("button", { name: /Mobile layout/ });
   await card.click();
   await page.getByRole("button", { name: "Message about Mobile layout" }).waitFor();
-  await page.getByRole("button", { name: "Back to board" }).click();
+  await page.getByRole("button", { name: "Back to tasks" }).click();
 
   const handle = open.locator("li", { hasText: "Mobile layout" }).locator("span", { hasText: "⠿" });
   const source = await handle.boundingBox();

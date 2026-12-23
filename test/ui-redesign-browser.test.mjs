@@ -44,8 +44,8 @@ test("a gone session stays in its thread, dimmed, and opens its history", browse
 
 test("the tasks strip lists the open task with its count and opens it", browserTest, async (t) => {
   const { page } = await open(t, 1440, "level=project");
-  const strip = page.getByRole("region", { name: "Open tasks" });
-  await strip.getByLabel("1 open task", { exact: true }).waitFor();
+  const strip = page.getByRole("region", { name: "Tasks not done" });
+  await strip.getByLabel("1 task not done", { exact: true }).waitFor();
   await strip.getByRole("button", { name: /Mobile layout/ }).click();
   await page.waitForFunction(() => location.hash.includes("level=tasks") && location.hash.includes("task="));
 });
