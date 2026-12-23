@@ -1,6 +1,7 @@
 "use client";
-// The AFK control in the thread sidebar's footer: the mode agents follow now, why, and the operator's override.
+// The AFK control in the header of the screen shown: the mode agents follow now, why, and the operator's override.
 // The sidebar itself is thread-sidebar.tsx.
+import { useId } from "react";
 import { Coffee, Hand, Monitor, Sparkles, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -32,10 +33,13 @@ export function AfkToggle({ mode, scope, afk, now, disabled, set }) {
     if (source === "away") set(picked, "Held away");
     else set({ away: { ...picked, idle } }, "Away setting saved");
   };
+  // The reason shows beside the chip where the header has room; a phone reads it first in the menu.
+  const reason = afk ? afkReason(afk, now) : "", reasonId = useId();
   return <DropdownMenu>
+    {reason && <span id={reasonId} data-away-reason className="min-w-0 truncate text-xs text-muted-foreground max-lg:hidden">{reason}</span>}
     <DropdownMenuTrigger asChild>
-      <Button variant={mode === "off" ? "ghost" : "secondary"} size="sm" className="max-md:min-h-11" aria-label={`${label}${held ? ", held" : ""}. AFK settings`} title={`${label}: ${afkReason(afk, now)}`} disabled={disabled}>
-        <Icon/><span className="text-xs">{label}</span>{held && <Hand aria-hidden="true" className="size-3 text-muted-foreground"/>}
+      <Button data-away-control aria-describedby={reason ? reasonId : undefined} variant="outline" size="sm" className="h-8 max-w-30 shrink-0 max-md:order-1 gap-1 px-2" aria-label={`${label}${held ? ", held" : ""}. AFK settings`} disabled={disabled}>
+        <Icon/><span className="min-w-0 truncate text-xs">{label}</span>{held && <Hand aria-hidden="true" className="size-3 text-muted-foreground"/>}
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">

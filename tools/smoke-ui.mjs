@@ -16,14 +16,14 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress, moreProjects = [], moreThreads = [] } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
   const { startFakeNtfy } = await import("../test/helpers/fake-ntfy.mjs");
   const fake = await startFakeNtfy();
   const dir = mkdtempSync(join(tmpdir(), "temmo-decisions-"));
-  const names = [homeSessions ? "jev-debugger" : "decision-first", "decision-second"];
+  const names = [homeSessions ? "jev-debugger" : "decision-first", "decision-second", ...moreProjects];
   const ids = ["123456789abc", "abcdef123456"];
   const env = { PATH: process.env.PATH, HOME: dir, XDG_CONFIG_HOME: join(dir, ".config"),
     XDG_DATA_HOME: join(dir, "data"), TEMMO_STATE_DIR: join(dir, "state"), ...extraEnv };
@@ -125,7 +125,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   // holdThreads: the store lists no threads until releaseThreads(), so the list reaches a page after its chat is ready.
   let held = holdThreads;
-  const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : [], () => held) : undefined;
+  const threadClient = withThreads || attention ? item => memoryThreads([...(item.project === cfg.project ? threadList : []), ...moreThreads.filter(thread => thread.project === item.project)], () => held) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }), previewAddress }));
   const next = createRequire(import.meta.url)("next");
@@ -199,7 +199,7 @@ function memoryThreads(list, held = () => false) {
       else settings.set(id + " " + session, on);
       return { thread: id, session, listening: on };
     },
-    messages: async () => ({ events: [], more: false }),
+    messages: async id => ({ events: find(id)?.events || [], more: false }),
     listeners: async () => [...settings].map(([key, listening]) => ({ thread: key.split(" ")[0], session: key.split(" ")[1], listening })),
   };
 }

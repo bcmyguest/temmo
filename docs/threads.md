@@ -150,7 +150,11 @@ The sidebar's Menu holds Archive inactive…: it archives every thread not alrea
 
 ### Unread
 
-The server keeps each signed-in login's last-opened time per thread in `thread-seen.json` under the project's state folder (`lib/thread-seen.ts`; the name `operator` without sign-in), so it survives a restart. The list each viewer gets carries that login's times. The UI posts op `seen` (`POST /api/thread`) when a thread opens, and shows it read at once. A thread is unread when its newest post by another peer, or its sessions' newest run event, is newer than that time (`web/lib/thread-unread.js`). The operator's own newest post raises the read mark, so what was posted before it reads; a newer agent post or run event makes the thread unread again. The newest post is cached for 5 s per thread. A thread with no recorded time counts from its creation. An unread row shows a bold title and a dot labelled Unread; the bell shows the unread count, capped at 99+. Archived threads do not count.
+The server keeps each signed-in login's last-opened time per thread in `thread-seen.json` under the project's state folder (`lib/thread-seen.ts`; the name `operator` without sign-in), so it survives a restart. The list each viewer gets carries that login's times. The UI posts op `seen` (`POST /api/thread`) when a thread opens, and shows it read at once. A thread is unread when its newest post by another peer, or its sessions' newest run event, is newer than that time (`web/lib/thread-unread.js`). The operator's own newest post raises the read mark, so what was posted before it reads; a newer agent post or run event makes the thread unread again. The newest post is cached for 5 s per thread. A thread with no recorded time counts from its creation. An unread row shows a bold title and a dot labelled Unread; **N unread** at the top of the thread list and beside Home's Recent threads counts them and shows only those threads. The bell counts what waits on you, never unread threads. Archived threads do not count.
+
+### Every project
+
+Each snapshot carries `fleetThreads`, one row per thread of every open project (`web/lib/fleet-threads.ts`): every thread that waits, works or is held, the 99 newest unread ones and the 10 newest others, plus the full unread count. A thread shows once, in the first group that fits: Waiting on you, Unread, Working, AFK hold, Recent. Each group draws 8 rows, then **Show more**. A thread opened in this browser reads at once.
 
 ## Thread channels
 
