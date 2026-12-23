@@ -120,11 +120,12 @@ test("the UI counts the commits on origin/main that the deployed tree lacks, and
   assert.equal(holds.view(), undefined);
 
   hold(env, tree, "feat/x", base);
-  assert.deepEqual(holds.view(), { ref: "feat/x" }, "paused shows before the count is known");
+  const place = `feat/x ${base.slice(0, 12)}`;
+  assert.deepEqual(holds.view(), { place }, "paused shows before the count is known");
   merge("one");
   merge("two");
   assert.equal(await holds.refresh(), true);
-  assert.deepEqual(holds.view(), { ref: "feat/x", behind: 2 });
+  assert.deepEqual(holds.view(), { place, subject: "base", behind: 2 });
 
   merge("three");
   clock = 4 * MINUTE;
@@ -146,10 +147,10 @@ test("a tree the record does not name counts from its own HEAD; one git cannot r
   pointLink(env, tree);
   const holds = deployHold(env);
   await holds.refresh();
-  assert.deepEqual(holds.view(), { ref: tree, behind: 1 });
+  assert.deepEqual(holds.view(), { place: tree, subject: "base", behind: 1 });
   const plain = join(root, "plain");
   mkdirSync(plain);
   pointLink(env, plain);
   await holds.refresh();
-  assert.deepEqual(holds.view(), { ref: plain });
+  assert.deepEqual(holds.view(), { place: plain });
 });

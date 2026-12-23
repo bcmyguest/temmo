@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
 import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
-import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
+import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, deployName, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
 import { operatorConfigs } from "./mode.ts";
 import { publishProofArtifact, reportArtifact } from "./pr-artifact.ts";
 import { installedServices } from "./names.ts";
@@ -21,7 +21,7 @@ import type { Cfg } from "./messaging.ts";
 
 type Writer = { write: (chunk: string) => void }; type Run = typeof execRun;
 type Publish = (line: string, env: NodeJS.ProcessEnv) => Promise<void>;
-type DeployResult = { status: string; line?: string; to?: string; tree?: string; ref?: string; sha?: string; deferredSince?: string; drainingSince?: string };
+type DeployResult = { status: string; line?: string; from?: string; to?: string; tree?: string; ref?: string; sha?: string; subject?: string; deferredSince?: string; drainingSince?: string };
 type LandCfg = { project?: string; peer?: string; session?: string };
 type InFlight = (env: NodeJS.ProcessEnv) => Promise<string[]>;
 /** The runner's turn hold, injected so tests can fake the socket. */
@@ -64,7 +64,7 @@ channel, and restarts temmo-bus and temmo-runner in a transient unit.
 --allow-dirty  deploy a --from tree with tracked changes
 --force      restart despite in-flight runner turns or a DBOS app-version change
 --install-units  one-time: write deploy-tree.conf drop-ins so the units run through the deploy link, then daemon-reload
-Prints: deployed <old>..<new> | deployed <ref> <sha> | skipped: <reason> | failed: <reason>
+Prints: deployed "<commit message>" and N more (<old>..<new>) | deployed "<commit message>" (<ref> <sha>) | skipped: <reason> | failed: <reason>
 `;
 const DEPLOY_OPTIONS = {
   from: { type: "string" }, main: { type: "boolean" }, "if-moved": { type: "boolean" }, force: { type: "boolean" },
@@ -72,6 +72,10 @@ const DEPLOY_OPTIONS = {
 } as const;
 // The UI restarts in-process before its verify; the bus and runner restart last, in a transient unit.
 const SHORT = 12;
+
+// A commit subject has no length limit; the line goes to a phone notification.
+const SUBJECT_MAX = 120;
+const clip = (subject: string) => subject.length > SUBJECT_MAX ? `${subject.slice(0, SUBJECT_MAX - 1)}…` : subject;
 
 const lastLine = (text = "") => text.trim().split("\n").pop() ?? "";
 const skipped = (reason: string): DeployResult => ({ status: "skipped", line: `skipped: ${reason}` });
@@ -93,9 +97,9 @@ const holdMarker = (env: NodeJS.ProcessEnv): string => join(stateDir(env), "depl
 async function announceHold(tree: string, { env, send, err, now }: { env: NodeJS.ProcessEnv; send: Publish; err: Writer; now: () => number }): Promise<void> {
   if (existsSync(holdMarker(env))) return;
   const last = readLastDeploy(env);
-  const ref = last?.tree === tree && last.ref ? last.ref : tree;
+  const name = last?.tree === tree && last.ref ? deployName(last) : tree;
   try {
-    await send(`updates paused: ${ref} is deployed, so merged changes are not live; run temmo deploy --main to return`, env);
+    await send(`updates paused: ${name} is deployed, so merged changes are not live; run temmo deploy --main to return`, env);
   } catch (error) {
     err.write(`temmo: deploy: publish failed: ${(error as Error).message}\n`);
     // Refused everywhere: the next tick retries. Delivered somewhere: a retry would repeat it there.
@@ -271,8 +275,8 @@ export async function deploy(args: string[], {
   if (!repeat) await send(result.line ?? "", env).catch((error: Error) => err.write(`temmo: deploy: publish failed: ${error.message}\n`));
   // deployed is the main commit last shipped; a skip, a failure or another tree carries it over.
   const shipped = result.status === "deployed" && result.ref === "main" ? result.to : last?.deployed;
-  // ref, tree and sha follow the link: set by the deploy that pointed it, else carried over.
-  const live = result.tree ? { ref: result.ref, tree: result.tree, sha: result.sha } : { ref: last?.ref, tree: last?.tree, sha: last?.sha };
+  // ref, tree, sha and subject follow the link: set by the deploy that pointed it, else carried over.
+  const live = result.tree ? { ref: result.ref, tree: result.tree, sha: result.sha, subject: result.subject } : { ref: last?.ref, tree: last?.tree, sha: last?.sha, subject: last?.subject };
   const at = new Date(now()).toISOString();
   const deferral = result.status === "deferred"
     ? { deferredSince: result.deferredSince, ...(result.drainingSince ? { drainingSince: result.drainingSince } : {}) } : {};
@@ -304,7 +308,7 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   const last = readLastDeploy(env);
   if (held && flags.from === undefined && !flags.main) {
     if (flags["if-moved"]) return { status: "unchanged" };
-    return skipped(`${last?.ref ?? held} is deployed; run temmo deploy --main to return`);
+    return skipped(`${last?.ref ? deployName(last) : held} is deployed; run temmo deploy --main to return`);
   }
   // Read before any checkout: the version the running services use.
   const runningDbos = dbosVersion(held ?? hostCheckout);
@@ -354,6 +358,9 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
     return reasons.length ? `${reasons.join("; ")}; --force restarts anyway` : null;
   };
 
+  // Newest first; empty when git cannot list them, and the line then names the shas alone.
+  const subjects = async (tree: string, ...range: string[]): Promise<string[]> =>
+    (await run("git", ["log", "--format=%s", ...range], { cwd: tree, encoding: "utf8" })).stdout.split("\n").filter(Boolean).map(clip);
   let built: DeployResult & { tree: string; ref: string; sha: string };
   if (flags.from === undefined) {
     const result: DeployResult = await deployHost(passJs({
@@ -362,7 +369,11 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
     }));
     if (result.status === "skipped" && deferred) return deferred;
     if (result.status !== "deployed") return result;
-    built = { ...result, tree: hostCheckout, ref: "main", sha: result.to ?? "" };
+    const { from = "", to = "" } = result;
+    const [subject, ...older] = from === to ? await subjects(hostCheckout, "-1", to) : await subjects(hostCheckout, `${from}..${to}`);
+    const landed = from === to ? deployName({ ref: "main", sha: to, subject })
+      : `"${subject}"${older.length ? ` and ${older.length} more` : ""} (${from.slice(0, SHORT)}..${to.slice(0, SHORT)})`;
+    built = { ...result, ...(subject ? { subject, line: `deployed ${landed}` } : {}), tree: hostCheckout, ref: "main", sha: to };
   } else {
     const source = await resolveSource(flags.from, { run, hostCheckout, env, cwd });
     const { tree, ref } = source;
@@ -378,7 +389,8 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
     if (ci.status !== 0) return failed(`npm ci --include=dev exited ${ci.status}`);
     const build = await npmRun(["run", "build"]);
     if (build.status !== 0) return failed(`UI build exited ${build.status}`);
-    built = { status: "deployed", line: [`deployed ${ref} ${sha.slice(0, SHORT)}`, source.kind === "path" ? bootWarning(tree) : ""].filter(Boolean).join("; "), tree, ref, sha };
+    const [subject] = await subjects(tree, "-1", sha);
+    built = { status: "deployed", line: [`deployed ${subject ? deployName({ ref, sha, subject }) : `${ref} ${sha.slice(0, SHORT)}`}`, source.kind === "path" ? bootWarning(tree) : ""].filter(Boolean).join("; "), tree, ref, sha, ...(subject ? { subject } : {}) };
   }
   // Turns may have started during the build.
   const late = await preflight(built.tree, true);

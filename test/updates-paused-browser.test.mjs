@@ -10,6 +10,7 @@ import { scaled } from "./helpers/time.mjs";
 
 // Set TEMMO_SCREENSHOTS to a directory to keep the banner at both widths, light and dark.
 const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
+const SUBJECT = "feat(chat): keep the draft when the phone locks";
 const REF = "feat/a-long-branch-name-that-wraps-on-a-phone";
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 
@@ -19,11 +20,11 @@ function hold(stateDir) {
   for (const dir of [host, tree]) mkdirSync(dir);
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: host, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } }).trim();
   git("init", "--quiet", "-b", "main");
-  git("commit", "--quiet", "--allow-empty", "-m", "base");
+  git("commit", "--quiet", "--allow-empty", "-m", SUBJECT);
   const sha = git("rev-parse", "HEAD");
   for (const name of ["one", "two"]) git("commit", "--quiet", "--allow-empty", "-m", name);
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  writeFileSync(join(stateDir, "deploy-last.json"), JSON.stringify({ status: "deployed", ref: REF, tree, sha }));
+  writeFileSync(join(stateDir, "deploy-last.json"), JSON.stringify({ status: "deployed", ref: REF, tree, sha, subject: SUBJECT }));
   symlinkSync(tree, join(stateDir, "current"));
 }
 
@@ -45,7 +46,7 @@ for (const [name, options, hashes] of [
       const banner = page.getByRole("region", { name: "Updates paused" });
       await banner.getByText("Updates paused, 2 behind").waitFor({ timeout: scaled(15_000) });
       const text = await banner.innerText();
-      assert.ok(text.includes(REF) && text.includes("temmo deploy --main"), text);
+      assert.ok(text.includes(SUBJECT) && text.includes(REF) && text.includes("temmo deploy --main"), text);
       assert.equal(await page.getByText("deployed: " + REF).count(), 0, "one banner, not two");
       const box = await banner.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= options.viewport.width, JSON.stringify(box));

@@ -1,4 +1,5 @@
 import { CopyButton } from "@/components/ui/copy-button";
+import { cn } from "@/lib/utils";
 import type { DeployHold } from "@/lib/deploy-hold";
 
 const RETURN = "temmo deploy --main";
@@ -10,8 +11,9 @@ export function UpdatesPaused({ hold }: { hold?: DeployHold }) {
     <div className="min-w-0 flex-1">
       <p role="status" className="break-words">
         <strong className="font-semibold">Updates paused{hold.behind === undefined ? "" : `, ${hold.behind} behind`}</strong>
-        {" · "}<span className="break-all">{hold.ref}</span> is deployed, so merged changes are not live.
+        {" · "}merged changes are not live.
       </p>
+      <p className="line-clamp-2 break-words">Running {hold.subject && <>“{hold.subject}” </>}<span className={cn("break-all", hold.subject && "text-muted-foreground")}>{hold.place}</span></p>
       <p>To return, run <code className="font-mono">{RETURN}</code></p>
     </div>
     <CopyButton text={RETURN} className="pointer-coarse:[&_button]:size-11"/>
