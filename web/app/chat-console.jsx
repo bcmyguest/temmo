@@ -85,11 +85,6 @@ const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
-// The runner stops a turn of any harness it holds; outside it only a live Codex or OpenCode session takes one.
-function stoppable(agent) {
-  return agent.runnerStatus === "running" || (agent.online && ["codex", "opencode"].includes(agent.peer));
-}
-
 function ContextChip({ context, rows }) {
   const meter = contextMeter(context);
   const loaded = context.files || [];
@@ -501,7 +496,7 @@ export function Console({ account }) {
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
-    stop: session => action("interrupt", { target: session }, "Interrupt requested"),
+    stop: session => action("interrupt", { target: session }, "Stop requested"),
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
@@ -651,8 +646,8 @@ export function Console({ account }) {
                 <span className="flex max-w-64 flex-col">Compact{compactBlocked(agent) && <span className="text-xs">{compactBlocked(agent)}</span>}</span>
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat(selected.session)}>Clear chat</DropdownMenuItem>
-              {stoppable(agent) && <DropdownMenuItem disabled={!ready}
-                onSelect={() => action("interrupt", { target: selected.session }, "Interrupt requested")}>Interrupt</DropdownMenuItem>}
+              {canStop(agent, now) && <DropdownMenuItem disabled={!ready}
+                onSelect={() => action("interrupt", { target: selected.session }, "Stop requested")}>Stop turn</DropdownMenuItem>}
               {agent.runnerStatus && <DropdownMenuItem variant="destructive" disabled={!ready}
                 onSelect={() => window.confirm("End " + selected.session + "? Its run stops and it takes no more messages.") && action("end", { target: selected.session }, "Agent ended")}>End agent</DropdownMenuItem>}
             </>}/>
