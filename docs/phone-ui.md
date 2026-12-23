@@ -446,7 +446,7 @@ The session header shows a model picker for runner-owned Claude sessions. While 
 **Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
-or its whole task count when nothing waits, and its board reads the same project stream as the chat, so the
+or the number of tasks not done when nothing waits (the number the sidebar's strip shows), and its board reads the same project stream as the chat, so the
 store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
@@ -455,6 +455,10 @@ review with their diff. Below it, **In progress** (building, review), **Blocked*
 moved, which need a fresh build), **Backlog** (open and Ready) and **Done** (latest first) hold the other tasks; Backlog and
 Done start folded. A task answered under Waiting on you is not listed again. Each heading shows the full count. A group shows
 its first rows (5 waiting, 8 in progress, 5 blocked, 10 backlog, 10 done) and **Show more** adds 20 at a time.
+A row names its status only in Backlog, where the group holds two. Work in progress or blocked without an owner reads "no
+owner", and a task in review with nothing to judge says why: no build was submitted, the build was already accepted or
+returned, or its branch moved. While the store loads, when it is empty and when it cannot be read, one card says so. An
+unreadable store keeps the last good tasks on the page, marked as such, until the file is fixed.
 
 The board scrolls in its own container rather than growing the page, so it never makes the body jump as cards resize. A
 long list stays smooth on a phone because of three things: each card is `content-visibility: auto` (the browser skips
@@ -633,7 +637,7 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 | Group | Items |
 |---|---|
 | Always | **Decisions**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the number of tasks not done), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).

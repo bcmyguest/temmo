@@ -1,6 +1,7 @@
 "use client";
 import { OutcomeCards } from "./outcomes";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ageOf, boardClock, columnsOf, countsOf, COLUMNS, FILTERS, statusLabel } from "@/lib/task-board";
@@ -17,7 +18,7 @@ const PRIORITY_BADGE = {
   P3: "border-border bg-transparent text-muted-foreground",
 };
 const VIEWS = [["agenda", "Agenda"], ["board", "Board"], ["graph", "Graph"], ["shipped", "Shipped"]];
-const CARD = "flex w-full min-w-0 flex-col gap-1.5 rounded-xl bg-card shadow-surface p-3 text-left text-sm";
+const CARD = "flex w-full min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface p-3 text-left text-sm";
 // The Agenda's groups below Waiting on you: id, name, dot, rows shown before Show more, starts collapsed.
 const AGENDA = [
   ["progress", "In progress", "bg-live", 8],
@@ -183,7 +184,7 @@ function CompactCard({ task, age, inspect, move, dragStart }) {
     </button>
     <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
       <span className="min-w-0 flex-1 truncate">{task.owner || task.builderUnit || "No owner"}{age && ` · ${age} ago`}</span>
-      <select aria-label={`Move ${task.title}`} className="max-w-24 rounded border bg-background p-1 capitalize"
+      <select aria-label={`Move ${task.title}`} className="max-w-24 rounded border bg-background p-1 max-md:h-11"
         value={task.status} onChange={event => move(task, event.target.value)}>
         {COLUMNS.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}
       </select>
@@ -292,7 +293,7 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
       return fullId
         ? <Card key={task.id} task={task} age={age} compose={compose} open={open} fullId continuation={continuation} recover={recover}/>
         : <CompactCard key={task.id} task={task} age={age} inspect={inspect} move={move} dragStart={dragStart}/>;
-    })}</ul> : <p className="text-xs text-muted-foreground">No {statusLabel(status)} tasks.</p>)}
+    })}</ul> : <p className="text-xs text-muted-foreground">No {statusLabel(status).toLowerCase()} tasks.</p>)}
   </section>;
 });
 
@@ -303,17 +304,29 @@ function agendaGroup(task) {
   return ["building", "review"].includes(task.status) ? "progress" : "backlog";
 }
 
+/** Why a task in review asks nothing of the operator, or "" when its build can be judged. */
+function noVerdict({ status, review }) {
+  if (status !== "review") return "";
+  if (!review) return "no build was submitted";
+  if (review.decision) return review.decision.action === "accept" ? "the build was accepted" : "the build was returned";
+  return review.stale ? "the branch moved, so it needs a fresh build" : "";
+}
+
 /** One Agenda task: its title opens the detail view; below it, who works on it, what it waits for and its last progress. */
 function AgendaRow({ task, now, inspect }) {
+  const group = agendaGroup(task);
   const owner = task.owner || task.builderUnit;
+  // Work under way without an owner is worth noticing; a backlog task has none by nature.
+  const ownerless = !owner && ["progress", "blocked"].includes(group);
+  const reason = noVerdict(task);
   return <li className={cn(CARD, LAZY)}>
     <button type="button" onClick={() => inspect(task.id)} className="flex w-full min-w-0 items-center text-left font-medium leading-snug wrap-anywhere hover:underline max-md:min-h-11">{task.title}</button>
     <TaskMetadata task={task}/>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-      <span>{statusLabel(task.status)}</span>
-      {owner && <span className="flex min-w-0 items-center gap-1.5 font-mono">
+      {group === "backlog" && <span>{statusLabel(task.status)}</span>}
+      {(owner || ownerless) && <span className="flex min-w-0 items-center gap-1.5 font-mono">
         <span aria-hidden className={cn("size-2 shrink-0 rounded-full", task.ownerOnline ? "bg-live" : "bg-muted-foreground/40")}/>
-        <span className="min-w-0 truncate">{owner}</span>
+        <span className="min-w-0 truncate">{owner || "no owner"}</span>
         {task.owner && <span className="sr-only">{task.ownerOnline ? "online" : "offline"}</span>}
       </span>}
       {task.ownerRunningJobs > 0 && <span>{plural(task.ownerRunningJobs, "running job")}</span>}
@@ -321,6 +334,7 @@ function AgendaRow({ task, now, inspect }) {
       {task.blockers?.length > 0 && <span className="min-w-0 wrap-anywhere">waits on {task.blockers.join(", ")}</span>}
     </div>
     {task.review && <ReviewLine review={task.review}/>}
+    {reason && <p className="text-xs text-muted-foreground">{statusLabel(task.status)} · no action for you: {reason}</p>}
     {task.question && !task.question.answer && <p className="text-xs text-muted-foreground wrap-anywhere">Unanswered: {task.question.text}</p>}
     {task.last && task.status !== "done" && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
       <span className="line-clamp-3 min-w-0 flex-1 wrap-anywhere">{task.last.text}</span>
@@ -348,6 +362,14 @@ function AgendaGroup({ id, name, dot, first, folded = false, items, row, empty }
   </section>;
 }
 
+/** The card that stands in for the tasks while they load, when there are none, or when the store cannot be read. */
+function StateCard({ title, error = false, busy = false, children }) {
+  return <div role={error ? "alert" : "status"} className={cn("mx-auto w-full max-w-3xl shrink-0 rounded-2xl bg-card p-4 text-xs text-muted-foreground shadow-surface wrap-anywhere", error && "border border-destructive/50")}>
+    {title && <p className="mb-1 text-sm font-medium text-foreground">{title}</p>}
+    {busy && <LoaderCircle aria-hidden className="mr-2 inline size-3.5 animate-spin text-primary motion-reduce:animate-none"/>}{children}
+  </div>;
+}
+
 /**
  * The default task view: what waits on the operator first, then the tasks by what they need. waiting is this project's
  * part of the one waiting list, so its count is the count every badge shows. A task answered there is not repeated below.
@@ -364,7 +386,7 @@ function Agenda({ tasks, waiting, renderWaiting, now, inspect }) {
   return <div data-agenda className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
     <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty="Nothing waits on you."
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
-    {!tasks.length && <p className="text-sm text-muted-foreground">No tasks yet. New tasks show here when the task store changes.</p>}
+    {!tasks.length && <StateCard title="No tasks yet">File one with <span className="font-mono">temmo task add</span>, or let a factory run scout one. New tasks show here as soon as the store changes.</StateCard>}
     {AGENDA.map(([id, name, dot, first, folded]) => groups.get(id) && <AgendaGroup key={id} id={id} name={name} dot={dot} first={first} folded={folded}
       items={groups.get(id)} row={task => <AgendaRow key={task.id} task={task} now={now} inspect={inspect}/>}/>)}
   </div>;
@@ -395,10 +417,10 @@ function ShippedRow({ item, now }) {
 function ShippedList({ board, now, markSeen }) {
   const [busy, setBusy] = useState(false);
   const shipped = board?.shipped ?? [];
-  return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2">
+  return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto pb-2">
     <div className="flex min-w-0 items-center gap-2">
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{shipped.length ? `${plural(shipped.length, "build")} accepted since you last looked` : "Nothing has landed since you last looked."}</p>
-      {shipped.length > 0 && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0" disabled={busy}
+      {shipped.length > 0 && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 max-md:h-11" disabled={busy}
         onClick={async () => { setBusy(true); try { await markSeen?.(); } finally { setBusy(false); } }}>Mark seen</Button>}
     </div>
     {shipped.length ? <ul className="flex flex-col gap-2">{shipped.map(item => <ShippedRow key={item.id} item={item} now={now}/>)}</ul>
@@ -477,7 +499,12 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
     handle.addEventListener("lostpointercapture", stop);
   }, [moveCard]);
 
-  const tasks = board?.tasks || [];
+  // An unreadable store sends no tasks, so the page keeps the last ones it read for this project.
+  const good = useRef(null);
+  useEffect(() => { if (board && !board.error) good.current = { project, board }; }, [board, project]);
+  const kept = board?.error && good.current?.project === project ? good.current.board : null;
+  const shown = kept || board;
+  const tasks = useMemo(() => shown?.tasks || [], [shown]);
   const columns = useMemo(() => columnsOf(tasks, filter), [tasks, filter]);
   const counts = useMemo(() => countsOf(tasks), [tasks]);
   const clock = useMemo(() => boardClock(tasks, now), [tasks, now]);
@@ -491,29 +518,30 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
   const task = taskId && tasks.find(item => item.id === taskId);
   return <section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
-    {board?.error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">Task store is invalid: {board.error}</p>}
+    {board?.error && <StateCard error title="Task store is invalid">{board.error}. {kept && "The tasks below are the last good copy. "}Fix the file or restore it; this page reloads on its own.</StateCard>}
     {taskId ? <>
-      <Button type="button" size="sm" variant="outline" className="self-start" onClick={back}>Back to board</Button>
+      <Button type="button" size="sm" variant="outline" className="self-start max-md:h-11" onClick={back}>Back to tasks</Button>
       {task?.question && !task.question.answer && renderWaiting?.({ kind: "TaskQuestion", key: "task:" + task.id, project, from: task.question.by, time: task.question.at / 1000, task, taskRow: task })}
       {task?.review && decideReview && <ul><ReviewTask task={task} review={task.review} decide={decideReview}/></ul>}
       {task ? <Column status={task.status} list={[task]} fullId now={clock} compose={message} open={openOwner} continuation={continuation} recover={recover && recoverTask}/>
         : board && !board.error && <p role="status">Task #{taskId} was not found.</p>}
     </> : <>
-      <div className="flex max-h-[30dvh] shrink-0 flex-col gap-4 overflow-y-auto overscroll-y-contain empty:hidden">
+      <div className="mx-auto flex max-h-[30dvh] w-full max-w-3xl shrink-0 flex-col gap-4 overflow-y-auto overscroll-y-contain empty:hidden">
         {landControl}
-        {outcomeControls && <OutcomeCards outcomes={board?.outcomes} tasks={tasks} inspect={inspect} controls={outcomeControls}/>}
+        {outcomeControls && <OutcomeCards outcomes={shown?.outcomes} tasks={tasks} inspect={inspect} controls={outcomeControls}/>}
       </div>
-      <div role="group" aria-label="View" className="flex shrink-0 gap-2">
-        {VIEWS.map(([id, name]) => <Button key={id} type="button" size="sm" variant={view === id ? "secondary" : "outline"}
-          aria-pressed={view === id} className={cn("h-8 rounded-md max-md:min-h-11", view === id && "border-foreground/40")} onClick={() => { views.set(viewKey, id); setView(id); }}>{name}</Button>)}
+      {/* Home's joined switch (.fleet-tabs in shadcn.css). */}
+      <div className="fleet-tabs mx-auto w-full max-w-3xl shrink-0">
+        <div role="group" aria-label="View">
+          {VIEWS.map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { views.set(viewKey, id); setView(id); }}>{name}</button>)}
+        </div>
       </div>
-      {view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={board} now={clock} markSeen={markSeen}/> : view === "agenda"
-        ? board === null ? <p role="status" className="text-sm text-muted-foreground">Loading tasks…</p>
-          : !board?.error && <Agenda tasks={tasks} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
+      {board === null ? <StateCard busy>Reading the task store for {project}.</StateCard> : view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={shown} now={clock} markSeen={markSeen}/> : view === "agenda"
+        ? (kept || !board?.error) && <Agenda tasks={tasks} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}
-            aria-pressed={filter === status} className={cn("h-8 rounded-md capitalize", filter === status && "border-foreground/40")} onClick={() => {
+            aria-pressed={filter === status} className={cn("h-8 rounded-md", filter === status && "border-foreground/40")} onClick={() => {
               views.set(filterKey, status === "all" ? "" : status);
               stopDrag.current?.();
               setFilter(status);
