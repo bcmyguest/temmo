@@ -455,7 +455,7 @@ async function checkFactory(page, { project, stateDir }) {
     await page.goto(new URL("/#home", page.url()).href);
     if (phone) await threads.click();
     const [was, want, file] = index === 0 ? ["Off", "Running", "on\n"] : ["Running", "Off", "off\n"];
-    const button = state => sidebar.getByRole("button", { name: `Factory in ${project}: ${state}`, exact: true });
+    const button = state => sidebar.getByRole("button", { name: state === "Off" ? `Factory off in ${project}` : `Factory in ${project}: ${state}`, exact: true });
     await button(was).waitFor();
     if (phone) assert.ok((await button(was).boundingBox()).height >= 44);
     await button(was).click();

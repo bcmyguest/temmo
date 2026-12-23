@@ -293,7 +293,7 @@ function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
           const entered = (run.handoffs ?? []).filter(handoff => handoff.to === role.id).length;
           return <li key={role.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5">
             <span className="font-mono font-semibold">{role.id}</span>
-            {holders.length > 0 && <Tag tone="border-live/45 bg-live/10 text-live">active</Tag>}
+            {holders.length > 0 && <Tag tone="border-live/45 bg-live/10 text-foreground dark:text-live">active</Tag>}
             {(holders.length ? holders : [{ index: 0, address }]).map(holder => {
               const agent = data.agents?.find(item => item.id === holder.address);
               return <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>

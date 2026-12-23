@@ -11,7 +11,7 @@ export function RoleGraph({ graph, active = "", used = null, label = "Pattern gr
   const markerId = "arrow" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const geo = layoutGraph(graph);
   const fired = used ? firedCounts(used) : null;
-  return <svg viewBox={`0 0 ${geo.width} ${geo.height}`} role="img" aria-label={label} className="h-auto w-full text-muted-foreground">
+  return <svg viewBox={`0 0 ${geo.width} ${geo.height}`} role={openTeam && graph.nodes.some(node => node.pattern) ? "group" : "img"} aria-label={label} className="h-auto w-full text-muted-foreground">
     <defs>
       <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
         <path d="M0,0 L10,5 L0,10 z" className="fill-current"/>
