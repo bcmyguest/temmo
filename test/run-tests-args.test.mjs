@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { failedFiles, main, nodeTestArgs, TEST_FILES } from "../scripts/run-tests.mjs";
+import { failedFiles, main, nodeTestArgs, TEST_FILES, withoutFiles } from "../scripts/run-tests.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -52,4 +52,8 @@ test("fails the first time", () => { if (!existsSync(${JSON.stringify(marker)}))
   assert.equal(await main([flaky], env), 0);
   assert.notEqual(await main([broken], env), 0);
   assert.notEqual(await main([broken], { ...env, TEMMO_TEST_RERUN: "0" }), 0);
+});
+
+test("the serial rerun drops the shard, which would skip most of the failed files", () => {
+  assert.deepEqual(withoutFiles(["--test-timeout=180000", "--test-shard=2/4", "test/a.test.mjs"]), ["--test-timeout=180000"]);
 });
