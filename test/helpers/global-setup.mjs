@@ -28,16 +28,18 @@ export async function globalSetup() {
  * set wins, and a container's small or read-only /dev/shm falls back to the temp dir. A killed run's dirs, which would
  * hold memory, are removed here once they are an hour old.
  */
-export function testRoot({ env = process.env, dir = MEMORY_DIR, minFree = MEMORY_MIN_FREE, now = Date.now() } = {}) {
+export function testRoot({ env = process.env, dir = MEMORY_DIR, minFree = MEMORY_MIN_FREE, now = Date.now(), freeMemory = os.freemem() } = {}) {
   if (env.TMPDIR) return env.TMPDIR;
   try {
     accessSync(dir, constants.W_OK | constants.X_OK);
     for (const name of readdirSync(dir).filter((n) => n.startsWith("aic-"))) {
       const old = path.join(dir, name);
-      if (now - (statSync(old, { throwIfNoEntry: false })?.mtimeMs ?? now) > STALE_RUN_MS) rmSync(old, { recursive: true, force: true });
+      if (now - (statSync(old, { throwIfNoEntry: false })?.mtimeMs ?? now) <= STALE_RUN_MS) continue;
+      try { rmSync(old, { recursive: true, force: true }); } catch { /* another user's */ }
     }
+    // The mount reports its size limit, not free memory.
     const { bavail, bsize } = statfsSync(dir);
-    if (bavail * bsize >= minFree) return dir;
+    if (Math.min(bavail * bsize, freeMemory) >= minFree) return dir;
   } catch { /* no usable memory dir */ }
   return os.tmpdir();
 }
@@ -71,7 +73,13 @@ async function skipCommitSync(env) {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: pgUrl(env) });
   await client.connect();
-  try { await client.query(`ALTER DATABASE ${client.escapeIdentifier(env.TEMMO_PG_DATABASE)} SET synchronous_commit = off`); } finally { await client.end(); }
+  try {
+    // A new session shows the database's setting; runs that start together would collide on writing it again.
+    const { rows } = await client.query("SHOW synchronous_commit");
+    if (rows[0].synchronous_commit !== "off") await client.query(`ALTER DATABASE ${client.escapeIdentifier(env.TEMMO_PG_DATABASE)} SET synchronous_commit = off`);
+  } catch (error) {
+    if (!/concurrently updated/.test(String(error?.message))) throw error; // a run beside this one set it
+  } finally { await client.end(); }
 }
 
 export async function globalTeardown() {

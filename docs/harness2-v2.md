@@ -24,7 +24,7 @@ temmo; (c) projects that use `~/personal-skills`; (d) projects with neither.
 | R2.1 | Risk source | A script sets a floor from facts (paths, diff size, checks); the reviewer may raise it, never lower it, and cites why. |
 | R2.2 | Merge threshold | Low and medium auto-merge; high waits for the operator. |
 | R2.3 | Reviewer model | Per project. This repo: Halogen or Opus, whichever differs from the author. |
-| R2.4 | CI | A script waits for every run, classifies failures (flake when a sibling run of the same commit passed), reruns a flake once, and wakes the author only on a real failure, with the failing log excerpt. |
+| R2.4 | CI | A script waits for every run, classifies failures (flake when a sibling run of the same commit passed), reruns a flake once, and wakes the author only on a real failure, with the failing log excerpt. In this repo a commit has one `tests` run, so no sibling can clear it: `npm test` itself reruns failed files one at a time, and what fails again wakes the author. |
 | R2.5 | Declaring checks | prek config with stages (commit, push, manual verify); stage guidance in `.harness/stages/<stage>.md`. |
 | R3.2 | Verdict record | The reviewer posts a PR comment and a `harness/review` commit status carrying the risk; branch protection requires the status, so a manual merge is gated too. |
 | R3.3 | Order | One PR per step, Halogen drafts and Opus reviews: 1 ship-time stages, 2 recorded verify, 3 CI watcher, 4 risk script and gating reviewer, 5 shared lesson library. |
