@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LEGACY_TOPIC_PREFIX, TOPIC_PREFIX } from "../../lib/names.ts";
 
@@ -19,11 +19,17 @@ export type History = {
   close: () => void;
 };
 
-export function openHistory(cfg: { stateDir: string; url: string; token?: string }): History {
-  const dir = join(cfg.stateDir, "ui-history");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+type StoreConfig = { stateDir: string; url: string; token?: string };
+
+/** The history database of one bus. */
+export function historyFile(cfg: StoreConfig): string {
   const key = createHash("sha256").update(JSON.stringify([cfg.url, cfg.token])).digest("hex");
-  const file = join(dir, key + ".sqlite");
+  return join(cfg.stateDir, "ui-history", key + ".sqlite");
+}
+
+export function openHistory(cfg: StoreConfig): History {
+  const file = historyFile(cfg);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   closeSync(openSync(file, "a", 0o600));
   const db = new DatabaseSync(file);
   // Set by close(): every prepared statement below is finalized then, so a read that arrives after it must not run.

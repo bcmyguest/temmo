@@ -42,6 +42,11 @@ export function redactSecrets(text: string, seeds: readonly string[]): string {
   return out;
 }
 
+/** Text with the credentials a URL, header or query may carry masked by shape, for values no seed names. */
+export function maskCredentials(text: unknown): string {
+  return String(text ?? "").replace(/\/\/[^/@\s]+@/g, "//***@").replace(/(bearer\s+|(?:token|auth|key|secret|password)=)[^&\s"';,]+/gi, "$1***");
+}
+
 /** A line writer that masks each line with the seeds current at the time of the write. */
 export function redactingLog(write: (line: string) => void, seeds: () => readonly string[]): (line: string) => void {
   return (line) => write(redactSecrets(line, seeds()));

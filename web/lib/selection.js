@@ -6,6 +6,9 @@ export const LEVELS = [["project", "Project"], ["session", "Sessions"], ["tasks"
 const THREAD_ID = /^th_[a-f0-9]{16}$/;
 // A native subagent run id (Claude's agentId) whose transcript replaces a session's chat.
 const RUN_ID = /^[\w-]{1,128}$/;
+// The message a search result opened (docs/phone-ui.md "Search messages"); the chat shows the stored messages around it.
+const MESSAGE_ID = /^[\w-]{1,64}$/;
+const FOUND_LEVELS = ["project", "session", "thread"];
 // Views each level accepts in the hash: a session's chat alone (activity), or beside its subagents, raw activity, diff or PR panel.
 export const TABS = { project: [], session: ["activity", "subagents", "raw", "diff", "pr", "tasks"], tasks: [], patterns: [] };
 
@@ -31,6 +34,7 @@ export function selectionHash(next = {}) {
   }
   if (next.level === "tasks" && isTaskId(next.task)) params.set("task", next.task);
   if (next.level === "project" && isTaskId(next.composeTask)) params.set("composeTask", next.composeTask);
+  if (FOUND_LEVELS.includes(next.level || "project") && MESSAGE_ID.test(next.at || "")) params.set("at", next.at);
   return params.toString();
 }
 
@@ -53,9 +57,10 @@ export function parseSelection(hash) {
   if (params.has("progress") || level === "progress") return { project: "", level: "progress", harness: "", session: "", tab: "chat", run: "" };
   // The PR list is its own level, reachable from the menu and the phone bar, not only from Home (operator, 2026-12-20).
   if (params.has("prs") || level === "pull-requests") return { project: params.get("project") || "", level: "pull-requests", harness: "", session: "", tab: "chat", run: "" };
+  const found = MESSAGE_ID.test(params.get("at") || "") ? { at: params.get("at") } : {};
   // The thread level names one thread of a project (docs/threads.md "Thread view"); without a valid id the hash falls through to the project chat.
   if (level === "thread" && THREAD_ID.test(params.get("thread") || "")) {
-    return { project: params.get("project") || "", level: "thread", harness: "", session: "", tab: "chat", run: "", thread: params.get("thread") };
+    return { project: params.get("project") || "", level: "thread", harness: "", session: "", tab: "chat", run: "", thread: params.get("thread"), ...found };
   }
   const tab = params.get("tab");
   // An old link to the board (level=project&tab=tasks) opens the Tasks level.
@@ -71,6 +76,7 @@ export function parseSelection(hash) {
     tab: at === "session" ? sessionTab : "chat",
     run: at === "session" && tab === "subagents" ? params.get("run") || "" : "",
   };
+  if (FOUND_LEVELS.includes(at)) Object.assign(base, found);
   // pattern names the one inspected, raw=1 shows its definition text; edit=1 opens its team editor, edit=new a new team;
   // author=1 opens the describe-a-team composer; authorName carries the name typed there into a new editor; run names a run.
   if (at === "patterns") {
