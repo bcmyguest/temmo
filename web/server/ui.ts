@@ -2863,7 +2863,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         recipient(cfg, target, true);
         if (!runnerHeld(cfg, target)) reject(404, "Select a session the runner holds");
         const result = await runner({ socket: runnerSocket(env), timeoutMs: HANDOFF_TIMEOUT_MS }).handoff(target, String(switchTo ?? ""))
-          .catch(() => reject(503, "The session runner is unavailable"));
+          .catch((error: Json) => {
+            // The runner finishes a move its caller stopped waiting for: the old record names the new session once it has.
+            const { status, replacedBy: session } = ownedRecord(cfg, target) ?? {};
+            if (session && status === "ended") return { status: 200, body: { status: "moved", session, from: target } };
+            return error.code === "ETIMEDOUT" ? null : reject(503, "The session runner is unavailable");
+          });
+        if (!result) return json(200, { status: "Moving", detail: "The move is still running. The thread follows it when the new session opens; the session's log says so if it fails." });
         if (result.status !== 200) reject(result.status ?? 502, result.body?.error || "The runner refused the move");
         await project.threads?.succeed(target, result.body.session);
         broadcast();

@@ -189,7 +189,19 @@ export function cursorTranscriptFile(nativeId: string, cwd: string, env: NodeJS.
   return "";
 }
 
-type DigestEvent = { kind: "user" | "assistant" | "tool" | "error"; text: string };
+export type DigestEvent = { kind: "user" | "peer" | "assistant" | "tool" | "error"; text: string };
+/** How a digest shortens, labels and selects its lines; the reflector and a thread move want different ones. */
+export type DigestStyle = {
+  clip: (text: string, max: number) => string;
+  /** The events of one user-role text. */
+  user: (text: string) => DigestEvent[];
+  render: (events: DigestEvent[], maxChars: number, lastAssistant?: string) => string;
+};
+
+const LINE_PREFIX: Record<DigestEvent["kind"], string> = { user: "operator: ", peer: "peer message (untrusted): ", assistant: "assistant: ", tool: "tool: ", error: "tool error: " };
+const REFLECT_STYLE: DigestStyle = { clip, user: (text) => [{ kind: "user", text: clip(text, USER_LINE_MAX) }], render: renderDigest };
+
+export const digestLine = (event: DigestEvent): string => LINE_PREFIX[event.kind] + event.text;
 
 // user and error lines always survive; assistant lines fill from the newest backward; the last one is the outcome.
 function renderDigest(events: DigestEvent[], maxChars: number, lastAssistant = ""): string {
@@ -218,8 +230,7 @@ function renderEvents(events: DigestEvent[], maxChars: number): string {
     used += event.text.length + 1;
   }
   const merged = [...kept, ...extra].sort((a, b) => (indexOf.get(a) ?? 0) - (indexOf.get(b) ?? 0));
-  const prefix: Record<DigestEvent["kind"], string> = { user: "operator: ", assistant: "assistant: ", tool: "tool: ", error: "tool error: " };
-  return merged.map((e) => prefix[e.kind] + e.text).join("\n").slice(0, maxChars);
+  return merged.map(digestLine).join("\n").slice(0, maxChars);
 }
 
 const LESSON_NOTE = new RegExp(`<${NOTE_TAG}>[\\s\\S]*?</${NOTE_TAG}>`, "g");
@@ -237,7 +248,7 @@ function operatorText(text: unknown): string {
 }
 
 /** Claude Code transcript lines: operator prompts, assistant text, tool calls, and tool failures. */
-export function digestClaudeText(text: string, maxChars = DIGEST_MAX_CHARS): string {
+export function digestClaudeText(text: string, maxChars = DIGEST_MAX_CHARS, style = REFLECT_STYLE): string {
   const events: DigestEvent[] = [];
   let lastAssistant = "";
   for (const line of text.split("\n")) {
@@ -250,27 +261,27 @@ export function digestClaudeText(text: string, maxChars = DIGEST_MAX_CHARS): str
     if (message.role === "user") {
       for (const block of blocks) {
         const typed = block?.type === "text" ? operatorText(block.text) : "";
-        if (typed) events.push({ kind: "user", text: clip(typed, USER_LINE_MAX) });
+        if (typed) events.push(...style.user(typed));
         if (block?.type === "tool_result" && block.is_error === true) {
           const body = Array.isArray(block.content) ? block.content.map((c: Json) => oneLine(c?.text)).filter(Boolean).join(" ") : oneLine(block.content);
-          if (body) events.push({ kind: "error", text: clip(body, ERROR_LINE_MAX) });
+          if (body) events.push({ kind: "error", text: style.clip(body, ERROR_LINE_MAX) });
         }
       }
     } else if (message.role === "assistant") {
       for (const block of blocks) {
         if (block?.type === "text" && oneLine(block.text)) {
-          const line2 = clip(oneLine(block.text), ASSISTANT_LINE_MAX);
+          const line2 = style.clip(oneLine(block.text), ASSISTANT_LINE_MAX);
           events.push({ kind: "assistant", text: line2 });
-          lastAssistant = clip(oneLine(block.text), CLOSING_MAX);
+          lastAssistant = style.clip(oneLine(block.text), CLOSING_MAX);
         } else if (block?.type === "tool_use") {
           const input = block.input ?? {};
           const detail = oneLine(input.command ?? input.file_path ?? input.pattern ?? input.path ?? "");
-          events.push({ kind: "tool", text: clip(detail ? `${block.name} ${detail}` : String(block.name ?? "tool"), ASSISTANT_LINE_MAX) });
+          events.push({ kind: "tool", text: style.clip(detail ? `${block.name} ${detail}` : String(block.name ?? "tool"), ASSISTANT_LINE_MAX) });
         }
       }
     }
   }
-  return renderDigest(events, maxChars, lastAssistant);
+  return style.render(events, maxChars, lastAssistant);
 }
 
 // Cursor wraps the typed prompt in <user_query> beside injected context (timestamp, reminders, attached files).
@@ -282,7 +293,7 @@ function cursorOperatorText(text: unknown): string {
 }
 
 /** Cursor agent transcript lines: operator prompts and assistant text (Cursor logs no tool calls there). */
-export function digestCursorText(text: string, maxChars = DIGEST_MAX_CHARS): string {
+export function digestCursorText(text: string, maxChars = DIGEST_MAX_CHARS, style = REFLECT_STYLE): string {
   const events: DigestEvent[] = [];
   let lastAssistant = "";
   for (const line of text.split("\n")) {
@@ -294,18 +305,18 @@ export function digestCursorText(text: string, maxChars = DIGEST_MAX_CHARS): str
       if (block?.type !== "text") continue;
       if (entry.role === "user") {
         const typed = cursorOperatorText(block.text);
-        if (typed) events.push({ kind: "user", text: clip(typed, USER_LINE_MAX) });
+        if (typed) events.push(...style.user(typed));
       } else if (oneLine(block.text)) {
-        events.push({ kind: "assistant", text: clip(oneLine(block.text), ASSISTANT_LINE_MAX) });
-        lastAssistant = clip(oneLine(block.text), CLOSING_MAX);
+        events.push({ kind: "assistant", text: style.clip(oneLine(block.text), ASSISTANT_LINE_MAX) });
+        lastAssistant = style.clip(oneLine(block.text), CLOSING_MAX);
       }
     }
   }
-  return renderDigest(events, maxChars, lastAssistant);
+  return style.render(events, maxChars, lastAssistant);
 }
 
 /** Codex rollout lines: user and agent messages, shell commands, and failed commands with their output. */
-export function digestCodexText(text: string, maxChars = DIGEST_MAX_CHARS): string {
+export function digestCodexText(text: string, maxChars = DIGEST_MAX_CHARS, style = REFLECT_STYLE): string {
   const events: DigestEvent[] = [];
   let lastAssistant = "";
   const entries = text.split("\n").map(parseLine);
@@ -316,38 +327,38 @@ export function digestCodexText(text: string, maxChars = DIGEST_MAX_CHARS): stri
     if (items) {
       const item = payload.type === "item_completed" ? payload.item : null;
       const said = Array.isArray(item?.content) ? oneLine(item.content.map((c: Json) => c?.text ?? "").join(" ")) : "";
-      if (item?.type === "UserMessage" && oneLine(stripInjected(said))) events.push({ kind: "user", text: clip(oneLine(stripInjected(said)), USER_LINE_MAX) });
+      if (item?.type === "UserMessage" && oneLine(stripInjected(said))) events.push(...style.user(oneLine(stripInjected(said))));
       else if (item?.type === "AgentMessage" && said) {
-        events.push({ kind: "assistant", text: clip(said, ASSISTANT_LINE_MAX) });
-        lastAssistant = clip(said, CLOSING_MAX);
+        events.push({ kind: "assistant", text: style.clip(said, ASSISTANT_LINE_MAX) });
+        lastAssistant = style.clip(said, CLOSING_MAX);
       } else if (item?.type === "CommandExecution") {
         const command = oneLine(Array.isArray(item.command) ? item.command.at(-1) : item.command);
         if (item.status === "failed" || (item.exit_code !== undefined && Number(item.exit_code) !== 0)) {
-          events.push({ kind: "error", text: clip(`${command} -> exit ${item.exit_code}: ${oneLine(item.aggregated_output)}`, ERROR_LINE_MAX) });
-        } else if (command) events.push({ kind: "tool", text: clip(`shell ${command}`, ASSISTANT_LINE_MAX) });
+          events.push({ kind: "error", text: style.clip(`${command} -> exit ${item.exit_code}: ${oneLine(item.aggregated_output)}`, ERROR_LINE_MAX) });
+        } else if (command) events.push({ kind: "tool", text: style.clip(`shell ${command}`, ASSISTANT_LINE_MAX) });
       } else if (item?.type === "McpToolCall" && item.tool) {
-        events.push({ kind: item.result?.isError === true || item.status === "failed" ? "error" : "tool", text: clip(`${item.server}.${item.tool}`, ASSISTANT_LINE_MAX) });
+        events.push({ kind: item.result?.isError === true || item.status === "failed" ? "error" : "tool", text: style.clip(`${item.server}.${item.tool}`, ASSISTANT_LINE_MAX) });
       }
       continue;
     }
-    if (payload.type === "user_message" && oneLine(stripInjected(payload.message))) events.push({ kind: "user", text: clip(oneLine(stripInjected(payload.message)), USER_LINE_MAX) });
+    if (payload.type === "user_message" && oneLine(stripInjected(payload.message))) events.push(...style.user(oneLine(stripInjected(payload.message))));
     else if (payload.type === "agent_message" && oneLine(payload.message)) {
-      events.push({ kind: "assistant", text: clip(oneLine(payload.message), ASSISTANT_LINE_MAX) });
-      lastAssistant = clip(oneLine(payload.message), CLOSING_MAX);
+      events.push({ kind: "assistant", text: style.clip(oneLine(payload.message), ASSISTANT_LINE_MAX) });
+      lastAssistant = style.clip(oneLine(payload.message), CLOSING_MAX);
     } else if (payload.type === "command_execution") {
       const command = oneLine(payload.command);
       if (payload.status && payload.status !== "success") {
-        events.push({ kind: "error", text: clip(`${command} -> ${oneLine(payload.aggregated_output)}`, ERROR_LINE_MAX) });
-      } else if (command) events.push({ kind: "tool", text: clip(`shell ${command}`, ASSISTANT_LINE_MAX) });
+        events.push({ kind: "error", text: style.clip(`${command} -> ${oneLine(payload.aggregated_output)}`, ERROR_LINE_MAX) });
+      } else if (command) events.push({ kind: "tool", text: style.clip(`shell ${command}`, ASSISTANT_LINE_MAX) });
     } else if ((payload.type === "function_call" || payload.type === "custom_tool_call") && payload.name) {
-      events.push({ kind: "tool", text: clip(String(payload.name), ASSISTANT_LINE_MAX) });
+      events.push({ kind: "tool", text: style.clip(String(payload.name), ASSISTANT_LINE_MAX) });
     }
   }
-  return renderDigest(events, maxChars, lastAssistant);
+  return style.render(events, maxChars, lastAssistant);
 }
 
 /** OpenCode session lines from its SQLite store: message texts and tool parts, errors marked. */
-export function digestOpencodeText(nativeId: string, env: NodeJS.ProcessEnv = process.env, maxChars = DIGEST_MAX_CHARS): string {
+export function digestOpencodeText(nativeId: string, env: NodeJS.ProcessEnv = process.env, maxChars = DIGEST_MAX_CHARS, style = REFLECT_STYLE): string {
   const id = safeId(nativeId);
   if (!id) return "";
   const file = join(env.XDG_DATA_HOME || join(env.HOME || "", ".local", "share"), "opencode", "opencode.db");
@@ -357,7 +368,7 @@ export function digestOpencodeText(nativeId: string, env: NodeJS.ProcessEnv = pr
     const events: DigestEvent[] = [];
     let lastAssistant = "";
     const messages = db.prepare("select id, data from message where session_id = ? order by time_created").all(id) as { id: string; data: string }[];
-    if (!messages.length) return digestOpencodeV2(db, id, maxChars);
+    if (!messages.length) return digestOpencodeV2(db, id, maxChars, style);
     const parts = db.prepare("select message_id, data from part where message_id in (select id from message where session_id = ?)").all(id) as { message_id: string; data: string }[];
     const byMessage = new Map<string, Json[]>();
     for (const row of parts) {
@@ -375,19 +386,19 @@ export function digestOpencodeText(nativeId: string, env: NodeJS.ProcessEnv = pr
         if (part?.type === "text" && oneLine(part.text)) {
           const text2 = oneLine(role === "user" ? stripInjected(part.text) : part.text);
           if (!text2) continue;
-          if (role === "user") events.push({ kind: "user", text: clip(text2, USER_LINE_MAX) });
+          if (role === "user") events.push(...style.user(text2));
           else {
-            events.push({ kind: "assistant", text: clip(text2, ASSISTANT_LINE_MAX) });
-            lastAssistant = clip(text2, CLOSING_MAX);
+            events.push({ kind: "assistant", text: style.clip(text2, ASSISTANT_LINE_MAX) });
+            lastAssistant = style.clip(text2, CLOSING_MAX);
           }
         } else if (part?.type === "tool") {
           const state = part.state ?? {};
-          if (state.status === "error") events.push({ kind: "error", text: clip(`${part.tool} ${oneLine(state.error ?? state.output)}`, ERROR_LINE_MAX) });
-          else events.push({ kind: "tool", text: clip(String(part.tool ?? "tool"), ASSISTANT_LINE_MAX) });
+          if (state.status === "error") events.push({ kind: "error", text: style.clip(`${part.tool} ${oneLine(state.error ?? state.output)}`, ERROR_LINE_MAX) });
+          else events.push({ kind: "tool", text: style.clip(String(part.tool ?? "tool"), ASSISTANT_LINE_MAX) });
         }
       }
     }
-    return renderDigest(events, maxChars, lastAssistant);
+    return style.render(events, maxChars, lastAssistant);
   } catch {
     return "";
   } finally {
@@ -397,7 +408,7 @@ export function digestOpencodeText(nativeId: string, env: NodeJS.ProcessEnv = pr
 
 // OpenCode 2.x: one session_message row per turn. user and synthetic rows (an operator answer relayed by a hook)
 // carry text; assistant rows carry content parts. A completed shell call that exited nonzero counts as a failure.
-function digestOpencodeV2(db: DatabaseSync, id: string, maxChars: number): string {
+function digestOpencodeV2(db: DatabaseSync, id: string, maxChars: number, style: DigestStyle): string {
   let rows: { type: string; data: string }[];
   try {
     rows = db.prepare("select type, data from session_message where session_id = ? order by seq").all(id) as { type: string; data: string }[];
@@ -410,40 +421,40 @@ function digestOpencodeV2(db: DatabaseSync, id: string, maxChars: number): strin
     const data = parseLine(row.data);
     if (row.type === "user" || row.type === "synthetic") {
       const text = oneLine(stripInjected(data?.text));
-      if (text) events.push({ kind: "user", text: clip(text, USER_LINE_MAX) });
+      if (text) events.push(...style.user(text));
       continue;
     }
     if (row.type !== "assistant" || !Array.isArray(data?.content)) continue;
     for (const part of data.content) {
       if (part?.type === "text" && oneLine(part.text)) {
         const text = oneLine(part.text);
-        events.push({ kind: "assistant", text: clip(text, ASSISTANT_LINE_MAX) });
-        lastAssistant = clip(text, CLOSING_MAX);
+        events.push({ kind: "assistant", text: style.clip(text, ASSISTANT_LINE_MAX) });
+        lastAssistant = style.clip(text, CLOSING_MAX);
       } else if (part?.type === "tool") {
         const state = part.state ?? {};
         const exit = state.metadata?.exit;
         const name = String(part.name ?? "tool");
-        if (state.status === "error") events.push({ kind: "error", text: clip(`${name} ${oneLine(state.error?.message ?? state.error)}`, ERROR_LINE_MAX) });
-        else if (typeof exit === "number" && exit !== 0) events.push({ kind: "error", text: clip(`${name} exited ${exit}`, ERROR_LINE_MAX) });
-        else events.push({ kind: "tool", text: clip(name, ASSISTANT_LINE_MAX) });
+        if (state.status === "error") events.push({ kind: "error", text: style.clip(`${name} ${oneLine(state.error?.message ?? state.error)}`, ERROR_LINE_MAX) });
+        else if (typeof exit === "number" && exit !== 0) events.push({ kind: "error", text: style.clip(`${name} exited ${exit}`, ERROR_LINE_MAX) });
+        else events.push({ kind: "tool", text: style.clip(name, ASSISTANT_LINE_MAX) });
       }
     }
   }
-  return renderDigest(events, maxChars, lastAssistant);
+  return style.render(events, maxChars, lastAssistant);
 }
 
 /** The digest of one finished session: {file, digest}; an empty digest means nothing to reflect on. */
-export function digestTranscript(harness: string, { nativeId = "", cwd = "", env = process.env, maxChars = DIGEST_MAX_CHARS }: { nativeId?: string; cwd?: string; env?: NodeJS.ProcessEnv; maxChars?: number } = {}) {
-  if (harness === "opencode") return { file: "", digest: digestOpencodeText(nativeId, env, maxChars) };
+export function digestTranscript(harness: string, { nativeId = "", cwd = "", env = process.env, maxChars = DIGEST_MAX_CHARS, style = REFLECT_STYLE }: { nativeId?: string; cwd?: string; env?: NodeJS.ProcessEnv; maxChars?: number; style?: DigestStyle } = {}) {
+  if (harness === "opencode") return { file: "", digest: digestOpencodeText(nativeId, env, maxChars, style) };
   if (harness === "cursor") {
     const file = cursorTranscriptFile(nativeId, cwd, env);
-    return { file, digest: file ? digestCursorText(readCapped(file), maxChars) : "" };
+    return { file, digest: file ? digestCursorText(readCapped(file), maxChars, style) : "" };
   }
   if (harness !== "claude" && harness !== "codex") return { file: "", digest: "" };
   const file = harness === "codex" ? codexTranscriptFile(nativeId, env) : claudeTranscriptFile(nativeId, cwd, env);
   if (!file) return { file: "", digest: "" };
   const text = readCapped(file);
-  const digest = harness === "codex" ? digestCodexText(text, maxChars) : digestClaudeText(text, maxChars);
+  const digest = harness === "codex" ? digestCodexText(text, maxChars, style) : digestClaudeText(text, maxChars, style);
   return { file, digest };
 }
 
@@ -452,19 +463,19 @@ export function digestTranscript(harness: string, { nativeId = "", cwd = "", env
  * failed calls. Every runner-owned session publishes these, so this reaches sessions whose transcript stayed in an
  * OpenShell sandbox, and harnesses with no transcript reader.
  */
-export async function activityDigest(bus: Cfg, address: string, { maxChars = DIGEST_MAX_CHARS, since = "24h" }: { maxChars?: number; since?: string } = {}): Promise<string> {
+export async function activityDigest(bus: Cfg, address: string, { maxChars = DIGEST_MAX_CHARS, since = "24h", style = REFLECT_STYLE }: { maxChars?: number; since?: string; style?: DigestStyle } = {}): Promise<string> {
   const events: DigestEvent[] = [];
   let lastAssistant = "";
   for (const step of await sessionActivity(bus, address, { since })) {
     const text = oneLine(step.type === "prompt" ? stripInjected(step.text) : step.text);
-    if (step.type === "prompt" && text) events.push({ kind: "user", text: clip(text, USER_LINE_MAX) });
+    if (step.type === "prompt" && text) events.push(...style.user(text));
     else if (step.type === "text" && text) {
-      events.push({ kind: "assistant", text: clip(text, ASSISTANT_LINE_MAX) });
-      lastAssistant = clip(text, CLOSING_MAX);
-    } else if (step.type === "tool_call") events.push({ kind: "tool", text: clip(step.tool ?? "tool", ASSISTANT_LINE_MAX) });
-    else if (step.type === "error") events.push({ kind: "error", text: clip(`${step.tool ?? ""} ${text}`.trim(), ERROR_LINE_MAX) });
+      events.push({ kind: "assistant", text: style.clip(text, ASSISTANT_LINE_MAX) });
+      lastAssistant = style.clip(text, CLOSING_MAX);
+    } else if (step.type === "tool_call") events.push({ kind: "tool", text: style.clip(step.tool ?? "tool", ASSISTANT_LINE_MAX) });
+    else if (step.type === "error") events.push({ kind: "error", text: style.clip(`${step.tool ?? ""} ${text}`.trim(), ERROR_LINE_MAX) });
   }
-  return renderDigest(events, maxChars, lastAssistant);
+  return style.render(events, maxChars, lastAssistant);
 }
 
 // ---------- the reflection turn ----------

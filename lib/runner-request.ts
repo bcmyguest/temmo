@@ -34,7 +34,7 @@ export function runnerRequest(method: string, path: string, body?: unknown, { so
         resolve({ status: res.statusCode, body: value });
       });
     });
-    req.on("timeout", () => req.destroy(new Error("runner request timed out")));
+    req.on("timeout", () => req.destroy(Object.assign(new Error("runner request timed out"), { code: "ETIMEDOUT" })));
     req.on("error", reject);
     req.end(data);
   });
