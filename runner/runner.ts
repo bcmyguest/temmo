@@ -1167,8 +1167,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           return { runId };
         } catch (error: Json) {
           delete s.systemPrompt;
-          s.landsNext = false;
           if (s.signal.aborted) throw error;
+          // The run may have ended before the send failed: its hold would keep the row below, and every later one, waiting.
+          settleLanding(s);
           s.record.status = "idle";
           save(s);
           await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `input not delivered: ${error.message}` }));

@@ -36,7 +36,8 @@ function sandboxedClaude(env, gate) {
   const adapter = createFakeAdapter({ harness: "claude", capabilities: { places: ["folder", "worktree", "openshell"], steer: true } });
   const open = adapter.open.bind(adapter);
   adapter.open = async (options, ctx) => {
-    const handle = await open(options, ctx);
+    let runEnded = () => {};
+    const handle = await open(options, { ...ctx, emit: (event) => { ctx.emit(event); if (event.type === "RUN_FINISHED") runEnded(); } });
     if (options.place !== "openshell") return handle;
     const box = await sandbox.open({ project: options.project, cwd: options.cwd, home: env.HOME, log: ctx.log });
     const clone = path.join(path.dirname(env.FAKE_OPENSHELL_STATE), "sandboxes", box.name, box.workdir.replace(/^\/sandbox\//, ""));
@@ -51,7 +52,10 @@ function sandboxedClaude(env, gate) {
           git(clone, "add", commit);
           git(clone, "commit", "--quiet", "-m", `add ${commit}`);
         }
-        return send(input);
+        if (input.text !== "refuse late") return send(input);
+        // The run ends before the harness answers the send, as when Codex exits between turn/started and its reply.
+        const ended = new Promise((resolve) => { runEnded = resolve; });
+        return send(input).then(() => ended).then(() => { throw new Error("connection closed"); });
       },
       async syncBack(opts) {
         if (opts?.commitsOnly && !gate.started) {
@@ -202,4 +206,18 @@ test("a landing that finishes while the runner stops leaves the session idle on 
   } finally {
     release();
   }
+});
+
+test("a send that fails after its run has ended lets the next message run and a close finish", async (t) => {
+  const { fake, cfg, runner } = await lab(t, { started: true });
+  const { session } = await runner.start({ project: "demo", harness: "claude", prompt: "commit one.txt", place: "openshell", system: false });
+  const worktree = readOwned(cfg, session.split("#")[1]).cwd;
+  await until(() => existsSync(path.join(worktree, "one.txt")) && runner.get(session).status === "idle", "idle after the first turn");
+  await runner.send(session, { text: "refuse late" });
+  await until(() => fake.state.publishes.some((p) => p.message.includes("input not delivered: connection closed")), "the failed send's error row");
+  assert.equal(runner.get(session).status, "idle");
+  await runner.send(session, { text: "commit two.txt" });
+  await until(() => existsSync(path.join(worktree, "two.txt")), "the next message's commit");
+  await until(() => runner.get(session).status === "idle", "idle after the next turn");
+  assert.deepEqual(await runner.close(session), { status: "ended" });
 });
