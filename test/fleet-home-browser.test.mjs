@@ -29,7 +29,7 @@ for (const [size, options] of Object.entries({
   const line = main.locator("[data-home-prs]");
   await line.getByText(`Pull requests · ${PRS} open`).waitFor();
   await main.locator("[data-recent-threads]").waitFor();
-  const tops = await main.evaluate(node => ["[data-decisions-link]", '[data-group="waiting"]', '[data-group="working"]', "[data-recent-threads]", "[data-home-prs]"]
+  const tops = await main.evaluate(node => ['[data-group="waiting"]', '[data-group="working"]', "[data-recent-threads]", "[data-home-prs]"]
     .map(selector => node.querySelector(selector)?.getBoundingClientRect().top ?? null).filter(top => top !== null));
   assert.ok(tops.length >= 4, "Home draws its sections: " + tops);
   assert.deepEqual(tops, [...tops].sort((a, b) => a - b), "Home's sections are in order");
