@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { factoryState, setFactoryOn, setFactoryState } from "../lib/factory-switch.ts";
+import { factoryState, factorySwitch, setFactoryOn, setFactoryState } from "../lib/factory-switch.ts";
 import { factoryProjects } from "../lib/factory-ticks.ts";
 import { factoryTick } from "../lib/factory-tick.ts";
 import { factoryStatus } from "../lib/factory-status.ts";
@@ -48,6 +48,8 @@ const windowAround = (open) => {
   return { days: EVERY, start: clock(open ? -2 : 2), end: clock(open ? 2 : 4) };
 };
 
+const state0 = (cfg, env) => { const { state, ticks, held } = factoryState(cfg, env); return [state, ticks, held]; };
+
 test("old markers keep their meaning", (t) => {
   const byDefault = setup(t, { factory: true });
   assert.equal(byDefault.state().state, "running");
@@ -81,14 +83,35 @@ test("each state writes markers an older version still reads", (t) => {
   assert.deepEqual([state().state, marker(), isProjectPaused(cfg)], ["draining", "on", true]);
   setFactoryState(cfg, "off");
   assert.deepEqual([state().state, marker(), isProjectPaused(cfg)], ["off", "off", false]);
-  setFactoryState(cfg, "draining");
-  assert.equal(state().state, "draining", "Off to Draining turns the sweep on");
   assert.throws(() => setFactoryState(cfg, "scheduled"), /window/);
-  assert.equal(state().state, "draining", "a refused change leaves the state");
+  assert.equal(state().state, "off", "a refused change leaves the state");
+});
+
+test("Draining is refused where the tick is off, so holding new sessions starts no merge sweep", async (t) => {
+  const { cfg, env, tick, swept } = setup(t);
+  assert.throws(() => setFactoryState(cfg, "draining", env), /not running/);
+  assert.deepEqual(state0(cfg, env), ["off", false, false]);
+  writeFactoryPlan(cfg, { timeZone: "UTC", window: windowAround(false), runsPerDay: null });
+  setFactoryState(cfg, "scheduled");
+  assert.throws(() => setFactoryState(cfg, "draining", env), /not running/);
+  setProjectPaused(cfg, true);
+  assert.deepEqual(state0(cfg, env), ["scheduled", false, true], "a hold outside the window opens nothing");
+  assert.match((await tick())[0], /^skipped: factory is scheduled, outside its window/);
+  writeFactoryPlan(cfg, { timeZone: "UTC", window: windowAround(true), runsPerDay: null });
+  assert.deepEqual(state0(cfg, env), ["draining", true, true], "inside it the hold drains");
+  assert.equal(swept.length, 0);
+});
+
+test("draining a project that runs through defaults.json writes no switch", (t) => {
+  const { cfg, env, state } = setup(t, { factory: true });
+  setFactoryState(cfg, "draining", env);
+  assert.equal(state().state, "draining");
+  assert.equal(factorySwitch(cfg), undefined);
 });
 
 test("Draining sweeps and reconciles, and starts no run", async (t) => {
   const { cfg, tick, swept, started } = setup(t);
+  setFactoryState(cfg, "running");
   setFactoryState(cfg, "draining");
   assert.deepEqual(await tick(), ["skipped: project is paused"]);
   assert.ok(swept.length > 0, "the merge sweep read the open PRs");

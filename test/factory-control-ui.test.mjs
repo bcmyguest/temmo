@@ -9,6 +9,7 @@ import swc from "next/dist/build/swc/index.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadConfig } from "../lib/config.ts";
+import { factorySwitch } from "../lib/factory-switch.ts";
 import { isProjectPaused, setProjectPaused } from "../lib/project-pause.ts";
 import { statusParts } from "../web/lib/factory-state.js";
 import { createUi } from "../web/server/ui.ts";
@@ -78,6 +79,7 @@ test("the API sets each state and the limits, and refuses what it cannot run", a
   assert.equal(typeof saved.body.factory.changesAt, "number");
   assert.equal((await post({ plan: { timeZone: NY, window: null, runsPerDay: null } })).status, 400, "a scheduled factory keeps a window");
   assert.equal((await post({ plan: { timeZone: "Nowhere", window: WINDOW, runsPerDay: 4 } })).status, 400);
+  assert.equal((await post({ state: "running" })).body.factory.state, "running");
   assert.equal((await post({ state: "draining" })).body.factory.state, "draining");
   assert.equal(isProjectPaused(cfg), true);
   const data = await snapshot();
@@ -85,6 +87,26 @@ test("the API sets each state and the limits, and refuses what it cannot run", a
   assert.equal(data.projects[0].paused, true);
   assert.equal(data.factoryStatus.state, "draining");
   assert.deepEqual(data.factoryStatus.plan.window, WINDOW, "switching states keeps the window");
+});
+
+test("on an Off project the API refuses Draining, and holds and allows new sessions without turning the factory on", async (t) => {
+  const { cfg, env, post, get } = await setup(t);
+  const untouched = () => assert.equal(factorySwitch(cfg), undefined, "the factory switch is untouched");
+  for (const defaults of [{}, { factory: true }]) {
+    writeFileSync(path.join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify(defaults));
+    const refused = await post({ state: "draining" });
+    assert.deepEqual([refused.status, /not running/.test(refused.body.error)], [409, true]);
+    assert.equal(isProjectPaused(cfg), false);
+    untouched();
+    const held = (await post({ held: true })).body.factory;
+    assert.deepEqual([held.state, held.held, isProjectPaused(cfg)], ["off", true, true]);
+    untouched();
+    const allowed = (await post({ held: false })).body.factory;
+    assert.deepEqual([allowed.state, allowed.held, isProjectPaused(cfg)], ["off", false, false]);
+    untouched();
+  }
+  assert.equal((await post({ held: "yes" })).status, 400);
+  assert.equal((await get("demo")).body.factory.state, "off");
 });
 
 test("a default-on project nothing ticks shows Off, and an old pause on it shows as held", async (t) => {
@@ -104,7 +126,7 @@ test("the status line names runs, ceiling and the next window change", () => {
   assert.equal(statusParts(scheduled)[0], "open until Tue 22:00");
 });
 
-test("the sheet offers four states, shows the window only when Scheduled, and offers to clear an old pause", async () => {
+test("the sheet offers four states, shows the window only when Scheduled, and offers Draining or a hold on new sessions, whichever fits", async () => {
   const render = await renderer();
   const running = render(STATUS);
   assert.deepEqual([...running.matchAll(/role="radio"[^>]*aria-checked="(\w+)"|aria-checked="(\w+)"[^>]*role="radio"/g)].map((m) => m[1] ?? m[2]), ["false", "false", "true", "false"]);
@@ -112,5 +134,15 @@ test("the sheet offers four states, shows the window only when Scheduled, and of
   assert.doesNotMatch(running, /Allow new sessions/);
   const scheduled = render({ ...STATUS, state: "scheduled", plan: { timeZone: NY, window: WINDOW, runsPerDay: 8 } });
   assert.match(scheduled, /Closes next day/);
-  assert.match(render({ ...STATUS, state: "off", held: true }), /Allow new sessions/);
+  const DISABLED = / (?:aria-|data-)?disabled="/;
+  const drainingRadio = (html) => /<[^>]*role="radio"[^>]*>(?:(?!role="radio").)*?Draining/.exec(html)[0];
+  assert.doesNotMatch(drainingRadio(running), DISABLED);
+  const closed = { ...STATUS, state: "scheduled", starts: false, plan: { timeZone: NY, window: WINDOW, runsPerDay: 8 } };
+  for (const idle of [{ ...STATUS, state: "off", starts: false }, closed]) {
+    const free = render(idle);
+    assert.match(drainingRadio(free), DISABLED);
+    assert.match(free, /Draining is unavailable: the factory is not running/);
+    assert.match(free, /Hold new sessions/);
+    assert.match(render({ ...idle, held: true }), /Allow new sessions/);
+  }
 });

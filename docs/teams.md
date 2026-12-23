@@ -231,14 +231,16 @@ Scout's reach is limited by the OpenShell policy of the project sandbox (`aic-cl
 
 Each project's factory is in one of four states (`lib/factory-switch.ts`). Set it from the **Factory** item in the menu, the button on the project's Home row, or the status line on the project's screen.
 
-| State | New factory runs | Runs in flight, merge sweep, reconcile | New sessions and threads |
+| State | New factory runs | Merge sweep, reconcile | New sessions and threads |
 |---|---|---|---|
-| Off | none | the tick does nothing | allowed |
-| Draining | none | continue | blocked |
+| Off | none | the tick does nothing | allowed, or held |
+| Draining | none | continue; a PR that needs a review run waits | blocked |
 | Running | start under the cap | continue | allowed |
-| Scheduled | as Running inside the window, none outside it | as Running inside the window; the tick does nothing outside it | allowed |
+| Scheduled | as Running inside the window, none outside it | as Running inside the window; the tick does nothing outside it | allowed, or held outside the window |
 
-The state is read from two files in `<state dir>/<project>/`: `factory` (`on`, `off` or `scheduled`; without one, `"factory"` in `defaults.json` decides) and the pause marker `new-work-paused`. A pause marker over a factory that is on or scheduled reads as Draining. Over a factory that is off it stays Off, so an upgrade starts no merge sweep the operator had switched off; new sessions stay blocked, and the sheet offers **Allow new sessions**. A project that is on only through `defaults.json`, with no `schedules.json` entry, shows Off because nothing ticks it. A temmo older than these states reads `scheduled` as no switch.
+The state is read from two files in `<state dir>/<project>/`: `factory` (`on`, `off` or `scheduled`; without one, `"factory"` in `defaults.json` decides) and the pause marker `new-work-paused`. A pause marker over a factory whose tick works reads as Draining. Over one that is Off or outside its window it changes no state and starts no merge sweep: it only holds new sessions, which the sheet sets with **Hold new sessions** and **Allow new sessions**. Draining is refused there, in the sheet and by `POST /api/factory` (409). A hold set outside the window becomes Draining when the window opens.
+
+Runs in flight finish in every state. While Draining, their next roles still start, and a factory run calls no new child run. The merge sweep merges approved PRs, but a PR whose run has ended and that still needs a review or a finding cleared waits, because that takes a `review` run and the pause refuses it. A pause does not end a run whose roles hand off in a circle; `temmo pattern cancel <run> "<reason>"` does, paused or not. A project that is on only through `defaults.json`, with no `schedules.json` entry, shows Off because nothing ticks it. A temmo older than these states reads `scheduled` as no switch.
 
 `factory-plan.json` in the same folder holds the window and the daily ceiling (`lib/factory-plan.ts`), both optional:
 
@@ -247,7 +249,10 @@ The state is read from two files in `<state dir>/<project>/`: `factory` (`on`, `
 ```
 
 - `days` counts from Sunday (0) and names the day the window opens. An end at or before the start closes the next day.
-- Times are wall-clock times in `timeZone`, so a window keeps its hours across a daylight-saving change.
+- Times are wall-clock times in `timeZone`, so a window keeps its hours across a daylight-saving change:
+  - A start or end the spring change skips is the moment the clock jumps. `02:30` to `05:00` in New York opens at 03:00 that day, and `02:00` to `03:00` does not open.
+  - Over the hour the autumn change repeats, the window is one unbroken span from the first pass of its start to the last pass of its end: `01:15` to `01:45` runs 90 minutes that day.
+  - An overnight window is one hour shorter or longer that night, and the counted day lasts 23 or 25 hours.
 - `runsPerDay` (1 to 500, unset by default) counts the top-level factory runs started since midnight in `timeZone`, from the run records, failed runs included. At the ceiling the tick keeps sweeping and reconciling and starts nothing. A run started by hand counts and is never blocked by the ceiling.
 - A file temmo cannot read holds new runs, and the status line says why.
 

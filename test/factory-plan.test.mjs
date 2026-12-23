@@ -37,7 +37,12 @@ test("equal start and end run a full day, and every day never closes", () => {
 test("the spring change moves a skipped time forward, and keeps the closing wall clock", () => {
   // New York skips 02:00-03:00 on 2026-03-08.
   assert.deepEqual(seen({ days: EVERY, start: "22:00", end: "06:00" }, NY, "2026-03-08T04:00:00Z"), [true, "2026-03-08T10:00Z"], "06:00 is UTC-4");
-  assert.deepEqual(seen({ days: [0], start: "02:30", end: "05:00" }, NY, "2026-03-08T06:59:00Z"), [false, "2026-03-08T07:30Z"], "02:30 becomes 03:30");
+  assert.deepEqual(seen({ days: [0], start: "02:30", end: "05:00" }, NY, "2026-03-08T06:59:00Z"), [false, "2026-03-08T07:00Z"], "02:30 opens as the clock jumps to 03:00");
+  // London skips 01:00-02:00 on 2027-03-28.
+  const night = { days: EVERY, start: "01:30", end: "02:30" };
+  assert.deepEqual(seen(night, "Europe/London", "2027-03-28T01:00:00Z"), [true, "2027-03-28T01:30Z"], "the half hour that exists still opens");
+  assert.deepEqual(seen({ days: EVERY, start: "23:30", end: "00:30" }, "Asia/Beirut", "2027-03-27T21:45:00Z"), [true, "2027-03-27T22:00Z"], "a skipped end closes at the jump");
+  assert.deepEqual(seen({ days: [0], start: "02:00", end: "03:00" }, NY, "2026-03-08T07:00:00Z"), [false, "2026-03-15T06:00Z"], "a window inside the skipped hour does not open that day");
 });
 
 test("the autumn change runs one unbroken window over the repeated hour", () => {

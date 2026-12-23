@@ -14,6 +14,7 @@ export type PlanConfig = { stateDir: string; project: string };
 
 export const RUNS_PER_DAY = [1, 500] as const;
 const DAY = 86_400_000;
+const MINUTE = 60_000;
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 const planFile = (cfg: PlanConfig) => join(cfg.stateDir, cfg.project, "factory-plan.json");
@@ -73,12 +74,19 @@ function wallAt(at: number, timeZone: string): number {
 
 /**
  * The instant a wall clock time falls on. A time the autumn change repeats is its first or its last pass, as asked; a
- * time the spring change skips moves forward by the skipped hour.
+ * time the spring change skips is the instant the clock jumps over it.
  */
 function instantOf(wall: number, timeZone: string, pass: "first" | "last"): number {
   const guesses = [wall - DAY, wall + DAY].map((near) => wall - (wallAt(near, timeZone) - near));
   const real = guesses.filter((at) => wallAt(at, timeZone) === wall);
-  if (!real.length) return guesses[0];
+  if (!real.length) {
+    let [before, after] = [guesses[1], guesses[0]];
+    while (after - before > MINUTE) {
+      const middle = before + Math.floor((after - before) / MINUTE / 2) * MINUTE;
+      if (wallAt(middle, timeZone) < wall) before = middle; else after = middle;
+    }
+    return after;
+  }
   return pass === "first" ? Math.min(...real) : Math.max(...real);
 }
 

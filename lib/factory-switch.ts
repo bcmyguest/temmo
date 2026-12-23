@@ -1,5 +1,5 @@
 // A project's factory state. Two markers hold it, so older versions still read them: "factory" (on, off or scheduled;
-// absent follows defaults.json) and the new-work pause (lib/project-pause.ts), which over a factory that runs is Draining.
+// absent follows defaults.json) and the new-work pause (lib/project-pause.ts), which over a factory whose tick works is Draining.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { autoDefaults } from "./config.ts";
@@ -47,18 +47,21 @@ function writeSwitch(cfg: FactoryConfig, value: Switch): void {
 
 const switchOf = (cfg: FactoryConfig, env: NodeJS.ProcessEnv): Switch => factorySwitch(cfg) ?? (autoDefaults(env)?.factory === true ? "on" : "off");
 
-/** The factory's state now. Off with a pause marker stays Off, with held set: the tick was off and stays off. */
+/** Why Draining is refused: a pause may never start the merge sweep of a factory that was off. */
+export const NOTHING_TO_DRAIN = "The factory is not running, so nothing drains. Hold new sessions instead.";
+
+/** The factory's state now. A pause marker over a tick that is off (Off, or outside the window) sets held and starts nothing. */
 export function factoryState(cfg: FactoryConfig, env: NodeJS.ProcessEnv = process.env, now = Date.now()): FactoryState {
   const own = switchOf(cfg, env);
   const held = isProjectPaused(cfg);
   if (own === "off") return { state: "off", ticks: false, starts: false, held };
-  if (held) return { state: "draining", ticks: true, starts: false, held };
-  if (own === "on") return { state: "running", ticks: true, starts: true, held };
+  const working = { state: held ? "draining" : own === "on" ? "running" : "scheduled", ticks: true, starts: !held, held } as const;
+  if (own === "on") return working;
   try {
     const plan = readFactoryPlan(cfg);
     if (!plan?.window) return { state: "scheduled", ticks: false, starts: false, held, problem: "no window is set" };
     const { open, until } = windowAt(plan.window, plan.timeZone, now);
-    return { state: "scheduled", ticks: open, starts: open, held, ...(open ? {} : { opensAt: until }) };
+    return open ? working : { state: "scheduled", ticks: false, starts: false, held, opensAt: until };
   } catch (error) {
     return { state: "scheduled", ticks: false, starts: false, held, problem: (error as Error).message };
   }
@@ -74,12 +77,11 @@ export function setFactoryOn(cfg: FactoryConfig, on: boolean): void {
 }
 
 /** Sets the state. The order of the two writes never passes through a state that starts more than either end does. */
-export function setFactoryState(cfg: FactoryConfig, state: FactoryStateName): void {
+export function setFactoryState(cfg: FactoryConfig, state: FactoryStateName, env: NodeJS.ProcessEnv = process.env): void {
   if (state === "scheduled" && !readFactoryPlan(cfg)?.window) throw new Error("Set a window before scheduling the factory");
   if (state === "draining") {
+    if (!factoryState(cfg, env).ticks) throw new Error(NOTHING_TO_DRAIN);
     setProjectPaused(cfg, true);
-    // A project that only follows defaults.json gets its own switch, so the built-in schedule ticks it (factory-ticks.ts).
-    if (!["on", "scheduled"].includes(factorySwitch(cfg) ?? "")) writeSwitch(cfg, "on");
     return;
   }
   writeSwitch(cfg, state === "running" ? "on" : state);

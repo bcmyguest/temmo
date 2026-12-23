@@ -2,7 +2,7 @@
 
 export const FACTORY_STATES = [
   ["off", "Off", "No factory runs start and no tick work."],
-  ["draining", "Draining", "Running work finishes and merges continue. No new run, session or thread starts."],
+  ["draining", "Draining", "Running work finishes and approved PRs merge. No new run, session or thread starts, so a PR that still needs a review run waits."],
   ["running", "Running", "The factory starts runs up to its cap."],
   ["scheduled", "Scheduled", "Running inside the window, off outside it."],
 ];
@@ -11,7 +11,7 @@ export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"
 
 export const stateLabel = state => FACTORY_STATES.find(([id]) => id === state)?.[1] || "Off";
 
-/** Why a project starts no session, for project rows: "draining", "new work held" (an old pause on an Off factory) or "". */
+/** Why a project starts no session, for project rows: "draining", "new work held" (a hold while the factory does not run) or "". */
 export function heldNote(factory) {
   if (factory?.state === "draining") return "draining";
   return factory?.held ? "new work held" : "";

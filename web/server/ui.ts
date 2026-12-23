@@ -4,7 +4,7 @@ import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeH
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
-import { FACTORY_STATES, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
+import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
@@ -2304,16 +2304,20 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       if (action === "factory") {
         if (!projects.has(name)) reject(400, "Select a project");
-        const { on, state, plan } = input;
-        if (on === undefined && (state !== undefined || plan !== undefined)) {
+        const { on, state, plan, held } = input;
+        if (on === undefined && (state !== undefined || plan !== undefined || held !== undefined)) {
           if (state !== undefined && !FACTORY_STATES.includes(state)) reject(400, "state must be " + FACTORY_STATES.join(", "));
           if (plan !== undefined && (state ?? shownFactory(cfg).state) === "scheduled" && !plan?.window) reject(400, "Set a window before scheduling the factory");
+          if (held !== undefined && typeof held !== "boolean") reject(400, "held must be true or false");
+          if (state === "draining" && !shownFactory(cfg).ticks) reject(409, NOTHING_TO_DRAIN);
           try {
             if (plan !== undefined) writeFactoryPlan(cfg, plan);
-            if (state !== undefined) setFactoryState(cfg, state as FactoryStateName);
+            if (state !== undefined) setFactoryState(cfg, state as FactoryStateName, env);
+            // A hold on new sessions leaves the factory switch alone.
+            else if (held !== undefined) setProjectPaused(cfg, held);
           } catch (err: Json) { reject(400, err.message); }
           broadcast();
-          return json(200, { status: state ? "Factory " + state : "Factory limits saved", factory: factoryStatus(cfg, { env, state: shownFactory(cfg) }) });
+          return json(200, { status: state ? "Factory " + state : held === undefined ? "Factory limits saved" : held ? "New sessions held" : "New sessions allowed", factory: factoryStatus(cfg, { env, state: shownFactory(cfg) }) });
         }
         if (typeof on !== "boolean") reject(400, "on must be true or false");
         setFactoryOn(cfg, on);

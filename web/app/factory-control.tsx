@@ -20,7 +20,7 @@ export type FactoryStatus = FactoryBrief & {
   starts: boolean; problem?: string; runs: { inFlight: number; cap: number };
   today: { runs: number; ceiling: number | null; resetsAt: number }; plan: FactoryPlan | null; timeZone: string; changesAt?: number | null;
 };
-export type FactoryChange = { state?: FactoryName; plan?: FactoryPlan };
+export type FactoryChange = { state?: FactoryName; plan?: FactoryPlan; held?: boolean };
 type Saved = { ok: true; status: FactoryStatus } | { ok: false; error: string };
 
 const ICONS = { off: CircleOff, draining: Hourglass, running: Play, scheduled: CalendarClock };
@@ -47,7 +47,7 @@ export function FactoryLine({ project, status, disabled, open }: { project: stri
     className="flex min-h-9 w-full min-w-0 items-center gap-2 border-b px-3 py-1 text-left text-xs text-muted-foreground hover:bg-accent focus-visible:-outline-offset-2 disabled:opacity-50 max-md:min-h-11">
     <Icon aria-hidden className={cn("size-3.5 shrink-0", status.runs.inFlight > 0 && "text-live")}/>
     <span className="min-w-0"><span className="font-medium text-foreground">Factory {stateLabel(status.state).toLowerCase()}</span>{statusParts(status).map(part => <span key={part}> · {part}</span>)}
-      {status.held && status.state === "off" && <span> · new sessions held</span>}</span>
+      {status.held && status.state !== "draining" && <span> · new sessions held</span>}</span>
   </button>;
 }
 
@@ -110,23 +110,26 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
     const next = { timeZone, runsPerDay: ceiling, window: shown === "scheduled" ? window : plan?.window ?? null };
     if (await save({ plan: next, ...(choosing ? { state: "scheduled" as const } : {}) })) setChoosing(false);
   };
+  // Off, or outside its window: a pause here must not start the merge sweep, so it only holds sessions.
+  const idle = !status.starts && status.state !== "draining";
   const overnight = window.end <= window.start;
   return <div className="flex flex-col gap-4 px-4 pb-6">
     <RadioGroup value={shown} onValueChange={next => void pick(next)} disabled={busy} aria-label="Factory state" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted p-1">
       {FACTORY_STATES.map(([id, label]) => {
         const Icon = ICONS[id as FactoryName];
-        return <Radio key={id} value={id} className={PICK}><Icon aria-hidden className="size-3.5"/>{label}</Radio>;
+        return <Radio key={id} value={id} disabled={id === "draining" && idle} className={PICK}><Icon aria-hidden className="size-3.5"/>{label}</Radio>;
       })}
     </RadioGroup>
     <div className="flex flex-col gap-1 text-sm" aria-live="polite">
       <p>{FACTORY_STATES.find(([id]) => id === shown)?.[2]}</p>
       <p className="text-muted-foreground tabular-nums">{choosing ? "Not saved yet: set the window below." : statusParts(status).join(" · ")}</p>
+      {idle && <p className="text-muted-foreground">Draining is unavailable: the factory is not running, so nothing drains.</p>}
       {status.problem && <p className="break-words text-destructive">{status.problem}</p>}
       {error && <p role="alert" className="break-words text-destructive">Not saved: {error}</p>}
     </div>
-    {status.held && status.state === "off" && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
-      <p className="min-w-0 flex-1 basis-48">An earlier pause still holds new sessions and threads.</p>
-      <button type="button" disabled={busy} onClick={() => void save({ state: "off" })} className={cn(BUTTON, "border")}>Allow new sessions</button>
+    {idle && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+      <p className="min-w-0 flex-1 basis-48">{status.held ? "New sessions and threads are held." : "New sessions and threads can start."}</p>
+      <button type="button" disabled={busy} onClick={() => void save({ held: !status.held })} className={cn(BUTTON, "border")}>{status.held ? "Allow new sessions" : "Hold new sessions"}</button>
     </div>}
     <form onSubmit={submit} aria-label="Factory limits" className="flex flex-col gap-4 border-t pt-4">
       {shown === "scheduled" && <fieldset className="flex min-w-0 flex-col gap-3">
