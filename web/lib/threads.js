@@ -7,7 +7,7 @@ import { isLive, sessionState } from "./session-state.js";
  */
 export function threadStatus(stored, sessions, now, listed = sessions.length) {
   const states = sessions.map(session => sessionState(session, now));
-  if (states.some(state => state === "waiting" || state === "afk")) return "waiting";
+  if (states.some(state => state === "waiting")) return "waiting";
   if (states.includes("working")) return "working";
   const status = stored || "active";
   const live = sessions.some(session => !session.gone && (Boolean(session.online) || isLive(session, now)));
