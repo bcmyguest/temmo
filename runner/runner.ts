@@ -157,6 +157,8 @@ function runGit(file: Json, args: Json, options: Json): Promise<{ code: Json; st
     resolve(error ? { code: error.code ?? 1, stdout: "" } : { code: 0, stdout: String(stdout ?? "") })));
 }
 
+// Commands with a control of their own; a raw /clear would move the session to a new native id.
+const RUNNER_COMMANDS = new Set(["clear", "compact", "model"]);
 // Queued inputs as one run: texts joined, message ids merged.
 const merge = (batch: Json) => ({ text: batch.map((i: Json) => i.text).join("\n\n"), messageIds: batch.flatMap((i: Json) => i.messageIds || []) });
 // The code-mode setting a record and adapter options carry; omitted when unknown (records from before the setting).
@@ -1048,13 +1050,24 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let unread: Json[] = [];
     // fyi input never starts a turn: an fyi-only batch waits here and runs ahead of the next other input.
     let held: Json[] = [];
+    // Input received behind a slash command, or a command behind other input: it waits here for its own turn.
+    let carried: Json[] = [];
     for (;;) {
       if (!next) {
-        const batch = await wf.recv("input", { all: true });
-        if (batch.some((i: Json) => i.close)) {
+        const received = carried.length ? carried : await wf.recv("input", { all: true });
+        if (received.some((i: Json) => i.close)) {
           s.closing = true;
-          unread = [...held, ...batch.filter((i: Json) => !i.close)];
+          unread = [...held, ...received.filter((i: Json) => !i.close)];
           break;
+        }
+        // The harness reads "/name" as a command only when it is the whole message, so a command never joins a batch.
+        const command = received.findIndex((i: Json) => i.command);
+        const end = command < 0 ? received.length : command || 1;
+        const batch = received.slice(0, end);
+        carried = received.slice(end);
+        if (command === 0) {
+          next = batch[0];
+          continue;
         }
         if (batch.every((i: Json) => i.fyi)) {
           held.push(...batch);
@@ -1091,10 +1104,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           s.record.status = "running";
           s.lastActivityAt = now();
           save(s);
-          const { system, ...message } = turn;
+          const { system, command, ...message } = turn;
           s.systemPrompt = system;
-          const { runId } = await handle.send({ ...message, text: await freshBrief(s, message.text) });
-          delete s.lostConversation;
+          const { runId } = await handle.send({ ...message, text: command ? message.text : await freshBrief(s, message.text) });
+          if (!command) delete s.lostConversation;
           publishReceipts(s.cfg, turn.messageIds);
           return { runId };
         } catch (error: Json) {
@@ -2112,7 +2125,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * today, gets "interrupt": its adapter has no way to add input mid-run, so without this an urgent message waited for
    * the whole turn to end, which the operator reads as a send that hangs.
    */
-  async function send(address: string, { text, steer = false, fyi = false, messageIds = [], dedupe = null, wake = null }: Json = {}) {
+  async function send(address: string, { text, steer = false, fyi = false, messageIds = [], dedupe = null, wake = null, command = false }: Json = {}) {
     const s = find(address);
     if (typeof text !== "string" || !text.trim() || text.length > MAX_BODY_CHARS) fail(400, `Enter 1–${MAX_BODY_CHARS} characters`);
     if (s.record.status === "ended") fail(409, "The owned session has ended");
@@ -2141,7 +2154,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
     }
-    const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}), ...(fyi ? { fyi: true } : {}) }, { dedupe });
+    const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}), ...(fyi ? { fyi: true } : {}), ...(command ? { command: true } : {}) }, { dedupe });
     if (!fresh) return { status: "duplicate" };
     // Queued behind the restart, never silently: the caller offers it.
     if (s.record.down) return { status: "offline", detail: s.record.down.reason, restart: true };
@@ -2196,6 +2209,27 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     try { counts = await handle.compact(); } finally { s.compacting = false; recordTurnUsage(s); }
     const span = Number.isFinite(counts?.before) && Number.isFinite(counts?.after) ? `${counts.before} → ${counts.after} tokens.` : "";
     return { status: "succeeded", detail: `Compacted the session in place. ${span}`.trim(), ...(counts?.before !== undefined ? { before: counts.before } : {}), ...(counts?.after !== undefined ? { after: counts.after } : {}) };
+  }
+
+  /** The commands an owned session runs itself: its own list while it is open, else the harness's list for the project. */
+  async function sessionCommands(address: string) {
+    const s = find(address);
+    const adapter = adapterOf(s.record.harness);
+    if (s.record.status === "ended" || !adapter.capabilities.commands) return [];
+    return s.live?.listCommands ? s.live.listCommands() : adapter.listCommands(projectRoot(s.record.project, env), env);
+  }
+
+  /** Runs one of the session's own slash commands as its own turn; the answer lands in the chat. */
+  async function runCommand(address: string, { name, args = "" }: Json = {}) {
+    const s = find(address);
+    if (typeof name !== "string" || !name || typeof args !== "string") fail(400, "Give a command name");
+    if (s.record.status === "ended") fail(409, "The owned session has ended");
+    if (RUNNER_COMMANDS.has(name)) fail(409, `/${name} has its own control`);
+    const handle = await liveHandle(s);
+    if (!handle.listCommands) fail(409, `${s.record.harness} takes no slash commands`);
+    if (!(await handle.listCommands()).some((c: Json) => c.name === name)) fail(404, `This session has no /${name} command`);
+    const { status } = await send(address, { text: args.trim() ? `/${name} ${args.trim()}` : `/${name}`, command: true });
+    return { status: "succeeded", detail: status === "sent" ? `Sent /${name}.` : status === "offline" ? `/${name} runs once the session restarts.` : `/${name} runs when this turn ends.` };
   }
 
   async function setModel(address: string, model: Json) {
@@ -2755,7 +2789,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),

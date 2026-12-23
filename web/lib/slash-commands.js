@@ -4,7 +4,7 @@
 
 import { CLAUDE_CLI_MODES, CLAUDE_PERMISSION_SUMMARIES, CLAUDE_PERMISSION_VALUES, RUNNER_MODE_SUMMARIES, RUNNER_PERMISSION_MODES } from "./permission-modes.js";
 
-export const NAME = /^[a-z][a-z0-9-]{0,31}$/;
+export const NAME = /^[a-z][a-z0-9:_-]{0,63}$/;
 // "/name word word partial": the words already typed after a command name, then the one being typed.
 const TYPING_ARGS = /^\/([a-z][a-z0-9-]{0,31})\s+((?:\S+\s+)*)(\S*)$/i;
 
@@ -31,9 +31,9 @@ export const SUPPORT = {
     permission: supported("Runner modes (supervised, accept-edits, auto, full-access) or auto-afk; Claude's default, acceptEdits and bypassPermissions map onto them. A runner-owned session changes now, as /mode does; a terminal session stores the mode for its next start or wake (--permission-mode). full-access runs only in OpenShell unless the host allows it."),
     mode: partial("Runner-owned sessions only: the runner changes the live session's mode (supervised, accept-edits, auto, full-access; Claude names map)."),
     "team-permission": supported("Asks the operator to Apply or Cancel on a phone card; Apply rewrites team.dot."),
-    clear: unsupported("No clear is documented for Claude's messaging socket."),
+    clear: unsupported("Claude's /clear moves the conversation to a new session id, and temmo follows the session by its id. Start a new thread instead."),
     afk: supported("Sets AFK mode for every project, as the sidebar switch does; the session itself is not involved."),
-    passthrough: unsupported("The socket wraps each message in a cross-session envelope, so /name reaches Claude as text, not a command."),
+    passthrough: unsupported("A session temmo started runs its own commands. One started in a terminal gets each message inside an envelope, so /name arrives as text."),
   },
   codex: {
     compact: partial("A runner-owned session compacts in place with thread/compact/start. A terminal session compacts the thread when it is loaded and idle in the app-server daemon, or a saved thread; otherwise it gets a request."),
@@ -78,19 +78,26 @@ export const SUPPORT = {
 
 /** {name, args} for a message that starts with /name, else null. */
 export function parseCommand(text) {
-  const found = /^\/([a-z][a-z0-9-]{0,31})(?:\s+([\s\S]*))?$/i.exec(String(text).trim());
+  const found = /^\/([a-z][a-z0-9:_-]{0,63})(?:\s+([\s\S]*))?$/i.exec(String(text).trim());
   return found ? { name: found[1].toLowerCase(), args: (found[2] || "").trim() } : null;
 }
 
 /**
  * The parsed command for a composer message, or null when the message is chat. Only a first word that names a known
- * command, or one the picker inserted (picked: a Set of names), makes it a command: "/home/x is broken" stays chat.
+ * command, one of the session's own (own: ownCommands' list) or one the picker inserted (picked: a Set of names), makes it
+ * a command: "/home/x is broken" stays chat.
  */
-export function commandFor(text, picked = new Set()) {
+export function commandFor(text, picked = new Set(), own = []) {
   const parsed = parseCommand(text);
   if (!parsed) return null;
-  const known = COMMANDS.some(command => command.name === parsed.name);
+  const known = [...COMMANDS, ...own].some(command => command.name === parsed.name);
   return known || picked.has(parsed.name) ? parsed : null;
+}
+
+/** A session's own commands for the picker: {name, summary, args?}, without the ones temmo runs itself. */
+export function ownCommands(listed) {
+  return (Array.isArray(listed) ? listed : []).filter(({ name }) => NAME.test(name) && !COMMANDS.some(command => command.name === name))
+    .map(({ name, description = "", argumentHint }) => ({ name, summary: description.slice(0, 160), ...(argumentHint ? { args: argumentHint } : {}) }));
 }
 
 /** The support entry {status, reason} for a harness and command name; unknown names use passthrough. */
@@ -102,13 +109,17 @@ export function commandSupport(harness, name) {
 
 /**
  * Entries for the composer picker: known commands whose name starts with prefix, each with its support for the harness.
- * When no known command matches a valid name, the typed name itself is offered as a passthrough command.
+ * The session's own commands (ownCommands) follow, those that start with the prefix before those that contain it.
+ * When nothing matches a valid name, the typed name itself is offered as a passthrough command.
  */
-export function matchCommands(harness, prefix) {
+export function matchCommands(harness, prefix, own = []) {
   const typed = prefix.toLowerCase();
   const known = COMMANDS.filter(command => command.name.startsWith(typed))
     .map(command => ({ ...command, ...commandSupport(harness, command.name) }));
-  if (known.length || !NAME.test(typed)) return known;
+  const mine = own.filter(command => command.name.includes(typed))
+    .sort((a, b) => Number(b.name.startsWith(typed)) - Number(a.name.startsWith(typed)))
+    .map(command => ({ ...command, ...supported("The session's own command.") }));
+  if (known.length || mine.length || !NAME.test(typed)) return [...known, ...mine];
   return [{ name: typed, summary: "Send /" + typed + " to the session", ...commandSupport(harness, typed) }];
 }
 
