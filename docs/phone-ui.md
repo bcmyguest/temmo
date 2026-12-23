@@ -349,6 +349,7 @@ Two deploys never run at once: the first holds `deploy.lock` in the state direct
 
 - A branch (`feat/x`) is checked out detached in `~/.cache/temmo-deploy/<branch>`, from the local branch or else `origin/<branch>`. Names must match `[A-Za-z0-9][A-Za-z0-9._/-]*` and pass `git check-ref-format --branch`; `main` is refused, use `--main`.
 - A path starts with `/`, `./` or `../`. It must be the top of a git work tree whose `package.json` is named `temmo`. The deploy runs `npm ci` and the build inside it.
+- A tree under `/tmp`, `/dev/shm` or `/run` deploys with a warning: a reboot deletes it, and the units then fail until the next deploy.
 - A tree with tracked changes is refused unless `--allow-dirty`.
 - Git and npm run through `execFile` with argument arrays; no value passes through a shell.
 
