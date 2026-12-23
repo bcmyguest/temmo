@@ -9,6 +9,8 @@ export const FACTORY_STATES = [
 export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+const MINUTE_MS = 60_000;
+
 export const stateLabel = state => FACTORY_STATES.find(([id]) => id === state)?.[1] || "Off";
 
 /** Why a project starts no session, for project rows: "draining", "new work held" (a hold while the factory does not run) or "". */
@@ -34,4 +36,34 @@ export function statusParts(status) {
   parts.push(today.ceiling === null ? `${today.runs} today, no ceiling` : `${today.runs} of ${today.ceiling} today`);
   if (starts && today.ceiling !== null && today.runs >= today.ceiling) parts.push("ceiling reached until " + whenIn(timeZone, today.resetsAt));
   return parts;
+}
+
+/** When the factory next looks for work. A sheet left open rolls over to the following tick. */
+export function nextTickText(tick, now) {
+  if (tick.problem) return "Next tick unknown: " + tick.problem;
+  const missed = Math.max(0, Math.ceil((now - tick.at) / tick.everyMs));
+  const total = Math.round((tick.at + missed * tick.everyMs - now) / MINUTE_MS);
+  if (total < 1) return "Next tick in less than a minute";
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return "Next tick in about " + [hours && hours + " h", minutes && minutes + " min"].filter(Boolean).join(" ");
+}
+
+/** Writes changed limits ({factoryRuns, lanes}; null means the default) over the ones defaults.json sets. Answers the error, or "". */
+export async function saveLimits(change, request = fetch) {
+  try {
+    const read = await request("/api/concurrency", { cache: "no-store" });
+    const view = await read.json().catch(() => ({}));
+    if (!read.ok) return view.error || "HTTP " + read.status;
+    // A write replaces the whole key, so an invalid limit would be lost.
+    const broken = view.problems.filter(line => line.startsWith("concurrency"));
+    if (broken.length) return "fix defaults.json first: " + broken.join("; ");
+    const kept = Object.fromEntries(view.set.map(key => [key, view.limits[key]]));
+    const concurrency = Object.fromEntries(Object.entries({ ...kept, ...change }).filter(([key, value]) => value !== null || key === "teamRuns"));
+    const response = await request("/api/concurrency", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ concurrency }) });
+    if (response.ok) return "";
+    return (await response.json().catch(() => ({}))).error || "HTTP " + response.status;
+  } catch {
+    return "the UI server did not answer";
+  }
 }

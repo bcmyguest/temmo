@@ -93,7 +93,7 @@ import { runnerClient, runnerUp } from "../../runner/client.ts";
 import { runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
-import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
+import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
@@ -2466,7 +2466,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
             else if (held !== undefined) setProjectPaused(cfg, held);
           } catch (err: Json) { reject(400, err.message); }
           broadcast();
-          return json(200, { status: state ? "Factory " + state : held === undefined ? "Factory limits saved" : held ? "New sessions held" : "New sessions allowed", factory: factoryStatus(cfg, { env, state: shownFactory(cfg) }) });
+          return json(200, { status: state ? "Factory " + state : held === undefined ? "Factory limits saved" : held ? "New sessions held" : "New sessions allowed", factory: await sheetStatus(cfg) });
         }
         if (typeof on !== "boolean") reject(400, "on must be true or false");
         setFactoryOn(cfg, on);
@@ -3133,6 +3133,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return { state, held };
   }
 
+  /** The factory sheet's status; the next tick costs a runner request, so the snapshot leaves it out. */
+  async function sheetStatus(cfg: Json) {
+    const status = factoryStatus(cfg, { env, state: shownFactory(cfg) });
+    return status.ticks ? { ...status, tick: await nextFactoryTick(cfg, { env, socket: runnerSocket(env) }) } : status;
+  }
+
   // GET ?project=<id>: that project's factory state, runs in flight and today, window and ceiling (lib/factory-status.ts).
   async function factoryStatusApi(request: Request) {
     try {
@@ -3140,7 +3146,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (hosted) reject(403, "The factory is unavailable in hosted mode");
       const project = projects.get(new URL(request.url).searchParams.get("project") ?? "");
       if (!project) reject(404, "Unknown project");
-      return json(200, { factory: factoryStatus(project.cfg, { env, state: shownFactory(project.cfg) }) });
+      return json(200, { factory: await sheetStatus(project.cfg) });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });
     }
