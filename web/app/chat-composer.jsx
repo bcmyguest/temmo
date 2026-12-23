@@ -294,7 +294,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
             onChange={event => change(event.target.value)}
             className="max-h-60 min-h-[44px] w-full resize-none border-none bg-transparent px-3 text-base text-foreground shadow-none outline-none focus-visible:ring-0 focus-visible:ring-offset-0"/>
           <TooltipProvider>
-            <div className="flex items-center justify-between px-1 pt-1">
+            <div className="flex items-center justify-between px-1 max-sm:flex-wrap pt-1">
               <div className="flex items-center gap-1">
                 <AttachImageButton replacing={Boolean(image)}/>
                 <Tooltip>
@@ -306,7 +306,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
                 </Tooltip>
                 {harness && routing.session && <ComposerActions harness={harness} data={argData} target={routing.target} disabled={busy} run={runAction}/>}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-1">
                 {urgentable && !command && <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
                     <Button type="button" variant={urgent ? "secondary" : "ghost"} size="sm" className={cn("rounded-md", urgent && "text-primary")} aria-pressed={routing.session ? undefined : urgent} aria-describedby={sendNowShown ? "send-now-effect" : undefined} disabled={busy || (routing.session && !canSend)}
