@@ -478,3 +478,101 @@ test("the runner records an owned session's turn before the harness gets the pro
   const hidden = await until(() => readTurns(ctx.cfg, boxed.session)[0], "the sandboxed turn");
   assert.match(hidden.missing, /sandbox/);
 });
+
+// A session that ran one turn, whose next snapshots wait on a named pipe for as long as the test holds them.
+async function heldSnapshots(t) {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const ctx = setup(fake);
+  gitRepo(ctx.root);
+  const bin = tempDir(t, "temmo-gate-");
+  const gate = path.join(bin, "gate");
+  const reached = path.join(bin, "reached");
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase " $* " in *" add -u "*) if [ -p ${gate} ]; then : > ${reached}; read -r _ < ${gate}; fi;; esac\nexec ${real} "$@"\n`);
+  chmodSync(path.join(bin, "git"), 0o755);
+  ctx.env = { ...ctx.env, PATH: `${bin}:${ctx.env.PATH ?? process.env.PATH}` };
+  const adapter = createFakeAdapter({ harness: "claude" });
+  const refuse = { error: null };
+  const open = adapter.open;
+  adapter.open = async (...args) => {
+    const handle = await open(...args);
+    const send = handle.send.bind(handle);
+    handle.send = async (input) => { if (refuse.error) throw refuse.error; return send(input); };
+    return handle;
+  };
+  const { runner } = makeRunner(ctx, [adapter]);
+  t.after(() => runner.stop());
+  await runner.boot();
+  const { session } = await runner.start({ project: "demo", harness: "claude", prompt: "first", place: "folder" });
+  const idle = () => until(() => {
+    const last = readTurns(ctx.cfg, session).at(-1);
+    return last && (last.end || last.missing) && runner.get(session).status === "idle";
+  }, "the turn's end");
+  await idle();
+  return {
+    ctx, runner, session, adapter, refuse, idle,
+    sent: () => adapter.calls.filter(call => call.op === "send").map(call => call.text),
+    async hold(text) {
+      rmSync(reached, { force: true });
+      execFileSync("mkfifo", [gate]);
+      await runner.send(session, { text });
+      await until(() => existsSync(reached), "the snapshot to begin");
+    },
+    release() { writeFileSync(gate, "\n"); rmSync(gate); },
+    drop: () => rmSync(gate),
+  };
+}
+
+test("Stop and Close end a snapshot being taken and cut its turn, which goes unrecorded", async (t) => {
+  const { ctx, runner, session, idle, hold, drop } = await heldSnapshots(t);
+  await hold("hang");
+  assert.equal(runner.get(session).status, "running", "a deploy must see the turn");
+  assert.equal((await runner.interrupt(session)).status, "interrupting");
+  drop();
+  await until(() => readTurns(ctx.cfg, session).at(-1).prompt === "hang", "the cut turn's record");
+  await idle();
+  const stopped = readTurns(ctx.cfg, session).at(-1);
+  assert.equal(stopped.prompt, "hang");
+  assert.match(stopped.missing, /stopped before/);
+  await hold("hang again");
+  assert.equal((await runner.close(session)).status, "ended");
+  drop();
+});
+
+test("a steer and a second message during a snapshot arrive once, in order", async (t) => {
+  const { runner, session, adapter, idle, hold, release, sent } = await heldSnapshots(t);
+  await hold("hang");
+  const steer = runner.send(session, { text: "steered", steer: true });
+  release();
+  assert.equal((await steer).status, "steered");
+  await runner.interrupt(session);
+  await idle();
+  await hold("one");
+  await runner.send(session, { text: "two" });
+  release();
+  await until(() => sent().includes("two"), "the second message");
+  await idle();
+  assert.deepEqual(sent(), ["first", "hang", "one", "two"]);
+  assert.equal(adapter.calls.filter(call => call.op === "steer").length, 1);
+});
+
+test("a send that fails, or a runner that stops, leaves nothing waiting on the snapshot and no session running", async (t) => {
+  const { ctx, runner, session, refuse, idle, hold, drop } = await heldSnapshots(t);
+  await hold("hang");
+  refuse.error = new Error("the harness is down");
+  const waiting = [runner.interrupt(session), runner.send(session, { text: "late", steer: true })];
+  drop();
+  assert.deepEqual((await Promise.all(waiting)).map(answer => answer.status), ["idle", "sent"]);
+  await idle();
+  refuse.error = null;
+  await hold("hang");
+  const steer = runner.send(session, { text: "during a stop", steer: true }).catch(error => error);
+  await runner.stop();
+  drop();
+  await steer;
+  const { runner: next } = makeRunner(ctx, [createFakeAdapter({ harness: "claude" })]);
+  t.after(() => next.stop());
+  await next.boot();
+  await until(() => next.get(session)?.status === "idle", "the restarted session to be idle");
+});

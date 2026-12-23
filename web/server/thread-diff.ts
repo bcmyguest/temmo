@@ -148,7 +148,7 @@ export async function readTurnDiff({ gitFile, env, root, tree, baseRef, scope, a
   const scratch = turn.end || !store ? "" : await mkdtemp(join(tmpdir(), "temmo-turn-"));
   try {
     const { start } = turn;
-    const end = turn.end ?? (store ? await snapshotTree(turn.root, env, scratch, [store]).catch(error => fail(422, `The worktree could not be read: ${error.message}`)) : start);
+    const end = turn.end ?? (store ? await snapshotTree(turn.root, env, scratch, { also: [store] }).catch(error => fail(422, `The worktree could not be read: ${error.message}`)) : start);
     const storeEnv = { ...env, GIT_OBJECT_DIRECTORY: scratch || store };
     const read = gitRunner(gitFile, storeEnv);
     for (const { tree: sha } of [start, end]) {

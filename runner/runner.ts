@@ -99,6 +99,8 @@ export const PR_IDLE_CLOSE_MS = 10 * 60_000;
 const PR_CLOSE_RECHECK_MS = 60_000;
 export const START_GAP_MS = 10_000;
 export const CLOSE_WAIT_MS = 10_000;
+// How long Stop, Close and a steer wait for a turn that is starting; past it they act on the record as it is.
+const START_WAIT_MS = 5_000;
 // How long a handoff waits for origin/main to reach the run's sandbox clone before it goes on without it.
 export const CLONE_FETCH_MS = 120_000;
 export const MANUAL_RUN_GAP_MS = 10_000;
@@ -185,7 +187,7 @@ function view(s: Json) {
   const r = s.record;
   return {
     session: r.address, harness: r.harness, project: r.project, nativeId: r.nativeId, workflowId: r.workflowId, cwd: r.cwd,
-    place: r.place, status: r.status, permissionMode: r.permissionMode, ...(r.model ? { model: r.model } : {}), ...codeModeField(r.codeMode), run: r.run, lastActivityAt: s.lastActivityAt,
+    place: r.place, status: s.starting ? "running" : r.status, permissionMode: r.permissionMode, ...(r.model ? { model: r.model } : {}), ...codeModeField(r.codeMode), run: r.run, lastActivityAt: s.lastActivityAt,
     ...(r.taskId ? { taskId: r.taskId } : {}), ...(r.firstTurnContext ? { firstTurnContext: r.firstTurnContext } : {}), approvals: r.approvals.map(({ id, tool, summary }: Json) => ({ id, tool, summary })), ...(r.cut ? { cut: r.cut } : {}),
   };
 }
@@ -353,16 +355,40 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return s.publishing;
   }
 
-  function markBegin(cfg: Json, address: string, { cwd, place, prompt, key }: { cwd: string; place?: string; prompt: string; key: string }) {
-    return beginTurn(cfg, address, { cwd, prompt, env, key, ...(place === "openshell" ? { unreadable: "the agent works in a sandbox" } : {}) });
+  function markBegin(cfg: Json, address: string, { cwd, place, prompt, key, cancel }: { cwd: string; place?: string; prompt: string; key: string; cancel?: AbortSignal }) {
+    return beginTurn(cfg, address, { cwd, prompt, env, key, cancel, ...(place === "openshell" ? { unreadable: "the agent works in a sandbox" } : {}) });
   }
 
   // Worktree snapshots around each turn (lib/turn-snapshots.ts), one at a time per session. A failure never stops a turn.
-  function markTurn(s: Json, prompt?: string, key = ""): Promise<void> {
+  function markTurn(s: Json, prompt?: string, key = "", cancel?: AbortSignal): Promise<void> {
     const { address, cwd, place } = s.record;
-    const mark = () => prompt === undefined ? endTurn(s.cfg, address, env) : markBegin(s.cfg, address, { cwd, place, prompt, key });
+    const mark = () => prompt === undefined ? endTurn(s.cfg, address, env) : markBegin(s.cfg, address, { cwd, place, prompt, key, cancel });
     s.turnMark = (s.turnMark ?? Promise.resolve()).then(mark).catch((error: Json) => log(`${address}: turn snapshot failed: ${error.message}`));
     return s.turnMark;
+  }
+
+  // Marks a turn's start. The session shows as running from here, but its record does not: a steer into a "running"
+  // session with no turn sent yet throws. Stop, Close and a steer wait for startSettled instead.
+  async function markStart(s: Json, prompt: string, key?: string) {
+    const cancel = new AbortController();
+    s.starting = { cancel, ...Promise.withResolvers<void>() };
+    s.lastActivityAt = now();
+    const cut = AbortSignal.any([cancel.signal, s.signal]);
+    const ended = new Promise<void>(resolve => { cut.addEventListener("abort", () => resolve(), { once: true }); });
+    // Not only the snapshot's own cancel: it may still queue behind the last turn's end.
+    await Promise.race([markTurn(s, prompt, key, cut), ended]);
+  }
+
+  // The turn reached the harness, or never will.
+  function settleStart(s: Json) {
+    s.starting?.resolve();
+    s.starting = null;
+  }
+
+  async function startSettled(s: Json, { cancel = false } = {}) {
+    if (!s.starting) return;
+    if (cancel) s.starting.cancel.abort();
+    await Promise.race([s.starting.promise, delay(START_WAIT_MS, undefined, { ref: false })]);
   }
 
   // Started at once, before anything else touches the worktree; the stop row waits for it, so a viewer finds it recorded.
@@ -1143,10 +1169,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Decided inside this step, so a replay answers from the recorded result.
         if (late()) return { overtaken: true };
         try {
-          // Before the handle: a restart during the snapshot must not leave this turn on a closed one. Still idle: a steer would throw, with no turn sent yet.
-          s.lastActivityAt = now();
+          // Before the handle: a restart during the snapshot must not leave this turn on a closed one.
           if (s.firstTurnMarked) s.firstTurnMarked = false;
-          else await markTurn(s, turn.text, key);
+          else await markStart(s, turn.text, key);
           const handle = await liveHandle(s, staged);
           while (s.switchingModel) await s.switchingModel.catch(() => {});
           s.record.status = "running";
@@ -1155,10 +1180,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           const { system, command, ...message } = turn;
           s.systemPrompt = system;
           const { runId } = await handle.send({ ...message, text: command ? message.text : await freshBrief(s, message.text) });
+          settleStart(s);
           if (!command) delete s.lostConversation;
           publishReceipts(s.cfg, turn.messageIds);
           return { runId };
         } catch (error: Json) {
+          settleStart(s);
           delete s.systemPrompt;
           if (s.signal.aborted) throw error;
           s.record.status = "idle";
@@ -1336,7 +1363,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           for (let attempt = 1; ; attempt += 1) {
             try {
               s.record.status = "idle";
-              if (attempt === 1) await markTurn(s, inbox);
+              if (attempt === 1) await markStart(s, inbox);
               await recordSession(cfg, { id: record.nativeId, cwd: record.cwd, harness, event: "owned", proc })
                 .catch((error: Json) => log(`${harness}: could not record ${record.address} owned: ${error.message}`));
               const handle = await liveHandle(s);
@@ -1346,11 +1373,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               save(s);
               // A lost conversation takes the brief and the pad ahead of the inbox, in place of the pad-led text.
               const { runId } = await handle.send({ text: s.lostConversation ? await freshBrief(s, inbox, pad) : text, messageIds });
+              settleStart(s);
               delete s.lostConversation;
               await markDelivered(scfg, batch.flatMap((m: Json) => typeof m.mentionOf === "string" && m.mentionOf ? [m.id, m.mentionOf] : [m.id]));
               publishReceipts(cfg, messageIds);
               return { runId, ...(attempt > 1 ? { attempts: attempt } : {}) };
             } catch (error: Json) {
+              settleStart(s);
               if (s.signal.aborted) throw error;
               s.record.status = "ended";
               save(s);
@@ -2193,6 +2222,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (s.woken) fail(409, "The session is answering a woken direct message and closes after it; send a direct message");
     if (s.closing) fail(409, "The owned session is closing");
     const wantsSteer = steer === true || steer === "steer" || steer === "interrupt";
+    if (wantsSteer) await startSettled(s);
     if (wantsSteer && !s.record.down && s.record.status === "running") {
       const canSteer = adapterOf(s.record.harness).capabilities.steer;
       if (canSteer || steer === "interrupt") {
@@ -2246,6 +2276,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function interrupt(address: string) {
     const s = find(address);
+    await startSettled(s, { cancel: true });
     if (s.record.status !== "running") return { status: "idle" };
     await (await liveHandle(s)).interrupt();
     return { status: "interrupting" };
@@ -2408,6 +2439,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     await reconcileFailedBuilder(s.record);
     if (s.record.status === "ended") return { status: "ended" };
+    await startSettled(s, { cancel: true });
     if (s.record.status === "running") await s.live?.interrupt().catch(() => {});
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so
     // the turn's wait ends now instead of holding the close until CLOSE_WAIT_MS, forever on every retry.
@@ -2454,7 +2486,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const dead = !own && record.status === "idle" && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
         if (!dead && (record.status !== "running" || record.run)) continue;
         // A recovered turn that is resuming its harness or already sent holds a handle; its own run events settle it.
-        if (own && (own.live || own.resuming)) continue;
+        if (own && (own.live || own.resuming || own.starting)) continue;
         const reason = dead ? "stopped after too many runner restarts; send it a message to reopen it" : "runner restarted with no run in flight";
         try {
           const gone = dead || !(await workflowOpen(record.workflowId));

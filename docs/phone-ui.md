@@ -482,6 +482,8 @@ first by start time and prompt.
   repositories, were left out.
 - A worktree with more than 1,000 untracked files, or with more than 32 MiB of changed and untracked files together
   (untracked ones over 512 KiB aside), a repository with no commits and a full disk leave the turn unrecorded; the tab says why.
+- A runner-owned session shows as running while a turn's start is recorded. Stop or Close then ends the recording and cuts
+  the turn, which goes unrecorded; a steer waits for the turn to be sent.
 - A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
 
 ## Slash commands and context
