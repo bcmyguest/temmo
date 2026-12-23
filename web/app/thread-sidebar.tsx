@@ -31,9 +31,9 @@ type Data = {
   decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
   // Sessions per project, as {running, inactive}: a live turn counts as running (web/lib/session-state.js sessionCounts).
   projectCounts?: Record<string, { running: number; inactive: number }>;
-  // The one attention count (open approvals and unanswered questions), the same on the switcher, Home and Needs you.
+  // The one attention count (open approvals, unanswered questions and builds to review), the same on the switcher, Home and Waiting on you.
   attention?: number;
-  // This project's count: the Needs you header and the tab badge show it.
+  // This project's count: the Waiting on you header and the tab badge show it.
   projectAttention?: number;
 };
 export type SidebarProps = {
@@ -208,7 +208,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
       <button type="button" data-thread={row.id} data-working={busy || undefined} aria-current={open ? "true" : undefined} onClick={() => navigate({ project, level: "thread", thread: row.id })}
         className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-sidebar-accent/60")}>
       <span className="flex min-w-0 items-center gap-2">
-        {waiting && <span role="img" aria-label="Needs you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
+        {waiting && <span role="img" aria-label="Waiting on you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
         {unread && <span role="img" aria-label="Unread" data-unread className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
         <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium", unread && "font-bold text-foreground")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>

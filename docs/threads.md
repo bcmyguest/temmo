@@ -69,7 +69,7 @@ The stored status holds only what the operator sets: `active`, `snoozed`, `settl
 
 A snoozed or archived thread whose session asks a question shows `waiting` again, so a blocked agent never hides.
 
-The sidebar's **Needs you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` or `afk` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
+The sidebar's **Waiting on you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` or `afk` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too, a view-only terminal approval not), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
 
 ## Assignment
 
@@ -140,7 +140,7 @@ The UI server's sync posts a known lead again when `nextTitle` says its thread's
 
 ## Sidebar
 
-The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Needs you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Needs you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
+The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Waiting on you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Waiting on you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
 
 Each thread row and the thread header show where the thread runs (`threadPlace`): `main` for the project root, else the worktree folder name, then the branch.
 

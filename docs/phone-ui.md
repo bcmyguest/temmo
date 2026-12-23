@@ -287,7 +287,9 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Decisions
 
-Home's **Operator decisions** list and the decision inbox (`#inbox`, **Waiting on you**) hold every open decision across projects (`projectDecisions` in `web/server/ui.ts`): open approval and choice cards, unanswered `ask_question` questions, and usage-limit cards from each broadcast topic, plus suspended pattern runs. Task questions (`task ask`) wait on the task board under **Needs your decision**. A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
+**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. Items from a crashed session or one whose worktree is gone leave it, except a task question whose owner is live; so do prompts only the agent's terminal can answer, and packets whose branch has moved. The decision inbox (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. A thread-list row marks a session, so that group's rows can differ from its count: a review has no thread, and an AFK hold has a row but no item to answer. A review joins the list without a phone notification.
+
+A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
 
 **Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Decide** on a task question. `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
 
@@ -299,6 +301,7 @@ Home's **Operator decisions** list and the decision inbox (`#inbox`, **Waiting o
 | Usage-limit card | The same `approval-end`, and the stored card is marked skipped, so no pick is accepted. The next report of that window opens a fresh card. |
 | Task question | Clears the question (as `task_update clear_question`) and adds the progress line `Skipped by operator`. Nothing goes to the channel. |
 | Suspended pattern run | Not offered: the run has no prompt to fall back on. Resume it, or leave it waiting. |
+| Build to review, run-in-terminal request | Not offered: accept or return the build; run or decline the script in the session. |
 
 A closed card shows **Skipped**. A second Skip, or an answer after a Skip, returns 409. A runner-owned approval offers no Skip and the route answers 409, because the runner session has no terminal prompt to take over.
 
@@ -412,11 +415,18 @@ The session header shows a model picker for runner-owned Claude sessions. While 
 
 ## Task board
 
-**Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and lists every task in the project's store as a status board
-(open, decided, building, review, blocked, done) with a Board / Graph switch and a status filter. An old
-`#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the tasks waiting on your decision,
-or the project's whole task count when none wait, and its board reads the same project stream as the chat, so the
+**Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
+the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
+`#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
+or its whole task count when nothing waits, and its board reads the same project stream as the chat, so the
 store's own file watch keeps it current.
+
+**Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
+[one waiting list](#decisions), oldest first, with each item's answer controls: approvals, questions, and builds to
+review with their diff. Below it, **In progress** (building, review), **Blocked** (blocked tasks, and reviews whose branch
+moved, which need a fresh build), **Backlog** (open and Ready) and **Done** (latest first) hold the other tasks; Backlog and
+Done start folded. A task answered under Waiting on you is not listed again. Each heading shows the full count. A group shows
+its first rows (5 waiting, 8 in progress, 5 blocked, 10 backlog, 10 done) and **Show more** adds 20 at a time.
 
 The board scrolls in its own container rather than growing the page, so it never makes the body jump as cards resize. A
 long list stays smooth on a phone because of three things: each card is `content-visibility: auto` (the browser skips
@@ -559,7 +569,7 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 | Group | Items |
 |---|---|
 | Always | **Decision inbox**, with the count of decisions waiting; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the tasks waiting on your decision, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).

@@ -22,7 +22,7 @@ export function PhoneNav({ sidebar, threadsOpen, openThreads, waiting }: {
   const project = sidebarProject(sidebar.data, selected);
   const on = (level: string) => !threadsOpen && selected.level === level;
   return <nav aria-label="Sections" className="flex shrink-0 gap-1 bg-sidebar px-1 pb-[env(safe-area-inset-bottom)] text-sidebar-foreground shadow-[0_-1px_0_var(--sidebar-border)] md:hidden">
-    <Tab label="Threads" current={threadsOpen} onClick={openThreads} title={waiting ? "Sessions waiting on you" : undefined} icon={<PanelLeft aria-hidden className="size-5"/>}>
+    <Tab label="Threads" current={threadsOpen} onClick={openThreads} title={waiting ? "Waiting on you" : undefined} icon={<PanelLeft aria-hidden className="size-5"/>}>
       {waiting && <span aria-hidden className="absolute -right-1 -top-0.5 size-2 rounded-full bg-primary"/>}
     </Tab>
     <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting` : undefined} current={on("inbox")} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>

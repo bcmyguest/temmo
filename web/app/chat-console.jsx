@@ -20,7 +20,7 @@ import { LandReviews } from "./land-reviews";
 import { DeployedBanner } from "./land-panel";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
-import { TaskBoard, TaskQuestionCard } from "./tasks";
+import { ReviewTask, TaskBoard, TaskQuestionCard } from "./tasks";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
 import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
@@ -33,7 +33,7 @@ import { RunRequests } from "./run-requests";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
 import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
-import { DecisionQueue } from "./decisions";
+import { DecisionQueue, WaitingItem } from "./decisions";
 import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
 import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
@@ -42,6 +42,7 @@ import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
+import { openItems } from "@/lib/attention";
 import { diffRevision } from "@/lib/diff-revision";
 import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
 import { conversationKey, views } from "@/lib/view-memory";
@@ -295,8 +296,13 @@ export function Console({ account }) {
   // The new-agent composer replaces the chat while it is open.
   const paused = data.projects.some(item => item.id === project && item.paused);
   const composing = level === "project" && Boolean(creating) && creating === project && ready && !paused;
-  // The tab badge shows the project's attention count, the same number the sidebar and Home show.
-  const viewCounts = { ...projectViewCounts(ready ? data : undefined), waiting: ready ? (data.projectAttention ?? 0) : 0 };
+  // The one waiting list (projectWaiting in web/server/ui.ts) without what expired since the snapshot, oldest first. Every badge and
+  // the inbox, bell and Agenda read it, so an expired approval leaves them all at once.
+  const allDecisions = ready ? openItems([...(data.decisions || []), ...(data.taskDecisions || []), ...(data.reviewDecisions || [])], now).sort((a, b) => a.time - b.time) : [];
+  const waitingHere = allDecisions.filter(item => item.project === project);
+  const counted = !ready ? data : { ...data, attention: allDecisions.length, projectAttention: waitingHere.length,
+    projects: data.projects.map(item => ({ ...item, waiting: allDecisions.filter(decision => decision.project === item.id).length })) };
+  const viewCounts = { ...projectViewCounts(ready ? data : undefined), waiting: ready ? waitingHere.length : 0 };
   const agent = level === "session" ? data.agents.find(item => item.id === selected.session) : undefined;
   const target = level === "session" ? selected.session : "all";
   const missing = level === "session" && !target;
@@ -464,12 +470,13 @@ export function Console({ account }) {
     const done = await action(path, { project: name }, path === "close" ? "Closed" : path === "reopen" ? "Reopened" : "Deleted");
     if (done && path !== "reopen" && name === (selected.project || data.project)) navigate({ level: "home" });
   }
-  const anyWaiting = data.projects.some(project => project.waiting > 0);
+  const anyWaiting = counted.projects.some(project => project.waiting > 0);
   const panel = level === "session" && selected.session && PANEL.includes(selected.tab) ? selected.tab : "";
   const setPanel = tab => navigate({ ...selected, project, tab, run: "" });
-  // The board's props, shared by the Tasks level and the panel's Tasks tab. Agent prompts and task questions: the
-  // Decision inbox answers both, and every count of waiting decisions reads this.
-  const allDecisions = ready ? [...(data.decisions || []), ...(data.taskDecisions || [])] : [];
+  // What the Decision inbox and the Agenda give each waiting item.
+  const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
+    openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
+  // The board's props, shared by the Tasks level and the panel's Tasks tab.
   const boardProps = {
     project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
@@ -480,7 +487,7 @@ export function Console({ account }) {
     recover: (id, harness) => action("recover-builder", { id, harness }, "Builder started"),
     markSeen: () => action("shipped-seen", {}, "Marked seen"),
     review: (id, decision, note, packet) => action("review", { id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned"),
-    linkDecisions: (count, label) => <DecisionsLink count={count} label={label} open={() => navigate({ level: "inbox" })}/>,
+    waiting: waitingHere, renderWaiting: item => <WaitingItem item={item} {...itemProps}/>,
     open: address => openSession({ harness: address.split("#")[0], session: address }),
   };
   // The project chat's panel holds only Tasks; it lives in state because project&tab=tasks is the old link to the board.
@@ -488,7 +495,7 @@ export function Console({ account }) {
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
   const threadProps = {
-    data: { ...data, threads: shownThreads }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length, openTasks,
+    data: { ...counted, threads: shownThreads }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
@@ -659,7 +666,7 @@ export function Console({ account }) {
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>
         </div>}
-        {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={data.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []}
+        {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={counted.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []}
           startDefault={data.startDefault} codeModeDefault={data.codeModeDefault !== false} permissionDefaults={data.permissionDefaults} agents={data.agents} models={models} disabled={!ready} start={startSession} close={closeComposer}
           threads={openThreads} thread={startThread} setThread={setStartThread} open={openAddress} switchProject={switchProject} draft={composerDraft}/>}
         {level === "session" && selected.subagent && <div data-subagent-chat={selected.subagent} className="mx-auto mt-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-sm">
@@ -708,7 +715,7 @@ export function Console({ account }) {
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? data.attention : data.projectAttention}
+            {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? counted.attention : counted.projectAttention}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
@@ -717,9 +724,8 @@ export function Console({ account }) {
               openInbox={() => navigate({ level: "inbox" })}/>}
             {/* One list: PrFlow shows all the old Land panel did, plus the task, approval, diff and Merge now. */}
             {overview && <PrFlow/>}
-            {inbox && <DecisionQueue decisions={allDecisions} now={now} disabled={working} action={action} setMode={changeMode}
-              seen={seenDecisions} markSeen={markDecisionSeen} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })} TaskQuestionCard={TaskQuestionCard}/>}
-            {overview && <DecisionsLink count={allDecisions.filter(item => !(item.expiresAt && item.expiresAt < now)).length} open={() => navigate({ level: "inbox" })}/>}
+            {inbox && <DecisionQueue decisions={allDecisions} {...itemProps} seen={seenDecisions} markSeen={markDecisionSeen}/>}
+            {overview && <DecisionsLink count={allDecisions.length} open={() => navigate({ level: "inbox" })}/>}
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
               open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
               markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}

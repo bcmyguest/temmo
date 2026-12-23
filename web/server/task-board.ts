@@ -27,6 +27,17 @@ function reviewOf(task: Json, context: ReviewContext | undefined): Json {
   };
 }
 
+/** Tasks in review whose packet the operator can accept or return now: undecided, and its branch still at that commit. */
+export function awaitingReviews(backend: Json, context: ReviewContext): Json[] {
+  let list: Json[];
+  // An unreadable store is reported by taskBoard.
+  try { list = backend.list(); } catch { return []; }
+  return list.filter(task => task.status === "review" && task.review && !task.review.decision)
+    .map(task => ({ id: task.id, title: task.title, status: task.status, blockers: task.blockers, updated: task.updated,
+      ...(task.priority ? { priority: task.priority } : {}), review: reviewOf(task, context) }))
+    .filter(task => !task.review.stale);
+}
+
 /** Tasks of a project backend; an unreadable store reports its error instead of tasks. */
 export function taskBoard(
   backend: Json, agents: Json[] = [], runs: Json[] = [], sessions: Json[] = [], previousBuilder: (task: Json) => Json = () => null,

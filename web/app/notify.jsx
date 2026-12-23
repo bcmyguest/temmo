@@ -43,6 +43,7 @@ async function call(method, path, body) {
 // level is the server's stored level; undefined before the first state frame, so the last choice shows instead.
 /** One line for a pending decision: the approval's summary, the suspension's title, or the question itself. */
 function decisionText(item) {
+  if (item.kind === "Review") return "Build to review: " + item.task.title;
   if (item.approval) return item.approval.summary || item.approval.tool || "Approval";
   if (item.suspension) return item.suspension.title || item.suspension.prompt || "Run waits to resume";
   const lines = String(item.body || "").split("\n").map(line => line.trim()).filter(line => line && !/^(Question from|Reply in this topic)/.test(line));
@@ -164,7 +165,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
       {unread > 0 && <DropdownMenuLabel>{bellBadge(unread) + (unread === 1 ? " unread thread" : " unread threads")}</DropdownMenuLabel>}
       {pending.slice(0, BELL_ITEMS).map(item => <DropdownMenuItem key={item.project + ":" + item.key} onSelect={() => openInbox?.()} className="flex-col items-start gap-0.5">
         <span className="line-clamp-2 w-full text-sm [overflow-wrap:anywhere]">{decisionText(item)}</span>
-        <span className="text-xs text-muted-foreground">{item.project} · {item.agentName || item.from}</span>
+        <span className="text-xs text-muted-foreground">{[item.project, item.agentName || item.from].filter(Boolean).join(" · ")}</span>
       </DropdownMenuItem>)}
       {openInbox && <DropdownMenuItem onSelect={openInbox} className="font-medium text-primary">
         {count > BELL_ITEMS ? "All " + count + " in the decision inbox" : "Open decision inbox"}

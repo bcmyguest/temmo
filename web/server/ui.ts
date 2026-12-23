@@ -72,13 +72,13 @@ import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDes
 import { taskTags } from "../lib/task-tags.js";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
-import { taskBoard } from "./task-board.ts";
+import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
 import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
-import { attentionCount } from "../lib/attention.js";
+import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
@@ -1148,6 +1148,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const { tasks } = taskBoard(project.tasks, list, runs, listOwned(project.cfg));
     return tasks.filter(task => task.question && !task.question.answer && task.status !== "done").map(task => ({
       kind: "TaskQuestion", key: "task:" + task.id, project: project.cfg.project, from: String(task.question.by || ""),
+      by: String(task.question.by || ""), owner: task.owner,
       time: (task.question.at || task.updated || 0) / 1000, body: task.question.text, taskRow: task,
       task: { id: task.id, title: task.title, priority: priorityOf(task) },
     }));
@@ -1169,22 +1170,41 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }).reverse();
   }
 
+  // Builds whose packet waits for Accept or Return, as Decision inbox items; taskRow is the row ReviewTask draws.
+  function projectReviews(project: Json) {
+    if (hosted || !project.tasks) return [];
+    return awaitingReviews(project.tasks, { project: project.cfg.project, root: taskRoot(project) }).map(task => ({
+      kind: "Review", key: "review:" + task.id + ":" + task.review.submission, project: project.cfg.project, from: "",
+      time: (task.review.at || task.updated || 0) / 1000, body: "Review the build: " + task.title, taskRow: task,
+      task: { id: task.id, title: task.title, priority: priorityOf(task) },
+    }));
+  }
+
+  // Sessions with a run request still waiting for its click.
+  function runAskers(project: Json) {
+    return !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
+  }
+
   // Addresses of the project's sessions in list that wait on the operator (sessionState "waiting").
   function waitingIds(project: Json, list: Json) {
     const pending = pendingBySender(project, list);
-    // A run request still waiting for its click puts its session in Needs you, as an approval or a question does.
-    const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
+    // A run request puts its session in Waiting on you, as an approval or a question does.
+    const asking = runAskers(project);
     return new Set(list.filter((agent: Json) => waitingOn(pending.get(agent.id), Date.now()) || asking.has(agent.id)).map((agent: Json) => agent.id));
   }
 
-  // The attention count of a project's placed sessions (web/lib/attention.js): open approvals, unanswered questions and
-  // unanswered task questions, a crashed run left out. The sidebar, Home and the tab badge show this number, sent with the snapshot.
-  function attentionOf(project: Json, list: Json) {
-    const pending = pendingBySender(project, list);
-    const asking = !hosted && runInTerminalEnabled(env) ? runWaitingSessions(project.cfg.stateDir, project.cfg.project) : new Set<string>();
-    const now = Date.now();
-    const taskQuestions = projectTaskQuestions(project, listRuns(project.cfg), list).map((item: Json) => ({ by: item.from, owner: item.taskRow?.owner }));
-    return attentionCount(list.map((agent: Json) => ({ ...agent, pending: pending.get(agent.id), waiting: asking.has(agent.id) })), now, taskQuestions);
+  // What waits on the operator in one project, and how many (web/lib/attention.js). The snapshot sends both, so the
+  // inbox, the bell, the Agenda and every badge show one list and its length. list is every session, gone ones included.
+  function projectWaiting(project: Json, runs: Json, list: Json) {
+    const known = new Set(list.map((agent: Json) => agent.id));
+    const asking = runAskers(project);
+    const prompts = Map.groupBy(projectDecisions(project, runs, list), (item: Json) => item.kind !== "Suspension" && known.has(item.from) ? item.from : "");
+    const given: [Json[], number, Json[], Json[]] = [list.map((agent: Json) => ({ ...agent, pending: prompts.get(agent.id), waiting: asking.has(agent.id) })), Date.now(),
+      projectTaskQuestions(project, runs, list), [...(prompts.get("") ?? []), ...projectReviews(project)]];
+    const names = new Map(list.map((agent: Json) => [agent.id, agent.name]));
+    const items = waitingItems(...given).map((item: Json) => item.kind !== "RunRequest" ? item
+      : { ...item, key: "run:" + item.from, project: project.cfg.project, agentName: names.get(item.from), time: 0, body: "Asks to run a script" });
+    return { items, count: attentionCount(...given) };
   }
 
   // Sessions that still have a place to run: an offline one whose worktree was deleted is left out of cards and counts.
@@ -1713,9 +1733,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const finished = finishedRuns(project);
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
-    // One attention count per project, and the total the switcher, Home and Needs you show.
-    const attentionByProject = new Map<Json, number>(shown.map(item => [item, item === project ? attentionOf(project, placed(list))
-      : item.failed ? 0 : attentionOf(item, placed(agentsOf(item)))]));
+    // What waits per project: the lists the inbox, the bell and the Agenda show, and the count every badge shows.
+    const waitingByProject = new Map<Json, { items: Json[]; count: number }>(shown.map(item => [item, item.failed ? { items: [], count: 0 }
+      : item === project ? projectWaiting(project, runs, list) : projectWaiting(item, listRuns(item.cfg), agentsOf(item))]));
+    const attentionByProject = new Map<Json, number>([...waitingByProject].map(([item, { count }]) => [item, count]));
+    const waitingItemsOf = (kinds: (kind: string) => boolean) => [...waitingByProject.values()].flatMap(({ items }) => items.filter(item => kinds(item.kind)));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     return {
@@ -1772,11 +1794,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.
         ...(wantProgress ? { progress: shown.flatMap(item => item.failed ? [] : progressPosts(item))
           .sort((a: Json, b: Json) => b.time - a.time).slice(0, MAX_PROGRESS) } : {}) } : {}),
-      // Every scope carries every shown project's decisions, so the bell counts them anywhere.
-      decisions: shown.flatMap(item => item.failed ? [] : projectDecisions(item, item === project ? runs : listRuns(item.cfg),
-        item === project ? list : cards ? cards.filter((card: Json) => card.project === item.cfg.project) : agentsOf(item))),
-      taskDecisions: shown.flatMap(item => item.failed ? [] : projectTaskQuestions(item, item === project ? runs : listRuns(item.cfg),
-        item === project ? list : cards ? cards.filter((card: Json) => card.project === item.cfg.project) : agentsOf(item))),
+      // Every scope carries what waits in every shown project, so the bell counts it anywhere.
+      decisions: waitingItemsOf(kind => kind !== "TaskQuestion" && kind !== "Review"),
+      taskDecisions: waitingItemsOf(kind => kind === "TaskQuestion"),
+      reviewDecisions: waitingItemsOf(kind => kind === "Review"),
       ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing } : {}),
       ...(hosted ? { hosted: true } : {}),
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
