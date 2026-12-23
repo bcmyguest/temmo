@@ -26,7 +26,7 @@ import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 import { sandboxBus, sandboxDefaults } from "../../lib/builder/policy.ts";
 import { sandboxBusMcpServer, uploadAppTree } from "../../lib/sandbox-app.ts";
 // The landing lives in lib/sandbox-claims.ts; re-exported so imports of cursor.mjs keep working.
-import { makeExec, syncBackWork, syncSandboxBack, uploadClone } from "../../lib/sandbox-claims.ts";
+import { keepAfterClose, makeExec, ownCopy, setAsideWork, syncBackWork, syncSandboxBack, uploadClone } from "../../lib/sandbox-claims.ts";
 export { syncSandboxBack, uploadClone };
 
 // ACP protocolVersion 1 and the method names come from the ACP spec; `agent acp` answered `initialize`
@@ -265,15 +265,18 @@ function connect(argv, { env, cwd, log, onRequest, onNotify }) {
  * so send_to_all, reply_to_operator and ask_question can publish. A team worktree reuses the clone and still
  * gets the token: the marker skips only the worktree upload.
  */
-export async function prepareSandbox({ openshell, env, sandbox, cwd, home = homedir(), project = "", cursorTree, launcher = SANDBOX_LAUNCHER, staged = new Set(), reuseWorktree = false, managed = false, toolEnv = {}, log = () => {} }) {
+export async function prepareSandbox({ openshell, env, sandbox, cwd, home = homedir(), project = "", cursorTree, launcher = SANDBOX_LAUNCHER, staged = new Set(), landed = new Set(), reuseWorktree = false, managed = false, toolEnv = {}, log = () => {} }) {
   const remoteWork = `${SANDBOX_ROOT}/work`;
   const workdir = `${remoteWork}/${basename(cwd)}`;
   const marker = `${SANDBOX_ROOT}/.team-worktree-ready`;
   const exec = (command) => runTool(openshell, sandboxExecArgv({ openshell, sandbox, command }).slice(1), { env });
   const ready = reuseWorktree && (await exec(["test", "-f", marker])).code === 0;
   if (!ready) {
-    if (existsSync(join(cwd, ".git"))) await uploadClone({ openshell, env, sandbox, cwd, remote: remoteWork });
-    else await uploadTree({ openshell, env, sandbox, local: cwd, remote: remoteWork });
+    if (existsSync(join(cwd, ".git"))) {
+      await setAsideWork({ env, exec: makeExec(openshell, env), sandbox, cwd, landed: landed.has(workdir), log, label: "cursor" });
+      await uploadClone({ openshell, env, sandbox, cwd, remote: remoteWork });
+      landed.delete(workdir);
+    } else await uploadTree({ openshell, env, sandbox, local: cwd, remote: remoteWork });
     if (reuseWorktree && (await exec(["touch", marker])).code !== 0) throw new Error("Could not mark team worktree ready");
   }
   await uploadToolchain({ openshell, env, sandbox, label: "cursor", log });
@@ -415,6 +418,8 @@ export default function cursorAdapter(config = {}) {
   const restored = new Map();
   // Sandboxes whose (large) CLI tree is already uploaded; it is only re-uploaded into a new sandbox.
   const stagedTrees = new Set();
+  // Sandbox copies whose loose work this runner landed; a later fresh open may replace them.
+  const landedCopies = new Set();
 
   // Starts the ACP child (inside the sandbox for openshell) and negotiates initialize; returns the session state.
   async function attach(spec, ctx) {
@@ -451,7 +456,7 @@ export default function cursorAdapter(config = {}) {
         session.sandbox = sandbox;
         const prepared = await prepareSandbox({
           openshell: openshellBin, env, sandbox, cwd: spec.cwd, home: spec.home ?? spec.env?.HOME, project: spec.project, cursorTree,
-          staged: stagedTrees, reuseWorktree: Boolean(spec.patternRun), managed: spec.managed === true, toolEnv: spec.env, log: (l) => ctx.log(l),
+          staged: stagedTrees, landed: landedCopies, reuseWorktree: Boolean(spec.patternRun), managed: spec.managed === true, toolEnv: spec.env, log: (l) => ctx.log(l),
         });
         argv = execArgv({ openshell: openshellBin, sandbox, args: cursorArgs, workdir: prepared.workdir, env: { ...prepared.env, ...SANDBOX_CURSOR_ENV } });
         // The CLI runs in the sandbox, so it must be told the sandbox path, not the host's.
@@ -693,11 +698,11 @@ export default function cursorAdapter(config = {}) {
 
   // Copies a sandbox session's edits back to the host worktree, then drops the session's claim on the sandbox;
   // the sandbox is deleted when no session holds it any more. Logs rather than throws, and runs at most once.
-  function closeSandbox(session) {
+  function closeSandbox(session, tell) {
     // A runner stop keeps the sandbox: the session resumes into it after the restart (restore re-claims it).
     if (suspended) return Promise.resolve(true);
     if (!session.release) {
-      session.release = releaseSandbox(session);
+      session.release = releaseSandbox(session, tell);
       releasing.add(session.release);
       session.release.finally(() => releasing.delete(session.release)).catch(() => {});
     }
@@ -713,7 +718,7 @@ export default function cursorAdapter(config = {}) {
     policyUsers = 0;
   }
 
-  async function releaseSandbox(session) {
+  async function releaseSandbox(session, tell) {
     if (session.policyDir) {
       if (session.policyDir === policyDir && --policyUsers === 0) dropPolicy();
       session.policyDir = "";
@@ -722,13 +727,16 @@ export default function cursorAdapter(config = {}) {
     session.sandbox = null;
     const log = session.ctx.log;
     if (!name) return true;
-    if (session.cwd) await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
+    const own = ownCopy(session.cwd);
+    const landed = !session.cwd || await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
+    if (landed && own) landedCopies.add(`${SANDBOX_ROOT}/work/${own.name}`);
     const known = sandboxes.get(name);
     if (known) {
       known.refs = Math.max(0, (known.refs ?? 1) - 1);
       if (known.refs > 0) return true;
       sandboxes.delete(name);
     }
+    if (await keepAfterClose({ env: session.env, exec: makeExec(openshellBin, session.env), sandbox: name, project: session.project, cwd: session.cwd || "", own, landed, log, label: "cursor", tell })) return landed;
     const out = await destroyOwnedSandboxes({ openshell: openshellBin, env: session.env, project: session.project, ...session.owned, legacyNames: [name], log });
     stagedTrees.delete(name);
     if (!out.ok) log(`cursor: could not delete sandbox ${name}: ${out.detail}`);
@@ -788,14 +796,14 @@ export default function cursorAdapter(config = {}) {
         });
       },
       // Closing a sandbox session ends its CLI, copies its edits back, then deletes the sandbox.
-      async close() {
+      async close(opts) {
         if (session.closed) return;
         session.closed = true;
         if (session.run) conn.notify("session/cancel", { sessionId: session.sessionId });
         cancelApprovals(session);
         conn.kill();
         connections.delete(conn);
-        await closeSandbox(session);
+        await closeSandbox(session, opts?.tell);
       },
     };
   }
@@ -878,12 +886,12 @@ export default function cursorAdapter(config = {}) {
     },
 
     /** Ends a restored session that never resumed: copies its edits back and deletes the sandbox when no other session holds it. */
-    async release(record) {
+    async release(record, _log, opts) {
       const session = restored.get(record?.address);
       if (!session) return true;
       restored.delete(record.address);
       session.closed = true;
-      return closeSandbox(session);
+      return closeSandbox(session, opts?.tell);
     },
 
     /** A runner start replaces the policy on the project sandboxes that already exist, so a deploy reaches idle ones too. */

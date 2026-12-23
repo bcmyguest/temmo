@@ -93,11 +93,13 @@ test("ensureSandbox creates once, reuses a ready one, and starts a stopped one",
   assert.ok(!calls(t).some((c) => c[1] === "create"));
 });
 
-test("ensureSandbox recreates a sandbox in Error only when asked, and leaves it alone otherwise", async () => {
+test("ensureSandbox recreates a sandbox in Error only when asked, and restarts it otherwise", async () => {
   const t = env();
   writeFileSync(t.env.FAKE_OPENSHELL_STATE, JSON.stringify({ sandboxes: [{ name: "temmo-code", phase: "Error" }] }));
   await ensureSandbox({ openshell: OPENSHELL, env: t.env, name: "temmo-code" });
   assert.ok(!calls(t).some((c) => c[1] === "delete" || c[1] === "create"), "without recreateBroken a broken sandbox is kept");
+  // The call above restarted it, so it goes back to Error for the caller that replaces it.
+  writeFileSync(t.env.FAKE_OPENSHELL_STATE, JSON.stringify({ sandboxes: [{ name: "temmo-code", phase: "Error" }] }));
   writeFileSync(t.env.FAKE_OPENSHELL_LOG, "");
   assert.equal(await ensureSandbox({ openshell: OPENSHELL, env: t.env, name: "temmo-code", recreateBroken: true }), "temmo-code");
   assert.deepEqual(calls(t).map((c) => c.slice(0, 2).join(" ")), ["sandbox list", "sandbox delete", "sandbox create"]);

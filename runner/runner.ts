@@ -729,8 +729,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     delete s.record.down;
     delete s.record.closing;
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
-    if (s.live) await s.live.close().catch(() => {});
-    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record)).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
+    const tell = (text: string) => sendMessage(s.cfg, "all", text).then(() => {}, (error: Json) => log(`${s.record.address}: kept-work notice failed: ${error.message}`));
+    if (s.live) await s.live.close({ tell }).catch(() => {});
+    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell })).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
     s.live = null;
     const wasLive = s.record.status !== "ended";
     s.record.status = "ended";
@@ -2399,8 +2400,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function reconcileFailedBuilder(record: Json) {
     if (!record.builder || record.status === "ended") return;
     const workflow = await durable.status(record.workflowId);
-    if (workflow?.status !== "ERROR") return;
-    const reason = workflow.error || "Builder workflow failed";
+    const dead = workflow?.status === RECOVERY_LIMIT_STATUS;
+    if (!dead && workflow?.status !== "ERROR") return;
+    const reason = dead ? "stopped after too many runner restarts" : workflow.error || "Builder workflow failed";
     try {
       markOwnedBuilderFailed(record.project, record.builder, record.address, reason, env);
       const session = sessions.get(record.address);
