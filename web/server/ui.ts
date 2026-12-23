@@ -304,7 +304,7 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
   const approval = {
     id: e.id, harness: cleanText(e.harness, 10) || "other", tool: cleanText(e.tool, ACTIVITY_NAME_MAX) || "tool",
     summary: cleanText(e.summary, 300) || "", expiresAt: Number.isSafeInteger(e.expiresAt) ? e.expiresAt : 0,
-    ...(questions ? { questions } : {}), ...(e.kind === "approval-view" ? { terminal: true } : {}), ...(e.owned === true ? { owned: true } : {}),
+    ...(questions ? { questions } : {}), ...(e.kind === "approval-view" ? { terminal: true, ...(e.waits === true ? { waits: true } : {}) } : {}), ...(e.owned === true ? { owned: true } : {}),
     ...(typeof e.switchTo === "string" && CLAUDE_SWITCH_MODES.has(e.switchTo) ? { switchTo: e.switchTo } : {}),
     ...(e.signedFor ? { signed: e.signedFor } : {}),
   };
@@ -340,7 +340,7 @@ const closerIdCache = new WeakMap<object, string | null>();
 function promptId(event: Json): string | null {
   if (!promptIdCache.has(event)) {
     const item = entry(event);
-    promptIdCache.set(event, item?.kind === "Approval" && !item.approval.terminal ? item.approval.id : item?.kind === "Question" && item.question ? item.question : null);
+    promptIdCache.set(event, item?.kind === "Approval" ? item.approval.id : item?.kind === "Question" && item.question ? item.question : null);
   }
   return promptIdCache.get(event) as string | null;
 }
@@ -690,7 +690,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   for (const item of configs) addProject(item);
   const fallback = projects.values().next().value;
 
-  // New approvals, choice cards, questions, and direct messages to the operator become one push each.
+  // A card for a prompt already open in the terminal; the phone answers it only while the operator is away and its hook still waits.
+  function inTerminal(approval: Json, mode: string) {
+    return approval.terminal === true && !(approval.waits && mode !== "off");
+  }
+
+  // New approvals, choice cards, questions, and direct messages to the operator become one push each. Prompts
+  // open in a terminal go out through notifyTerminalPrompts instead.
   function notifyActions(project: Json, topic: Json, added: Json) {
     const name = project.cfg.project;
     if (hiddenProjects().has(name)) return;
@@ -706,7 +712,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const item = baseEntry(event);
         if (item?.kind === "Approval") {
           const { id, harness, tool, summary, questions, expiresAt, terminal } = item.approval;
-          // A view-only card (AFK off) is answered at the terminal, so it sends no push.
           if (terminal || ends.has(id) || replies.has(id) || (expiresAt && expiresAt < Date.now())) continue;
           send(id, questions ? { kind: "choice", sender: item.sender, harness, text: questions[0].question, important: true }
             : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true });
@@ -722,6 +727,28 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const item = baseEntry(event);
         // A system message is temmo's own machinery, not the operator's words, so it sends no phone push.
         if (item?.kind === "Message" && item.to === "operator" && item.thread && item.from !== "operator" && !item.system) send(event.id, { kind: "message", sender: item.from, text: item.body });
+      }
+    }
+  }
+
+  const pushedTerminal = new Set<string>();
+
+  // Each prompt still open in a terminal becomes one push while the operator is away, however old it is. Read on the tick, not
+  // per event: a reconnected stream replays a card before the end that closed it.
+  function notifyTerminalPrompts(mode: string) {
+    if (!notifier || mode === "off" || !buzzes(readAlertLevel(env), "question")) return;
+    for (const { cfg, hub, topic } of projects.values()) {
+      const events = [...hub.held(topic), ...hub.events(topic)];
+      const cards = events.map(entry).filter((item: Json) => item?.approval?.terminal && !pushedTerminal.has(item.approval.id) && !(item.approval.expiresAt < Date.now()));
+      if (!cards.length || hiddenProjects().has(cfg.project)) continue;
+      const { ends, replies } = outcomes(events);
+      for (const { sender, approval } of cards) {
+        const { id, harness, tool, summary, questions } = approval;
+        if (ends.has(id) || replies.has(id)) continue;
+        pushedTerminal.add(id);
+        const text = questions ? questions[0].question : summary;
+        const fields = inTerminal(approval, mode) ? { kind: "terminal", text: questions ? text : `${tool}: ${text}` } : { kind: questions ? "choice" : "approval", tool, text };
+        notifier.notify(cfg.project + ":" + id, notice({ project: cfg.project, id, sender, harness, important: true, ...fields })).catch(() => {});
       }
     }
   }
@@ -1377,7 +1404,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const state = ends.get(approval.id) || (decision ? "sent" : "pending");
     return {
       ...approval, state,
-      ...(approval.terminal ? { mode: projectMode() } : {}),
+      ...(approval.terminal ? { mode: projectMode(), terminal: inTerminal(approval, projectMode()) } : {}),
       ...(decision ? { decision: decision.behavior, ...(decision.answers ? { answers: decision.answers } : {}), ...(by ? { by } : {}) } : {}),
     };
   }
@@ -1393,7 +1420,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const events = channel(project);
     const item = events.map(entry).find((e: Json) => e?.kind === "Approval" && e.approval.id === id);
     if (!item) reject(404, "Unknown approval");
-    if (item.approval.terminal) reject(409, "Answer this in the terminal");
+    if (inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
     const { ends } = outcomes(events);
     if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, "This request has closed");
     return item.approval;
@@ -3066,12 +3093,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   let shownMode = "";
   const refreshWork = () => {
-    if (!clients.size) return;
-    // Going idle at every terminal changes the mode without an event.
+    // Going idle at every terminal changes the mode without an event, and must push with no browser open.
     const { mode } = explainMode(modeRecord([...projects.values()]));
     const nowMode = `${mode.mode} ${mode.scope}`;
     if (shownMode && shownMode !== nowMode) broadcast();
     shownMode = nowMode;
+    notifyTerminalPrompts(mode.mode);
+    if (!clients.size) return;
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
       catch { /* a checkout that cannot be read stays off the card */ }

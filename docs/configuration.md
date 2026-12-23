@@ -112,6 +112,7 @@ Each variable is read as `TEMMO_<name>` first, then as the pre-rename `AI_COLLAB
 | `TEMMO_STOP_CAP` | `5` | Consecutive Stop continuations for messages before the agent is let stop (0-50). |
 | `TEMMO_STOP_POLL_MS` | `5000` | First retry delay when the Stop hook's bus stream fails; doubles to 60 s. |
 | `TEMMO_IMPORTANT_MAX_S` | `86400` | Oldest important question the Stop hook still holds for. |
+| `TEMMO_UNATTENDED` | unset | `1` in a pane where a program types the prompts, such as an Orca worker: none of them count as [you at the terminal](afk.md#detection). |
 | `TEMMO_ACTIVITY` | `on` (or `"activity": "off"` in `projects.json`) | `off`, `0`, `false`, or `no` stops hooks from publishing [activity](activity.md). The environment overrides `projects.json`. |
 | `TEMMO_APPROVAL_S` | `540` | How long a permission hook waits for the phone in AFK mode (0-570; 0 turns [phone approvals](approvals.md#phone-approvals) off). The hooks are registered with a 600-second timeout. |
 | `TEMMO_TEAM_AUTHOR_MODEL` | `cursor:deepseek-v41-flash-1017-high` | `harness[:model]` of the writing agent that drafts `team.dot` from a [describe-a-team](teams.md#describe-a-team-in-words) request in the UI. |

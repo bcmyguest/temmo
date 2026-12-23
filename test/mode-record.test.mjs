@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseEvent, parseWireEnvelope } from "../lib/agui.ts";
 import { runCli } from "../lib/cli.ts";
-import { loadConfig } from "../lib/config.ts";
+import { broadcastTopic, loadConfig } from "../lib/config.ts";
 import { claimInbox } from "../lib/messaging.ts";
 import { explainMode, mergeRecords, parseMode, readRecord } from "../lib/mode-record.ts";
 import { currentMode, currentModeKnown, projectMode, publishAfk, publishMode, storedMode, takeModeNote } from "../lib/mode.ts";
@@ -81,16 +81,28 @@ test("the newest terminal prompt on any machine wins, and a cleared override rea
   assert.equal(storedMode(a.cfg).mode, "off");
 });
 
-test("prompts within a minute are kept here and sent once", async (t) => {
+test("prompts are kept here and shared once per half idle period, untitled", async (t) => {
   const { fake, a } = await machines(t);
   const now = Date.now();
-  await (await noteTerminalPrompt(a.env, { now: now - 1000 })).sent;
-  await (await noteTerminalPrompt(a.env, { now })).sent;
+  const type = async (at) => (await noteTerminalPrompt(a.env, { now: at })).sent;
+  const first = now - 5 * MIN;
+  for (const at of [first, first + MIN, now - 1000]) await type(at);
   assert.equal(fake.state.publishes.length, 1);
-  assert.equal(parseMode(fake.state.publishes[0].message).prompt, now - 1000);
+  assert.equal(projectMode(a.cfg).prompt, now - 1000);
+  await type(now);
+  assert.deepEqual(fake.state.publishes.map((p) => parseMode(p.message).prompt), [first, now]);
+  assert.ok(fake.state.publishes.every((p) => !p.title), "nothing for the operator to read");
   const wire = parseWireEnvelope(fake.state.publishes[0].message);
   assert.deepEqual([wire.mode, wire.ts, wire.clear], ["off", 1, true], "a version without detection must not read it as off set now");
-  assert.equal(projectMode(a.cfg).prompt, now);
+});
+
+test("a shared prompt carries a mode held on another machine, and its time", async (t) => {
+  const { fake, a } = await machines(t);
+  const ts = Date.now() - MIN;
+  fake.inject(broadcastTopic("demo"), JSON.stringify({ v: 1, kind: "mode", from: "operator", mode: "quiet", ts }));
+  await (await noteTerminalPrompt(a.env)).sent;
+  const { mode, ts: held, clear } = parseMode(fake.state.publishes.at(-1).message);
+  assert.deepEqual([mode, held, clear], ["quiet", ts, undefined]);
 });
 
 test("a failed read uses what this machine recorded, and is unknown with no record", async (t) => {

@@ -82,6 +82,10 @@ export const USAGE = `usage: temmo <command>
   afk auto [risky|all|choices]
                               AFK auto: agents answer their own questions (default risky: all but paid, destructive,
                               merge and scope questions; all: every one; choices: only questions with options)
+  afk clear                   end a mode set by hand; prompts typed at a terminal decide again
+  afk away on|quiet|auto [scope]
+                              the mode while no prompt is typed at a terminal
+  afk idle <minutes>          minutes without a terminal prompt before you count as away (default 10)
   team list                   list teams for this project (global teams.json merged; project overrides)
   team create <name> <member>...
                               create or replace a project team (members are harness or harness:model)

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../lib/config.ts";
-import { WAKE_PROMPT } from "../lib/machine-prompt.ts";
+import { operatorPrompt, WAKE_PROMPT } from "../lib/machine-prompt.ts";
 import { projectMode, storedMode } from "../lib/mode.ts";
 import { typedAtTerminal } from "../lib/terminal-prompt.ts";
 import { peerEnv } from "./helpers/env.mjs";
@@ -39,16 +39,27 @@ test("with Remote Control connected, a prompt counts only when the terminal was 
   const env = { CLAUDE_CODE_BRIDGE_SESSION_ID: "bridge" };
   assert.equal(typed({ env, readAt: () => NOW - 10_000 }), true);
   assert.equal(typed({ env, readAt: () => NOW - 3_600_000 }), false, "sent from the phone");
-  assert.equal(typed({ readAt: () => NOW - 3_600_000 }), true, "without Remote Control the read time does not matter");
 });
 
-// A stand-in for Claude: it runs the real hook on one prompt, as its child, on whatever stdin it was given.
-const CLAUDE = `
+test("a prompt nobody just typed never counts: a socket, a schedule, another agent, an unattended pane", () => {
+  assert.equal(typed({ readAt: () => NOW - 60_000 }), false, "the terminal was not read in the last minute");
+  for (const prompt of ["[pulsar] from reviewer: please rebase", "[human operator - b] status?", '<channel source="x">ping</channel>']) assert.equal(typed({ prompt }), false, prompt);
+  assert.equal(typed({ env: { TEMMO_UNATTENDED: "1" } }), false, "an orchestrator writes into this pane");
+  assert.equal(typed({ env: { TEMMO_UNATTENDED: "0" } }), true);
+});
+
+test("Pulsar's operator tag is still the operator answering, so it closes the session's open questions", () => {
+  assert.equal(operatorPrompt("[human operator - b] use Vue", {}), true);
+  assert.equal(operatorPrompt("[pulsar] from reviewer: use Vue", {}), false);
+});
+
+// A stand-in for a harness: it runs the real hook on one prompt, as its child, on whatever stdin it was given.
+const HARNESS = `
 const { spawnSync } = require("node:child_process");
 const { readFileSync, utimesSync } = require("node:fs");
-const { prompt, idleTty, env } = JSON.parse(readFileSync(process.env.CASE, "utf8"));
+const { prompt, idleTty, env, host } = JSON.parse(readFileSync(process.env.CASE, "utf8"));
 if (idleTty) utimesSync("/proc/self/fd/0", new Date(Date.now() - 3_600_000), new Date());
-spawnSync(process.execPath, [${JSON.stringify(HOOK)}, "--host", "claude"], { env: { ...process.env, ...env },
+spawnSync(process.execPath, [${JSON.stringify(HOOK)}, "--host", host], { env: { ...process.env, ...env },
   input: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "pty-session", cwd: "/tmp", prompt }) });
 `;
 
@@ -57,12 +68,12 @@ test("the hook marks the operator present for a typed prompt, and for none that 
   t.after(() => fake.close());
   const bin = join(tempDir(t, "temmo-pty-"), "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), CLAUDE);
-  const submit = async ({ terminal = true, args = "", ...input }) => {
+  for (const name of ["claude", "codex", "opencode"]) writeFileSync(join(bin, name), HARNESS);
+  const submit = async ({ terminal = true, args = "", host = "claude", ...input }) => {
     const env = peerEnv(fake, { peer: "alice" });
     const file = join(tempDir(t, "temmo-case-"), "case.json");
-    writeFileSync(file, JSON.stringify(input));
-    const command = `'${process.execPath}' '${join(bin, "claude")}' ${args}`;
+    writeFileSync(file, JSON.stringify({ host, ...input }));
+    const command = `'${process.execPath}' '${join(bin, host)}' ${args}`;
     const child = terminal ? spawn("script", ["-qec", command, "/dev/null"], { env: { ...env, CASE: file, SHELL: "/bin/sh" }, stdio: ["pipe", "ignore", "inherit"] })
       : spawn("/bin/sh", ["-c", command], { env: { ...env, CASE: file }, stdio: ["pipe", "ignore", "inherit"] });
     await new Promise((resolve, reject) => { child.on("error", reject); child.on("close", resolve); });
@@ -79,4 +90,10 @@ test("the hook marks the operator present for a typed prompt, and for none that 
   assert.deepEqual(await submit({ prompt: "Build the page", env: { TEMMO_OWNED: "claude" } }), unseen, "runner-owned session");
   assert.deepEqual(await submit({ prompt: "Fix the test", env: { CLAUDE_CODE_BRIDGE_SESSION_ID: "b" }, idleTty: true }), unseen, "Remote Control");
   assert.deepEqual(await submit({ prompt: "Fix the test", env: { CLAUDE_CODE_BRIDGE_SESSION_ID: "b" } }), present, "typed while Remote Control is connected");
+  assert.deepEqual(await submit({ prompt: "Continue the task", idleTty: true }), unseen, "socket or schedule, terminal unread");
+  assert.deepEqual(await submit({ prompt: "Fix the test", host: "codex" }), present, "codex");
+  for (const args of ["exec 'review this'", "-c model=x exec 'review this'", "e 'review this'", "review"]) assert.deepEqual(await submit({ prompt: "review this", host: "codex", args }), unseen, `codex ${args}`);
+  assert.deepEqual(await submit({ prompt: "x", host: "opencode", args: "run x" }), unseen, "opencode run");
+  assert.deepEqual(await submit({ prompt: "[pulsar] from reviewer: please rebase" }), unseen, "another agent");
+  assert.deepEqual(await submit({ prompt: "Task ID: t1\nWrite the file.", env: { TEMMO_UNATTENDED: "1" } }), unseen, "unattended pane");
 });

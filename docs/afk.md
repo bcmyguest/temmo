@@ -11,7 +11,7 @@
 
 The mode comes from the prompts you type in a terminal, or from one you set by hand; see [Detection](#detection).
 
-In mode `on`, `quiet` or `auto`, permission prompts also go to the phone; see [Approvals](approvals.md#phone-approvals). In mode `off`, Claude Code and Codex prompts (`AskUserQuestion` included) show in the UI as view-only cards labelled "Answer in the terminal", while the terminal asks as usual; see [View-only cards](approvals.md#view-only-cards-afk-off).
+In mode `on`, `quiet` or `auto`, permission prompts also go to the phone; see [Approvals](approvals.md#phone-approvals). In mode `off`, Claude Code and Codex prompts (`AskUserQuestion` included) show in the UI as cards labelled "Answer in the terminal", while the terminal asks as usual. Each one still open when you turn away sends one push, and Claude Code's then take a phone answer; see [View-only cards](approvals.md#view-only-cards-afk-off).
 
 **Why `auto-afk` uses `default` permission mode.** Claude Code's `auto` mode lets a classifier deny risky tool calls outright, and the operator cannot approve a denial from the phone. In `default` mode the same call becomes a permission prompt, which temmo sends to the phone as an approval card ([Approvals](approvals.md#phone-approvals)). Claude sessions start in `auto` by default ([`claudePermissionMode`](configuration.md)); set `auto-afk` to start in `default` while AFK is `on`, `quiet` or `auto`, and `inherit` leaves the user's own mode.
 
@@ -31,13 +31,16 @@ AFK means away from the terminal, so the only sign of presence is a prompt you t
 - **Every machine counts.** The newest terminal prompt on any of them wins.
 - **A question asked while you are present does not hold its session.** As in mode `off`, the session ends its turn without waiting for the answer. In the same way, becoming present closes open approval cards, and their prompts move to the terminal.
 
-A prompt counts when the UserPromptSubmit hook runs under an interactive Claude Code, Codex, OpenCode or pi process whose input is a terminal, in a project temmo serves (`lib/terminal-prompt.ts`). The check reads `/proc`, so it works on Linux only; elsewhere, set the mode by hand. These do not count:
+A prompt counts when the UserPromptSubmit hook runs under an interactive Claude Code, Codex, OpenCode or pi process whose input is a terminal that was read in the last 60 seconds, in a project temmo serves (`lib/terminal-prompt.ts`). When in doubt it does not count: a prompt missed leaves you away with your phone answering, while one counted wrongly silences the phone. The check reads `/proc`, so it works on Linux only; elsewhere, set the mode by hand. These do not count:
 
 - wake prompts, messages temmo pushes into a session, and any prompt in a session temmo's runner owns or an agent started;
-- headless runs such as `claude -p`;
+- headless runs: `claude -p`, `codex exec` and `codex review`, `opencode run`;
+- messages from Pulsar and Claude Code channels, and your own words sent through Pulsar;
+- any prompt in a pane started with `TEMMO_UNATTENDED=1`. Set it wherever a program types into the terminal: Orca writes to the pane as a keyboard does, so nothing else tells its prompts apart;
+- OpenCode sessions served by its background server, which has no terminal;
 - Cursor and Grok. With only those in use, set the mode by hand.
 
-**Remote Control.** Claude Code's hook input does not say whether a prompt came from the keyboard or from Remote Control. While Remote Control is connected, a prompt counts only if the terminal was read in the last 60 seconds. A prompt you type into a busy session, and that starts more than 60 seconds later, is therefore missed and leaves you away. A Remote Control prompt sent within 60 seconds of a keypress in the same terminal counts as typed.
+**Limits.** Claude Code's hook input does not say whether a prompt came from the keyboard, Remote Control or a schedule, so the 60 seconds decide. A prompt you type into a busy session, and that starts more than 60 seconds later, is missed and leaves you away. A Remote Control or scheduled prompt within 60 seconds of a keypress in the same terminal counts as typed.
 
 ## Auto mode
 
@@ -92,7 +95,7 @@ Clearing a hold, changing the away setting and a terminal prompt send the whole 
 {"v":1,"kind":"mode","from":"operator","mode":"on","ts":1795243066000,"clear":true,"away":{"mode":"quiet","idle":10,"ts":1795243070000},"prompt":1795243099000}
 ```
 
-Each part merges by its own newest time (`mode` by `ts`, `away` by `away.ts`, `prompt` by its value), so records may arrive in any order (`lib/mode-record.ts`). A version without detection reads `mode` and `ts` and ignores the rest. A machine sends its newest terminal prompt at most once a minute, with a silent notification.
+Each part merges by its own newest time (`mode` by `ts`, `away` by `away.ts`, `prompt` by its value), so records may arrive in any order (`lib/mode-record.ts`). A version without detection reads `mode` and `ts` and ignores the rest. A machine sends a terminal prompt at most once per half idle period (5 minutes by default), untitled and silent, together with the mode held on the bus. Its own state holds every prompt, so sessions on that machine and a UI beside them are exact; other machines may count you away up to half the idle period early, never late.
 
 The highest `ts` wins. With no mode event and no record on the machine, the mode is `off`. Agents never see it as chat. Each session records the mode when it reads its inbox, and its next hook injects a one-time note with the new rules. SessionStart fetches the last 12 hours of the broadcast topic and injects the current mode. A mode set earlier than that comes from the machine's own record. `lib/mode.ts` exports `publishMode(cfgs, mode)`, `currentMode(cfg)`, and `operatorConfigs(env)` for the UI server.
 
