@@ -81,7 +81,7 @@ export function summaryDetail(approval) {
 }
 
 // A terminal Claude session's saved /permission mode rides on the next Allow (hook setMode), so the button names it.
-export const allowLabel = approval => approval.switchTo ? "Allow · switch to " + approval.switchTo : "Allow";
+export const allowLabel = approval => approval.tool === "open_preview" ? "Open preview" : approval.switchTo ? "Allow · switch to " + approval.switchTo : "Allow";
 
 export const approvalSurfaceId = id => "approval-" + id;
 export const questionSurfaceId = question => "question-" + question;
