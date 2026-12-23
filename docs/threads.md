@@ -208,7 +208,7 @@ A thread row in the sidebar opens the thread chat (`#project=<p>&level=thread&th
 
 Tapping a session whose thread has a branch and worktree opens its chat with the **Diff** panel: a column beside the chat, or a sheet over it on a phone. A link that names no panel tab opens Diff on a wide screen once the thread list loads. On a phone it opens the chat alone, because the list can arrive while the operator is typing; **Open panel** in the header's **…** menu opens the sheet. A session tapped before the list has loaded opens its sheet when the list arrives, unless the operator has touched the page or typed since.
 
-**Add agent** (the person-plus button in the thread chat's and a thread session's header; in the **…** menu on a phone) opens the new-session composer with that thread picked. The composer reads `Start in <project> → <thread>`; its picker lists **New thread** (the default) and the project's threads that aren't archived. A start in a thread sends `thread` and no place or code mode, and the server runs the agent in the thread's worktree and adds it to the thread.
+**Add agent** (the person-plus button in the thread chat's and a thread session's header; in a session's **…** menu at every width, and in a thread chat's on a phone) opens the new-session composer with that thread picked. The composer reads `Start in <project> → <thread>`; its picker lists **New thread** (the default) and the project's threads that aren't archived. A start in a thread sends `thread` and no place or code mode, and the server runs the agent in the thread's worktree and adds it to the thread.
 
 The sidebar's **Project chat** row, under New thread, opens the project chat.
 

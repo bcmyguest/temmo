@@ -278,3 +278,40 @@ test("closing the panel is one step back in a browser without the Navigation API
   await page.goBack();
   await page.waitForFunction(() => location.hash === "#home");
 });
+
+test("a wide screen's header fits its own column with the panel open and closed", browserTest, async t => {
+  const { fixture, lead, child } = await longChat(t);
+  const page = await openChat(t, fixture, lead, 1440);
+  const header = page.locator("main > header");
+  const faults = [];
+  for (const session of [lead, child]) for (const width of [768, 1024, 1280]) for (const open of [true, false]) {
+    const running = session === child;
+    const at = `${width} px, panel ${open ? "open" : "closed"}${running ? ", turn running" : ""}`;
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: session.split("#")[0], session, tab: open ? "diff" : "activity" }));
+    await page.getByRole("complementary", { name: "Thread panel" }).waitFor({ state: open ? "visible" : "detached" });
+    await header.getByRole("button", { name: "Session actions for " + session }).waitFor();
+    if (running) await header.getByRole("button", { name: "Stop " + session }).waitFor();
+    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `header-${width}-${open ? "open" : "closed"}${running ? "-running" : ""}.png`), clip: { x: 0, y: 0, width, height: 240 } }); }
+    const { title, clashes } = await header.evaluate(node => {
+      const edge = node.getBoundingClientRect();
+      const items = [...node.querySelectorAll("button, select, h1, h1 ~ *")].map(item => [item.getAttribute("aria-label") || item.textContent, item.getBoundingClientRect()]).filter(([, box]) => box.width > 0);
+      const clashes = items.filter(([, box]) => box.left < edge.left || box.right > edge.right).map(([name]) => name + " leaves the header");
+      items.forEach(([name, a], index) => items.slice(index + 1).forEach(([other, b]) => {
+        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) clashes.push(`${name} covers ${other}`);
+      }));
+      return { title: node.querySelector("h1").getBoundingClientRect().width, clashes };
+    });
+    if (title < 72) clashes.push(`the title is ${Math.round(title)} px wide`);
+    faults.push(...clashes.map(clash => `${at}: ${clash}`));
+  }
+  assert.deepEqual(faults, []);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: "claude", session: lead, tab: "diff" }));
+  await header.getByRole("button", { name: "Session actions for " + lead }).click();
+  for (const name of ["Add agent to this thread", "Close panel"]) await page.getByRole("menuitem", { name, exact: true }).waitFor();
+  await page.getByRole("menuitem", { name: "Context", exact: true }).click();
+  await page.getByRole("dialog", { name: "Context" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(name => document.activeElement?.getAttribute("aria-label") === name, "Session actions for " + lead);
+});
