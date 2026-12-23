@@ -61,7 +61,7 @@ for (const width of WIDTHS) {
     await modes.waitFor();
     await settled(modes);
     const items = await modes.getByRole("menuitem").evaluateAll(nodes => nodes.map(node => node.querySelector(".font-medium")?.textContent));
-    assert.deepEqual(items, ["supervised", "accept-edits", "auto", "Allow and switch to auto"]);
+    assert.deepEqual(items, ["supervised", "accept-edits", "auto", "full-access", "Allow and switch to auto"]);
     if (name === "360") { await fits(page, modes, 360); await tall(modes); }
     if (SHOTS) await page.screenshot({ path: join(SHOTS, "approval-mode-menu-" + name + ".png") });
     // The fixture session has no native session ID, so /mode fails and the request stays open to answer.
