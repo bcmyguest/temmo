@@ -260,16 +260,23 @@ The prompt is one argv element, 1-4000 characters, and may not start with `-`. N
 
 The server validates the place against that list; a failed `git worktree add` starts nothing. The branch picker's new-worktree base is a branch, a pull request typed as `#n`, or a commit: a lowercase hex id of 7 to 64 characters that no local branch is named after. The picker offers it as **Start from commit** and the server resolves it with `git rev-parse`, so a commit the repo lacks is refused before anything starts.
 
-**What each harness needs in the runner's sandbox.** The runner starts a new git worktree, uploads a clone of it, and on close fast-forwards the worktree to the commits made inside (loose edits become one `chore(openshell)` commit). A branch that moved on the host keeps the download under the state directory (`$TEMMO_STATE_DIR/sandbox-back/`) and logs its path; the sandbox copy goes when the sandbox's last claim drops, so that download can be the only copy.
-
-| Harness | Runs there | Needs |
-|---|---|---|
-| Cursor | yes; live 2026-11-23: DeepSeek replied `OK`, committed a file, and the commit landed on the host worktree | the host CLI tree (uploaded once per sandbox, about 540 MB), `~/.config/cursor/auth.json`, `CURSOR_AGENT_ALLOW_PROCESS_INSPECTION=1` and a policy for Cursor's API hosts; the runner adds both when `TEMMO_OPENSHELL_POLICY` is unset |
-| Claude | no: falls back to the folder | the runner's Claude adapter runs the Agent SDK in the runner process and has no sandbox launcher yet. The runner already copies `~/.claude/.credentials.json` into every session sandbox. Claude works in a sandbox as a [builder](builders.md) |
-| Codex | no: falls back to the folder | the adapter runs in OpenShell only as a tracked builder; `$CODEX_HOME/auth.json` is already copied into every session sandbox |
-| OpenCode | no: falls back to the folder | no sandbox launcher in its adapter; OpenCode free hits `provider.free-limit` inside builders |
-
 **Unverified.** Only fake executables were run (`test/start-places.test.mjs`, and the 390 px browser check). Whether `claude --bg --worktree` works together, whether the sandbox has the project at the same path, and whether hooks inside the sandbox reach `projects.json` and the bus were not checked. Whether `claude --bg` prints the session ID that its hooks report, and whether `cursor-agent -p` runs in a workspace it has not trusted, were not checked.
+
+### What each harness needs in the runner's sandbox
+
+The runner starts a new git worktree, uploads a clone of it, and on close fast-forwards the worktree to the commits made inside (loose edits become one `chore(openshell)` commit). A branch that moved on the host keeps the download under the state directory (`$TEMMO_STATE_DIR/sandbox-back/`) and logs its path; the sandbox copy goes when the sandbox's last claim drops, so that download can be the only copy.
+
+All five built-in harnesses run there. The runner uploads the host's own install and login, and writes a network policy for that harness.
+
+| Harness | Install it uploads | Login it copies |
+|---|---|---|
+| Claude Code | the Agent SDK's bundled Linux binary, else `claude` on `PATH`; `TEMMO_CLAUDE_BIN` names another | `~/.claude/.credentials.json` |
+| Codex | the release tree that holds `codex` (`bin/codex` inside); `TEMMO_CODEX_TREE` names another | `$CODEX_HOME/auth.json` |
+| Cursor | the CLI tree, about 540 MB; `TEMMO_CURSOR_TREE` names another | `~/.config/cursor/auth.json` |
+| OpenCode | the `opencode` binary | `~/.local/share/opencode/auth.json` |
+| pi | the pi package; `TEMMO_PI_TREE` names another | pi's `auth.json` and `models.json` |
+
+A configured [ACP agent](owned-sessions-contract.md#acp-agents) has no sandbox install and runs in a folder or worktree. Details per harness: [OpenShell](owned-sessions-contract.md#openshell).
 
 ## Move a thread to another model
 

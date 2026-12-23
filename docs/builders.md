@@ -26,8 +26,7 @@ For the opt-in host integration matrix, see [Live OpenShell bootstrap smoke](san
 | Agent | Where | How |
 |---|---|---|
 | Builder (`temmo builder start`) | its own sandbox `b-<id>-<hash>` | this page |
-| UI or runner start, Cursor | the project sandbox `ai-collab-<project>` | `startPlace` (default `openshell`); [Start a session](phone-ui.md#start-a-session-from-the-phone) |
-| UI or runner start, Claude, Codex, OpenCode | host folder, approvals on | no sandbox launcher in their runner adapters yet |
+| UI or runner start, Claude, Codex, Cursor, OpenCode, pi | the project's sandbox for that harness; the project folder when OpenShell or the runner is missing | `startPlace` (default `openshell`); [What each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox) |
 | Schedule with `"sandbox": true` | a fresh sandbox `s-<name>-<hash>` per tick | [Scheduled workflows](owned-sessions-contract.md#scheduled-workflows) |
 | PM schedule (`pm`) | host, with `TEMMO_ALLOW_HOST_AGENT=1` on the runner unit | operator decision 2026-11-23: it starts builders and writes tasks, which a sandbox cannot yet |
 | `stakeholders`, `rule-steward` | host | plain scripts; their agents run read-only (Codex `-s read-only`, Cursor `--mode ask`) or with a Claude tool allowlist |

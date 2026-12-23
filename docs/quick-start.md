@@ -25,6 +25,8 @@ Pick the agents with `--agent`, for example `npx -p @temmo/cli temmo setup --age
 4. **Installs the UI** as the systemd user service `temmo-ui` on `http://127.0.0.1:8795`. It builds `web/` first when no build exists. An existing `~/.config/systemd/user/temmo-ui.service` is kept. Without systemd, setup tells you to run `npm run ui`.
 5. **Prints the phone steps.** Setup changes nothing on your network.
 
+Setup does not install the runner (`temmo-runner`) or OpenShell, so it gives you no sandbox. Agents run as you, and a session you start from the phone runs in the project folder, or in a new git worktree if you pick one.
+
 Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFile` skips the bus step.
 
 | Flag | Effect |
@@ -32,6 +34,28 @@ Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFil
 | `--agent a,b` | Install only these agents: `claude`, `codex`, `cursor`, `opencode` (default: every one on `PATH`) |
 | `--port N` | Publish the bus on `127.0.0.1:N` instead of 8794 |
 | `--no-ui` | Skip the UI service |
+
+## Add a sandbox
+
+A session you start from the phone runs in an [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation) sandbox when the project is a git repo and both parts below are present. While either is missing, a start that asks for no other place uses the project folder.
+
+1. **Install OpenShell** with [NVIDIA's instructions](https://docs.nvidia.com/openshell/latest/about/installation). `openshell sandbox list` must answer without an error. Temmo is tested with OpenShell 0.1.9.
+2. **Install the runner**, the service that starts sessions in the sandbox. Setup from npm puts Temmo in `~/.local/share/temmo/app`; from a clone, set `app` to the clone's path.
+
+   ```sh
+   app="$HOME/.local/share/temmo/app"
+   mkdir -p ~/.config/systemd/user
+   sed -e "s|%h/ai-collab|$app|g" -e "s|/usr/bin/node|$(command -v node)|" \
+     "$app/deploy/temmo-runner.service" > ~/.config/systemd/user/temmo-runner.service
+   systemctl --user daemon-reload
+   systemctl --user enable --now temmo-runner
+   ```
+
+3. **Check it.** `systemctl --user status temmo-runner` says `active`, and the environment list of **New session** offers **OpenShell** within a minute. OpenShell is then the default place for a new session.
+
+Each agent uses the login it has on this machine; see [what each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox). Agents you start in a terminal still run in your folder, outside the sandbox.
+
+The runner also carries what the quick start leaves out: agents starting agents, team and pattern runs, schedules, [pi](pi.md) sessions and mode changes on a running session. Agents started by agents and [builders](builders.md) need OpenShell too.
 
 ## Your own ntfy server
 
