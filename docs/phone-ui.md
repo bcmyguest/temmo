@@ -307,7 +307,11 @@ An agent finishes a branch with `temmo land finish <branch> --proof <file>`. Wit
 
 The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/ai-collab`, and a systemd user manager for the deploy unit. `temmo deploy` needs the same checkout on `main`, Node with npm (`mergeNode` resolves mise's Node when the running one lacks npm) and the deploy lock in the state directory.
 
-The Home **Land** panel lists the open PRs into `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
+**Pull requests** covers every project, not Temmo's alone (`GET /api/pr-flow?project=<p>`). A project's page lists the open PRs into its repository's default branch. Home (`all=1`) lists every repository this GitHub account can merge into, names the repository on each row, and leaves out folders with no GitHub repository. A repository that could not be read is named with its error. The collision matrix shows on the page of a project whose default branch is `main`.
+
+**Approve and land** sends `POST /api/pr-land {project, number, headSha}` and runs in that project's checkout. Each repository keeps the same rules: a build review accepted at that exact commit, green checks, and a merge pinned to the commit shown. Only that project's own task reviews count, except in Temmo's own checkout, where every project's do. A repository with no checks cannot land from here.
+
+`GET /api/land` lists the open PRs into Temmo's `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
 
 **Merge** sends `POST /api/land {number, headSha}`. It takes the same sign-in and same-origin checks as approvals. The host runs `gh pr merge <n> --rebase --match-head-commit <headSha>`, so a push made after the operator looked returns 409 and merges nothing. After a merge, the UI starts `temmo deploy` as a transient unit with `systemd-run --user --collect`.
 

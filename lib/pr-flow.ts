@@ -14,6 +14,10 @@ type Json = any;
 /** The fields of a task this flow reads: its build review (branch, commit, decision) and the risk the store records. */
 export type TaskLike = { id: string; risk?: string; review?: Json };
 type Scope = { run?: LandRun; cwd?: string };
+/** A project's checkout, with the tasks whose reviews can approve its PRs. */
+export type PrProject = { project: string; cwd: string; tasks: TaskLike[] };
+type ProjectFlow = { repo: PrRepo; prs: Json[]; collisions?: Awaited<ReturnType<typeof listFlow>>["collisions"] };
+export type PrRepo = { project: string; repo?: string; base?: string; error?: string };
 
 /** A file whose changed lines are more than this is listed without its patch. */
 export const DIFF_FOLD_LINES = 400;
@@ -65,14 +69,47 @@ export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean) {
 const LIST_FIELDS = PR_FIELDS;
 const VIEW_FIELDS = "number,title,url,headRefName,headRefOid,additions,deletions,state,statusCheckRollup";
 
-/** The open PRs into main, with the gate for each and a cached pairwise collision matrix. */
-export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT }: Scope, tasks: TaskLike[], env: NodeJS.ProcessEnv) {
-  const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", "main", "--limit", "50", "--json", LIST_FIELDS]));
+/** The open PRs into the base branch, with the gate for each and a cached pairwise collision matrix. */
+export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT, base = "main" }: Scope & { base?: string }, tasks: TaskLike[], env: NodeJS.ProcessEnv) {
+  const prs: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "open", "--base", base, "--limit", "50", "--json", LIST_FIELDS]));
   const rows = prRows(prs, tasks, forgeEnabled(env));
   const heads = prs.map(pr => ({ number: pr.number, headSha: pr.headRefOid }));
   let collisions: CollisionMatrix = { pairs: [], mergeOrder: heads.length === 1 ? [heads[0].number] : heads.length ? null : [] };
-  if (heads.length >= 2) collisions = await collisionMatrixCached({ run, cwd }, heads);
+  // The matrix compares heads against origin/main only.
+  if (heads.length >= 2 && base === "main") collisions = await collisionMatrixCached({ run, cwd }, heads);
   return { prs: rows, collisions };
+}
+
+/** The GitHub repository behind a checkout, and the branch its PRs merge into. */
+async function repoOf(run: LandRun, cwd: string): Promise<{ repo: string; base: string; canMerge: boolean }> {
+  const view: Json = JSON.parse(await gh(run, cwd, ["repo", "view", "--json", "nameWithOwner,defaultBranchRef,viewerPermission"]));
+  return { repo: view.nameWithOwner, base: view.defaultBranchRef.name, canMerge: ["ADMIN", "MAINTAIN", "WRITE"].includes(view.viewerPermission) };
+}
+
+/** gh's answers for a folder with no GitHub repository behind it. */
+const NO_REPO = /not a git repository|no git remotes|none of the git remotes/i;
+
+/**
+ * The open PRs of each project's repository. One that cannot be listed carries its error, so it never reads as empty.
+ * mergeable leaves out folders with no GitHub repository and repositories this account cannot merge into.
+ */
+export async function listProjects({ run = execRun, mergeable = false }: { run?: LandRun; mergeable?: boolean }, projects: PrProject[], env: NodeJS.ProcessEnv) {
+  const all = await Promise.all(projects.map(async ({ project, cwd, tasks }): Promise<ProjectFlow | null> => {
+    try {
+      if (!cwd) throw new Error("the project checkout is unavailable");
+      const { repo, base, canMerge } = await repoOf(run, cwd);
+      if (mergeable && !canMerge) return null;
+      const flow = await listFlow({ run, cwd, base }, tasks, env);
+      return { repo: { project, repo, base }, prs: flow.prs.map(pr => ({ ...pr, project, repo })), collisions: flow.collisions };
+    } catch (error) {
+      const message = (error as Error).message;
+      if (mergeable && NO_REPO.test(message)) return null;
+      return { repo: { project, error: message }, prs: [], collisions: undefined };
+    }
+  }));
+  const listed = all.filter(entry => entry !== null);
+  // PR numbers repeat across repositories, so only a single repository gets a matrix.
+  return { repos: listed.map(entry => entry.repo), prs: listed.flatMap(entry => entry.prs), ...(listed.length === 1 && listed[0].collisions ? { collisions: listed[0].collisions } : {}) };
 }
 
 /** Approve and land: re-reads the PR, refuses a head that moved, then asks the forge provider. A refused PR makes no merge call. */
@@ -131,9 +168,10 @@ export async function prDiff({ run = execRun, cwd = HOST_CHECKOUT }: Scope, numb
   return diffFiles(await gh(run, cwd, ["pr", "diff", String(number)]));
 }
 
-/** The host's adapter: gh in the host checkout, with the flag read from the environment. */
+/** The host's adapter: gh in a project's checkout (the host checkout unless one is named), with the flag read from the environment. */
 export const hostPrFlow = {
   flow: (tasks: TaskLike[], env: NodeJS.ProcessEnv) => listFlow({}, tasks, env),
-  diff: (number: number) => prDiff({}, number),
-  approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, gate?: GateOptions, direct?: boolean) => approveAndLand({}, number, headSha, tasks, env, gate, direct),
+  projects: (projects: PrProject[], env: NodeJS.ProcessEnv, mergeable?: boolean) => listProjects({ mergeable }, projects, env),
+  diff: (number: number, cwd?: string) => prDiff({ cwd }, number),
+  approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, gate?: GateOptions, direct?: boolean, cwd?: string) => approveAndLand({ cwd }, number, headSha, tasks, env, gate, direct),
 };
