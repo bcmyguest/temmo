@@ -32,6 +32,9 @@ const BUTTON = "inline-flex min-h-9 items-center justify-center rounded-md px-3 
 const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const INPUT = "min-h-9 min-w-0 rounded-md border bg-background px-2 text-sm max-md:min-h-11";
 const MINUTE_MS = 60_000;
+// The runner needs a moment past the tick to schedule the next one; the cap keeps the delay within what setTimeout holds.
+const TICK_GRACE_MS = 5_000;
+const REFRESH_MAX_MS = 60 * MINUTE_MS;
 const STEP = "grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11";
 // Selection shows as a filled, outlined, bolder segment: neutral, so the accent keeps meaning "waiting on you".
 const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:border-foreground/40 data-[checked]:bg-background data-[checked]:font-semibold data-[checked]:text-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
@@ -56,6 +59,10 @@ export function FactoryLine({ project, status, disabled, open }: { project: stri
   </button>;
 }
 
+const refreshIn = (tick: NonNullable<FactoryStatus["tick"]>) => "at" in tick
+  ? Math.min(Math.max(tick.at - Date.now() + TICK_GRACE_MS, MINUTE_MS / 2), REFRESH_MAX_MS) : MINUTE_MS;
+const settingsOf = ({ plan, lanes, runs }: FactoryStatus) => JSON.stringify([plan, lanes, runs.cap]);
+
 /** GET /api/factory-status?project=<id>, or POST /api/factory with a change; both answer the status. */
 export async function askFactory(project: string, change?: FactoryChange, request: typeof fetch = fetch): Promise<Saved> {
   try {
@@ -74,11 +81,24 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
   const [status, setStatus] = useState<FactoryStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The status the form was filled from; its edition restarts the form.
+  const [filled, setFilled] = useState<{ from: FactoryStatus | null; edition: number }>({ from: null, edition: 0 });
+  // Once a tick is due, read the status again: the runner may have stopped, or the factory changed elsewhere.
+  useEffect(() => {
+    if (!status?.tick || busy) return;
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const result = await ask(project);
+      if (!alive) return;
+      setStatus(result.ok ? result.status : { ...status, tick: { problem: result.error } });
+    }, refreshIn(status.tick));
+    return () => { alive = false; clearTimeout(timer); };
+  }, [project, ask, status, busy]);
   useEffect(() => {
     let alive = true;
     void ask(project).then(result => {
       if (!alive) return;
-      if (result.ok) setStatus(result.status); else setError(result.error);
+      if (result.ok) { setStatus(result.status); setFilled({ from: result.status, edition: 0 }); } else setError(result.error);
     });
     return () => { alive = false; };
   }, [project, ask]);
@@ -89,11 +109,15 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
     if (refused) { setBusy(false); setError("Not saved: " + refused); return false; }
     const result = await ask(project, change);
     setBusy(false);
-    if (result.ok) setStatus(result.status); else setError((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error);
+    if (result.ok) {
+      setStatus(result.status);
+      if (change.plan) setFilled(last => ({ ...last, from: result.status }));
+    } else setError((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error);
     return result.ok;
   };
   if (!status) return <p className={cn("px-4 pb-6 text-sm", error ? "text-destructive" : "text-muted-foreground")} role={error ? "alert" : undefined}>{error ? "Could not load the factory: " + error : "Loading factory…"}</p>;
-  return <FactoryForm status={status} busy={busy} error={error} save={save}/>;
+  return <FactoryForm key={filled.edition} status={status} busy={busy} error={error} save={save}
+    stale={filled.from !== null && settingsOf(status) !== settingsOf(filled.from)} reload={() => setFilled(last => ({ from: status, edition: last.edition + 1 }))}/>;
 }
 
 /** Reads the clock itself, outside the live region, so a passing minute is not announced. */
@@ -123,7 +147,8 @@ function Limit({ label, fallback, value, set }: { label: string; fallback: numbe
 const NEW_WINDOW = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
 const ZONES = "factory-time-zones";
 
-export function FactoryForm({ status, busy, error, save }: { status: FactoryStatus; busy: boolean; error: string; save: Save }) {
+/** stale: the settings changed since the form was filled. An untouched form reloads; one with edits waits for the operator. */
+export function FactoryForm({ status, busy, error, save, stale = false, reload }: { status: FactoryStatus; busy: boolean; error: string; save: Save; stale?: boolean; reload?: () => void }) {
   const { plan } = status;
   // Scheduled needs a window before it can be saved, so picking it without one opens the form first.
   const [choosing, setChoosing] = useState(false);
@@ -132,6 +157,11 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
   const [cap, setCap] = useState<number | null>(status.runs.cap);
   const [lanes, setLanes] = useState<number | null>(status.lanes);
   const [timeZone, setTimeZone] = useState(plan?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? status.timeZone);
+  const values = JSON.stringify([window, ceiling, cap, lanes, timeZone]);
+  const [saved, setSaved] = useState(values);
+  const [typed, setTyped] = useState(false);
+  const edited = choosing || typed || values !== saved;
+  useEffect(() => { if (stale && !edited) reload?.(); }, [stale, edited, reload]);
   const shown = choosing ? "scheduled" : status.state;
   const pick = async (state: string | null) => {
     if (!state) return;
@@ -140,9 +170,10 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (stale) return;
     const next = { timeZone, runsPerDay: ceiling, window: shown === "scheduled" ? window : plan?.window ?? null };
     const limits: LimitChange = { ...(cap !== status.runs.cap ? { factoryRuns: cap } : {}), ...(lanes !== status.lanes ? { lanes } : {}) };
-    if (await save({ plan: next, ...(choosing ? { state: "scheduled" as const } : {}) }, Object.keys(limits).length ? limits : undefined)) setChoosing(false);
+    if (await save({ plan: next, ...(choosing ? { state: "scheduled" as const } : {}) }, Object.keys(limits).length ? limits : undefined)) { setChoosing(false); setTyped(false); setSaved(values); }
   };
   // Off, or outside its window: a pause here must not start the merge sweep, so it only holds sessions.
   const idle = !status.starts && status.state !== "draining";
@@ -166,7 +197,7 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
       <p className="min-w-0 flex-1 basis-48">{status.held ? "New sessions and threads are held." : "New sessions and threads can start."}</p>
       <button type="button" disabled={busy} onClick={() => void save({ held: !status.held })} className={cn(BUTTON, "border")}>{status.held ? "Allow new sessions" : "Hold new sessions"}</button>
     </div>}
-    <form onSubmit={submit} aria-label="Factory limits" className="flex flex-col gap-4 border-t pt-4">
+    <form onSubmit={submit} onInput={() => setTyped(true)} aria-label="Factory limits" className="flex flex-col gap-4 border-t pt-4">
       {shown === "scheduled" && <fieldset className="flex min-w-0 flex-col gap-3">
         <legend className="pb-2 text-sm font-medium">Window</legend>
         <CheckboxGroup value={window.days.map(String)} onValueChange={days => setWindow({ ...window, days: days.map(Number).sort((a, b) => a - b) })} aria-label="Days the window opens" className="grid grid-cols-7 gap-1">
@@ -203,7 +234,11 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
         <datalist id={ZONES}>{Intl.supportedValuesOf("timeZone").map(zone => <option key={zone} value={zone}/>)}</datalist>
         <FieldDescription className="text-xs text-muted-foreground">The window and the daily count follow this clock, daylight saving included.</FieldDescription>
       </Field>
-      <Button type="submit" disabled={busy || (shown === "scheduled" && !window.days.length)} pendingAnnouncement="Saving" className={cn(BUTTON, SOLID, "self-end")}>{busy ? "Saving…" : choosing ? "Save and schedule" : "Save limits"}</Button>
+      {stale && edited && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+        <p className="min-w-0 flex-1 basis-48">Settings changed elsewhere. Reload to save; your edits here are lost.</p>
+        <button type="button" onClick={reload} className={cn(BUTTON, "border")}>Reload</button>
+      </div>}
+      <Button type="submit" disabled={busy || stale || (shown === "scheduled" && !window.days.length)} pendingAnnouncement="Saving" className={cn(BUTTON, SOLID, "self-end")}>{busy ? "Saving…" : choosing ? "Save and schedule" : "Save limits"}</Button>
     </form>
   </div>;
 }

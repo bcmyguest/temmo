@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { loadConfig } from "../lib/config.ts";
+import { loadConfig, loadProjects } from "../lib/config.ts";
 import { setFactoryState } from "../lib/factory-switch.ts";
 import { listenControl } from "../runner/control.ts";
 import { nextTickText, saveLimits } from "../web/lib/factory-state.js";
@@ -86,4 +86,23 @@ test("saving the run limit and lanes keeps the other limits, and refuses to drop
   writeFileSync(s.defaults, JSON.stringify({ concurrency: { teamRuns: "many" } }));
   assert.match(await saveLimits({ lanes: 2 }, s.request), /teamRuns/);
   assert.deepEqual(read(), { concurrency: { teamRuns: "many" } });
+});
+
+test("the status route reads a project's own schedule entry", async (t) => {
+  const own = { name: "demo-factory", command: TICK };
+  const s = await setup(t, { entries: [{ ...own, everyMinutes: 30 }], listed: [factories, { ...own, everyMs: 30 * MIN, nextRun: "2030-01-01T00:30:00.000Z" }] });
+  // Loaded as the server loads it, so the project knows its root.
+  const [cfg] = loadProjects(s.env, { host: "operator" });
+  setFactoryState(cfg, "running", s.env);
+  const ui = createUi({ cfg, env: s.env });
+  t.after(() => ui.close());
+  const { factory } = await (await ui.factoryStatus(new Request(`${base}/api/factory-status?project=demo`))).json();
+  assert.deepEqual(factory.tick, { at: at + 20 * MIN, everyMs: 30 * MIN });
+});
+
+test("a server that does not report problems is named as old, and nothing is written", async () => {
+  const methods = [];
+  const old = async (url, { method = "GET" }) => { methods.push(method); return Response.json({ limits: { lanes: 3 } }); };
+  assert.match(await saveLimits({ lanes: 2 }, old), /older than this page/);
+  assert.deepEqual(methods, ["GET"]);
 });
