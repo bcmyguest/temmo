@@ -819,7 +819,8 @@ export function Console({ account }) {
         }}/>
       </ChatRuntimeProvider>}
     </main>
-    {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} diffRevision={panelDiffRevision}
+    {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} session={selected.session} diffRevision={panelDiffRevision}
+      agent={{ name: sessionName, send: (body, sendAnyway) => action("send", { target: selected.session, body, literal: true, ...(sendAnyway ? { sendAnyway } : {}) }, "Notes sent") }}
       tabs={level === "session" ? undefined : ["tasks"]} tasks={<TaskBoard key={"panel:" + project} {...boardProps} taskId=""/>}
       activity={ready ? <SubagentList rows={rows} session={selected.session} run={selected.run} when={at => ago(at, now)} now={now}
         childRuns={(agent?.subagents || []).filter(run => run.child)} openChild={child => openSession({ harness: child.kind, session: child.id })}

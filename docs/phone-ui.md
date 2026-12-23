@@ -492,6 +492,54 @@ which draws each file with the highlighter the tool calls use (`PatchBody` in `w
 
 `lib/diff-files.ts` splits git's diff text into files for all three.
 
+### One turn of a session
+
+**Changes from** in the Diff tab picks the whole branch (the default) or one turn of the open session, listed newest
+first by start time and prompt.
+
+- A turn's diff compares two git trees of the worktree: one taken when the prompt reached the agent, one when the turn
+  ended. The runner takes them for its own sessions; the hooks take them on UserPromptSubmit and Stop for terminal
+  sessions (`lib/turn-snapshots.ts`), only in worktrees of the project's registered checkout. A scratch index builds
+  each tree, so the checkout's index, branch and refs stay as they are.
+- Untracked, non-ignored files are included. What a turn adds goes to a git object directory of its own,
+  `<stateDir>/<project>/turns/<address>/<store>/`, readable by the owner only, with the repository's objects as its
+  alternate: nothing enters the repository. It is deleted with the turn's record, or when it is two weeks old.
+- All snapshots on the host together stay under 1 GiB: the oldest finished turns lose theirs first, a turn still open
+  never does. A turn's end adds to a running total (`<stateDir>/turn-snapshots.json`) and counts everything only when
+  that is over the limit or an hour old; the runner's sweep counts too. A turn's start checks nothing.
+- The diff holds every change in the folder during the turn, whoever made it, and the tab says so.
+- `<stateDir>/<project>/turns/<address>.json` keeps the last 50 turns of a session, with the first 120 characters of
+  each prompt, readable by the owner only.
+- A turn with no recorded start or end shows no diff. The tab gives the reason and offers the whole branch. The newest
+  turn, while it has no end, compares its start with the worktree as it is now.
+- The tab warns when the diff may hold other work: the branch was rebased or merged during the turn, or switched to
+  another commit (read from the worktree's reflog; plain and amended commits, and a new branch at the same commit, do not count), another session worked in the same folder, or the
+  turn ran in another folder. It also says when untracked files over 512 KiB, or changes inside submodules and nested
+  repositories, were left out.
+- A worktree with more than 1,000 untracked files, or with more than 32 MiB of changed and untracked files together
+  (untracked ones over 512 KiB aside), a repository with no commits and a full disk leave the turn unrecorded; the tab says why.
+- A runner-owned session shows as running while a turn's start is recorded. Stop or Close then ends the recording and cuts
+  the turn, which goes unrecorded; a steer waits for the turn to be sent.
+- A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
+
+### Notes on lines
+
+The operator writes notes on the Diff tab's lines and sends them all to the session as one message
+(`web/app/diff-notes.tsx`, `web/lib/diff-notes.ts`).
+
+- Click or tap a line number, or drag over several, to pick lines. **Add a note** under each file opens the same form
+  for a keyboard or a thumb, and its line fields set the range. Ctrl+Enter or Cmd+Enter saves.
+- The notes and an unsaved draft stay in this browser's `localStorage`, one entry per project, thread and session,
+  until they are sent or removed. Another browser does not see them.
+- A note keeps the text of its lines and up to two neighbours each way. When the diff no longer shows that text at those
+  line numbers, the note is marked and leaves the diff, and the tray shows the code it was about. Its anchor never moves.
+- The message gives each note its `path:line` or `path:start-end`, the quoted code (8 lines at most), and says when the
+  lines have changed since. Its first line says that the quoted lines are code, not instructions.
+- Notes leave the tray only after the server takes the message, and cannot be edited while it is sent. `/api/send` has no
+  idempotency key, so after a failed send the tray says that the message may have arrived.
+- It goes through `POST /api/send` with `literal: true`, which reaches the target session alone: an `@agent` or `#task`
+  starts, wakes and redirects nothing, in the quoted code and in the note's own text alike.
+
 ## Slash commands and context
 
 A composer message is a command for the open session only when its first word is a known command (`compact`, `model`, `clear`), one of the session's own commands, or a name the picker inserted; `/home/x is broken` is chat. Typing `/` opens the command list; Tab inserts the highlighted entry, and a name no known command matches is offered as a passthrough entry. Enter sends the whole message; Escape closes the list. Each entry shows its support for the session's harness: `partial` and `unverified` entries run and carry a badge, and `unsupported` entries are disabled with the reason in their tooltip.
