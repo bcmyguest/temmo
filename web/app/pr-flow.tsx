@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ChevronRight, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { parseSelection } from "@/lib/selection.js";
 import { api } from "./chat-api";
 import { DiffReview, type ReviewFile } from "./diff-review";
@@ -9,13 +10,17 @@ import { Counts } from "./tool-diff";
 import { PrCollisionMatrix, type CollisionMatrix } from "./pr-collision-matrix";
 
 export type Gate = { merge: boolean; reason?: string };
+/** Why the server would refuse each button; an empty list means it would act (lib/pr-flow.ts). */
+export type Refusals = { auto: string[]; direct: string[] };
 export type PrRow = {
   number: number; title: string; url: string; branch: string; headSha: string; additions: number; deletions: number;
-  task: string | null; approved: boolean; checks: string; gate: Gate; project: string; repo: string;
+  task: string | null; approved: boolean; checks: string; gate: Gate; refusals?: Refusals; project: string; repo: string;
 };
 type Repo = { project: string; repo?: string; base?: string; error?: string };
 type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix };
 
+const SECTION = "mx-auto w-full max-w-3xl space-y-3";
+const QUIET = "text-center text-sm text-muted-foreground";
 const CHECK_LABEL = { success: "Checks green", pending: "Checks pending", failure: "Checks failing", none: "No checks" } satisfies Record<string, string>;
 
 const onHashChange = (changed: () => void) => {
@@ -38,7 +43,8 @@ export function PrFlow() {
   const project = useSyncExternalStore(onHashChange, hashProject, () => "");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState("");
+  const sharedId = useId();
+  const [result, setResult] = useState<{ text: string; failedAt?: string }>({ text: "" });
   const load = useCallback(async (): Promise<Flow> => {
     try {
       const response = await fetch("/api/pr-flow?" + (project ? new URLSearchParams({ project }) : "all=1"));
@@ -52,60 +58,98 @@ export function PrFlow() {
   useEffect(() => {
     let current = true;
     setFlow(null);
-    setResult("");
+    setResult({ text: "" });
     void load().then(next => { if (current) setFlow(next); });
     return () => { current = false; };
   }, [load]);
 
+  async function reload() {
+    const next = await load();
+    if (hashProject() === project) setFlow(next);
+  }
+
   async function approveAndLand(pr: PrRow, direct = false) {
     setBusy(true);
-    setResult("");
+    setResult({ text: "" });
     try {
       const body = await api("pr-land", { project: pr.project, number: pr.number, headSha: pr.headSha, ...(direct ? { direct: true } : {}) });
-      setResult(`#${pr.number}: ${body.status}. ${body.detail}`);
+      setResult({ text: `#${pr.number}: ${body.status}. ${body.detail}` });
     } catch (error) {
-      setResult((error as Error).message);
+      setResult({ text: `#${pr.number}: ${(error as Error).message}`, failedAt: keyOf(pr) });
     } finally {
       setBusy(false);
-      const next = await load();
-      if (hashProject() === project) setFlow(next);
+      await reload();
     }
   }
 
-  if (!flow) return <section aria-label="PR flow" className="space-y-2"><p role="status" className="text-sm">Loading PRs…</p></section>;
+  if (!flow) return <section aria-label="PR flow" className={SECTION}><p role="status" className={cn(QUIET, "py-16")}>Loading PRs…</p></section>;
+  const shared = sharedReasons(flow.prs);
   const numbers = flow.prs.map(pr => pr.number);
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
-  return <section aria-label="PR flow" className="space-y-3">
-    {flow.error && <p role="alert" className="text-sm break-words">{flow.error}</p>}
-    {flow.prs.length === 0 && empty && !flow.error && <p className="text-sm">{empty}</p>}
-    {flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
+  return <section aria-label="PR flow" className={SECTION}>
+    {flow.error && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
+    {flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
+    {/* The PR may have left the list since the click, and its card with it. */}
+    {result.failedAt && !flow.prs.some(pr => keyOf(pr) === result.failedAt) && <Problem text={result.text}/>}
+    {shared.length > 0 && <p id={sharedId} className="text-xs text-muted-foreground break-words">Cannot auto-merge: {shared.join("; ")}</p>}
     {flow.prs.length > 0 && <ul className="space-y-3">{flow.prs.map(pr =>
-      <li key={pr.repo + pr.number} className="space-y-1 rounded-md border p-3">
-        {flow.repos.length > 1 && <div className="text-sm text-muted-foreground break-all">{pr.repo}</div>}
-        <a href={pr.url} className="font-medium break-words underline">#{pr.number} {pr.title}</a>
-        <div className="text-sm break-all">{pr.branch}</div>
-        <div className="text-sm break-words">
+      <li key={keyOf(pr)} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card px-3 py-2.5 text-sm shadow-surface">
+        {flow.repos.length > 1 && <div className="text-xs text-muted-foreground break-all">{pr.repo}</div>}
+        <a href={pr.url} className="flex w-fit max-w-full items-center rounded-sm font-medium underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11"><span className="min-w-0 break-words">#{pr.number} {pr.title}</span></a>
+        <div className="font-mono text-xs text-muted-foreground break-all">{pr.branch}</div>
+        <div className="text-xs text-muted-foreground break-words">
           <span>{pr.task ? `Task ${pr.task}` : "No linked task"}</span> · <span>{pr.approved ? "Approved" : "Not approved"}</span> · <span>{CHECK_LABEL[pr.checks as keyof typeof CHECK_LABEL] ?? pr.checks}</span>
         </div>
-        <div className="text-sm"><Counts added={pr.additions} removed={pr.deletions}/></div>
-        <Diff project={pr.project} number={pr.number} url={pr.url} />
-        <Button type="button" variant="outline" className="min-h-11" disabled={!pr.gate.merge || busy} onClick={() => void approveAndLand(pr)}>Approve and land</Button>
-        {/* With auto-merge off the button above is dead; a direct merge is the way to land it now. The server still
-            refuses unless the head is approved and its checks are green. */}
-        {!pr.gate.merge && <Button type="button" variant="secondary" className="min-h-11" disabled={busy}
-          onClick={() => void approveAndLand(pr, true)}>Merge now</Button>}
-        {!pr.gate.merge && <p className="text-sm break-words">Cannot auto-merge: {pr.gate.reason}</p>}
+        <div className="text-xs"><Counts added={pr.additions} removed={pr.deletions}/></div>
+        <Diff pr={pr} base={flow.repos.find(repo => repo.project === pr.project)?.base}/>
+        <Actions pr={pr} shared={shared} sharedId={sharedId} busy={busy} land={direct => void approveAndLand(pr, direct)}/>
+        {result.failedAt === keyOf(pr) && <Problem text={result.text}/>}
       </li>)}</ul>}
+    {flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
     {failed.length > 0 && <details className="text-sm">
       <summary className="flex min-h-11 cursor-pointer items-center">{failed.length === 1 ? `PRs not listed for ${failed[0].project}` : `PRs not listed for ${failed.length} projects`}</summary>
       <ul className="space-y-1">{failed.map(repo => <li key={repo.project} className="break-words">{repo.project}: {repo.error}</li>)}</ul>
     </details>}
-    <p role="status" className="text-sm break-words">{result}</p>
+    <p role="status" className="text-sm break-words">{!result.failedAt && result.text}</p>
   </section>;
 }
 
+const keyOf = (pr: PrRow) => pr.repo + "#" + pr.number;
+
+/** A failure, in the console's red box. */
+function Problem({ text, children }: { text: string; children?: ReactNode }) {
+  return <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+    <span className="min-w-0 flex-1 break-words">{text}</span>{children}
+  </div>;
+}
+
+const refusalsOf = (pr: PrRow): Refusals => pr.refusals ?? { auto: pr.gate.reason ? [pr.gate.reason] : [], direct: [] };
+/** What stops only auto-merge, not a direct merge. */
+const autoOnlyOf = (pr: PrRow) => refusalsOf(pr).auto.filter(reason => !refusalsOf(pr).direct.includes(reason));
+/** The auto-merge reasons every listed PR has, said once above the list. */
+const sharedReasons = (prs: PrRow[]) => prs.length < 2 ? [] : autoOnlyOf(prs[0]).filter(reason => prs.every(pr => autoOnlyOf(pr).includes(reason)));
+
+/** The PR's two buttons, each live only when the server would act on it, and every reason it would not. */
+function Actions({ pr, shared, sharedId, busy, land }: { pr: PrRow; shared: string[]; sharedId: string; busy: boolean; land: (direct: boolean) => void }) {
+  const own = useId();
+  const reasons = shared.length ? own + " " + sharedId : own;
+  const { direct } = refusalsOf(pr);
+  const autoOnly = autoOnlyOf(pr).filter(reason => !shared.includes(reason));
+  return <>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" className="min-h-11" disabled={!pr.gate.merge || busy} aria-describedby={reasons} onClick={() => land(false)}>Approve and land</Button>
+      {/* With auto-merge off the button above is dead; a direct merge is the way to land it now. */}
+      {!pr.gate.merge && <Button type="button" variant="secondary" className="min-h-11" disabled={direct.length > 0 || busy} aria-describedby={reasons} onClick={() => land(true)}>Merge now</Button>}
+    </div>
+    <div id={own} className="text-xs break-words">
+      {direct.length > 0 && <p>Cannot merge: {direct.join("; ")}</p>}
+      {autoOnly.length > 0 && <p className="text-muted-foreground">Cannot auto-merge: {autoOnly.join("; ")}</p>}
+    </div>
+  </>;
+}
+
 /** The read-only diff of one PR, loaded when opened. A file over the server's fold limit arrives without its lines. */
-function Diff({ project, number, url }: { project: string; number: number; url: string }) {
+function Diff({ pr: { project, number, url, branch, headSha }, base }: { pr: PrRow; base?: string }) {
   const [files, setFiles] = useState<ReviewFile[] | null>(null);
   const [error, setError] = useState("");
   async function open(event: React.SyntheticEvent<HTMLDetailsElement>) {
@@ -123,8 +167,10 @@ function Diff({ project, number, url }: { project: string; number: number; url: 
     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
       <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open/diff:rotate-90 motion-reduce:transition-none"/>Diff
     </summary>
-    {error && <p role="alert" className="break-words">{error}</p>}
+    {error && <p role="alert" className="text-destructive break-words">{error}</p>}
     {files && files.length === 0 && <p>No changed files.</p>}
-    {files && files.length > 0 && <DiffReview files={files} url={url + "/files"}/>}
+    {files && files.length > 0 && <DiffReview files={files} url={url + "/files"}>
+      <span className="block font-mono break-all">{branch} · {headSha.slice(0, 7)}{base && " → " + base}</span>
+    </DiffReview>}
   </details>;
 }

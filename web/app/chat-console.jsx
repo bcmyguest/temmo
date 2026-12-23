@@ -490,7 +490,7 @@ export function Console({ account }) {
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
   // The board's props, shared by the Tasks level and the panel's Tasks tab.
   const boardProps = {
-    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+    project, board: ready ? data.tasks : null, now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },
@@ -727,7 +727,7 @@ export function Console({ account }) {
                 onClick={() => navigate({ project: item.id, level: "project" })}>
                 <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
               </button>)}
-            {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
+            {overview && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
             {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}

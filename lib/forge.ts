@@ -24,16 +24,33 @@ export function forgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env[FORGE_FLAG] === "1";
 }
 
-/** Checks in this order: the flag, the approval of this head, the risk level, then green checks on this head. */
-export function verdict(pr: ForgePr, enabled: boolean): Verdict {
-  // The reason is shown verbatim on the phone, so it names the setting an operator can change, never the env var.
-  if (!enabled) return { merge: false, reason: "auto-merge is off on this machine" };
-  if (!pr.approved) return { merge: false, reason: "the PR head is not approved" };
-  if (!pr.risk) return { merge: false, reason: "risk is unknown" };
-  if (!AUTO_MERGE_RISK.includes(pr.risk)) return { merge: false, reason: `risk ${pr.risk} may not auto-merge` };
+const approvalRefusals = (pr: ForgePr): string[] => pr.approved ? [] : ["the PR head is not approved"];
+
+function checkRefusals(pr: ForgePr): string[] {
   const checks = checkState(pr.checks);
-  if (checks !== "success") return { merge: false, reason: `checks ${checks}` };
-  return { merge: true };
+  return checks === "success" ? [] : [`checks ${checks}`];
+}
+
+function riskRefusals(pr: ForgePr): string[] {
+  if (!pr.risk) return ["risk is unknown"];
+  return AUTO_MERGE_RISK.includes(pr.risk) ? [] : [`risk ${pr.risk} may not auto-merge`];
+}
+
+/** Every reason auto-merge is refused, in this order: the flag, the approval of this head, the risk level, then green checks on this head. */
+export function autoRefusals(pr: ForgePr, enabled: boolean): string[] {
+  // The reasons are shown verbatim on the phone, so they name the setting an operator can change, never the env var.
+  return [...(enabled ? [] : ["auto-merge is off on this machine"]), ...approvalRefusals(pr), ...riskRefusals(pr), ...checkRefusals(pr)];
+}
+
+/** Every reason a direct merge is refused. The operator's click stands in for the risk level and the flag. */
+export function directRefusals(pr: ForgePr): string[] {
+  return [...approvalRefusals(pr), ...checkRefusals(pr)];
+}
+
+/** The auto-merge decision, with the first reason that refuses it. */
+export function verdict(pr: ForgePr, enabled: boolean): Verdict {
+  const [reason] = autoRefusals(pr, enabled);
+  return reason ? { merge: false, reason } : { merge: true };
 }
 
 /** Enables auto-merge on a PR the verdict allows; a refused PR makes no forge call. */

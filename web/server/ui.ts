@@ -1,5 +1,5 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
-import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
+import { landReviews, mergeReview, openableReviews, reviewKey, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
@@ -627,6 +627,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   let lastStartAt = 0;
   let closed = false;
   let landing: Landing = { running: false, receipts: [] };
+  // Reviews whose PR this server opened; they stay in review, so without this the button would offer them again.
+  const openedReviews = new Set<string>();
 
   const start = launch === startSession ? startSession : async (cfg: Json, options: Json) =>
     isProjectPaused(cfg) ? { status: "failed", detail: PROJECT_PAUSED } : launch(cfg, options);
@@ -1749,6 +1751,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   const canLand = (project: Json) => !hosted && project.tasks && taskRoot(project) === landingCheckout;
 
+  // The review batch, and how many reviews it would open a PR for among these projects.
+  function landingField(shown: Json[]) {
+    const targets = shown.filter(canLand).map(item => ({ name: item.cfg.project, tasks: item.tasks }));
+    return targets.length ? { landing, openable: openableReviews(targets, openedReviews) } : {};
+  }
+
   // The plain-text diff of one build, capped so a huge change cannot exhaust memory or the connection.
   async function diffRange(root: string, base: Json, commit: Json) {
     const { stdout } = await runFile("git", ["diff", "--no-ext-diff", "--no-textconv", base, commit, "--"],
@@ -1852,7 +1860,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       decisions: waitingItemsOf(kind => kind !== "TaskQuestion" && kind !== "Review"),
       taskDecisions: waitingItemsOf(kind => kind === "TaskQuestion"),
       reviewDecisions: waitingItemsOf(kind => kind === "Review"),
-      ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing } : {}),
+      ...landingField(scope === "home" ? shown : [project]),
       ...(hosted ? { hosted: true } : {}),
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
@@ -2405,7 +2413,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         broadcast();
         landReviews(targets, {
           by: by ? `operator:${by}` : "operator",
-          merge: review => runMergeReview(review, env),
+          async merge(review) {
+            const result = await runMergeReview(review, env);
+            if (result.opened) openedReviews.add(reviewKey(review));
+            return result;
+          },
           onReceipt(result) {
             landing.receipts.push(result);
             broadcast();
