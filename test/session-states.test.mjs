@@ -53,6 +53,7 @@ const { SessionList } = load(path.join(WEB, "app/home.jsx"));
 const { Dot } = load(path.join(WEB, "app/chat-shared.jsx"));
 const { SessionTree } = load(path.join(WEB, "app/thread-sessions.tsx"));
 const { ThreadItem } = load(path.join(WEB, "app/thread-sidebar.tsx"));
+const { TaskBoard } = load(path.join(WEB, "app/tasks.jsx"));
 const html = (component, props) => renderToStaticMarkup(createElement(component, props));
 const list = (sessions, props) => html(SessionList, { sessions, now: NOW, open() {}, openAddress() {}, ...props });
 const tree = sessions => html(SessionTree, { sessions, all: sessions, label: "Sessions", selected: { level: "home" }, now: NOW, open() {} });
@@ -96,6 +97,14 @@ test("every state has its own name for a screen reader beside a dot", () => {
   STATES.forEach((state, i) => assert.ok(dots[i].includes(STATE_LABELS[state])));
   assert.deepEqual(STATES.filter((state, i) => /bg-live/.test(dots[i])), ["working"], "only working is live");
   assert.deepEqual(STATES.filter((state, i) => /bg-primary/.test(dots[i])), ["waiting"], "only waiting is primary");
+});
+
+test("the task board draws the state its caller gives for each owner", () => {
+  const states = { "claude#1": "failed", "claude#2": "working" };
+  const tasks = Object.keys(states).map((owner, i) => ({ id: "t" + i, title: "Task " + i, status: "building", blockers: [], owner, ownerOnline: true }));
+  const board = html(TaskBoard, { project: "demo", board: { tasks }, now: NOW, open() {}, compose() {}, inspect() {}, move() {},
+    ownerDot: address => createElement(Dot, { state: states[address] }) });
+  assert.deepEqual([...board.matchAll(/data-dot="(\w+)"/g)].map(match => match[1]).sort(), ["failed", "working"]);
 });
 
 test("the thread tree names a hold as a hold and draws an idle session as idle", () => {

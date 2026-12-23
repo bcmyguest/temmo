@@ -7,8 +7,6 @@ import { ageOf, boardClock, columnsOf, countsOf, COLUMNS, FILTERS, statusLabel }
 import { priorityOf, sortTasks } from "../../lib/task-order.mjs";
 import { cn } from "@/lib/utils";
 import { views } from "@/lib/view-memory";
-import { sessionState } from "@/lib/session-state";
-import { Dot } from "./chat-shared";
 import { TaskGraph } from "./task-graph";
 
 const DOT = { open: "bg-muted-foreground", decided: "bg-foreground", building: "bg-live", review: "bg-primary", blocked: "bg-destructive", done: "bg-muted-foreground/40" };
@@ -27,8 +25,8 @@ const AGENDA = [
   ["backlog", "Backlog", "bg-muted-foreground", 10, true],
   ["done", "Done", "bg-muted-foreground/40", 10, true],
 ];
-// Session address to state, for the owner dots.
-const OwnerStates = createContext(new Map());
+// Draws the state dot of a session address; the console supplies it.
+const OwnerDots = createContext(() => null);
 const WAITING_SHOWN = 5;
 const SHOW_MORE = 20;
 const LAZY = "[content-visibility:auto] [contain-intrinsic-size:auto_7rem]";
@@ -130,9 +128,8 @@ function TaskMetadata({ task, fullId }) {
   </div>;
 }
 
-/** The dot beside a task's owner: that session's state, or offline once the server no longer lists it. */
 function OwnerDot({ owner }) {
-  return <Dot state={useContext(OwnerStates).get(owner) || "offline"}/>;
+  return useContext(OwnerDots)(owner);
 }
 
 const Card = memo(function Card({ task, age, compose, open, fullId, continuation, recover }) {
@@ -395,7 +392,7 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, agents, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
+export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const viewKey = "task view " + project;
@@ -477,9 +474,8 @@ export function TaskBoard({ project, board, agents, now, open, compose, waiting 
   const openOwner = useCallback(address => openRef.current(address), []);
   const message = useCallback(id => composeRef.current(id), []);
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
-  const states = useMemo(() => new Map((agents || []).filter(agent => !agent.gone).map(agent => [agent.id, sessionState(agent, now)])), [agents, now]);
   const task = taskId && tasks.find(item => item.id === taskId);
-  return <OwnerStates.Provider value={states}><section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
+  return <OwnerDots.Provider value={ownerDot}><section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
     {board?.error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">Task store is invalid: {board.error}</p>}
     {taskId ? <>
@@ -522,5 +518,5 @@ export function TaskBoard({ project, board, agents, now, open, compose, waiting 
         </div>
       </>}
     </>}
-  </section></OwnerStates.Provider>;
+  </section></OwnerDots.Provider>;
 }

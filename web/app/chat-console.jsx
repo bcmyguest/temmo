@@ -1,7 +1,7 @@
 "use client";
 // The console shell: hash routing, the header for each level, the streamed screen (via useStream),
 // pull-to-refresh, scroll memory, and the wiring from every action to its /api call.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleStop, CornerLeftUp, Eraser, ListTodo, PanelRight, Plus, RotateCw, UserPlus } from "lucide-react";
 import { ThreadPrimitive, getExternalStoreMessages } from "@assistant-ui/react";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,7 @@ import { diffRevision } from "@/lib/diff-revision";
 import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
-import { ago, peerOf, seatOf, short } from "./chat-shared";
+import { Dot, StateText, ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { AfkToggle } from "./chat-sidebar";
@@ -489,9 +489,11 @@ export function Console({ account }) {
   // What the Decision inbox and the Agenda give each waiting item.
   const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
+  const agentStates = useMemo(() => new Map((data.agents || []).filter(item => !item.gone).map(item => [item.id, sessionState(item, now)])), [data.agents, now]);
+  const ownerDot = useCallback(address => <Dot state={agentStates.get(address) || "offline"}/>, [agentStates]);
   // The board's props, shared by the Tasks level and the panel's Tasks tab.
   const boardProps = {
-    project, board: ready ? data.tasks : null, agents: data.agents, now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+    project, board: ready ? data.tasks : null, ownerDot, now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },
@@ -714,7 +716,7 @@ export function Console({ account }) {
         {!composing && <PreviewLinks previews={data.previews} now={now}/>}
       </div>
       {patterns && <div className="min-h-0 flex-1 overflow-y-auto">
-        {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} now={now}/>
+        {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading patterns…</p>}
       </div>}
       {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
