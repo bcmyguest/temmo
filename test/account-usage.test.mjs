@@ -4,6 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { createRunner } from "../runner/runner.ts";
+import { openDurable } from "../lib/durable.ts";
 import { EventType } from "@ag-ui/core";
 import { claudeUsage, codexUsage, readAccountUsage, recordAccountUsage, usageWarnPercent } from "../lib/account-usage.ts";
 import { createClaudeAdapter } from "../runner/adapters/claude.ts";
@@ -60,8 +62,8 @@ test("a reset reads as seconds or milliseconds, and a wrong unit is unknown", ()
     assert.equal(read({ resetsAt: new Date(RESET).toISOString() })[0].resetsAt, null);
   }
   assert.equal(event({ utilization: 1.2 })[0].percent, 120, "overage");
-  assert.equal(event({ utilization: 42 }), null);
-  assert.equal(window({ usedPercent: 250 }), null);
+  assert.equal(event({ utilization: 42 })[0].percent, null, "reported, but unreadable");
+  assert.equal(window({ usedPercent: 250 })[0].percent, null);
 });
 
 test("an address in a limit id, name or window type is neither stored nor shown", (t) => {
@@ -79,8 +81,8 @@ test("the store keeps the latest reading per window and merges a sparse update",
   recordAccountUsage(dir, report(40, NOW + HOUR), NOW);
   recordAccountUsage(dir, report(42, null, null), NOW + 1000);
   assert.deepEqual(readAccountUsage(dir), {
-    claude: [{ key: "seven_day", name: "weekly", limit: "", percent: 10, resetsAt: NOW + 48 * HOUR, at: NOW }],
-    codex: [{ key: "codex:primary", name: "5-hour", limit: "", percent: 42, resetsAt: NOW + HOUR, at: NOW + 1000 }],
+    claude: [{ key: "seven_day", name: "weekly", limit: "", percent: 10, unreadable: false, resetsAt: NOW + 48 * HOUR, at: NOW }],
+    codex: [{ key: "codex:primary", name: "5-hour", limit: "", percent: 42, unreadable: false, resetsAt: NOW + HOUR, at: NOW + 1000 }],
   });
   recordAccountUsage(dir, report(5, NOW + HOUR, "5-hour", "Spark", "spark:primary"), NOW);
   recordAccountUsage(dir, report(6, null, null, null, "spark:primary"), NOW + 1000);
@@ -92,9 +94,26 @@ test("the store keeps the latest reading per window and merges a sparse update",
   assert.deepEqual([readAccountUsage(dir).codex[0].percent, readAccountUsage(dir).codex[0].resetsAt], [3, null]);
 });
 
+test("an unreadable percent marks the last reading until a readable one arrives", (t) => {
+  const dir = tempDir(t, "temmo-usage-");
+  const report = (utilization, now, resetsAt = NOW + HOUR) => recordAccountUsage(dir, claudeUsage({ rateLimitType: "five_hour", utilization, resetsAt: at(resetsAt) }, now), now);
+  const view = (now) => usageView({ warnPercent: 90, harnesses: [{ harness: "claude", windows: readAccountUsage(dir).claude }] }, now);
+  report(4.2, NOW);
+  assert.deepEqual(view(NOW), { bars: [], unreadable: ["Claude Code 5-hour"], ended: [], silent: [] }, "no earlier reading to draw");
+  report(0.95, NOW);
+  assert.equal(view(NOW).bars[0].unreadable, "");
+  report(4.2, NOW + 10 * 60_000);
+  const [bar] = view(NOW + 10 * 60_000).bars;
+  assert.deepEqual([bar.percent, bar.unreadable, bar.warn], [95, "latest report unreadable, value from 10 min ago", true]);
+  report(0.96, NOW + 20 * 60_000);
+  assert.deepEqual([view(NOW + 20 * 60_000).bars[0].percent, view(NOW + 20 * 60_000).bars[0].unreadable], [96, ""]);
+  report(4.2, NOW + 2 * HOUR, NOW + 6 * HOUR);
+  assert.deepEqual(view(NOW + 2 * HOUR), { bars: [], unreadable: ["Claude Code 5-hour"], ended: [], silent: [] }, "a new window does not inherit the old one's percent");
+});
+
 test("a wrong shape in the file is no reading, and the next report still records", (t) => {
   const dir = tempDir(t, "temmo-usage-");
-  const good = { name: "weekly", limit: "", percent: 9, resetsAt: null, at: NOW };
+  const good = { name: "weekly", limit: "", percent: 9, unreadable: false, resetsAt: null, at: NOW };
   const write = (value) => writeFileSync(join(dir, "account-usage.json"), JSON.stringify(value));
   for (const value of [null, [], 1]) { write(value); assert.deepEqual(readAccountUsage(dir), {}); }
   write({ claude: null, codex: [1], pi: { a: null, b: { percent: "9" }, "x@y": good, d: { ...good, name: "x@y" }, c: good } });
@@ -132,15 +151,15 @@ test("the warning threshold comes from defaults.json, 90 when absent or out of r
 test("Home draws a bar per open window, marks an old one stale, and tells an ended reading from none", () => {
   const window = { key: "five_hour", name: "5-hour", limit: "", percent: 40, resetsAt: NOW + 2 * HOUR + 5 * 60_000, at: NOW };
   const view = (windows, now = NOW, harness = "claude") => usageView({ warnPercent: 90, harnesses: [{ harness, windows }, { harness: "opencode", windows: [] }] }, now);
-  assert.deepEqual(view([window]), { ended: [], silent: ["OpenCode"], bars: [
-    { id: "claude:five_hour", title: "Claude Code 5-hour", percent: 40, fill: 40, reset: "resets in 2 h 5 min", stale: "", unverified: "", warn: false }] });
+  assert.deepEqual(view([window]), { unreadable: [], ended: [], silent: ["OpenCode"], bars: [
+    { id: "claude:five_hour", title: "Claude Code 5-hour", percent: 40, fill: 40, reset: "resets in 2 h 5 min", stale: "", unreadable: "", unverified: "", warn: false }] });
   assert.equal(view([window], NOW + STALE_MS + 60_000).bars[0].stale, "stale, read 31 min ago");
-  assert.deepEqual(view([window], window.resetsAt), { bars: [], ended: ["Claude Code"], silent: ["OpenCode"] });
+  assert.deepEqual(view([window], window.resetsAt), { bars: [], unreadable: [], ended: ["Claude Code"], silent: ["OpenCode"] });
   assert.equal(view([{ ...window, percent: 104 }]).bars[0].fill, 100);
-  assert.deepEqual(usageView(undefined, NOW), { bars: [], ended: [], silent: [] });
+  assert.deepEqual(usageView(undefined, NOW), { bars: [], unreadable: [], ended: [], silent: [] });
   const open = { ...window, resetsAt: null };
   assert.equal(view([open], NOW + 23 * HOUR).bars[0].reset, "no reset time reported");
-  assert.deepEqual(view([open], NOW + 24 * HOUR), { bars: [], ended: ["Claude Code"], silent: ["OpenCode"] });
+  assert.deepEqual(view([open], NOW + 24 * HOUR), { bars: [], unreadable: [], ended: ["Claude Code"], silent: ["OpenCode"] });
   const codexBars = view([window, { ...window, key: "spark:primary", limit: "Spark" }], NOW, "codex").bars;
   assert.deepEqual(codexBars.map((bar) => bar.title), ["Codex 5-hour", "Codex 5-hour · Spark"]);
   assert.ok(codexBars[0].unverified, "Codex's percent unit is unconfirmed");
@@ -225,6 +244,22 @@ test("a report through an offline session is recorded and leaves it offline", as
   emit({ type: EventType.CUSTOM, name: ACCOUNT_USAGE, value: { harness: "codex", windows: [{ key: "codex:primary", name: "5-hour", limit: "", percent: 61, resetsAt: Date.now() + HOUR }] } });
   assert.equal(readAccountUsage(ctx.cfg.stateDir).codex[0].percent, 61);
   assert.equal((await runner.send(session, { text: "hello again" })).status, "offline");
+});
+
+test("the runner logs a percent it cannot read, without failing the event", async (t) => {
+  const fake = await startFakeNtfy();
+  const ctx = setup(fake), lines = [];
+  const adapter = createFakeAdapter({ harness: "claude" }), open = adapter.open;
+  let emit;
+  adapter.open = (options, context) => { emit = context.emit; return open(options, context); };
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["claude", adapter]]), durable: openDurable(ctx.db), env: ctx.env, startGapMs: 0, watch: false, log: (line) => lines.push(line) });
+  t.after(async () => { await runner.stop(); await fake.close(); });
+  await runner.boot();
+  await runner.start({ project: "demo", harness: "claude", prompt: "plain", place: "folder" });
+  await until(() => emit, "the session to open");
+  emit({ type: EventType.CUSTOM, name: ACCOUNT_USAGE, value: claudeUsage({ rateLimitType: "seven_day", utilization: 4.2 }) });
+  assert.deepEqual(lines.filter((line) => line.includes("account usage")), ["claude: account usage: unreadable percent for seven_day"]);
+  assert.equal(readAccountUsage(ctx.cfg.stateDir).claude[0].percent, null);
 });
 
 test("a report with no window or a bad percent is an invalid event", () => {

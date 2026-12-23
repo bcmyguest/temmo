@@ -421,7 +421,7 @@ A bar is the latest report from any session on this host. Two accounts on one ha
 | Cursor, OpenCode, pi | none | No usage field is read. |
 
 - The runner records the latest reading per window in `<state dir>/account-usage.json` (`lib/account-usage.ts`). Nothing polls a harness: a bar moves only when a session the runner owns gets a report. Sessions outside the runner report nothing.
-- A reset is read as Unix seconds or milliseconds. A reset more than 32 days out is unknown, and a percent over 150 is no reading, because both mean a wrong unit. A Claude `utilization` sent as a percent of 1.5 or less would still pass as a fraction.
+- A reset is read as Unix seconds or milliseconds. A reset more than 32 days out is unknown, and a percent over 150 is unreadable, because both suggest a wrong unit. The runner logs an unreadable percent, and the bar keeps the last reading marked "latest report unreadable" with its age; with no earlier reading in the window, Home names the window without a bar. A Claude `utilization` sent as a percent of 1.5 or less would still pass as a fraction.
 - Recording never waits: when another writer holds the file's lock, the runner logs it and the next report carries the reading. A report leaves the session that carried it alone: an offline session stays offline.
 - Codex names a window by its length (300 minutes is `5-hour`, 10080 is `weekly`). Its updates are sparse, so a field an update leaves out keeps its last value. A second Codex limit adds its `limitName` to the bar's name, or "other limit" without one.
 - A reading older than 30 minutes is marked stale with its age: other devices may have used the plan since. A bar goes away once its reset time has passed, or 24 hours after the reading when no reset was reported.

@@ -155,7 +155,7 @@ function customProblem({ name, value }: Json): string | null {
   }
   if (isEvent(name, ACCOUNT_USAGE)) {
     return isText(value?.harness) && Array.isArray(value.windows) && value.windows.length &&
-      value.windows.every((w: Json) => isText(w?.key) && Number.isFinite(w.percent)) ? null : "invalid account usage";
+      value.windows.every((w: Json) => isText(w?.key) && (w.percent === null || Number.isFinite(w.percent))) ? null : "invalid account usage";
   }
   return "unknown custom event";
 }

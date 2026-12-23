@@ -17,29 +17,32 @@ export function span(ms) {
 }
 
 /**
- * {bars, ended, silent}: a bar for each window still open at `now`, the labels of harnesses whose readings have all
- * ended, and of those that never reported.
+ * {bars, unreadable, ended, silent}: a bar for each window still open at `now`, the titles of open windows with no
+ * readable percent, the labels of harnesses whose readings have all ended, and of those that never reported.
  * @param {any} usage the snapshot's accountUsage; absent off Home and on a hosted UI
  * @param {number} now
  */
 export function usageView(usage, now) {
   const { warnPercent, harnesses } = usage ?? { harnesses: [] };
-  const bars = [], ended = [], silent = [];
+  const bars = [], unreadableTitles = [], ended = [], silent = [];
   for (const { harness, windows } of harnesses) {
     const label = HARNESS_LABELS[harness] || harness;
     const open = windows.filter(({ resetsAt, at }) => resetsAt === null ? now - at < NO_RESET_KEEP_MS : resetsAt > now);
     if (!open.length) (windows.length ? ended : silent).push(label);
-    for (const { key, name, limit, percent, resetsAt, at } of open) {
+    for (const { key, name, limit, percent, unreadable, resetsAt, at } of open) {
+      const title = `${label} ${name}${limit && " · " + limit}`;
+      if (percent === null) { unreadableTitles.push(title); continue; }
       const stale = now - at > STALE_MS;
       bars.push({
-        id: harness + ":" + key, title: `${label} ${name}${limit && " · " + limit}`, percent: Math.floor(percent), fill: Math.min(100, percent),
+        id: harness + ":" + key, title, percent: Math.floor(percent), fill: Math.min(100, percent),
         reset: resetsAt === null ? "no reset time reported" : "resets in " + span(resetsAt - now),
-        stale: stale ? `stale, read ${span(now - at)} ago` : "",
+        unreadable: unreadable ? `latest report unreadable, value from ${span(now - at)} ago` : "",
+        stale: stale && !unreadable ? `stale, read ${span(now - at)} ago` : "",
         unverified: UNVERIFIED.includes(harness) ? "percent unverified" : "",
         // A stale reading with no reset may belong to a window that has already ended.
         warn: percent >= warnPercent && !(stale && resetsAt === null),
       });
     }
   }
-  return { bars, ended, silent };
+  return { bars, unreadable: unreadableTitles, ended, silent };
 }

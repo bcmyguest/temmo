@@ -451,6 +451,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   function recordUsage(s: Json, e: Json) {
     const problem = eventProblem(e);
     if (problem) return log(`${s.record.harness}: dropped event (${problem})`);
+    for (const { key, percent } of e.value.windows) if (percent === null) log(`${s.record.harness}: account usage: unreadable percent for ${key}`);
     try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${s.record.harness}: account usage write failed: ${error.message}`); }
   }
 

@@ -22,6 +22,8 @@ test("Home shows a bar per account window and warns at the threshold", browserTe
   recordAccountUsage(fixture.stateDir, { harness: "claude", windows: [window("seven_day", "weekly", 63, now + 80 * HOUR)] }, now - 3 * HOUR);
   recordAccountUsage(fixture.stateDir, { harness: "codex", windows: [window("codex:primary", "30-day", 91, now + 290 * HOUR), window("codex:secondary", "weekly", 99, now - HOUR)] }, now - 2 * HOUR);
   recordAccountUsage(fixture.stateDir, { harness: "cursor", windows: [window("gone", "weekly", 99, now - HOUR / 2)] }, now - HOUR);
+  // An overage past the plausible range: the 63% stays, marked.
+  recordAccountUsage(fixture.stateDir, { harness: "claude", windows: [window("seven_day", "weekly", null, now + 80 * HOUR)] }, now);
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   t.after(() => browser.close());
 
@@ -33,7 +35,7 @@ test("Home shows a bar per account window and warns at the threshold", browserTe
     await usage.waitFor({ timeout: scaled(15_000) });
     const meter = name => usage.getByRole("meter", { name });
     assert.match(await meter("Claude Code 5-hour").getAttribute("aria-valuetext"), /^42% used, resets in 2 h \d+ min$/);
-    assert.match(await meter("Claude Code weekly").getAttribute("aria-valuetext"), /^63% used, resets in 3 d \d h · stale, read 3 h \d+ min ago$/);
+    assert.match(await meter("Claude Code weekly").getAttribute("aria-valuetext"), /^63% used, resets in 3 d \d h · latest report unreadable, value from 3 h \d+ min ago$/);
     // The 30-day window is over the threshold. The weekly Codex window and Cursor's (labelled Grok) have reset, so neither has a bar.
     await meter("Codex 30-day").waitFor();
     assert.match(await meter("Codex 30-day").getAttribute("aria-valuetext"), /percent unverified$/);

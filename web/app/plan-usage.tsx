@@ -5,11 +5,11 @@ import { TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usageView } from "@/lib/usage-view";
 
-type Bar = { id: string; title: string; percent: number; fill: number; reset: string; stale: string; unverified: string; warn: boolean };
-type AccountUsage = { warnPercent: number; harnesses: { harness: string; windows: { key: string; name: string; limit: string; percent: number; resetsAt: number | null; at: number }[] }[] };
+type Bar = { id: string; title: string; percent: number; fill: number; reset: string; stale: string; unreadable: string; unverified: string; warn: boolean };
+type AccountUsage = { warnPercent: number; harnesses: { harness: string; windows: { key: string; name: string; limit: string; percent: number | null; unreadable: boolean; resetsAt: number | null; at: number }[] }[] };
 type Props = { usage?: AccountUsage; now: number };
 
-const detail = ({ reset, stale, unverified }: Bar) => [reset, stale, unverified].filter(Boolean).join(" · ");
+const detail = ({ reset, stale, unreadable, unverified }: Bar) => [reset, stale, unreadable, unverified].filter(Boolean).join(" · ");
 
 export function UsageWarning({ usage, now }: Props) {
   const bars = usageView(usage, now).bars.filter(bar => bar.warn);
@@ -21,8 +21,8 @@ export function UsageWarning({ usage, now }: Props) {
 }
 
 export function PlanUsage({ usage, now }: Props) {
-  const { bars, ended, silent } = usageView(usage, now);
-  if (!bars.length && !ended.length && !silent.length) return null;
+  const { bars, unreadable, ended, silent } = usageView(usage, now);
+  if (!bars.length && !unreadable.length && !ended.length && !silent.length) return null;
   return <section aria-label="Plan usage" className="flex flex-col gap-3">
     <h2 className="text-sm font-medium">Plan usage</h2>
     {bars.map(bar => <Meter key={bar.id} value={bar.fill} getValueLabel={() => `${bar.percent}% used, ${detail(bar)}`} className="flex flex-col gap-1 text-sm">
@@ -33,6 +33,7 @@ export function PlanUsage({ usage, now }: Props) {
       <span aria-hidden className="text-xs text-muted-foreground">{detail(bar)}</span>
     </Meter>)}
     {bars.length > 0 && <p className="text-xs text-muted-foreground">Latest report from any session on this host. Accounts on one harness share a bar.</p>}
+    {unreadable.length > 0 && <p className="text-xs text-muted-foreground">Latest report unreadable: {unreadable.join(", ")}</p>}
     {ended.length > 0 && <p className="text-xs text-muted-foreground">No report for the current window: {ended.join(", ")}</p>}
     {silent.length > 0 && <p className="text-xs text-muted-foreground">No usage reported: {silent.join(", ")}</p>}
   </section>;
