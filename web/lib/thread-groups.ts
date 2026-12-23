@@ -1,7 +1,7 @@
 // The sidebar's thread groups, each row's harness marks, working time and short session names.
-import { sessionState } from "./session-state.js";
+import { isWorking, sessionState } from "./session-state.js";
 import { threadStatus } from "./threads.js";
-import { isCrashed } from "./attention.js";
+import { isCrashed, waitingItems } from "./attention.js";
 import { isUnread } from "./thread-unread.js";
 
 export type Agent = {
@@ -17,7 +17,7 @@ export type Thread = {
   seenAt?: number | null; lastPostAt?: number | null; ownPostAt?: number | null;
 };
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string; unread?: boolean };
-export type OperatorTask = { owner?: string; question?: { by?: string; answer?: unknown } | null };
+export type OperatorTask = { owner?: string; status?: string; question?: { by?: string; answer?: unknown } | null };
 // A pattern run as the snapshot lists it (the last 20 runs); team and factory runs are pattern runs too.
 export type PatternRun = { id: string; pattern?: string; status?: string; task?: string };
 // One run under Automation: its name and state, whether a member waits on the operator, and its threads and members.
@@ -37,17 +37,15 @@ export const INACTIVE_MS = 24 * 3_600_000;
 const NAME_WORDS = 5;
 const NAME_CHARS = 40;
 
-/**
- * True when a session waits on the operator: an open question or approval card (usage limits included), a run request the
- * server marks waiting (agent.waiting), an AFK hold, or an unanswered task question it asked or owns. A
- * prompt only the terminal answers waits too. A crashed run (offline with a reason) is Failed, not waiting.
- */
+/** True when a task holds a question the operator still has to answer. */
+function asksOperator(task: OperatorTask): boolean {
+  return Boolean(task.question && !task.question.answer && task.status !== "done");
+}
+
+/** True when a session waits on the operator: its state is waiting (session-state.js), or it asked or owns an unanswered task question. */
 export function needsYou(agent: Agent, tasks: OperatorTask[], now: number): boolean {
   if (isCrashed(agent)) return false;
-  const state = sessionState(agent, now);
-  if (state === "waiting" || state === "afk" || agent.waiting === true) return true;
-  if ((agent.pending as { expiresAt?: number }[] | undefined)?.some(item => !(item.expiresAt && item.expiresAt < now))) return true;
-  return tasks.some(task => task.question && !task.question.answer && (task.question.by === agent.id || task.owner === agent.id));
+  return sessionState(agent, now) === "waiting" || tasks.some(task => asksOperator(task) && (task.question?.by === agent.id || task.owner === agent.id));
 }
 
 /** Each thread with its session cards, shown status and harnesses, placed in one group; Waiting on you comes before pinned, snoozed and archived. */
@@ -107,13 +105,18 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
   return { mine, automation };
 }
 
-/** Threads Archive inactive takes: not archived, updated over 24 h ago, and every listed session offline, ended or gone. */
-export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], now: number): Thread[] {
+/**
+ * Threads Archive inactive takes: not archived or pinned, updated over 24 h ago, and every listed session offline, ended
+ * or gone, with none failed or holding an open question.
+ */
+export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = []): Thread[] {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
-  return threads.filter(thread => thread.status !== "archived" && now - (thread.updatedAt || 0) > INACTIVE_MS
+  const asked = new Set(tasks.filter(asksOperator).flatMap(task => [task.question?.by, task.owner]));
+  return threads.filter(thread => thread.status !== "archived" && !thread.pinned && now - (thread.updatedAt || 0) > INACTIVE_MS
     && (thread.sessions || []).every(id => {
       const agent = byId.get(id);
-      return !agent || agent.gone || sessionState(agent, now) === "offline";
+      if (asked.has(id)) return false;
+      return !agent || (!isCrashed(agent) && waitingItems([agent], now).length === 0 && (agent.gone || sessionState(agent, now) === "offline"));
     }));
 }
 
@@ -144,7 +147,7 @@ export function elapsed(ms: number): string {
  * oldest open tool call stands in, else its newest activity. Empty when no session works.
  */
 export function workingTime(row: ThreadRow, now: number): string {
-  const working = row.agents.filter(agent => sessionState(agent, now) === "working");
+  const working = row.agents.filter(agent => isWorking(agent, now));
   if (!working.length) return "";
   const earliest = (key: "turnStartAt" | "openCallAt") => Math.min(...working.map(agent => Number(agent[key]) || Infinity));
   const turn = earliest("turnStartAt");

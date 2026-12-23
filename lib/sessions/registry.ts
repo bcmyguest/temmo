@@ -22,6 +22,8 @@ export type Session = Identity & {
   model?: string;
   /** The model in the runner's record of the session, set by listSessions. */
   heldModel?: string;
+  /** The runner's status of a session it holds, set by listSessions. */
+  runnerStatus?: string;
   requireRunCode?: boolean;
   // A session temmo started; a wake keeps its native subagents off.
   managed?: boolean;
@@ -281,6 +283,7 @@ export function listSessions(cfg: Pick<SessionCfg, "stateDir" | "project" | "pee
       online: !down && isOnline(session, sharesParentPid(session, parents.get(session.parent as string)), ownedEndedAt),
       ...(down ? { offlineReason: down } : {}),
       ...(owned?.address === session.id && typeof owned.model === "string" && owned.model ? { heldModel: owned.model } : {}),
+      ...(owned?.address === session.id && typeof owned.status === "string" && owned.status !== "ended" ? { runnerStatus: owned.status } : {}),
     }];
   });
 }
