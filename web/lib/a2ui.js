@@ -80,8 +80,11 @@ export function summaryDetail(approval) {
   return rest;
 }
 
+const isPreview = approval => approval.tool === "open_preview";
+// An open preview's card warns about tabs of closed previews, whose script can still reach the next one (docs/previews.md).
+export const cardNote = approval => isPreview(approval) ? "Close earlier preview tabs before opening one from another session." : "";
 // A terminal Claude session's saved /permission mode rides on the next Allow (hook setMode), so the button names it.
-export const allowLabel = approval => approval.switchTo ? "Allow · switch to " + approval.switchTo : "Allow";
+export const allowLabel = approval => isPreview(approval) ? "Open preview" : approval.switchTo ? "Allow · switch to " + approval.switchTo : "Allow";
 
 export const approvalSurfaceId = id => "approval-" + id;
 export const questionSurfaceId = question => "question-" + question;
@@ -130,6 +133,8 @@ function permissionOps(approval, open, outcome, terminal) {
   const detail = summaryDetail(approval);
   if (detail) { components.push(text("summary", detail)); children.push("summary"); }
   if (open && !terminal) {
+    const note = cardNote(approval);
+    if (note) { components.push({ id: "note", component: "Text", variant: "caption", text: note }); children.push("note"); }
     const always = offersSessionGrant(approval);
     components.push({ id: "actions", component: "Row", children: always ? ["allow", "always", "deny"] : ["allow", "deny"], justify: "end" });
     components.push(...button("allow", allowLabel(approval), "primary", "decide", { id: approval.id, decision: "allow" }));

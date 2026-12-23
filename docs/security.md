@@ -130,6 +130,8 @@ Attachments: the bus serves `/file/<id>` only to token holders, and the IDs are 
 
 Push payloads are encrypted end to end for the subscribed browser; the vendor's push service sees only ciphertext, size, time, and endpoint. See [Push notifications](phone-ui.md#push-notifications).
 
+[Dev server previews](previews.md) are the one listener outside loopback: while a preview is open, the UI server binds a random port on the tailnet address and serves only the holder of its cookie. They are off by default.
+
 ## Starting sessions from the phone
 
 The server accepts only a configured project name and an allowed harness, never a path from the client, and passes no flag that skips permissions or trust. See [Start a session from the phone](phone-ui.md#start-a-session-from-the-phone).

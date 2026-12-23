@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ChoiceList, ChoiceSummary } from "@/components/ui/choice-list";
 import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
-import { ALWAYS_LABEL, allowLabel, BLOCKING_LABEL, IN_TERMINAL, SKIPPED, approvalOutcome, offersSessionGrant, isBlocking, approvalSurfaceId, questionText, questionSurfaceId, terminalHint } from "@/lib/a2ui";
+import { ALWAYS_LABEL, allowLabel, BLOCKING_LABEL, cardNote, IN_TERMINAL, SKIPPED, approvalOutcome, offersSessionGrant, isBlocking, approvalSurfaceId, questionText, questionSurfaceId, terminalHint } from "@/lib/a2ui";
 import { prOutcome, prSurfaceId } from "@/lib/a2ui-pr";
 import { CARD, Surface, SurfaceContext } from "@/components/a2ui/surface";
 import { ModeMenu } from "./mode-menu";
@@ -113,6 +113,7 @@ export function LegacyApprovalCard({ approval, now, disabled, act, setMode, skip
   return <div className={cn(CARD, "flex flex-col gap-2", open && "border-primary/50")} data-card="approval" data-terminal={terminal || undefined}>
     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldQuestion className="size-3.5"/>{approval.harness} asks permission · {approval.tool}</p>
     {approval.summary && <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/50 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{approval.summary}</pre>}
+    {open && !terminal && cardNote(approval) && <p className="text-xs text-muted-foreground">{cardNote(approval)}</p>}
     {open && terminal ? <p className="flex items-center gap-1.5 text-xs font-medium text-primary"><SquareTerminal className="size-3.5 shrink-0"/>{IN_TERMINAL}<span className="font-normal text-muted-foreground">· {terminalHint(approval.mode)}</span></p>
       : open ? <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "allow" })}><Check/>{allowLabel(approval)}</Button>

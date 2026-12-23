@@ -33,6 +33,7 @@ import { MESSAGES_DEFAULT, MESSAGES_MAX } from "../thread-channel-store.ts";
 import { fetchAgents } from "../agents-route.ts";
 import { onHost } from "../run-terminal.ts";
 import { SANDBOX_OPS } from "./sandbox-ops.ts";
+import { PREVIEW_OPS } from "./preview-ops.ts";
 
 // A handler's result is JSON-serialisable: it goes back to the agent as a JSON text.
 export type OpResult = object;
@@ -661,5 +662,6 @@ export const OPS: Op[] = [
     handler: (args, { cfg, env }) => startBuilder(passJs(args), passJs({ env, cfg })),
   },
   ...SANDBOX_OPS,
+  ...PREVIEW_OPS,
   ...RUN_TERMINAL_OPS,
 ];
