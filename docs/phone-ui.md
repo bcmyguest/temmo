@@ -240,6 +240,22 @@ The server validates the place against that list; a failed `git worktree add` st
 
 **Unverified.** Only fake executables were run (`test/start-places.test.mjs`, and the 390 px browser check). Whether `claude --bg --worktree` works together, whether the sandbox has the project at the same path, and whether hooks inside the sandbox reach `projects.json` and the bus were not checked. Whether `claude --bg` prints the session ID that its hooks report, and whether `cursor-agent -p` runs in a workspace it has not trusted, were not checked.
 
+## Move a thread to another model
+
+A session's ⋯ menu has **Move to another model** for a runner-owned session you started. It opens a form above the composer with every other harness:model the project offers; **Move thread** posts `/api/handoff` (`{target, switchTo}`) and the view follows the thread to its new session, which joins the same thread and becomes its lead if the old one led. The item is disabled while a healthy turn runs. A refused move shows the reason and leaves the thread as it was. Moving off Codex in accept-edits or auto, the form says that the new harness does not keep commands inside the folder. A move that outlasts the 5-minute request goes on: the thread follows it when the new session opens, and the old session's log records a failure. [Handoff](owned-sessions-contract.md#handoff-to-another-harness-or-model) lists what happens to a stalled turn, queued messages and approvals. A team role switches model on its run ([Patterns](#patterns)).
+
+## Recover a stalled turn
+
+A session the runner marked offline shows why above its messages, with three actions. The project chat shows the same notice for each thread you started whose turn stalled; an agent's child or a team role is left to its parent or run.
+
+| Action | What it does |
+|---|---|
+| **Restart** | `/api/wake`: cuts the turn and starts the harness again; queued messages go to it |
+| **Switch model** | Opens the [move form](#move-a-thread-to-another-model); shown for a thread you started |
+| **Check again** | `/api/check`: probes a loopback model again and puts the session back to work if a failed probe had marked it. Otherwise it reports how long the turn has been silent. Shown while a turn is open |
+
+`TEMMO_STALL_MS` and the 3-minute first probe of a loopback model are in [configuration](configuration.md).
+
 ## Wake, compact, and context alerts
 
 Each hook records the harness process as its PID plus the process start time (field 22 of `/proc/<pid>/stat`), so a reused PID never counts as the session. A session counts as online only while that pair matches a live process.

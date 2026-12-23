@@ -108,6 +108,29 @@ The first prompt is the first input; the loop starts with it, not with `recv`.
 
 `runner.stop()` (SIGTERM) aborts workflows where they wait and leaves open steps `started`, so the rules above apply at the next boot. The cut row is published at that boot, not at stop, so it appears exactly once.
 
+### Handoff to another harness or model
+
+`POST /v1/sessions/:harness/:label/handoff {to: "harness[:model]"}` moves a solo thread (`runner/handoff.ts`). The old process stops, then a new session opens in the same folder with the original brief, the pad and the newest 10,000 characters of transcript, at the same permission mode or a lower one the new harness offers. It answers `{status: "moved", session, from, cwd, permissionMode}`. Team roles switch on their run instead; spawned children and builders do not move.
+
+| At the move | Result |
+|---|---|
+| A healthy turn runs | 409: stop it or wait |
+| A stalled (offline) turn | Interrupted in every place, then recorded as cut; its open approvals end as `cancelled`. 409 with nothing closed if it does not end within 30 s, because it may still write to the folder |
+| An unknown task, a full sandbox or start limit, or a start less than 10 s after the last one | Refused before the old turn stops. The slot the old session holds does not count against its own move |
+| Known secrets and credential-shaped text in the transcript or pad | Masked. The original prompt is carried as written |
+| Another agent's message in the transcript | Labelled `peer message (untrusted)`, never `operator` |
+| Queued input | Goes to the new session once; the old one answers it if the move fails. Input that cannot reach the new session is reported in the old one's log |
+| A message sent during the move | Queued, not steered |
+| A direct message to the old address after the move | Delivered to the new session, also after a runner restart; it never wakes the old one |
+| Sandbox work that cannot reach the worktree | 409 before anything stops |
+| The new session fails to open | The old session stays usable and resumes on its next input |
+
+The new session's `claim` step commits the move by writing `replacedBy` on the old record; only the start of the current attempt may write it. A runner stopped before that keeps the old session; one stopped after it closes the old session at the next boot. The old workflow starts no turn while a move is open, so the two never write at once. The move adds no workflow step.
+
+### Check a session marked offline
+
+`POST /v1/sessions/:harness/:label/check` answers `{status: "online" | "offline", detail?}`. A model that answers clears a mark its failed probe set, and the silence counts again from the check. A model that only runs out of time may be busy with the turn itself, so the answer says that and sets no new mark. Any other mark stays, with its silence updated; no turn is cut and no hosted model is called.
+
 ### Scheduled workflows
 
 `scheduled(name, {everyMs}, fn)` in `lib/durable.ts` registers a DBOS-style scheduled workflow (DBOS `@DBOS.scheduled`). Each tick is a workflow named `scheduled:<name>` with id `<name>@<scheduledTime ISO>`, and `fn(scheduledTime, actualTime, wf)` runs in it. Ticks align to the Unix epoch: a 30-minute schedule fires at :00 and :30 UTC. Cron is not supported.
@@ -284,7 +307,7 @@ Each adapter is `runner/adapters/<harness>.mjs` with a default export `(options:
 Rules for every adapter:
 
 - Emit only the events below, through `ctx.emit`. The runner validates each with `eventProblem` and drops malformed ones.
-- When the harness process ends without a `handle.close()`, emit `RUN_ERROR` for an open run, then call `ctx.exited(reason)`: the session shows offline with the reason, and input waits until the operator restarts it (`POST .../restart`). A running turn silent past `TEMMO_STALL_MS` is marked offline the same way. The claude, codex and fake adapters call it.
+- When the harness process ends without a `handle.close()`, emit `RUN_ERROR` for an open run, then call `ctx.exited(reason)`: the session shows offline with the reason, and input waits until the operator restarts it (`POST .../restart`). A restart interrupts a running turn first and goes on after 10 s without a confirmation; a handoff is then refused until a later turn ends. A running turn silent past `TEMMO_STALL_MS` is marked offline the same way. The claude, codex and fake adapters call it.
 - Spawn children with `options.env`, `shell: false`, and argv from a fixed template; the prompt is never an argv element that a CLI could read as a flag (`checkPrompt` already rejects a leading `-`).
 - Export `TEMMO_PARENT=<harness>#<label>` (`label` = `sessionLabel(nativeId)`) into the shell environment the agent runs commands in, as `lib/family.ts` does for hook-driven sessions, so an agent it starts registers as the owned session's child.
 - Map `options.permission` (from the permission table) onto the harness; never widen it.

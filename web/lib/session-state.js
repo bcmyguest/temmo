@@ -149,3 +149,9 @@ export function canStop(s, now) {
   const peer = String(s.id || "").split("#")[0];
   return Boolean(s.runnerStatus) || (shownOnline(s) && ["codex", "opencode"].includes(peer));
 }
+
+/** True while a healthy turn runs: a move waits for it, but cuts one the runner marked offline. */
+export const moveBlocked = s => s.runnerStatus === "running" && !s.offlineReason;
+
+/** The threads you started whose turn the runner marked offline; an agent's child or a team role is its parent's to recover. */
+export const stalledTurns = agents => (agents || []).filter(item => item.offlineReason && !item.online && item.runnerStatus === "running" && item.moveFrom);
