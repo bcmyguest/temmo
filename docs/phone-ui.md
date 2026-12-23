@@ -69,6 +69,10 @@ Every screen takes a session's state from one rule, `sessionState` in `web/lib/s
 | Idle | online, and none of the above | foreground |
 | Offline | everything else | muted |
 
+A turn silent for `TEMMO_STALL_MS` (default 30 minutes) stops reading Working: the runner's watchdog records a reason, so the session reads Failed with "no harness activity for 30 minutes".
+
+A project row counts its sessions as running, idle, on hold, failed and offline (`projectCounts` and `projectQuiet` in the snapshot). A session held up by the operator shows in the row's "N waiting on you".
+
 A waiting session whose turn goes on also says **still working**, and counts as working. Every dot carries its state's name for a screen reader. Names, chips, dots and text colors come from `STATE_LABELS`, `STATE_CHIP`, `STATE_DOT` and `STATE_TEXT`.
 
 Home shows a failure active in the last 24 hours in its own Failed group, with the runner's reason. Older failures go to the inactive fold, whose label counts them: "Show 353 inactive · 2 failed". A failed session with an open question stays Failed; the question stays in Decisions, and the card says an answer may not wake the agent.

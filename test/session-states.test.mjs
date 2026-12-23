@@ -13,7 +13,8 @@ import { processStart } from "../lib/process.ts";
 import { writeOwned } from "../lib/sessions/registry.ts";
 import { writeState } from "../lib/state.ts";
 import { addTask, askTask, ownTask, taskStoreFile, writeStore } from "../lib/tasks.ts";
-import { DEAD_MS, STATES, STATE_LABELS, isWorking, sessionCounts, sessionState, stillWorking, workingCount } from "../web/lib/session-state.js";
+import { DEAD_MS, STATES, STATE_LABELS, isWorking, quietCounts, sessionCounts, sessionState, stillWorking, workingCount } from "../web/lib/session-state.js";
+import { projectRows, projectSummary } from "../web/lib/project-rows.js";
 import { INACTIVE_MS, inactiveThreads } from "../web/lib/thread-groups.ts";
 import { pageSessions } from "../web/server/session-pages.ts";
 import { createUi } from "../web/server/ui.ts";
@@ -51,6 +52,7 @@ function load(file) {
 const { SessionList } = load(path.join(WEB, "app/home.jsx"));
 const { Dot } = load(path.join(WEB, "app/chat-shared.jsx"));
 const { SessionTree } = load(path.join(WEB, "app/thread-sessions.tsx"));
+const { ThreadItem } = load(path.join(WEB, "app/thread-sidebar.tsx"));
 const html = (component, props) => renderToStaticMarkup(createElement(component, props));
 const list = (sessions, props) => html(SessionList, { sessions, now: NOW, open() {}, openAddress() {}, ...props });
 const tree = sessions => html(SessionTree, { sessions, all: sessions, label: "Sessions", selected: { level: "home" }, now: NOW, open() {} });
@@ -112,6 +114,19 @@ test("the thread tree draws as running exactly the runs the count includes", () 
   assert.match(drawn, /data-run="quiet"/, "the quiet run stays listed");
 });
 
+test("a thread whose only agent is held names the hold on its own row", () => {
+  const row = agent => html(ThreadItem, { row: { id: "th_1", title: "Quiet", shown: "active", status: "active", sessions: [agent.id], agents: [agent], harnesses: ["claude"] },
+    all: [agent], selected: { level: "home" }, now: NOW, navigate() {}, project: "demo", rename() {} });
+  assert.match(row(online("claude#1", { afkHold: true })), /data-held.*AFK hold/s);
+  assert.doesNotMatch(row(online("claude#1")), /data-held/);
+});
+
+test("a project row accounts for every session that waits on nobody", () => {
+  const agents = [online("a", { runnerStatus: "running" }), online("b"), online("c", { afkHold: true }), crashed("d"), online("e", { online: false }), online("f", { online: false })];
+  const [row] = projectRows([{ id: "demo" }], { demo: sessionCounts(agents, NOW) }, { demo: quietCounts(agents, NOW) });
+  assert.equal(projectSummary(row), "1 running · 1 idle · 1 on hold · 1 failed · 2 offline");
+});
+
 test("Archive inactive skips failed threads, pinned threads and threads with an open question", () => {
   const agents = [
     online("a#1", { online: false }),
@@ -146,19 +161,21 @@ test("the snapshot sends one set of facts, so a session's card and its sidebar r
     HOME: home, PATH: process.env.PATH, XDG_DATA_HOME: path.join(home, "data"), TEMMO_STATE_DIR: path.join(home, "state"),
     TEMMO_URL: fake.url, TEMMO_PROJECT: "demo", TEMMO_PEER: "claude", TEMMO_PEERS: "claude",
   };
-  const session = (n, status) => {
+  const session = (n, status, down) => {
     const id = `55555555-0000-4000-8000-${String(n).padStart(12, "0")}`;
     const label = sessionLabel(id);
     const cfg = { ...loadConfig({ ...env, TEMMO_SESSION: label }), session: label };
     writeState(path.join(cfg.stateDir, cfg.project, "registry", "claude#" + label + ".json"),
       { id: "claude#" + label, sessionId: id, cwd: root, harness: "claude", seenAt: Date.now(), pid: process.pid, pidStart: processStart(process.pid) });
-    if (status) writeOwned(cfg, { label, address: "claude#" + label, status });
+    if (status) writeOwned(cfg, { label, address: "claude#" + label, status, ...(down ? { down: { reason: down, at: Date.now() } } : {}) });
     return "claude#" + label;
   };
   const running = session(1, "running");
   const asker = session(2);
   const owner = session(3);
   const quiet = session(4, "idle");
+  // What the runner's stalled-turn watchdog records: the turn still runs and carries a reason.
+  const stalled = session(5, "running", "no harness activity for 30 minutes");
   const doc = { v: 1, tasks: [] };
   addTask(doc, { id: "first", title: "First task", status: "building" }, 1000);
   ownTask(doc, "first", owner, 1000);
@@ -172,9 +189,10 @@ test("the snapshot sends one set of facts, so a session's card and its sidebar r
     ctrl.abort();
     const now = Date.now() + 5 * 60_000;
     const shown = rows => Object.fromEntries(rows.map(row => [row.id, sessionState(row, now)]));
-    const expected = { [running]: "working", [asker]: "waiting", [owner]: "waiting", [quiet]: "idle" };
+    const expected = { [running]: "working", [asker]: "waiting", [owner]: "waiting", [quiet]: "idle", [stalled]: "failed" };
     assert.deepEqual(shown(state.sessions), expected, view + " cards");
     if (view === "sessions") assert.deepEqual(shown(state.agents), expected, "sidebar rows");
     assert.deepEqual(state.projectCounts.demo, { running: 1, inactive: 1 });
+    assert.deepEqual(state.projectQuiet.demo, { failed: 1 });
   }
 });

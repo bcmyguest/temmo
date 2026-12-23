@@ -80,7 +80,7 @@ import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from ".
 import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
-import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
+import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
 import { createAuth, type Auth } from "./auth.ts";
@@ -1814,6 +1814,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
+      projectQuiet: Object.fromEntries(shown.map(item => [item.cfg.project, quietCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
       // Waiting counts per project, present only when above 0; a failed project has no sessions to count.
       attention: attentionTotal,
       projectAttention: attentionByProject.get(project) ?? 0,
