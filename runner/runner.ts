@@ -77,7 +77,7 @@ import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
-import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem } from "./model-health.ts";
+import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -98,6 +98,8 @@ export const START_TIMEOUT_MS = 60_000;
 // How long an interrupted turn has to end before the runner says it could not stop it.
 const STOP_WAIT_MS = 30_000;
 const STOP_POLL_MS = 25;
+// A restart goes on without the confirmation after this.
+const RESTART_STOP_MS = 10_000;
 /** A spawned child whose request_pr opened its PR closes after this long with no message to it (docs/approvals.md). */
 export const PR_IDLE_CLOSE_MS = 10 * 60_000;
 // While the child's turn still runs, the close checks again this often.
@@ -585,6 +587,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       case EventType.RUN_ERROR:
         // The turn is over: its buffered activity reaches the pad in one write, before anything reads the session again.
         flushPadActivity(s);
+        s.unstopped = false;
         markTurnEnd(s);
         r.status = "idle";
         r.run = null;
@@ -1292,7 +1295,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (turnHold.state().holding && !late()) await turnHold.admit(s.signal);
       if (s.record.down && !late()) await restarted(s);
       // One writer at a time: no turn starts while the thread moves, and nothing awaits between this check and the turn's mark.
-      while (s.handoff) await s.handoff;
+      while (s.handoff || s.restarting) await (s.handoff ?? s.restarting);
       s.turning = true;
       const sent = await wf.step("run.send", async () => {
         // Decided inside this step, so a replay answers from the recorded result.
@@ -1673,7 +1676,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // Stalled-turn watchdog: a running session silent past stallMs tells its parent once per stall, or the operator's
   // project channel when it has none; a new adapter event re-arms it. A channel post wakes no session unless it @mentions one.
-  // A loopback model is probed once from MODEL_FIRST_PROBE_MS on, and only a failed probe is reported that early.
+  // A loopback model is probed once from MODEL_FIRST_PROBE_MS on, and only a failed probe is reported that early. One
+  // that only ran out of time may be busy with this very turn: it is reported, and stays online until the usual limit.
   function noticeStalledTurns() {
     for (const s of sessions.values()) {
       if (s.record.status !== "running" || s.handoff || s.landing || s.stallNotifiedAt === s.lastActivityAt) continue;
@@ -1685,7 +1689,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const local = localModel(env, s.record.harness, s.record.model);
       if (early && !local) continue;
       const notify = (cause = "") => {
-        s.stallNotifiedAt = at;
         const stalled = `${s.record.address} has had no activity for ${silentFor(s)}; ${cause || "its turn may be stalled."}`;
         const sent = s.record.parent
           ? sendMessage(s.cfg, s.record.parent, `${REPORT_PREFIX} ${stalled}`)
@@ -1701,6 +1704,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Activity during the probe means the turn recovered.
         if (stopped || s.handoff || s.lastActivityAt !== at || s.record.status !== "running" || (early && s.stallNotifiedAt === at)) return;
         if (!problem) return early ? undefined : notify();
+        if (early && problem.startsWith(NO_ANSWER)) return notify(`its model ${s.record.model} ${problem} and may be busy with this turn.`);
+        s.stallNotifiedAt = at;
         modelDown(s, problem);
         notify(`its model ${s.record.model} ${problem}. Restart that model server or switch the session's model.`);
       });
@@ -2438,16 +2443,16 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     if (s.record.status === "ended") fail(409, "The owned session has ended");
     if (s.handoff) fail(409, `${address} is moving to another model`);
+    if (s.restarting) fail(409, `${address} is already restarting`);
     if (!s.record.down) return { status: "online" };
-    const live = s.live;
-    s.live = null;
-    delete s.record.down;
-    save(s);
-    await live?.close({ keepWork: true }).catch((error: Json) => log(`${s.record.harness}: could not close ${address}: ${error.message}`));
-    const runId = s.record.run?.id;
-    if (runId) {
-      await cutRun(s, runId, "restarted by the operator");
-      s.finished.set(runId, { outcome: "cancelled", cut: true });
+    let settle = () => {};
+    // No turn starts on the handle this closes.
+    s.restarting = new Promise<void>((resolve) => { settle = resolve; });
+    try {
+      await replaceHandle(s);
+    } finally {
+      s.restarting = null;
+      settle();
     }
     s.wake();
     s.onRestart?.();
@@ -2455,11 +2460,34 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return { status: "restarted" };
   }
 
+  // Stops the turn and closes the handle, so the next input resumes on a fresh one. A turn that does not confirm its end
+  // is recorded as cut anyway, because a restart is the operator's way out; a handoff then waits for a later turn's end.
+  async function replaceHandle(s: Json) {
+    const reason = "restarted by the operator";
+    const { live } = s;
+    const runId = s.record.run?.id;
+    const ended = !live || await stopTurn(s, Math.min(stopWaitMs, RESTART_STOP_MS));
+    s.live = null;
+    delete s.record.down;
+    save(s);
+    await live?.close({ keepWork: true }).catch((error: Json) => log(`${s.record.harness}: could not close ${s.record.address}: ${error.message}`));
+    if (!runId) return;
+    if (s.record.run?.id === runId) {
+      s.unstopped = !ended;
+      await cutRun(s, runId, reason);
+      s.finished.set(runId, { outcome: "cancelled", cut: true });
+    } else {
+      s.record.cut = { runId, at: now(), reason };
+      save(s);
+    }
+  }
+
   /** Checks a session marked offline again: a model that answers clears the mark its failed probe set; silence stays marked. */
   async function check(address: string) {
     const s = find(address);
     if (s.record.status === "ended") fail(409, "The owned session has ended");
     if (s.handoff) fail(409, `${address} is moving to another model`);
+    if (s.restarting) fail(409, `${address} is restarting`);
     const { down } = s.record;
     if (!down) return { status: "online" };
     if (!s.live || s.record.status !== "running") return { status: "offline", detail: down.reason };
@@ -2467,6 +2495,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const problem = local && await modelProblem(local, modelProbeMs);
     // An event, a restart or a move during the probe settled it first.
     if (s.record.down !== down) return s.record.down ? { status: "offline", detail: s.record.down.reason } : { status: "online" };
+    if (problem?.startsWith(NO_ANSWER)) {
+      if (!down.model) harnessDown(s, `no harness activity for ${silentFor(s)}`, false);
+      return { status: "offline", detail: `${s.record.down.reason}; model ${s.record.model} ${problem} and may be busy` };
+    }
     if (problem) modelDown(s, problem);
     else if (!down.model) harnessDown(s, `no harness activity for ${silentFor(s)}`, false);
     else {

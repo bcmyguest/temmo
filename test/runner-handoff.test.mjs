@@ -483,3 +483,43 @@ test("only the current attempt's session may take the thread over", async (t) =>
   await moves.handoff(old.record.address, TARGET);
   assert.equal(old.record.replacedBy, "claude#00000000000000b2");
 });
+
+const pendingRestart = async (t, options) => {
+  const ctx = await withRunner(t, options);
+  const old = await ctx.begin();
+  await ctx.idle(old);
+  await ctx.runner.send(old, { text: "hang here" });
+  await until(() => ctx.runner.get(old).run, "the turn");
+  await ctx.stall();
+  await ctx.runner.send(old, { text: "after the restart" });
+  return { ...ctx, old };
+};
+
+test("a restart interrupts the stalled turn, then answers the queued input once on a fresh handle", async (t) => {
+  const { codex, runner, record, old } = await pendingRestart(t);
+  assert.deepEqual(await runner.restart(old), { status: "restarted" });
+  const ops = codex.calls.map((c) => c.op);
+  assert.ok(ops.indexOf("interrupt") > 0 && ops.indexOf("interrupt") < ops.indexOf("close"), ops.join(" "));
+  await until(() => sends(codex).some((text) => text.includes("after the restart")) && runner.get(old).status === "idle", "the queued input");
+  assert.ok(codex.calls.findIndex((c) => c.op === "resume") < codex.calls.findIndex((c) => c.op === "send" && c.text.includes("after the restart")));
+  assert.equal(sends(codex).filter((text) => text.includes("after the restart")).length, 1);
+  assert.equal(record(old).status, "idle");
+});
+
+test("a restart whose turn never confirms its end goes on, and the thread moves only after a later turn", async (t) => {
+  const { codex, runner, handoff, stall, begin, idle, claude } = await withRunner(t, { stopWaitMs: 100 });
+  const open = codex.open;
+  codex.open = async (...args) => ({ ...await open(...args), interrupt: async () => {}, close: async () => {} });
+  const old = await begin();
+  await idle(old);
+  await runner.send(old, { text: "hang here" });
+  await until(() => runner.get(old).run, "the turn");
+  await stall();
+  assert.deepEqual(await runner.restart(old), { status: "restarted" });
+  await until(() => runner.get(old).status === "idle", "the cut");
+  await assert.rejects(handoff(old), (e) => e.status === 409 && /may still write/.test(e.message));
+  assert.equal(count(claude, "open"), 0);
+  await runner.send(old, { text: "go on" });
+  await until(() => sends(codex).some((text) => text.includes("go on")) && runner.get(old).status === "idle", "a later turn");
+  assert.equal((await handoff(old)).status, "moved");
+});

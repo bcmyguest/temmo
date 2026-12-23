@@ -63,7 +63,8 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
     if (isProjectPaused(configs.get(r.project))) return PROJECT_PAUSED;
     if (s.woken) return `${r.address} is answering a message and closes after it`;
     if (s.handoff) return `${r.address} is already moving to another model`;
-    if (s.switchingModel || s.compacting || s.openingPr) return `${r.address} is busy with another action; try again when it ends`;
+    if (s.restarting || s.switchingModel || s.compacting || s.openingPr) return `${r.address} is busy with another action; try again when it ends`;
+    if (s.unstopped) return `the turn before the last restart of ${r.address} may still write to the folder; move it after its next turn ends`;
     // A stalled turn is offline with its run open: the move cuts it, as a restart does.
     if (r.down && r.run) return "";
     if (r.status === "running") return `${r.address} is in a turn; stop it or wait for it to end`;
@@ -118,7 +119,7 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
 
   async function stop(s: Json) {
     if (await stopTurn(s)) return;
-    fail(409, "the stalled turn could not be stopped and may still write to the folder, so the thread did not move; restart the session, then move it");
+    fail(409, "the stalled turn could not be stopped and may still write to the folder, so the thread did not move; restart the session and move it after its next turn ends");
   }
 
   async function move(s: Json, target: Json, permissionMode: string, moveId: string) {

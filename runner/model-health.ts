@@ -21,6 +21,9 @@ export function localModel(env: NodeJS.ProcessEnv, harness: string, model?: stri
   }
 }
 
+/** Starts the problem of a model that ran out of time: a server with one slot is silent while it works on the turn itself. */
+export const NO_ANSWER = "did not answer a test prompt within";
+
 /** Why the model did not answer a one-token prompt, or null when it did. */
 export async function modelProblem({ url, model, key }: { url: string; model: string; key?: string }, timeoutMs = MODEL_PROBE_MS): Promise<string | null> {
   try {
@@ -33,6 +36,6 @@ export async function modelProblem({ url, model, key }: { url: string; model: st
     return response.ok ? null : `returned HTTP ${response.status} to a test prompt`;
   } catch (error) {
     return (error as Error).name === "TimeoutError"
-      ? `did not answer a test prompt within ${Math.round(timeoutMs / 1000)} s` : "refused the connection";
+      ? `${NO_ANSWER} ${Math.round(timeoutMs / 1000)} s` : "refused the connection";
   }
 }

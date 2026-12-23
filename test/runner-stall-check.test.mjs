@@ -28,7 +28,7 @@ async function until(check, what, ms = 8000) {
 // A session of `harness` hung in its turn, beside a model server that answers while `server.up`.
 async function hung(t, harness = "opencode") {
   const server = { up: false, probes: 0 };
-  const http = createServer((req, res) => { server.probes += 1; res.statusCode = server.up ? 200 : 503; res.end("{}"); });
+  const http = createServer((req, res) => { server.probes += 1; if (server.hang) return; res.statusCode = server.up ? 200 : 503; res.end("{}"); });
   await new Promise((done) => http.listen(0, "127.0.0.1", done));
   t.after(() => { http.closeAllConnections(); http.close(); });
   const fake = await startFakeNtfy();
@@ -129,4 +129,34 @@ test("a check puts the session back to work once its model answers, and the watc
   clock.at += 2 * MINUTE;
   await runner.pump();
   await until(() => notices().length === 2, "a second notice");
+});
+
+test("a loopback model that only runs out of time is reported as busy, not offline, until the usual limit", async (t) => {
+  const { runner, session, server, clock, notices, down } = await hung(t);
+  server.hang = true;
+  clock.at += 3 * MINUTE + 1;
+  await runner.pump();
+  await until(() => notices().length, "the early notice");
+  assert.match(notices()[0], /its model box\/m did not answer a test prompt within 1 s and may be busy/);
+  assert.equal(down(), undefined);
+  await runner.pump();
+  assert.equal(server.probes, 1, "one early probe per silence");
+  clock.at += 27 * MINUTE;
+  await runner.pump();
+  await until(() => notices().length === 2, "the usual notice");
+  assert.ok(down());
+  assert.equal((await runner.check(session)).status, "offline");
+});
+
+test("a check whose test prompt times out says the model may be busy and keeps the first reason", async (t) => {
+  const { runner, session, server, clock, notices, down } = await hung(t);
+  clock.at += 3 * MINUTE + 1;
+  await runner.pump();
+  await until(() => notices().length, "the early notice");
+  const { reason } = down();
+  server.hang = true;
+  const checked = await runner.check(session);
+  assert.equal(checked.status, "offline");
+  assert.match(checked.detail, /did not answer a test prompt within 1 s and may be busy$/);
+  assert.equal(down().reason, reason);
 });
