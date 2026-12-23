@@ -81,7 +81,7 @@ for (const [size, options] of Object.entries({
   assert.equal(await page.getByRole("button", { name: "Board", exact: true }).getAttribute("aria-pressed"), "true");
   const board = await place();
   await page.evaluate(() => { location.hash = "project=jev-debugger&level=tasks&task=open-3"; });
-  await page.getByRole("button", { name: "Back to board" }).click();
+  await page.getByRole("button", { name: "Back to tasks" }).click();
   await until(near(board), "the board after a task page, left at " + JSON.stringify(board));
   assert.deepEqual(errors, []);
 });
