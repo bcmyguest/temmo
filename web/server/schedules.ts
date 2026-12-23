@@ -1,6 +1,8 @@
 // Read-only runner schedules for the UI: the control socket's GET routes; offline when no runner answers.
+import { resolve } from "node:path";
 import { runnerRequest } from "../../runner/client.ts";
 import { listProjects } from "../../lib/config.ts";
+import { FACTORIES_SCHEDULE, scheduledFactoryRoots } from "../../lib/factory-ticks.ts";
 import { projectOfFolder } from "../../lib/schedule-session.ts";
 import { loadSchedules } from "../../runner/schedules.ts";
 
@@ -41,6 +43,19 @@ export async function readScheduleRuns(name: string, { env = process.env, ...opt
   const cwd = (listed.schedules || []).find((item: Json) => item.name === name)?.cwd || "";
   const project = projectOfFolder(cwd, listProjects(env));
   return project ? runs.map((run) => ({ ...run, project })) : runs;
+}
+
+/** When the runner next ticks a project's factory, or why that is unknown. */
+export type FactoryTick = { at: number; everyMs: number } | { problem: string };
+
+/** The next run of the schedule that ticks this project: its own schedules.json entry, else the built-in one. */
+export async function nextFactoryTick(cfg: { root?: string }, { env = process.env, ...options }: RequestOptions & { env?: NodeJS.ProcessEnv } = {}): Promise<FactoryTick> {
+  const listed = await readSchedules(options);
+  if (listed.status === "offline") return { problem: "the runner did not answer" };
+  const ticks = (entries: Json[]) => typeof cfg.root === "string" && scheduledFactoryRoots(entries).has(resolve(cfg.root));
+  const builtIn = !ticks(loadSchedules(env).entries);
+  const entry = (listed.schedules ?? []).find((item: Json) => builtIn ? item.name === FACTORIES_SCHEDULE : ticks([item]));
+  return entry ? { at: Date.parse(entry.nextRun), everyMs: entry.everyMs } : { problem: "no active schedule ticks this project" };
 }
 
 /** Projects with a scheduled factory tick (runner/factory-tick.mjs) in schedules.json; the project list shows their switch. */
