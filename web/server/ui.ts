@@ -50,9 +50,10 @@ import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionF
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
-import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
+import { PLAIN_DIFF, REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
 import { listModels } from "../../lib/models.ts";
-import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
+import { createDiffCache, diffKey, readThreadDiff, readTurnDiff, turnRows, worktreeStamp } from "./thread-diff.ts";
+import { readTurns, type TurnRecord, type TurnSnapshot } from "../../lib/turn-snapshots.ts";
 import { createSessionCardWork } from "./session-card-work.ts";
 import { pageSessions, slimRuns } from "./session-pages.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
@@ -1759,7 +1760,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   // The plain-text diff of one build, capped so a huge change cannot exhaust memory or the connection.
   async function diffRange(root: string, base: Json, commit: Json) {
-    const { stdout } = await runFile("git", ["diff", "--no-ext-diff", "--no-textconv", base, commit, "--"],
+    const { stdout } = await runFile("git", ["diff", ...PLAIN_DIFF, base, commit, "--"],
       { cwd: root, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => reject(422, "The build diff is unavailable or larger than 4 MiB"));
     return stdout;
   }
@@ -2246,6 +2247,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
    * A thread's changes as plain text: its worktree against the merge-base with its base ref, uncommitted edits and
    * untracked files included. Cached on the worktree's HEAD, index and the viewer's activity revision (thread-diff.ts);
    * fresh=1 recomputes. Headers name the commit, the base ref and when git last ran.
+   * With session and turn, one recorded turn's changes instead; list=turns names that session's turns.
    * The worktree must be one git lists for the project checkout, so a stored path cannot point the diff elsewhere.
    */
   async function threadDiff(request: Request) {
@@ -2263,12 +2265,25 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const gitFile = findExecutable("git", env.PATH);
       if (!gitFile) reject(409, "git is not installed");
       const tree = thread.worktree || root;
-      const found = await worktreeStamp(tree);
-      const { diff, cached } = await diffCache.get(diffKey(tree, found?.stamp, query.get("rev") ?? ""),
-        () => readThreadDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, head: found?.head || "" }), query.get("fresh") === "1");
+      const address = query.get("session") ?? "";
+      if (address && !thread.sessions?.includes(address)) reject(404, "The session is not in this thread");
+      const turns: TurnRecord[] = address ? readTurns(project.cfg, address) : [];
+      if (query.get("list") === "turns") return json(200, { turns: turnRows(turns) });
+      const picked = query.get("turn");
+      const turn = picked ? turns.find(item => item.id === picked) : undefined;
+      if (picked && !turn) reject(404, "This turn is not recorded");
+      const row = turn && turnRows(turns).find(item => item.id === turn.id);
+      if (row?.state === "unrecorded") reject(409, `No diff for this turn: ${row.reason}`);
+      const cwd = turn?.root ?? tree;
+      const found = await worktreeStamp(cwd);
+      const revision = query.get("rev") ?? "";
+      const { diff, cached } = await diffCache.get(diffKey(cwd, found?.stamp, turn ? `${address} ${turn.id} ${turn.end?.tree ?? ""} ${revision}` : revision),
+        () => turn ? readTurnDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, scope: project.cfg, address, turn: turn as TurnRecord & { start: TurnSnapshot } })
+          : readThreadDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, head: found?.head || "" }), query.get("fresh") === "1");
       return new Response(diff.text, { headers: {
         "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
         "X-Diff-Head": diff.head, "X-Diff-Base": diff.base, "X-Diff-At": String(diff.at), "X-Diff-Cache": cached ? "hit" : "miss",
+        ...(diff.caveats?.length ? { "X-Diff-Caveats": diff.caveats.join(",") } : {}),
       } });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });
