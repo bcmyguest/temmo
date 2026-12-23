@@ -27,7 +27,7 @@ import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { compactBlocked } from "@/lib/harness-caps";
-import { canStop, sessionState } from "@/lib/session-state";
+import { canInterrupt, canStop, sessionState } from "@/lib/session-state";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
@@ -646,7 +646,7 @@ export function Console({ account }) {
                 <span className="flex max-w-64 flex-col">Compact{compactBlocked(agent) && <span className="text-xs">{compactBlocked(agent)}</span>}</span>
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat(selected.session)}>Clear chat</DropdownMenuItem>
-              {canStop(agent, now) && <DropdownMenuItem disabled={!ready}
+              {canInterrupt(agent, now) && <DropdownMenuItem disabled={!ready}
                 onSelect={() => action("interrupt", { target: selected.session }, "Stop requested")}>Stop turn</DropdownMenuItem>}
               {agent.runnerStatus && <DropdownMenuItem variant="destructive" disabled={!ready}
                 onSelect={() => window.confirm("End " + selected.session + "? Its run stops and it takes no more messages.") && action("end", { target: selected.session }, "Agent ended")}>End agent</DropdownMenuItem>}

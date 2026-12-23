@@ -149,3 +149,11 @@ export function canStop(s, now) {
   const peer = String(s.id || "").split("#")[0];
   return Boolean(s.runnerStatus) || (shownOnline(s) && ["codex", "opencode"].includes(peer));
 }
+
+/**
+ * Whether the menu offers "Stop turn": wherever the Stop button shows, and on any online Codex or OpenCode session, which
+ * may still hold a turn while it waits on an approval, runs one long tool call, or says nothing. The server takes the stop there.
+ */
+export function canInterrupt(s, now) {
+  return canStop(s, now) || (shownOnline(s) && ["codex", "opencode"].includes(String(s.id || "").split("#")[0]));
+}
