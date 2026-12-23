@@ -94,14 +94,14 @@ test("the Agenda opens first, its count is every badge's count, and accepting it
   const cards = page.getByRole("region", { name: "Waiting on you", exact: true });
   await cards.getByRole("heading", { name: "Waiting on you · 3" }).waitFor();
   await cards.getByRole("button", { name: /^\d( more)? in Decisions$/ }).waitFor();
-  // A prompt only the terminal answers is listed and counted, without answer buttons.
+  // A prompt only the terminal answers is listed and counted; it offers no button but Skip.
   await page.goto(url);
   fixture.inject(broadcastTopic(fixture.project), JSON.stringify({ v: 1, kind: "approval-view", mode: "terminal", from: "claude", harness: "claude",
     id: "4d5e6f7a8b9c", tool: "Bash", summary: "make deploy", expiresAt: Date.now() + HOUR }));
   await agrees(3, 4);
   const prompt = waiting.locator("[data-terminal]");
   await prompt.getByText("Answer in the terminal").waitFor();
-  assert.equal(await prompt.getByRole("button").count(), 0);
+  assert.deepEqual((await prompt.getByRole("button").allInnerTexts()).filter(name => name !== "Skip"), []);
   // Back on the project, the Board opened by hand is remembered.
   await page.goto(url);
   await page.getByRole("button", { name: "Board", exact: true }).click();
