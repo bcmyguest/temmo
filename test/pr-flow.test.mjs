@@ -52,9 +52,9 @@ test("a PR with no linked task lists with no task and no approval", () => {
 });
 
 test("the gate says why a PR cannot land: the flag, then approval, risk and checks", () => {
-  assert.deepEqual(prRows([pr()], [accepted({ risk: "low" })], false)[0].gate, { merge: false, reason: "auto-merge is off on this machine" });
+  assert.deepEqual(prRows([pr()], [accepted({ risk: "low" })], false)[0].gate, { merge: false, reason: "auto-merge is off (separate from auto-deploy)" });
   assert.deepEqual(prRows([pr()], [accepted({ risk: "low" })], true)[0].gate, { merge: true });
-  assert.deepEqual(prRows([pr()], [accepted()], true)[0].gate, { merge: false, reason: "no risk level recorded yet" });
+  assert.deepEqual(prRows([pr()], [accepted()], true)[0].gate, { merge: false, reason: "its review set no risk level" });
   assert.deepEqual(prRows([pr({ statusCheckRollup: pending })], [accepted({ risk: "low" })], true)[0].gate, { merge: false, reason: "checks pending" });
   assert.deepEqual(prRows([pr({ statusCheckRollup: red })], [accepted({ risk: "low" })], true)[0].gate, { merge: false, reason: "checks failure" });
 });
@@ -98,7 +98,7 @@ test("red, pending or unapproved heads refuse to land and make no merge call", a
 
 test("with the flag off nothing merges, even for an approved green low-risk head", async () => {
   const gh = recorder({ "pr view": viewOf() });
-  await assert.rejects(approveAndLand({ run: gh.run, cwd: "/repo" }, 9, SHA, [accepted({ risk: "low" })], {}), /auto-merge is off on this machine/);
+  await assert.rejects(approveAndLand({ run: gh.run, cwd: "/repo" }, 9, SHA, [accepted({ risk: "low" })], {}), /auto-merge is off \(separate from auto-deploy\)/);
   assert.equal(gh.merges().length, 0);
 });
 

@@ -1,7 +1,7 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
 import { landReviews, mergeReview, openableReviews, reviewKey, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
-import { forgeEnabled } from "../../lib/forge.ts";
+import { FORGE_FLAG, forgeEnabled, forgeFixed } from "../../lib/forge.ts";
 import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
@@ -101,7 +101,7 @@ import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSet
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
 import { A2UI_ACTIVITY, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
@@ -2375,7 +2375,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "history") return history(request, by, await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
       const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
-      // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
+      // Approve and land: the forge provider merges only an approved, green, low-risk head while auto-merge is on (forgeEnabled).
       if (action === "pr-land") {
         const number = input.number;
         const headSha = typeof input.headSha === "string" ? input.headSha : "";
@@ -3197,6 +3197,24 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET: whether auto-merge is on. PUT {autoMerge}: replaces only that key of defaults.json; refused while the environment decides.
+  async function autoMergeApi(request: Request) {
+    try {
+      caller(request);
+      if (hosted) reject(403, "Auto-merge is unavailable in hosted mode");
+      const view = () => ({ autoMerge: forgeEnabled(env), fixed: forgeFixed(env) });
+      if (request.method === "GET") return json(200, view());
+      if (request.method !== "PUT") reject(405, "Method not allowed");
+      assertSameOrigin(request, allowedOrigin);
+      if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+      if (forgeFixed(env)) reject(409, `${FORGE_FLAG} sets auto-merge on this server`);
+      writeAutoMerge((await payload(request)).autoMerge, env);
+      return json(200, view());
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET /api/preview/<id>: the thread's link. DELETE: the operator closes the preview.
   function previewApi(request: Request, id: string) {
     try {
@@ -3391,6 +3409,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     projectInfo: projectInfoApi,
     fallbacks,
     previews: previewsApi,
+    autoMerge: autoMergeApi,
     preview: previewApi,
     startQueue,
     reviewDiff,

@@ -1,24 +1,12 @@
-import { useEffect, useState } from "react";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { useState } from "react";
 import { CARD } from "@/components/a2ui/surface";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ask, SettingSwitch, useSetting } from "./setting-switch";
 
 export type Preview = { id: string; port: number; reason: string; status: "open" | "closed"; expiresAt: number; why?: string };
 type Settings = { previews: boolean; tailnet: boolean };
-type Answer<T> = { ok: true; body: T } | { ok: false; error: string };
-
 const TAP = "max-md:h-11 max-md:px-3.5";
-
-async function ask<T>(url: string, init: RequestInit = {}): Promise<Answer<T>> {
-  try {
-    const response = await fetch(url, { cache: "no-store", ...init });
-    const body = await response.json().catch(() => ({}));
-    return response.ok ? { ok: true, body } : { ok: false, error: body.error || "HTTP " + response.status };
-  } catch {
-    return { ok: false, error: "the UI server did not answer" };
-  }
-}
 
 /** The view's dev server previews above the chat: each open one with its link, then the newest closed one with why it closed. */
 export function PreviewLinks({ previews = [], now }: { previews?: Preview[]; now: number }) {
@@ -49,33 +37,9 @@ export function PreviewLinks({ previews = [], now }: { previews?: Preview[]; now
 
 /** The Settings switch for previews (GET and PUT /api/previews). */
 export function PreviewsSettings() {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const take = (result: Answer<Settings>, failed: string) => {
-    if (result.ok) setSettings(result.body);
-    setError(result.ok ? "" : failed + result.error);
-  };
-  useEffect(() => {
-    let alive = true;
-    void ask<Settings>("/api/previews").then(result => { if (alive) take(result, "Could not load previews: "); });
-    return () => { alive = false; };
-  }, []);
-  const change = async (previews: boolean) => {
-    setBusy(true);
-    take(await ask<Settings>("/api/previews", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ previews }) }), "Not saved: ");
-    setBusy(false);
-  };
-  return <section aria-labelledby="previews-title" className="flex flex-col gap-2 border-t px-4 pt-4 pb-6 text-sm">
-    <div className="flex min-h-11 items-center gap-3">
-      <h3 id="previews-title" className="min-w-0 flex-1 font-medium">Dev server previews</h3>
-      <Switch aria-labelledby="previews-title" aria-describedby="previews-about" checked={settings?.previews ?? false} disabled={!settings || busy} onCheckedChange={(on: boolean) => void change(on)}
-        className="relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border border-muted-foreground bg-muted p-0.5 before:absolute before:-inset-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[checked]:border-primary data-[checked]:bg-primary">
-        <SwitchThumb className="size-4 rounded-full bg-muted-foreground transition-transform data-[checked]:translate-x-4 data-[checked]:bg-primary-foreground motion-reduce:transition-none"/>
-      </Switch>
-    </div>
-    <p id="previews-about" className="text-xs text-muted-foreground">A session can ask to show a port it serves. Nothing opens until you tap Open preview. Each preview is reachable only over your tailnet and closes after an hour, or when its session ends.</p>
-    {settings && !settings.tailnet && <p className="text-xs text-muted-foreground">This machine has no tailnet address now, so a preview cannot open.</p>}
-    {error && <p role="alert" className="text-destructive">{error}</p>}
-  </section>;
+  const { settings, error, busy, save } = useSetting<Settings>("/api/previews");
+  return <SettingSwitch id="previews-title" title="Dev server previews" className="border-t px-4 pt-4 pb-6" checked={settings?.previews ?? false} disabled={!settings || busy} error={error} onChange={previews => void save({ previews })}
+    about="A session can ask to show a port it serves. Nothing opens until you tap Open preview. Each preview is reachable only over your tailnet and closes after an hour, or when its session ends.">
+    {settings && !settings.tailnet && <p>This machine has no tailnet address now, so a preview cannot open.</p>}
+  </SettingSwitch>;
 }

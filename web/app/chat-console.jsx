@@ -31,6 +31,7 @@ import { canStop, moveBlocked, sessionState, stalledTurns } from "@/lib/session-
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
+import { AutoMergeSetting } from "./auto-merge";
 import { PreviewLinks, PreviewsSettings } from "./previews";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
@@ -668,8 +669,8 @@ export function Console({ account }) {
     <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle>Settings</SheetTitle>
-        <SheetDescription>Fallback models for every team, in the order they are tried, and dev server previews</SheetDescription></div>
-        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><PreviewsSettings/></>}</div>
+        <SheetDescription>Fallback models for every team, in the order they are tried, auto-merge and dev server previews</SheetDescription></div>
+        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><AutoMergeSetting className="border-t px-4 py-4"/><PreviewsSettings/></>}</div>
       </SheetContent>
     </Sheet>
     <OutcomeRequest project={outcomeProject} close={() => setOutcomeProject("")} disabled={working} error={outcomeError}
