@@ -4,6 +4,7 @@
  * Every network call goes through the bus client below. Delivery is best-effort: publish failures throw to the caller
  * (CLI) or are swallowed by hooks; there is no outbox or retry (read receipts: lib/receipts.ts).
  */
+import { isHarnessName } from "./acp-agents.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -406,7 +407,8 @@ export function parseEnvelope(raw: string | undefined): Envelope | null {
 
 /** Status carries metadata only: peer, event, harness, time. No paths, prompts, or output. */
 export async function publishStatus(cfg: Cfg, { event, harness }: { event: string; harness: string }): Promise<void> {
-  const h = HARNESSES.has(harness) ? harness : "other";
+  // A runner-owned ACP agent publishes under its configured name (lib/acp-agents.ts).
+  const h = HARNESSES.has(harness) || isHarnessName(harness) ? harness : "other";
   const msg = envelope(cfg, "status", { event, harness: h, ...(cfg.parent ? { parent: cfg.parent } : {}), ts: new Date().toISOString() });
   await publish(cfg, statusTopic(cfg.project), msg, { title: "temmo status", priority: alertPriority(readAlertLevel(), "other") });
 }

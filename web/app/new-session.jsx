@@ -4,9 +4,9 @@ import { ArrowUp, Check, ChevronDown, ListPlus, ShieldCheck, X } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
-import { HarnessLogo } from "./logos";
+import { HarnessLogo, hasLogo } from "./logos";
 import { cn } from "@/lib/utils";
-import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice } from "@/lib/new-session";
+import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, DEFAULT_MODEL_LABEL, runsOutsideSandbox } from "@/lib/new-session";
 import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { modelStore, recentModels, rememberModel } from "@/lib/model-memory";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
@@ -45,7 +45,8 @@ function Pill({ open, label, className, children, ...props }) {
 /** A harness logo in a small disc, so a model row reads as its harness at a glance. */
 function Mark({ harness }) {
   return <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-md bg-muted">
-    <HarnessLogo peer={harness} className="size-2.5 text-foreground/70"/>
+    {hasLogo(harness) ? <HarnessLogo peer={harness} className="size-2.5 text-foreground/70"/>
+      : <span className="font-mono text-xs leading-none text-foreground/70">{String(harness || "").slice(0, 1).toUpperCase()}</span>}
   </span>;
 }
 
@@ -218,7 +219,7 @@ function ModelPill({ choice, startable, models, first, set }) {
                 onMouseMove={() => { follow.current = false; setActive(index); }} onClick={() => pick({ harness: group.harness, model })}
                 className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm max-sm:min-h-11",
                   index === cursor && "bg-accent text-accent-foreground")}>
-                <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", selected && "font-semibold")}>{model}</span>
+                <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", selected && "font-semibold")}>{model || DEFAULT_MODEL_LABEL}</span>
                 {selected && <Check className="size-3.5 shrink-0 text-foreground"/>}
               </button>;
             })}
@@ -368,6 +369,8 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     </div>
     {startable.length > 0 && !inThread && <SessionToolbar project={project} places={places} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
+    {startable.length > 0 && runsOutsideSandbox({ startPlace, places: offered, harness: choice.harness, sandboxHarnesses }) && <p data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
+      {modelLabel({ harness: choice.harness })} has no sandbox install: it runs on this machine, not in OpenShell.</p>}
     {added && <p role="status" data-new-session-status="added" className="flex min-w-0 items-center gap-1 px-2 pt-1.5 text-xs text-muted-foreground">
       <span className="min-w-0 truncate">Started “{added.prompt}”{added.warning ? " · " + added.warning : ""}</span>
       {addedReady && <Button type="button" variant="link" size="xs" className="min-h-11 shrink-0 md:min-h-0" onClick={() => { close(); open(added.session); }}>Open</Button>}</p>}

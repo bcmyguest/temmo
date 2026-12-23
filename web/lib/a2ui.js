@@ -37,8 +37,10 @@ export function approvalOutcome(approval, now) {
 }
 
 export const ALWAYS_LABEL = "Always for this session";
-// Only the runner's Cursor adapter remembers a session grant (decision "always"); other cards keep Allow and Deny.
-export const offersSessionGrant = approval => approval.owned === true && approval.harness === "cursor" && !approval.questions;
+// The runner's ACP adapters (Cursor, and each agent the operator configured) remember a session grant (decision
+// "always"); the other built-in harnesses keep Allow and Deny. The server checks the name against the registry.
+const NO_SESSION_GRANT = new Set(["claude", "codex", "opencode", "pi"]);
+export const offersSessionGrant = approval => approval.owned === true && typeof approval.harness === "string" && !NO_SESSION_GRANT.has(approval.harness) && !approval.questions;
 
 /**
  * A tool's plain name for a card title. An MCP call arrives as "<server>-<tool>: <tool>", which repeats the tool and

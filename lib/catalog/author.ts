@@ -200,7 +200,7 @@ export function authorModel(env: NodeJS.ProcessEnv = process.env): AuthorModel {
   const raw = String(env.TEMMO_TEAM_AUTHOR_MODEL || formatHarnessModel({ harness: "cursor", model: FALLBACK_MODEL })).trim();
   const [harness] = raw.split(":");
   if (!isHarness(harness)) return { harness: "cursor", model: FALLBACK_MODEL };
-  return parseHarnessModel(raw) ?? { harness, model: "" };
+  return { harness, model: parseHarnessModel(raw)?.model ?? "" };
 }
 
 /**

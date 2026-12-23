@@ -506,6 +506,23 @@ Cursor help, `agent 2026.11.22-e9042b2` (read locally; nothing run against an ac
 
 The file names commands the runner executes, so only the operator writes it, by hand. `lib/acp-agents.ts` reads it and ignores it whole unless it is a regular file owned by the runner's user, not a symlink, with no group or other write bit, in a directory with the same properties. No temmo route, MCP tool, control action or CLI command writes it (`test/acp-agents.test.mjs`). A start names an agent by name only; the command is read from the file at every open and resume. A refused entry is logged at runner start and the others load. The runner registers adapters at start, so a new agent appears after the next runner restart; an edited command applies to the next session.
 
+### Where a configured agent appears
+
+A configured agent is a harness name wherever temmo checks one (`isHarnessName` in `lib/acp-agents.ts`): `harness:model` parsing, the control socket's session addresses, a project's `peers` (added to a project that lists peers, so `@gemini` and a direct message to it are accepted), and the runner's status events.
+
+| Surface | Behaviour | Evidence |
+|---|---|---|
+| New session | Listed when its command resolves (absolute path, or a name on the runner's PATH). One model row, **Default model**: the model list exists only inside a session. Agent mode only; no code mode. Always a runner session: a UI server that does not use the runner refuses with `<label> starts only through the session runner`. | `test/acp-surfaces.test.mjs`, `test/acp-agent-start-ui.test.mjs`, `test/acp-agent-picker-browser.test.mjs` |
+| Sandbox | No OpenShell install exists for a configured agent. The composer offers Folder and Worktree and says `<name> has no sandbox install: it runs on this machine, not in OpenShell` when the sandbox is the default place. A phone start or `@name` tag that names no place runs in a folder and its answer carries the same sentence. A runner start that names no place while the sandbox is the default is refused (409); so is `place: "openshell"`. | same tests, `test/runner-acp-agent.test.mjs` |
+| `spawn_agent` | Refused (409): children run only in OpenShell. The tool's schema lists configured names so the caller reads the runner's reason, not a pattern mismatch. Operator decision 2026-12-23: the refusal stays. | `test/runner-acp-agent.test.mjs`, `test/acp-surfaces.test.mjs` |
+| Its own address | No hook runs in an ACP agent, so every start's first prompt ends with the own-address note (`ownedSelfNote`), as a team member's does. | `test/runner-acp-agent.test.mjs` |
+| Permission cards | **Always for this session** is offered on a runner-owned agent's card, as on Cursor's. | `test/acp-surfaces.test.mjs` (the card); the server check by reading |
+| `"asks": false` | The composer's permission pill opens on `full-access`, and the phone start names it. Without `TEMMO_ALLOW_HOST_AGENT=1` the agent has no mode and the runner's refusal is shown as is. | `test/acp-agent-start-ui.test.mjs` |
+| Usage limits | A run error is classified by the ACP rules Cursor uses, under the agent's own name. | `test/acp-surfaces.test.mjs` |
+| Added after boot | Adapters load at runner start. A start of an agent added since says `restart temmo-runner to load it`. | `test/runner-acp-agent.test.mjs` |
+
+Not done: an OpenShell install recipe, a logo and tint (the mark is the name's first letter), and a model picked before the session opens.
+
 The shared client is `lib/acp/connection.ts` (child process, JSON-RPC framing, exit and error text) and `lib/acp/session.ts` (events, approval cards, runs, cancel, models). The Cursor adapter uses the same two modules and keeps what is Cursor's: its binary lookup, launch flags, OpenShell staging and trace.
 
 | Capability | Rule | Evidence |

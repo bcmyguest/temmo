@@ -4,7 +4,7 @@ import net from "node:net";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { SESSION_LABEL } from "../lib/config.ts";
-import { HARNESSES } from "./contract.ts";
+import { isHarnessName } from "../lib/acp-agents.ts";
 import { sendQueuedNow } from "./send-now.ts";
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
@@ -80,7 +80,7 @@ async function body(req: IncomingMessage): Promise<Json> {
 
 // "/v1/sessions/<harness>/<label>" parts → the session address, or a 400.
 function address(harness: string, label: string | undefined): string {
-  if (!HARNESSES.includes(harness) || !SESSION_LABEL.test(label || "")) fail(400, "Invalid session address");
+  if (!isHarnessName(harness) || !SESSION_LABEL.test(label || "")) fail(400, "Invalid session address");
   return `${harness}#${label}`;
 }
 
@@ -111,7 +111,7 @@ export async function route(runner: ControlRunner, method: string | undefined, u
   if (area === "harnesses") {
     if (method !== "GET") fail(405, "Method not allowed");
     if (!a) return [200, { harnesses: await runner.harnesses() }];
-    if (!HARNESSES.includes(a)) fail(400, "Unknown harness");
+    if (!isHarnessName(a)) fail(400, "Unknown harness");
     if (b === "models") return [200, { models: await runner.models(a) }];
     if (b === "commands") return [200, { commands: await runner.commands(a, url.searchParams.get("project") || "") }];
     fail(404, "Not found");

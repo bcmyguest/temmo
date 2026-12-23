@@ -7,10 +7,12 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modeFlags } from "../web/lib/start-mode.js";
+import { isHarnessName } from "./acp-agents.ts";
 
 export const HARNESSES = ["claude", "codex", "cursor", "opencode", "pi"] as const;
 export type Harness = (typeof HARNESSES)[number];
-export type HarnessModel = { harness: Harness; model: string };
+// A configured ACP agent's name (lib/acp-agents.ts) is a harness too, so the name is a string, not the built-in union.
+export type HarnessModel = { harness: string; model: string };
 export type Command = [file: string, args: string[]];
 export type BuilderSandbox = { tools: string; claudeTools: string; mcpIn: string; settingsIn: string };
 
@@ -82,13 +84,13 @@ export function modelShape(harness: string, model: unknown): boolean {
   return (harness === "opencode" ? OPENCODE_MODEL_NAME : MODEL_NAME).test(model);
 }
 
-/** Parses "harness" or "harness:model"; the model must pass modelShape. Null for anything else, a bare harness gives model "". */
-export function parseHarnessModel(text: unknown): HarnessModel | null {
+/** Parses "harness" or "harness:model" for a built-in harness or a configured ACP agent; the model must pass modelShape. Null for anything else, a bare harness gives model "". */
+export function parseHarnessModel(text: unknown, env: NodeJS.ProcessEnv = process.env): HarnessModel | null {
   if (typeof text !== "string") return null;
   const at = text.indexOf(":");
   const harness = at < 0 ? text : text.slice(0, at);
   const model = at < 0 ? "" : text.slice(at + 1);
-  if (!isHarness(harness) || (at >= 0 && !modelShape(harness, model))) return null;
+  if (!isHarnessName(harness, env) || (at >= 0 && !modelShape(harness, model))) return null;
   return { harness, model };
 }
 

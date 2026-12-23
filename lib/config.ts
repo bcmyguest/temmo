@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { readJson } from "./store.ts";
 import { TOPIC_PREFIX, appDir } from "./names.ts";
+import { acpAgents } from "./acp-agents.ts";
 import { claudePermissionError, FALLBACK_MODEL, formatHarnessModel, parseHarnessModel } from "./harness.ts";
 
 export const DEFAULT_URL = "http://127.0.0.1:8794";
@@ -417,7 +418,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, { cwd = process
   const listed = String(env.TEMMO_PEERS || settings.peers || "").split(",").map((s) => s.trim()).filter(Boolean);
   const invalid = listed.filter((p) => !isValidName(p) || p === "all");
   if (invalid.length) problems.push(`TEMMO_PEERS has invalid name(s): ${invalid.join(", ")}`);
-  cfg.peers = [...new Set(listed)];
+  // A configured ACP agent is the operator's own choice, so it is a peer of every project that lists peers.
+  cfg.peers = [...new Set([...listed, ...(listed.length ? acpAgents(env).map((agent) => agent.name) : [])])];
 
   try {
     const u = new URL(cfg.url);

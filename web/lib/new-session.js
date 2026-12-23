@@ -51,9 +51,25 @@ export function placeChoice(current, places = [], preferred = "folder") {
   return places.includes("folder") ? "folder" : places[0] || "folder";
 }
 
-/** What the model pill shows: the model, or its harness name while no model has loaded. */
+/** What the model pill shows: the model, or its harness name while no model has loaded or the harness lists none. */
 export function modelLabel(choice) {
-  return choice?.model || HARNESS_LABELS[choice?.harness] || "Model";
+  return choice?.model || HARNESS_LABELS[choice?.harness] || choice?.harness || "Model";
+}
+
+/** What a model row shows: a harness without a model list (a configured ACP agent) has one row, its own default. */
+export const DEFAULT_MODEL_LABEL = "Default model";
+
+/**
+ * Whether a startable harness has no entry in the loaded model lists: a configured ACP agent, whose models are known
+ * only once a session is open. It still gets one menu row, with no model named.
+ */
+export function listsNoModels(models, harness) {
+  return Object.keys(models || {}).length > 0 && !Object.hasOwn(models, harness);
+}
+
+/** True when the configured start place is the sandbox, the project offers it, and this harness cannot run there. */
+export function runsOutsideSandbox({ startPlace = "folder", places = [], harness = "", sandboxHarnesses = [] } = {}) {
+  return startPlace === "openshell" && places.includes("openshell") && Boolean(harness) && !sandboxHarnesses.includes(harness);
 }
 
 /**
@@ -62,11 +78,11 @@ export function modelLabel(choice) {
  * The listed picks in `first` lead: each one's harness moves up to it, and it heads that harness's models.
  */
 export function modelGroups({ startable = [], models = {}, query = "", limit = 300, first = [] } = {}) {
-  const listed = startable.flatMap(harness => modelsOf(models, harness).map(model => ({ harness, model })));
+  const listed = startable.flatMap(harness => (listsNoModels(models, harness) ? [{ harness, model: "" }] : modelsOf(models, harness).map(model => ({ harness, model }))));
   const leads = first.flatMap(pick => listed.find(item => item.harness === pick.harness && item.model === pick.model) ?? []);
   const all = [...new Set([...leads, ...listed])];
   const text = String(query || "").trim();
-  const ranked = text ? fuzzyRank(text, all, item => [item.model, HARNESS_LABELS[item.harness], item.harness], limit) : all.slice(0, limit);
+  const ranked = text ? fuzzyRank(text, all, item => [item.model || DEFAULT_MODEL_LABEL, HARNESS_LABELS[item.harness], item.harness], limit) : all.slice(0, limit);
   const groups = [];
   for (const item of ranked) {
     const group = groups.find(entry => entry.harness === item.harness);
