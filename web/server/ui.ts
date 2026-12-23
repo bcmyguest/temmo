@@ -2,7 +2,7 @@ import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
 import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
-import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
+import { hostPrFlow, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
@@ -1916,45 +1916,25 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return { operatorMerge: answered === "merge", hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
   };
 
-  // A project's checkout and the tasks that can approve its PRs; the host checkout takes every project's reviews.
-  const prProject = (project: Json): PrProject => {
-    const cwd = taskRoot(project);
-    return { project: project.cfg.project, cwd, tasks: cwd === landingCheckout ? allTasks() : project.tasks?.list() ?? [] };
-  };
-
-  // The checkout and tasks a PR request acts on: the named project's, else the host checkout's.
-  const prScope = (name: unknown): Pick<PrProject, "tasks"> & Partial<PrProject> => {
-    if (!name) return { tasks: allTasks() };
-    const scope = prProject(projectFor(name));
-    if (!scope.cwd) reject(409, "The project checkout is unavailable");
-    return scope;
-  };
-
-  // GET /api/pr-flow: open PRs with their linked task, approval, CI and the forge gate, and whether the flag is on.
-  // project=<p> lists that project's repository, all=1 every repository this account can merge into, neither the host checkout's.
+  // GET /api/pr-flow: the open PRs into main with their linked task, approval, CI and the forge gate, and whether the flag is on.
   async function prFlowApi(request: Request) {
     try {
       caller(request);
       if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      const query = new URL(request.url).searchParams;
-      const named = query.get("project");
-      const chosen = named ? [projectFor(named)] : query.get("all") === "1" ? [...projects.values()] : null;
-      const flow = chosen ? await prFlow.projects(chosen.map(prProject), env, !named) : await prFlow.flow(allTasks(), env);
-      return json(200, { ...flow, enabled: forgeEnabled(env) });
+      return json(200, { ...(await prFlow.flow(allTasks(), env)), enabled: forgeEnabled(env) });
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });
     }
   }
 
-  // GET /api/pr-flow/diff?number=N&project=<p>: one PR's files with their changed lines (read-only).
+  // GET /api/pr-flow/diff?number=N: one PR's files with their changed lines (read-only).
   async function prDiffApi(request: Request) {
     try {
       caller(request);
       if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      const query = new URL(request.url).searchParams;
-      const number = Number(query.get("number"));
+      const number = Number(new URL(request.url).searchParams.get("number"));
       if (!Number.isInteger(number) || number < 1) reject(400, "Give the PR number");
-      return json(200, await prFlow.diff(number, prScope(query.get("project")).cwd));
+      return json(200, await prFlow.diff(number));
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });
     }
@@ -2182,10 +2162,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // and green, and still pinned to the head they read.
         const direct = input.direct === true;
         if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(headSha)) reject(400, "Give the PR number and its head commit");
-        const scope = prScope(name);
         let outcome: Json;
         try {
-          outcome = await prFlow.approveAndLand(number, headSha, scope.tasks, env, mergeGateAt(number, headSha), direct, scope.cwd);
+          outcome = await prFlow.approveAndLand(number, headSha, allTasks(), env, mergeGateAt(number, headSha), direct);
         } catch (err: Json) {
           reject(err instanceof LandRefused ? 409 : 502, err.message);
         }

@@ -269,7 +269,7 @@ function Group({ id, label, rows, count, children }: { id: GroupId | "sessions" 
 
 /** The project the sidebar shows: none on Home, in the inbox or in Recent progress. */
 export function sidebarProject(data: Data, selected: Selected) {
-  return ["home", "inbox", "progress"].includes(selected.level) || (selected.level === "pull-requests" && !selected.project) ? "" : selected.project || data.project || "";
+  return selected.level === "home" || selected.level === "inbox" || selected.level === "progress" ? "" : selected.project || data.project || "";
 }
 
 /** Opens the Decision inbox; marked current while the inbox is open. */

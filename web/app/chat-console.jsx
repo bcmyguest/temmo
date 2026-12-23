@@ -600,7 +600,7 @@ export function Console({ account }) {
               {currentThread && <ThreadPlace place={currentThread.place} branch={currentThread.branch} className="shrink"/>}
             </p>
           </> : <>
-            <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>
+            <p className="truncate text-xs text-muted-foreground">{home ? "All projects" : project ? "Project · " + project : "Project"}</p>
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
