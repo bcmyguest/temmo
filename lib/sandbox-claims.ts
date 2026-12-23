@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
-  commitUncommitted, DEPS, destroyOwnedSandboxes, downloadTree, execArgv, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, uploadTree, whenSandboxReady, WORK,
+  commitUncommitted, DEPS, destroyOwnedSandboxes, downloadTree, execArgv, failedSandboxNote, oneLine, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, uploadTree, whenSandboxReady, WORK,
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
@@ -29,6 +29,8 @@ const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
 // How many of the host's newest commits request_pr checks against the sandbox clone when it lacks the host's HEAD.
 const HOST_ONLY_SCAN = 50;
+// What openshell 0.1.9 answers for a command in a sandbox the gateway could not start.
+const IN_ERROR = /phase: (error|failed)/i;
 
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
@@ -241,7 +243,8 @@ export async function sweepWork(a: {
   const kept: string[] = [];
   const copies = await unclaimedWork(a);
   if ("error" in copies) {
-    a.log(`${a.label}: could not list ${WORK} in ${a.sandbox}: ${copies.error}`);
+    const failed = IN_ERROR.test(copies.error);
+    a.log(`${a.label}: ${failed ? failedSandboxNote(a.sandbox, "; the next session that uses it restarts it") : `could not list ${WORK} in ${a.sandbox}: ${copies.error}`}`);
     return { removed, kept };
   }
   for (const { name, keep } of copies.work) {
@@ -250,6 +253,26 @@ export async function sweepWork(a: {
   }
   if (removed.length || kept.length) a.log(`${a.label}: swept ${a.sandbox}: removed ${removed.length}, kept ${kept.length} unclaimed folder(s)`);
   return { removed, kept };
+}
+
+/**
+ * Why a sandbox no session claims must stay, or "" when it may go: every copy under /sandbox/work but the owned ones must
+ * be clean with its HEAD on the host. One whose copies cannot be listed stays, since its work cannot be told.
+ */
+export async function unlandedWork(a: { env: Env; exec: Exec; sandbox: string; owned?: Set<string>; hostRepo: string }): Promise<string> {
+  const copies = await unclaimedWork({ ...a, owned: a.owned ?? new Set() }).catch((error: Error) => ({ error: error.message }));
+  if ("error" in copies) return `could not list its work copies: ${oneLine(copies.error)}`;
+  return copies.work.filter((copy) => copy.keep).map((copy) => `${copy.name} (${copy.keep})`).join(", ");
+}
+
+/** Why the sandbox must stay after its last session closed: that session's folder did not land, or unlandedWork says so. */
+export async function keepAfterClose(a: { env: Env; exec: Exec; sandbox: string; project: string; landed: boolean; work: string }): Promise<string> {
+  if (!a.landed) return "this session's work did not land";
+  try {
+    return await unlandedWork({ env: a.env, exec: a.exec, sandbox: a.sandbox, owned: new Set(a.work ? [a.work] : []), hostRepo: projectRoot(a.env, a.project) });
+  } catch (error) {
+    return (error as Error).message;
+  }
 }
 
 /** The host repo of a registered project, whose objects every one of its worktrees shares; "" when none is registered. */
@@ -482,7 +505,7 @@ export async function syncBackWork(a: {
 
 /**
  * Lands the session's work, drops its claim, and deletes its copy from the sandbox once it landed and no other claim owns it;
- * with the last claim it runs stopBox and deletes the sandbox. A copy whose landing failed stays, and so does one whose
+ * with the last claim it runs stopBox and deletes the sandbox, unless keepAfterClose says it must stay. A copy whose landing failed stays, and so does one whose
  * session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
  */
 export async function releaseClaim(a: {
@@ -506,6 +529,11 @@ export async function releaseClaim(a: {
   }
   if (!last) return ok;
   if (a.stopBox) await a.stopBox();
+  const kept = await keepAfterClose({ env: a.env, exec: a.exec ?? makeExec(a.openshell, a.env), sandbox: a.name, project: a.project, landed: ok, work });
+  if (kept) {
+    a.log(`${a.landing.label}: kept sandbox ${a.name}: ${kept}`);
+    return ok;
+  }
   const out = await destroyOwnedSandboxes({ openshell: a.openshell, env: a.env, project: a.project, kind: "session", owner: a.owner, log: a.log });
   if (!out.ok) a.log(`${a.landing.label}: could not delete sandbox ${a.name}: ${out.detail}`);
   return ok && out.ok;

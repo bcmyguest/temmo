@@ -8,7 +8,7 @@ import { stateDir } from "./config.ts";
 import { destroySandbox, labelsOf, listAllSandboxes } from "./sandbox.ts";
 import type { Env } from "./sandbox.ts";
 import { labelValue } from "./wire-names.ts";
-import { makeExec, projectRoot, unclaimedWork, type Exec } from "./sandbox-claims.ts";
+import { makeExec, projectRoot, unlandedWork, type Exec } from "./sandbox-claims.ts";
 
 /** Whether an owner of a sandbox still runs: a builder id, or a project with an unended session. */
 export type SweepLive = { builder(id: string): boolean; project(project: string): boolean };
@@ -47,18 +47,6 @@ function isLive(labels: Record<string, string>, live: SweepLive): boolean {
   if (kind === "builder") return live.builder(labelValue(labels, "owner") ?? "");
   if (kind === "session") return live.project(labelValue(labels, "project") ?? "");
   return true;
-}
-
-/**
- * Why a project sandbox with no live session must stay, or "" when it may go: every copy under /sandbox/work must be
- * clean and its HEAD on the host (lib/sandbox-claims.ts unclaimedWork, the check sweepWork uses). A sandbox whose
- * copies cannot be listed stays, since its work cannot be told.
- */
-async function unlandedWork(a: { exec: Exec; env: Env; sandbox: string; hostRepo: string }): Promise<string> {
-  const copies = await unclaimedWork({ ...a, owned: new Set() }).catch((error: Error) => ({ error: error.message }));
-  if ("error" in copies) return `could not list its work copies: ${copies.error}`;
-  const held = copies.work.filter((copy) => copy.keep);
-  return held.map((copy) => `${copy.name} (${copy.keep})`).join(", ");
 }
 
 // A builder sandbox from before labels: b-<first 8 of the id>-<6 hex>. Its owner is the builder whose name it is.

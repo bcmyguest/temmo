@@ -26,7 +26,7 @@ import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 import { sandboxBus, sandboxDefaults } from "../../lib/builder/policy.ts";
 import { sandboxBusMcpServer, uploadAppTree } from "../../lib/sandbox-app.ts";
 // The landing lives in lib/sandbox-claims.ts; re-exported so imports of cursor.mjs keep working.
-import { makeExec, syncBackWork, syncSandboxBack, uploadClone } from "../../lib/sandbox-claims.ts";
+import { keepAfterClose, makeExec, syncBackWork, syncSandboxBack, uploadClone, workdirName } from "../../lib/sandbox-claims.ts";
 export { syncSandboxBack, uploadClone };
 
 // ACP protocolVersion 1 and the method names come from the ACP spec; `agent acp` answered `initialize`
@@ -722,12 +722,17 @@ export default function cursorAdapter(config = {}) {
     session.sandbox = null;
     const log = session.ctx.log;
     if (!name) return true;
-    if (session.cwd) await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
+    const landed = !session.cwd || await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
     const known = sandboxes.get(name);
     if (known) {
       known.refs = Math.max(0, (known.refs ?? 1) - 1);
       if (known.refs > 0) return true;
       sandboxes.delete(name);
+    }
+    const kept = await keepAfterClose({ env: session.env, exec: makeExec(openshellBin, session.env), sandbox: name, project: session.project, landed, work: workdirName(session.cwd || "") });
+    if (kept) {
+      log(`cursor: kept sandbox ${name}: ${kept}`);
+      return landed;
     }
     const out = await destroyOwnedSandboxes({ openshell: openshellBin, env: session.env, project: session.project, ...session.owned, legacyNames: [name], log });
     stagedTrees.delete(name);
