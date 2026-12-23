@@ -10,7 +10,9 @@ const NAMES_FILE = "project-names.json";
 const GIT_TIMEOUT_MS = 5000;
 // Control, bidirectional and other invisible format characters, and the two Unicode line breaks.
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-const SCP_REMOTE = /^(?:[^@/\s]+@)?([^:/@\s]+:.+)$/;
+const UNSAFE_IN_REMOTE = /[\s\p{Cc}]/u;
+// Like git, an scp-style remote has a colon before its first slash; user info ends at the last "@" before that slash.
+const SCP_WITH_USER = /^[^/]*@([^:/@]+:[^@]+)$/;
 
 export type ProjectInfo = { id: string; name: string; root?: string; remote?: string; branch?: string; hosted?: true };
 
@@ -50,14 +52,16 @@ export function setProjectName(env: NodeJS.ProcessEnv, id: string, value: string
 /** A remote URL without user info, query or fragment; "" when it cannot be read safely. */
 export function publicRemote(remote: string): string {
   const text = remote.trim();
+  if (UNSAFE_IN_REMOTE.test(text)) return "";
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
     try {
       const url = new URL(text);
+      if (url.pathname.includes("@")) return "";
       return url.host || url.protocol === "file:" ? `${url.protocol}//${url.host}${url.pathname}` : "";
     } catch { return ""; }
   }
   if (text.includes("::") || text.includes("://")) return "";
-  return SCP_REMOTE.exec(text)?.[1] ?? text;
+  return text.includes("@") ? SCP_WITH_USER.exec(text)?.[1] ?? "" : text;
 }
 
 function git(root: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
