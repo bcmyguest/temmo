@@ -29,7 +29,7 @@ The `auto-deploy` schedule entry reports its outcome (`reportsOutcome`), so the 
 | Tick | Journal line |
 |---|---|
 | `origin/main` is the shipped commit | `auto-deploy: ok (unchanged: main at <sha>) in N ms` |
-| Another tree is deployed (`--from`) | `auto-deploy: ok (no outcome printed) in N ms`; the operator gets one [updates paused](phone-ui.md#deploy-a-branch-or-worktree) message per hold; `temmo deploy --main` returns to main |
+| Another tree is deployed (`--from`) | `auto-deploy: ok (held: <name> is deployed; run temmo deploy --main to return) in N ms`, cut at 160 characters like every outcome; the operator gets one [updates paused](phone-ui.md#deploy-a-branch-or-worktree) message per hold; `temmo deploy --main` returns to main |
 | Turns in flight, deferral not yet due | `auto-deploy: ok (deferred: N turn(s) in flight (...) since <time>) in N ms` |
 | Drain still waiting | `auto-deploy: ok (deferred: draining, N turn(s) in flight (...) since <time>) in N ms` |
 | Restarted | `auto-deploy: runner restarted during the run; not re-run`, then from the new runner `auto-deploy: restarted at <sha>` |

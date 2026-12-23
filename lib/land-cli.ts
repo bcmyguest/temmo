@@ -307,8 +307,8 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   const held = heldTree(env, hostCheckout);
   const last = readLastDeploy(env);
   if (held && flags.from === undefined && !flags.main) {
-    if (flags["if-moved"]) return { status: "unchanged" };
-    return skipped(`${last?.ref ? deployName(last) : held} is deployed; run temmo deploy --main to return`);
+    const reason = `${last?.ref ? deployName(last) : held} is deployed; run temmo deploy --main to return`;
+    return flags["if-moved"] ? { status: "unchanged", line: `held: ${reason}` } : skipped(reason);
   }
   // Read before any checkout: the version the running services use.
   const runningDbos = dbosVersion(held ?? hostCheckout);
