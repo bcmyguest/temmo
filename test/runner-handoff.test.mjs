@@ -132,7 +132,7 @@ test("a new session that fails to open leaves the old thread answering", async (
 });
 
 test("a new session that never opens is given up, and the old thread answers what was queued meanwhile", async (t) => {
-  const { claude, codex, runner, begin, idle, handoff, record } = await withRunner(t, { startTimeoutMs: 100 });
+  const { claude, codex, runner, begin, idle, handoff, record } = await withRunner(t, { startTimeoutMs: 3000 });
   claude.open = (_options, { signal }) => new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("stopped"))); });
   const old = await begin();
   await idle(old);
