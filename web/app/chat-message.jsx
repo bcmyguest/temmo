@@ -74,17 +74,17 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
     <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1 sm:max-w-[82%]" : "max-w-[82%]", outgoing ? "items-end" : "items-start")}>
       <div className="flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
         {openable ? <button type="button" aria-label={"Open " + sender} title={sender} onClick={go}
-          className="font-medium text-foreground underline-offset-2 hover:underline">{label}</button>
+          className="min-h-6 font-medium text-foreground underline-offset-2 hover:underline">{label}</button>
           : <span className="font-medium text-foreground" title={message.by ? shown + " · " + message.by : shown}>{outgoing ? other || "You" : label}</span>}
         {detail && <span data-agent-detail className="text-xs text-muted-foreground">{"· " + detail}</span>}
         {message.to && message.to !== "all" && (message.to.includes("#") && message.to !== operator
-          ? <button type="button" title={message.to} aria-label={"Open " + message.to} onClick={() => open(message.to)} className="underline-offset-2 hover:underline">→ {short(message.to)}</button>
+          ? <button type="button" title={message.to} aria-label={"Open " + message.to} onClick={() => open(message.to)} className="min-h-6 underline-offset-2 hover:underline">→ {short(message.to)}</button>
           : <span title={message.to}>→ {short(message.to)}</span>)}
         {message.terminal && <Badge variant="outline" data-terminal title="Typed in the agent's terminal" className="h-4 px-1.5 text-xs">terminal</Badge>}
         {message.replyTo && <Badge variant="outline" data-answer title={"Answers question " + message.replyTo} className="h-4 px-1.5 text-xs">answer</Badge>}
         {at > 0 && <time dateTime={new Date(at).toISOString()} title={clock.format(at)}>{ago(at, now)}</time>}
         {replyFrom && message.receipt !== "sending" && message.kind !== "Approval" && message.kind !== "Question" && <button type="button" data-tap aria-label={"Reply to " + sender} title="Reply" onClick={() => replyFrom({ id: message.replyId || message.id, sender, prefill, body: message.body })}
-          className="rounded-md p-0.5 hover:bg-muted hover:text-foreground"><Reply className="size-3.5"/></button>}
+          className="grid size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground"><Reply className="size-3.5"/></button>}
         {message.scope === "all" && <Badge variant="secondary" className="h-4 px-1.5 text-xs">to all</Badge>}
         {message.urgent && !message.cancelled && <span role="img" aria-label="Sent now" title="Sent now: delivered at the agent's next tool call" data-urgent className="text-foreground"><Zap className="size-3.5"/></span>}
         {outgoing && (message.queueStatus ? <span>{message.queueStatus}</span> : <Ticks state={message.receipt}/>)}
