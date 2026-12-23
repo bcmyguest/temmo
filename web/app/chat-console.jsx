@@ -26,7 +26,7 @@ import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { compactBlocked } from "@/lib/harness-caps";
-import { canStop, sessionState } from "@/lib/session-state";
+import { canStop, moveBlocked, sessionState } from "@/lib/session-state";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
@@ -39,6 +39,7 @@ import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
 import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
 import { FleetTabs } from "./fleet-tabs";
+import { MoveModel } from "./move-model";
 import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
@@ -162,6 +163,8 @@ export function Console({ account }) {
   // The prompt typed in the new-agent composer, kept here so a project switch carries it across.
   const [composerDraft, setComposerDraft] = useState("");
   const [working, setWorking] = useState(false);
+  // The session whose Move to another model form is open; "" when none is.
+  const [moving, setMoving] = useState("");
   const latestAction = useRef(0);
   const [now, setNow] = useState(Date.now);
   const route = useRef("");
@@ -380,6 +383,24 @@ export function Console({ account }) {
       return true;
     } catch (err) { if (current()) setNotice(err.message); return false; }
     finally { setWorking(false); }
+  }
+  // Moves the open session's thread to another harness:model and follows it to the new session.
+  async function moveThread(from, to) {
+    const at = requested;
+    setWorking(true);
+    try {
+      const { session } = await api("handoff", { project, target: from, switchTo: to });
+      if (at !== route.current) return;
+      setMoving("");
+      setNotice(`Moved to ${to}`);
+      navigate({ project, level: "session", harness: peerOf(session), session });
+    } catch (err) { if (at === route.current) setNotice(err.message); }
+    finally { setWorking(false); }
+  }
+  function closeMove() {
+    const from = moving;
+    setMoving("");
+    document.querySelector(`[aria-label="Session actions for ${from}"]`)?.focus();
   }
   // A tapped sender or @tag: a session address opens its thread, a bare harness name the session list.
   function openAddress(address) {
@@ -641,10 +662,13 @@ export function Console({ account }) {
           {canStop(agent, now) && <Button variant="ghost" size="icon" aria-label={"Stop " + selected.session} title="Stop this agent's turn" disabled={!ready}
             onClick={() => action("interrupt", { target: selected.session }, "Interrupt requested")}><CircleStop/></Button>}
           <SessionMenu node={{ ...agent, project }} disabled={working} map={() => navigate({ project, level: "compactions" })} dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
-            raw={openRaw} label={"Session actions for " + selected.session} detailsAction={<>
+            raw={openRaw} focusAfter={() => document.querySelector("[data-move-model] select")} label={"Session actions for " + selected.session} detailsAction={<>
               <DropdownMenuItem disabled={!ready || working || Boolean(compactBlocked(agent))} onSelect={() => action("compact", { target: selected.session }, "Compaction requested")}>
                 <span className="flex max-w-64 flex-col">Compact{compactBlocked(agent) && <span className="text-xs">{compactBlocked(agent)}</span>}</span>
               </DropdownMenuItem>
+              {agent.moveFrom && <DropdownMenuItem disabled={!ready || working || moveBlocked(agent)} onSelect={() => setMoving(selected.session)}>
+                <span className="flex max-w-64 flex-col">Move to another model{moveBlocked(agent) && <span className="text-xs">Stop the running turn first</span>}</span>
+              </DropdownMenuItem>}
               <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat(selected.session)}>Clear chat</DropdownMenuItem>
               {stoppable(agent) && <DropdownMenuItem disabled={!ready}
                 onSelect={() => action("interrupt", { target: selected.session }, "Interrupt requested")}>Interrupt</DropdownMenuItem>}
@@ -681,6 +705,7 @@ export function Console({ account }) {
           <span className="min-w-0 flex-1">Offline · {agent.offlineReason}. Messages wait until it restarts.</span>
           <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Restart requested")}><RotateCw/>Restart</Button>
         </div>}
+        {agent?.moveFrom && moving === agent.id && <MoveModel key={agent.id} from={agent.moveFrom} models={models} busy={working} move={to => moveThread(agent.id, to)} close={closeMove}/>}
         {agent?.wake?.status && <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
           Wake · {agent.wake.status}{agent.wake.detail && " · " + agent.wake.detail}
           {agent.wake.status === "failed" && !agent.online && <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Wake requested")}>Retry wake</Button>}

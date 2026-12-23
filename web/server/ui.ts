@@ -35,6 +35,7 @@ import { approvalEnd, readReply } from "../../lib/operator.ts";
 import { PR_TOOL } from "../../lib/pr-card.ts";
 import { disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
 import { checkoutOf } from "../../lib/git-checkout.ts";
+import { canMove } from "../../lib/handoff.ts";
 import { readState, statePath } from "../../lib/state.ts";
 import { readReceipts } from "../../lib/receipts.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
@@ -130,7 +131,9 @@ export { mentionedNames, mentionedTeams, startOnlyMentions };
 
 const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+// A move waits for the old session to land its work and the new one to open.
+const HANDOFF_TIMEOUT_MS = 300_000;
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -1813,7 +1816,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = readContext({ stateDir: project.cfg.stateDir, project: project.cfg.project, peer: agent.peer, session: agent.session } as Cfg);
@@ -2854,6 +2857,17 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (result.status !== 200) reject(result.status, result.body.error || "The runner refused the model switch");
         broadcast();
         return json(200, result.body);
+      }
+      // Moves a thread to the switchTo harness:model: the runner opens a new session in its folder and closes this one.
+      if (action === "handoff") {
+        recipient(cfg, target, true);
+        if (!runnerHeld(cfg, target)) reject(404, "Select a session the runner holds");
+        const result = await runner({ socket: runnerSocket(env), timeoutMs: HANDOFF_TIMEOUT_MS }).handoff(target, String(switchTo ?? ""))
+          .catch(() => reject(503, "The session runner is unavailable"));
+        if (result.status !== 200) reject(result.status ?? 502, result.body?.error || "The runner refused the move");
+        await project.threads?.succeed(target, result.body.session);
+        broadcast();
+        return json(200, { ...result.body, status: "Moved", detail: result.body.session });
       }
       if (action === "compact" || action === "wake") {
         recipient(cfg, target, true);

@@ -171,6 +171,18 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
     }
   }
 
+  /** Puts the session that took over from another one in its thread, as lead when the old one led; a store failure leaves it to the next sync. */
+  async function succeed(from: string, session: string): Promise<void> {
+    if (!available) return;
+    try {
+      const thread = (await client.list(cfg.project, { archived: true })).find((item: Json) => item.sessions?.includes(from));
+      if (!thread) return sync();
+      await client.moveSession(thread.id, session);
+      if (leadOf(thread) === from) await client.update(thread.id, { leadSession: session });
+      await refresh();
+    } catch { sync(); }
+  }
+
   async function handle(input: Json, { operator = "operator" }: { operator?: string } = {}): Promise<Json> {
     const { op, thread: id } = input;
     if (!OPS.includes(op)) reject(400, "Unknown thread op");
@@ -228,5 +240,5 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
 
   // channels: the bus client a thread-channel post resolves its listeners with, or null when the store has none.
   const channels = client.channel && client.setListening && client.messages && client.listeners ? client as ChannelClient : null;
-  return { list: listFor, refresh, sync, startIn, claim, handle, channels, close: () => clearTimeout(timer) };
+  return { list: listFor, refresh, sync, startIn, claim, succeed, handle, channels, close: () => clearTimeout(timer) };
 }
