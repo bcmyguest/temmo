@@ -25,9 +25,9 @@ export function promoteSessionPanelTab({ level, session, subagent, thread, hash 
   return "diff";
 }
 
-/** Console rule: after threads load, open Diff when the hash left tab out. */
-export function applySessionPanelTabPromotion({ ready, level, project, selected, currentThread, hash, navigate }) {
-  if (!ready) return;
+/** Console rule: after threads load, open Diff when the hash left tab out. keepClosed: the sheet would cover a phone's chat that is already in use. */
+export function applySessionPanelTabPromotion({ ready, keepClosed = false, level, project, selected, currentThread, hash, navigate }) {
+  if (!ready || keepClosed) return;
   const tab = promoteSessionPanelTab({ level, session: selected.session, subagent: selected.subagent, thread: currentThread, hash });
   if (!tab || selected.tab === tab) return;
   navigate({ ...selected, project, tab, run: "" });

@@ -78,6 +78,7 @@ const PENDING_MS = 30_000;
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
+const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
 // The runner stops a turn of any harness it holds; outside it only a live Codex or OpenCode session takes one.
 function stoppable(agent) {
@@ -276,7 +277,18 @@ export function Console({ account }) {
     setNavOpen(false);
     location.hash = selectionHash(next);
   }
-  const openSession = pick => navigate(openSessionPick({ threads: data.threads || [], project, ...pick }));
+  // The session tapped on a phone before the thread list loaded: its Diff may still open, until the next touch or key.
+  const awaitsDiff = useRef("");
+  useEffect(() => {
+    const used = () => { awaitsDiff.current = ""; };
+    for (const type of USE_EVENTS) window.addEventListener(type, used, { capture: true, passive: true });
+    return () => { for (const type of USE_EVENTS) window.removeEventListener(type, used, { capture: true }); };
+  }, []);
+  function openSession(pick) {
+    const next = openSessionPick({ threads: data.threads || [], project, ...pick });
+    awaitsDiff.current = next.tab ? "" : next.session;
+    navigate(next);
+  }
   const project = selected.project || data.project || "";
   const models = useModels(project);
   const level = selected.level;
@@ -329,7 +341,12 @@ export function Console({ account }) {
   // Only the thread view posts to the thread's channel; a session's chat, even a thread member's, is a direct chat no other session reads.
   const channelThread = level === "thread" ? currentThread : undefined;
   const panelDiffRevision = useMemo(() => diffRevision(activity, currentThread?.sessions || [selected.session]), [activity, currentThread, selected.session]);
-  useEffect(() => applySessionPanelTabPromotion({ ready, level, project, selected, currentThread, hash: location.hash, navigate }), [ready, level, project, selected, currentThread]);
+  useEffect(() => {
+    // The query itself: `wide` still holds its first value, true, when a phone's first effects run.
+    const phone = !window.matchMedia(WIDE).matches;
+    const tapped = awaitsDiff.current === selected.session && !document.getElementById("composer")?.value;
+    applySessionPanelTabPromotion({ ready, keepClosed: phone && !tapped, level, project, selected, currentThread, hash: location.hash, navigate });
+  }, [ready, wide, level, project, selected, currentThread]);
   const openThreads = (data.threads || []).filter(item => item.status !== "archived");
   const startingIn = startThread ? openThreads.find(item => item.id === startThread) : undefined;
   const routing = { project, target, session: level === "session" && Boolean(target), tasks: data.tasks?.tasks || [],
