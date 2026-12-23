@@ -528,7 +528,7 @@ export function Console({ account }) {
   const phoneChat = !wide && !listScreen && isChat({ ...selected, project });
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
   const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
-  const awayControl = <AfkToggle {...awayProps}/>;
+  const awayControl = <AfkToggle {...awayProps} compact={level === "session"}/>;
   const [awayOpen, setAwayOpen] = useState(false);
   const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
   const awayMark = phoneChat && awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";

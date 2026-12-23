@@ -17,7 +17,7 @@ const Choice = ({ value, label, detail }) =>
   </DropdownMenuRadioItem>;
 
 // A phone's chat hides the trigger and opens the menu from its own; focus then returns to `opener`.
-export function AfkToggle({ mode, scope, afk, now, disabled, set, open, onOpenChange, opener }) {
+export function AfkToggle({ mode, scope, afk, now, disabled, set, open, onOpenChange, opener, compact }) {
   const Icon = ICONS[mode] ?? Monitor;
   const label = afkLabel(mode, scope, afk);
   const held = afk?.why === "manual";
@@ -35,8 +35,8 @@ export function AfkToggle({ mode, scope, afk, now, disabled, set, open, onOpenCh
     if (source === "away") set(picked, "Held away");
     else set({ away: { ...picked, idle } }, "Away setting saved");
   };
-  // The reason shows beside the chip where the header has room; a phone reads it first in the menu.
-  const reason = afk ? afkReason(afk, now) : "", reasonId = useId();
+  // The reason shows beside the chip where the header has room (a session's has none); a phone reads it first in the menu.
+  const reason = afk && !compact ? afkReason(afk, now) : "", reasonId = useId();
   return <DropdownMenu open={open} onOpenChange={onOpenChange}>
     {reason && <span id={reasonId} data-away-reason className="min-w-0 truncate text-xs text-muted-foreground max-lg:hidden">{reason}</span>}
     <DropdownMenuTrigger asChild>
