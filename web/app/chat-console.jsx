@@ -175,24 +175,17 @@ export function Console({ account }) {
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
   const { data, activity, surfaces, ready, loadError, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
   useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
-  // Home and a Sessions list remember their scroll and Dead group; other views open at the newest message.
+  // Home and a Sessions list remember their scroll and Dead group.
   const memoryKey = home ? (selected.level === "home" ? "home" : "") : listing ? "sessions " + (selected.project || data.project || "") : "";
+  // A chat opens at its newest message and follows it; every other view opens at its top and stays where it is.
+  const feed = !home && !listing && !compactions;
   const [, remembered] = useState(0);
   useEffect(() => {
-    if (!ready) return;
     const list = stick.current?.scrollRef.current;
-    // Home and History open at their top: the overview, or the map above the chat.
-    if ((home || compactions) && list) {
-      stick.current.stopScroll();
-      list.scrollTop = 0;
-      return;
-    }
-    const saved = memoryKey && views.get(memoryKey, {}).scrollTop;
-    if (!list || !saved) { stick.current?.scrollToBottom("instant"); return; }
-    // Leaving the bottom lock first stops use-stick-to-bottom pulling the restored list down on its next resize.
-    stick.current.stopScroll();
-    list.scrollTop = saved;
-  }, [ready, requested, home, compactions, selected.subagent]);
+    if (!ready || !list) return;
+    if (feed) { stick.current.scrollToBottom("instant"); return; }
+    list.scrollTop = (memoryKey && views.get(memoryKey, {}).scrollTop) || 0;
+  }, [ready, requested, feed, selected.subagent]);
   useEffect(() => {
     const list = stick.current?.scrollRef.current;
     if (!ready || !memoryKey || !list) return;
@@ -704,7 +697,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading patterns…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : "conversation"} initial={home || compactions ? false : "instant"} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "")} entries={thread} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "")} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">Loading sessions…</p>}
