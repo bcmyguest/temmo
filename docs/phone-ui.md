@@ -287,7 +287,7 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Decisions
 
-**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. Items from a crashed session or one whose worktree is gone leave it, except a task question whose owner is live; so do prompts only the agent's terminal can answer, and packets whose branch has moved. The decision inbox (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. A thread-list row marks a session, so that group's rows can differ from its count: a review has no thread, and an AFK hold has a row but no item to answer. A review joins the list without a phone notification.
+**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The decision inbox (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names the inbox page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
 
 A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
 
@@ -568,13 +568,13 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 
 | Group | Items |
 |---|---|
-| Always | **Decision inbox**, with the count of decisions waiting; **Recent progress** |
+| Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
 | The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).
 
-A dot on the Menu button shows that decisions wait. Each view is its own hash (`level=project|tasks|patterns`), so Back,
+A dot on the Menu button shows that something waits on you. Each view is its own hash (`level=project|tasks|patterns`), so Back,
 Forward and a reload land on the same view. `projectViewCounts` in `web/lib/selection.js` computes the badge counts.
 
 ## Project navigation deploy smoke

@@ -25,7 +25,7 @@ export function PhoneNav({ sidebar, threadsOpen, openThreads, waiting }: {
     <Tab label="Threads" current={threadsOpen} onClick={openThreads} title={waiting ? "Waiting on you" : undefined} icon={<PanelLeft aria-hidden className="size-5"/>}>
       {waiting && <span aria-hidden className="absolute -right-1 -top-0.5 size-2 rounded-full bg-primary"/>}
     </Tab>
-    <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting` : undefined} current={on("inbox")} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>
+    <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting on you` : undefined} current={on("inbox")} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>
       {decisions > 0 && <span aria-hidden className="absolute -right-3 -top-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-medium leading-4 tabular-nums text-primary-foreground">
         {decisions}
       </span>}

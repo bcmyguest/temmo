@@ -154,7 +154,7 @@ function ProjectPill({ projects, project, busy, switchTo }) {
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50">
           <span className="min-w-0 flex-1 break-all">{item.id}</span>
           {item.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
-          {(item.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{item.waiting} waiting</span>}
+          {(item.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{item.waiting} waiting on you</span>}
           {item.id === project && <Check className="size-3.5 shrink-0 text-primary"/>}
         </button>)}
       </div>

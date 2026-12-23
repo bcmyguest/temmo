@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { broadcastTopic } from "../lib/config.ts";
 import { addTask, askTask, taskStoreFile, writeStore } from "../lib/tasks.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
 import { reviewFixture } from "./helpers/review-fixture.mjs";
@@ -67,7 +68,7 @@ test("the Agenda opens first, its count is every badge's count, and accepting it
   const phone = await open(360, "light");
   assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
   // Decisions on the phone bar counts every project: this one's 3 and decision-second's approval.
-  await phone.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Decisions, 4 waiting" }).waitFor();
+  await phone.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Decisions, 4 waiting on you" }).waitFor();
   await phone.close();
 
   const page = await open(1024, "light");
@@ -76,6 +77,10 @@ test("the Agenda opens first, its count is every badge's count, and accepting it
     await page.getByRole("heading", { name: "Waiting on you · " + project }).waitFor({ timeout: scaled(15_000) });
     await sidebar.locator(`[aria-label="${total} waiting on you"]`).waitFor();
     await page.locator(`[data-decisions="${total}"]`).first().waitFor();
+    // No thread row stands for these items, so the group keeps its heading and links to them.
+    const group = sidebar.getByRole("region", { name: "Waiting on you", exact: true });
+    await group.getByRole("button", { name: "Waiting on you " + project }).waitFor();
+    await group.getByRole("button", { name: project + " in Decisions" }).waitFor();
   };
   await agrees(3, 4);
   const waiting = page.getByRole("region", { name: "Waiting on you", exact: true }).last();
@@ -85,7 +90,18 @@ test("the Agenda opens first, its count is every badge's count, and accepting it
   await agrees(2, 3);
   await page.getByRole("button", { name: /^Done · 13/ }).waitFor();
   await page.goto(fixture.url + "/#level=home");
-  await page.locator('[data-decisions-link="3"]').waitFor();
+  await page.locator('[data-decisions-link="3"]').getByText("3 waiting on you").waitFor();
+  const cards = page.getByRole("region", { name: "Waiting on you", exact: true });
+  await cards.getByRole("heading", { name: "Waiting on you · 3" }).waitFor();
+  await cards.getByRole("button", { name: /^\d( more)? in Decisions$/ }).waitFor();
+  // A prompt only the terminal answers is listed and counted, without answer buttons.
+  await page.goto(url);
+  fixture.inject(broadcastTopic(fixture.project), JSON.stringify({ v: 1, kind: "approval-view", mode: "terminal", from: "claude", harness: "claude",
+    id: "4d5e6f7a8b9c", tool: "Bash", summary: "make deploy", expiresAt: Date.now() + HOUR }));
+  await agrees(3, 4);
+  const prompt = waiting.locator("[data-terminal]");
+  await prompt.getByText("Answer in the terminal").waitFor();
+  assert.equal(await prompt.getByRole("button").count(), 0);
   // Back on the project, the Board opened by hand is remembered.
   await page.goto(url);
   await page.getByRole("button", { name: "Board", exact: true }).click();

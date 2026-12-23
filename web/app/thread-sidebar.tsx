@@ -10,6 +10,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
+import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { isLive, sessionState } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
@@ -35,6 +36,8 @@ type Data = {
   attention?: number;
   // This project's count: the Waiting on you header and the tab badge show it.
   projectAttention?: number;
+  // The items behind attention (web/lib/attention.js waitingItems).
+  waitingItems?: { project: string; from?: string; owner?: string }[];
 };
 export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
@@ -91,7 +94,7 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
             {[projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ")}
           </span>}
         </div>
-        {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting<span className="sr-only"> on you</span></span>}
+        {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting on you</span>}
         {row.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
       </MenuItem>)}
     </MenuContent>
@@ -251,20 +254,23 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
   </li>;
 }
 
-function Group({ id, label, rows, count, children }: { id: GroupId | "sessions" | "inactive"; label: string; rows: number; count?: number; children: ReactNode }) {
+function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children }: { id: GroupId | "sessions" | "inactive"; label: string; rows: number; count?: number; elsewhere?: number; openElsewhere?: () => void; children: ReactNode }) {
   // Null until the operator toggles, so a Settled group that grows long once the snapshot lands still starts collapsed.
   const [toggled, setOpen] = useState<boolean | null>(null);
   const open = toggled ?? (!COLLAPSED.includes(id as GroupId) && id !== "inactive" && !(id === "settled" && rows > SETTLED_OPEN));
-  if (!rows) return null;
+  if (!rows && !elsewhere) return null;
   return <section aria-label={label} data-group={id}>
     <h3>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:py-2">
         <ChevronRight aria-hidden className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
-        <span className={cn(id === "waiting" && "text-primary")}>{label}</span><span className="tabular-nums">{count ?? rows}</span>
+        <span className={cn(id === "waiting" && "text-primary")}>{label}</span>{/* An AFK hold is a row with nothing to answer, so its group can hold rows and no count. */}
+        {count !== 0 && <span className="tabular-nums">{count ?? rows}</span>}
       </button>
     </h3>
-    {open && <ul className="flex flex-col">{children}</ul>}
+    {open && rows > 0 && <ul className="flex flex-col">{children}</ul>}
+    {open && elsewhere > 0 && <button type="button" onClick={openElsewhere} data-waiting-elsewhere={elsewhere}
+      className="flex min-h-9 w-full items-center rounded-md px-2 text-left text-xs text-primary hover:bg-sidebar-accent max-md:min-h-11">{elsewhereLabel(elsewhere, rows)}</button>}
   </section>;
 }
 
@@ -279,7 +285,7 @@ function DecisionsButton({ count, current, navigate }: { count: number; current:
     className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "bg-sidebar-accent/60 font-medium")}>
     <Inbox aria-hidden className="size-4 text-muted-foreground"/>
     <span className="flex-1">Decisions</span>
-    {count > 0 && <span className="text-xs font-medium tabular-nums text-primary"><span className="sr-only">, </span>{count}<span className="sr-only"> waiting</span></span>}
+    {count > 0 && <span className="text-xs font-medium tabular-nums text-primary"><span className="sr-only">, </span>{count}<span className="sr-only"> waiting on you</span></span>}
   </button>;
 }
 
@@ -306,11 +312,11 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
   return <Menu presentation="auto">
     <MenuTrigger aria-label="Menu" className={placement?.trigger || "flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:min-h-11"}>
       {placement?.children || <><Settings2 aria-hidden className="size-4"/>Menu</>}
-      {(decisions > 0 || counts.waiting > 0) && <span className={cn("size-1.5 rounded-full bg-primary", placement?.dot)} role="img" aria-label="Decisions wait on you"/>}
+      {(decisions > 0 || counts.waiting > 0) && <span className={cn("size-1.5 rounded-full bg-primary", placement?.dot)} role="img" aria-label="Waiting on you"/>}
     </MenuTrigger>
     <MenuContent side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
       <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
-        <span className="flex-1">Decision inbox</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}</span>}
+        <span className="flex-1">Decision inbox</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
       </MenuItem>
       {[["progress", "Recent progress"], ["pull-requests", "Pull requests"]].map(([level, label]) =>
         <MenuItem key={level} className={ITEM} onSelect={() => navigate({ project: current, level })}><span className="flex-1">{label}</span></MenuItem>)}
@@ -319,7 +325,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
         <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "project" })}><span className="flex-1">Project chat</span></MenuItem>
         <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "tasks" })}>
           <span className="flex-1">Tasks</span>
-          {counts.waiting > 0 ? <span className="text-xs font-medium text-primary">{counts.waiting} to decide</span> : counts.tasks > 0 && <span className="text-xs text-muted-foreground">{counts.tasks}</span>}
+          {counts.waiting > 0 ? <span className="text-xs font-medium text-primary">{counts.waiting} waiting on you</span> : counts.tasks > 0 && <span className="text-xs text-muted-foreground">{counts.tasks}</span>}
         </MenuItem>
         <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "patterns" })}>
           <span className="flex-1">Teams</span>{counts.patterns > 0 && <span className="text-xs text-muted-foreground">{counts.patterns}</span>}
@@ -385,6 +391,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const agents = all.filter(agent => !agent.gone);
   const threads = home ? [] : data.threads || [];
   const { mine: groups, automation } = sidebarSections(threads, all, now, data.tasks?.tasks || [], data.runs || []);
+  const here = (data.waitingItems || []).filter(item => item.project === current);
   const loose = unthreaded(agents, threads);
   const live = loose.filter(agent => isLive(agent, now) || agent.online);
   const idle = loose.filter(agent => !(isLive(agent, now) || agent.online));
@@ -427,7 +434,7 @@ export function ThreadSidebar(props: SidebarProps) {
                 <span className="break-all" data-project-id={row.id}>{row.id}</span>
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
               </div>
-              {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting<span className="sr-only"> on you</span></span>}
+              {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting on you</span>}
               {row.paused && factory?.state !== "draining" && <span className="shrink-0 text-xs text-muted-foreground">new work held</span>}
             </button>
             {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={props.openFactory}/>}
@@ -440,7 +447,8 @@ export function ThreadSidebar(props: SidebarProps) {
       </ul> : <>
         <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
         <h2 id="sidebar-mine" className="px-2 pt-1 text-xs font-medium text-foreground">My threads</h2>
-        {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} count={id === "waiting" ? (props.data.projectAttention ?? 0) : undefined}>
+        {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} {...(id === "waiting" && {
+          count: data.projectAttention ?? 0, elsewhere: waitingElsewhere(here, groups.waiting.flatMap(row => row.sessions || [])), openElsewhere: () => navigate({ level: "inbox" }) })}>
           {groups[id].map(row => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
             act={props.threadAction} rename={setRenaming} stop={props.stop}/>)}
         </Group>)}

@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { STATE_LABELS, isOpenGroup, listedGroups, sessionTree } from "@/lib/session-state";
 import { deadSplit } from "@/lib/session-dead";
 import { runState, subagentLabel } from "@/lib/activity-rows";
@@ -165,10 +166,13 @@ export function InactiveSessions({ count, open, onToggle, children }) {
   </section>;
 }
 
+/** The address of each card and of the cards nested under it. */
+const addresses = nodes => nodes.flatMap(node => [node.id, ...addresses(node.children)]);
+
 /** Session cards grouped Waiting on you, AFK hold, and Working. Idle joins Offline in the collapsed inactive section; Offline splits a Dead section (silent a day) behind one tap. */
-export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, attention, pending }) {
+export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, waiting = [], pending }) {
   const tree = sessionTree(sessions || [], now, { separateOffline: true });
-  if (!tree.length) return <p role={pending ? "status" : undefined} className="py-16 text-center text-sm text-muted-foreground">{pending ? "Loading more sessions…" : empty}</p>;
+  if (!tree.length && !waiting.length) return <p role={pending ? "status" : undefined} className="py-16 text-center text-sm text-muted-foreground">{pending ? "Loading more sessions…" : empty}</p>;
   const card = node => <SessionCard key={node.project + node.id} node={node} now={now} open={open} openAddress={openAddress} openInbox={openInbox} dispose={dispose} raw={raw} disabled={disabled} showProject={showProject} compact={compact}/>;
   const { open: openGroups, idle } = listedGroups(tree);
   const [offline, dead] = deadSplit(tree, now);
@@ -177,10 +181,13 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
   return <div className="flex min-w-0 flex-col gap-5">
     {GROUPS.filter(([group]) => isOpenGroup(group)).map(([group, title]) => {
       const list = openGroups.get(group) || [];
-      if (!list.length) return null;
+      const elsewhere = group === "waiting" ? waitingElsewhere(waiting, addresses(list)) : 0;
+      if (!list.length && !elsewhere) return null;
       const body = <ul className="flex flex-col gap-2">{list.map(card)}</ul>;
       return <section key={group} data-group={group} aria-label={title}>
-        <h2 className="pb-2 text-xs font-medium text-muted-foreground">{title} · {group === "waiting" && attention !== undefined ? attention : list.length}</h2>{body}
+        <h2 className="pb-2 text-xs font-medium text-muted-foreground">{title} · {group === "waiting" ? waiting.length || list.length : list.length}</h2>{list.length > 0 && body}
+        {elsewhere > 0 && <button type="button" onClick={openInbox} data-waiting-elsewhere={elsewhere}
+          className="flex min-h-9 items-center text-xs font-medium text-primary underline-offset-2 hover:underline max-md:min-h-11">{elsewhereLabel(elsewhere, list.length)}</button>}
       </section>;
     })}
     {inactiveCount > 0 && <InactiveSessions count={inactiveCount} open={inactiveOpen} onToggle={onInactiveToggle}>

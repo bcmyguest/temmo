@@ -16,8 +16,9 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
   const seenKey = JSON.stringify([project, item.key]);
   const session = item.from?.includes("#") ? "#" + selectionHash(openSessionPick({ project, harness: item.from.split("#")[0], session: item.from })) : "";
   const sender = item.agentName || item.from;
-  // Skip closes a prompt unanswered; a suspended run, a build and a run request have no prompt to fall back on.
-  const skippable = (item.kind === "Approval" || item.kind === "Question") && !item.approval?.owned;
+  // Skip closes a prompt unanswered; a suspended run, a build and a run request have no prompt to fall back on, and one
+  // answered in the terminal or on the agent machine closes there.
+  const skippable = (item.kind === "Approval" || item.kind === "Question") && !item.approval?.owned && !item.approval?.terminal && !item.onMachine;
   return <div className="flex min-w-0 flex-col gap-1.5">
     {seen && !seen.has(seenKey) && <button type="button" aria-label="Mark new decision as seen"
       className="w-fit rounded-md border border-primary/60 bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/25"
@@ -34,6 +35,7 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
       : item.kind === "RunRequest" ? <p className="rounded-xl border border-primary/50 p-3 text-sm">Asks to run a script. <a className="font-medium underline" href={session}>Open the session</a> to read it, then run or decline it.</p>
       : item.kind === "Suspension" ? <SuspensionCard suspension={item.suspension} disabled={disabled}
         resume={() => action("pattern", { project, advanceRun: item.run, advanceConfirmation: item.suspension.id }, "Resumed")}/>
+      : item.onMachine ? <p className="rounded-xl border border-primary/50 p-3 text-sm">{item.approval.summary} Answer it on the agent machine.</p>
       : item.kind === "Approval" ? <LegacyApprovalCard approval={item.approval} now={now} disabled={disabled}
         act={payload => action("approve", { project, ...payload }, "Sent")} setMode={setMode && (payload => setMode({ project, ...payload }))}/>
       : <LegacyQuestionCard body={item.body} disabled={disabled}

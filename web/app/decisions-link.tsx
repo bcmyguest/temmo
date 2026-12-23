@@ -5,7 +5,7 @@ import { Inbox } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function decisionsLabel(count: number): string {
-  return count + (count === 1 ? " decision waits" : " decisions wait") + " on you";
+  return count + " waiting on you";
 }
 
 export function DecisionsLink({ count, open, label, className }: { count: number; open: () => void; label?: string; className?: string }) {

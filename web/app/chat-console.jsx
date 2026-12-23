@@ -300,7 +300,7 @@ export function Console({ account }) {
   // the inbox, bell and Agenda read it, so an expired approval leaves them all at once.
   const allDecisions = ready ? openItems([...(data.decisions || []), ...(data.taskDecisions || []), ...(data.reviewDecisions || [])], now).sort((a, b) => a.time - b.time) : [];
   const waitingHere = allDecisions.filter(item => item.project === project);
-  const counted = !ready ? data : { ...data, attention: allDecisions.length, projectAttention: waitingHere.length,
+  const counted = !ready ? data : { ...data, waitingItems: allDecisions, attention: allDecisions.length, projectAttention: waitingHere.length,
     projects: data.projects.map(item => ({ ...item, waiting: allDecisions.filter(decision => decision.project === item.id).length })) };
   const viewCounts = { ...projectViewCounts(ready ? data : undefined), waiting: ready ? waitingHere.length : 0 };
   const agent = level === "session" ? data.agents.find(item => item.id === selected.session) : undefined;
@@ -715,7 +715,7 @@ export function Console({ account }) {
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} attention={home ? counted.attention : counted.projectAttention}
+            {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}

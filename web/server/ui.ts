@@ -1096,7 +1096,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (item.kind === "Approval") {
         const approval = withModeControl(project.cfg, item.from, approvalState(liveMode, item.approval, ends, replies));
         if (approval.state !== "pending" || (approval.expiresAt && approval.expiresAt < Date.now()) || movedOn(item)) continue;
-        // A view-only terminal approval is answered in the terminal, so it does not wait on the operator.
+        // A view-only terminal approval blocks no card here: the count and the inbox list it, the terminal answers it.
         add(item.from, { ...item, project: project.cfg.project, approval, blocking: approval.terminal !== true, expiresAt: approval.expiresAt });
       } else if (item.question && !replies.has(item.question) && !ends.has(item.question) && !movedOn(item) && (persistent || online.has(item.from) || Date.now() - item.time * 1000 < ONLINE_MS)) {
         add(item.from, { ...item, project: project.cfg.project, blocking: IMPORTANT.test(item.body) });
@@ -1129,8 +1129,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const openTask = (item: Json) => { const task = taskOf(item, runOf(item.from)); return Boolean(task) && task.status !== "done"; };
     for (const items of pendingBySender(project, [], true, openTask).values()) {
       for (const item of items) {
-        if (item.approval?.terminal || (hosted && item.approval?.tool === LIMIT_TOOL)) continue;
-        add(item.question ?? item.approval.id, item, runOf(item.from));
+        const onMachine = hosted && item.approval?.tool === LIMIT_TOOL;
+        add(item.question ?? item.approval.id, onMachine ? { ...item, onMachine } : item, runOf(item.from));
       }
     }
     if (!hosted) for (const run of runs) {
@@ -1148,7 +1148,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const { tasks } = taskBoard(project.tasks, list, runs, listOwned(project.cfg));
     return tasks.filter(task => task.question && !task.question.answer && task.status !== "done").map(task => ({
       kind: "TaskQuestion", key: "task:" + task.id, project: project.cfg.project, from: String(task.question.by || ""),
-      by: String(task.question.by || ""), owner: task.owner,
+      owner: task.owner,
       time: (task.question.at || task.updated || 0) / 1000, body: task.question.text, taskRow: task,
       task: { id: task.id, title: task.title, priority: priorityOf(task) },
     }));

@@ -152,7 +152,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   const count = pending.length;
   // Unread threads (docs/threads.md "Unread") count beside the decisions, capped at 99+.
   const unreadText = unread ? unread + (unread === 1 ? " unread thread" : " unread threads") + " · " : "";
-  const summary = (count ? count + (count === 1 ? " decision waits" : " decisions wait") + " on you · " : "") + unreadText + "Notifications: " + label + " · phone alerts " + alerts;
+  const summary = (count ? count + " waiting on you · " : "") + unreadText + "Notifications: " + label + " · phone alerts " + alerts;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
@@ -161,7 +161,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]">
-      <DropdownMenuLabel>{count ? "Waiting on you · " + count : "No decisions waiting"}</DropdownMenuLabel>
+      <DropdownMenuLabel>{count ? "Waiting on you · " + count : "Nothing waits on you"}</DropdownMenuLabel>
       {unread > 0 && <DropdownMenuLabel>{bellBadge(unread) + (unread === 1 ? " unread thread" : " unread threads")}</DropdownMenuLabel>}
       {pending.slice(0, BELL_ITEMS).map(item => <DropdownMenuItem key={item.project + ":" + item.key} onSelect={() => openInbox?.()} className="flex-col items-start gap-0.5">
         <span className="line-clamp-2 w-full text-sm [overflow-wrap:anywhere]">{decisionText(item)}</span>

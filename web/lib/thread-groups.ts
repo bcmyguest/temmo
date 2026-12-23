@@ -39,14 +39,14 @@ const NAME_CHARS = 40;
 
 /**
  * True when a session waits on the operator: an open question or approval card (usage limits included), a run request the
- * server marks waiting (agent.waiting), an AFK hold, or an unanswered task question it asked or owns. A view-only
- * terminal approval is answered in the terminal, so neither this nor the attention count includes it. A crashed run (offline with a reason) is Failed, not waiting.
+ * server marks waiting (agent.waiting), an AFK hold, or an unanswered task question it asked or owns. A
+ * prompt only the terminal answers waits too. A crashed run (offline with a reason) is Failed, not waiting.
  */
 export function needsYou(agent: Agent, tasks: OperatorTask[], now: number): boolean {
   if (isCrashed(agent)) return false;
   const state = sessionState(agent, now);
   if (state === "waiting" || state === "afk" || agent.waiting === true) return true;
-  if ((agent.pending as { expiresAt?: number; approval?: { terminal?: boolean } }[] | undefined)?.some(item => !item.approval?.terminal && !(item.expiresAt && item.expiresAt < now))) return true;
+  if ((agent.pending as { expiresAt?: number }[] | undefined)?.some(item => !(item.expiresAt && item.expiresAt < now))) return true;
   return tasks.some(task => task.question && !task.question.answer && (task.question.by === agent.id || task.owner === agent.id));
 }
 
