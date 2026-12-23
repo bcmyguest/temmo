@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { encodeEnvelope } from "../lib/agui.ts";
 import { broadcastTopic, inboxTopic } from "../lib/config.ts";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 
 // Set TEMMO_SCREENSHOTS to a directory to keep the 390px Decisions and Recent progress views.
 const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
@@ -36,7 +36,7 @@ test("an open question stays in Decisions and Recent progress links each milesto
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
   const bar = page.getByRole("navigation", { name: "Sections" });
-  await bar.getByRole("button", { name: /^Decisions/ }).tap();
+  await fromChat(page, /^Decisions/);
   const inbox = page.getByRole("region", { name: "Decision inbox" });
   const asked = inbox.getByText("Which leftovers should I clean up?").first();
   await asked.waitFor();

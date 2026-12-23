@@ -9,7 +9,7 @@ import { broadcastTopic, sessionLabel } from "../lib/config.ts";
 import { processStart } from "../lib/process.ts";
 import { recordSession } from "../lib/sessions/registry.ts";
 import { productionDistDir } from "../lib/ui-build-output.ts";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 import { sessionProcess } from "./helpers/preview-session.mjs";
 import { scaled } from "./helpers/time.mjs";
 
@@ -45,8 +45,9 @@ test("the operator turns previews on, opens a proposed port from its thread and 
   };
   const [{ page: phone }] = pages;
 
-  for (const { page } of pages) {
-    await page.locator('button[aria-label="Menu"]:visible').click(wait);
+  for (const { page, width } of pages) {
+    if (width === 360) await fromChat(page, "Menu");
+    else await page.locator('button[aria-label="Menu"]:visible').click(wait);
     await page.getByRole("menuitem", { name: "Settings", exact: true }).click(wait);
     await page.getByRole("switch", { name: "Dev server previews" }).scrollIntoViewIfNeeded(wait);
   }

@@ -102,8 +102,8 @@ export function PrFlow() {
         </div>
         <div className="text-xs"><Counts added={pr.additions} removed={pr.deletions}/></div>
         <Diff pr={pr} base={flow.repos.find(repo => repo.project === pr.project)?.base}/>
-        <Actions pr={pr} shared={shared} sharedId={sharedId} busy={busy} land={direct => void approveAndLand(pr, direct)}/>
-        {result.failedAt === keyOf(pr) && <Problem text={result.text}/>}
+        <Actions pr={pr} shared={shared} sharedId={sharedId} busy={busy} autoMerge={flow.enabled} land={direct => void approveAndLand(pr, direct)}/>
+        {result.failedAt === keyOf(pr) && <div ref={intoView} className="scroll-my-3"><Problem text={result.text}/></div>}
       </li>)}</ul>}
     {flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
     {failed.length > 0 && <details className="text-sm">
@@ -115,6 +115,7 @@ export function PrFlow() {
 }
 
 const keyOf = (pr: PrRow) => pr.repo + "#" + pr.number;
+const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
 
 /** A failure, in the console's red box. */
 function Problem({ text, children }: { text: string; children?: ReactNode }) {
@@ -130,7 +131,7 @@ const autoOnlyOf = (pr: PrRow) => refusalsOf(pr).auto.filter(reason => !refusals
 const sharedReasons = (prs: PrRow[]) => prs.length < 2 ? [] : autoOnlyOf(prs[0]).filter(reason => prs.every(pr => autoOnlyOf(pr).includes(reason)));
 
 /** The PR's two buttons, each live only when the server would act on it, and every reason it would not. */
-function Actions({ pr, shared, sharedId, busy, land }: { pr: PrRow; shared: string[]; sharedId: string; busy: boolean; land: (direct: boolean) => void }) {
+function Actions({ pr, shared, sharedId, busy, autoMerge, land }: { pr: PrRow; shared: string[]; sharedId: string; busy: boolean; autoMerge: boolean; land: (direct: boolean) => void }) {
   const own = useId();
   const reasons = shared.length ? own + " " + sharedId : own;
   const { direct } = refusalsOf(pr);
@@ -138,12 +139,13 @@ function Actions({ pr, shared, sharedId, busy, land }: { pr: PrRow; shared: stri
   return <>
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" className="min-h-11" disabled={!pr.gate.merge || busy} aria-describedby={reasons} onClick={() => land(false)}>Approve and land</Button>
-      {/* With auto-merge off the button above is dead; a direct merge is the way to land it now. */}
-      {!pr.gate.merge && <Button type="button" variant="secondary" className="min-h-11" disabled={direct.length > 0 || busy} aria-describedby={reasons} onClick={() => land(true)}>Merge now</Button>}
+      {/* The server takes a direct merge only while auto-merge is off (lib/pr-flow.ts). */}
+      {!autoMerge && <Button type="button" variant="secondary" className="min-h-11" disabled={direct.length > 0 || busy} aria-describedby={reasons} onClick={() => land(true)}>Merge now</Button>}
     </div>
     <div id={own} className="text-xs break-words">
       {direct.length > 0 && <p>Cannot merge: {direct.join("; ")}</p>}
       {autoOnly.length > 0 && <p className="text-muted-foreground">Cannot auto-merge: {autoOnly.join("; ")}</p>}
+      {autoMerge && !pr.gate.merge && pr.approved && pr.checks === "success" && <p className="text-muted-foreground">To land it anyway, merge it on GitHub or turn auto-merge off.</p>}
     </div>
   </>;
 }

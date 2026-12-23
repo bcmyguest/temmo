@@ -121,7 +121,10 @@ test("restart closes the old handle keeping the session's sandbox work; ending t
   spy(handles[1]);
   await runner.close(address);
   await until(() => seen.length === 2, "the end closes the handle");
-  assert.deepEqual(seen[1], {});
+  // The end may name who hears about kept work; it must pass nothing else, keepWork above all.
+  const { tell, ...rest } = seen[1];
+  assert.equal(typeof tell, "function");
+  assert.deepEqual(rest, {});
 }));
 
 test("a runner stop closes each handle keeping its sandbox work, because the next runner resumes the session", (t) => withSession(t, "hello", async ({ runner, address, handles }) => {

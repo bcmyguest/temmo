@@ -1,5 +1,5 @@
 import { taskTags } from "./task-tags.js";
-import { shortName } from "./thread-groups.ts";
+import { chatName } from "./thread-groups.ts";
 
 const MENTION = /(^|[^\w#-])@([a-z0-9-]{1,24}(?:#[a-f0-9]{16}(?:\/[A-Za-z0-9_-]{1,64})?|:[A-Za-z0-9][A-Za-z0-9._/-]{0,119})?)(?![\w#-])/g;
 
@@ -43,7 +43,7 @@ export function composerDestination(routing) {
   const { project, agents } = routing;
   const { destinations, direct, starts, invocations, startOnly, channel } = composerRoute(routing);
   const shortAddress = address => address.replace(/(#[a-f0-9]{8})[a-f0-9]{8}(?=\/|$)/, "$1");
-  const named = address => (!address.includes("/") && shortName(agents.find(agent => agent.id === address))) || shortAddress(address);
+  const named = address => (!address.includes("/") && chatName(agents.find(agent => agent.id === address))) || shortAddress(address);
   const labels = [];
   if (channel) labels.push("Everyone listening in " + (routing.thread.title || "this thread"));
   if (destinations.has("all")) labels.push(startOnly ? "Project chat in " + project : "Everyone in " + project);

@@ -41,7 +41,7 @@ function Action({ action }) {
 export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, label = "Actions for " + node.id }) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className={cn("shrink-0", detailsAction ? "size-11" : "size-8")} aria-label={label}><MoreHorizontal className="size-4"/></Button></DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
+    <DropdownMenuContent align="end" className="max-md:min-w-56 max-md:[&_[data-slot=dropdown-menu-item]]:min-h-11">
       {detailsAction}
       {raw && <DropdownMenuItem onSelect={() => raw(node)}>Raw activity</DropdownMenuItem>}
       {map && <DropdownMenuItem onSelect={() => map(node)}>History</DropdownMenuItem>}

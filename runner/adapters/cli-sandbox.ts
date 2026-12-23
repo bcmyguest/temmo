@@ -13,7 +13,7 @@ import {
   ensureSandbox, execArgv, executables, fileHash, harnessLogins, harnessSandboxName, HOME_IN, refreshSandboxPolicies, sandboxFileHash, sandboxLabels, uploadTree, uploadVerifiedSecret, whenSandboxReady, WORK,
 } from "../../lib/sandbox.ts";
 import {
-  claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, sweepWork, syncBackWork, uploadClone, workdirName,
+  claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, setAsideWork, sweepWork, syncBackWork, uploadClone, workdirName,
 } from "../../lib/sandbox-claims.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -194,13 +194,15 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
   }
 
   // Uploads a session's worktree as a clone under /sandbox/work; a resume keeps the one already there.
-  async function stageWork(box: Box, cwd: string, keepExisting: boolean) {
+  async function stageWork(box: Box, cwd: string, keepExisting: boolean, log: (line: string) => void) {
     const workdir = `${WORK}/${basename(cwd)}`;
     if (box.uploaded.has(cwd)) return workdir;
     const present = keepExisting && (await exec(box.name, ["test", "-d", workdir])).code === 0;
     if (!present) {
-      if (existsSync(join(cwd, ".git"))) await uploadClone({ openshell, env, sandbox: box.name, cwd, remote: WORK });
-      else await uploadTree({ openshell, env, sandbox: box.name, local: cwd, remote: WORK });
+      if (existsSync(join(cwd, ".git"))) {
+        await setAsideWork({ env, exec, sandbox: box.name, cwd, log, label });
+        await uploadClone({ openshell, env, sandbox: box.name, cwd, remote: WORK });
+      } else await uploadTree({ openshell, env, sandbox: box.name, local: cwd, remote: WORK });
     }
     await linkDeps({ openshell, env, exec, sandbox: box.name, cwd, workdir });
     box.uploaded.add(cwd);
@@ -208,8 +210,8 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
   }
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
-  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log, keepWork = false) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork,
+  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log, opts: CloseOptions = {}) => releaseClaim({
+    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { boxes.delete(name); },
   });
@@ -237,7 +239,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
       try {
         box = await boxFor(project, home, log);
         await ensureLogin(box, home);
-        const workdir = await stageWork(box, cwd, resume);
+        const workdir = await stageWork(box, cwd, resume, log);
         const launch = box.launch;
         let closed = false;
         return {
@@ -252,7 +254,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
           close: async (sessionLog: Log, opts?: CloseOptions) => {
             if (closed) return true;
             closed = true;
-            return releaseClaimFor(name, id, project, cwd, sessionLog, opts?.keepWork === true);
+            return releaseClaimFor(name, id, project, cwd, sessionLog, opts);
           },
         };
       } catch (error) {
@@ -285,9 +287,9 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
       ledger.claim(harnessSandboxName(harness, record.project), record.address, workdirName(record.cwd || ""));
     },
     /** Ends a restored record that never resumed: lands its work and deletes the sandbox when no other session holds it. */
-    release(record: Json) {
+    release(record: Json, log: (line: string) => void = () => {}, opts?: CloseOptions) {
       if (!claimableRecord(record)) return Promise.resolve(true);
-      return releaseClaimFor(harnessSandboxName(harness, record.project), record.address, record.project, record.cwd, () => {});
+      return releaseClaimFor(harnessSandboxName(harness, record.project), record.address, record.project, record.cwd, log, opts);
     },
   };
 }

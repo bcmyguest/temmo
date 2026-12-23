@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 // Set to a folder to save a screenshot of each flow per viewport.
@@ -94,13 +94,14 @@ for (const [size, width, height] of SIZES) {
     await page.getByRole("heading", { level: 1, name: "UI redesign" }).waitFor();
 
     // Add agent opens the composer in the project level; its X returns to the thread chat.
-    await page.getByRole("button", { name: "Add agent to UI redesign" }).click();
+    if (size === "phone") await fromChat(page, "Add agent to this thread");
+    else await page.getByRole("button", { name: "Add agent to UI redesign" }).click();
     await page.waitForFunction(() => location.hash.includes("level=project"));
     await page.getByRole("button", { name: "Close new session" }).click();
     await page.waitForFunction(id => location.hash.includes("level=thread") && location.hash.includes("thread=" + id), thread.id);
     await page.getByRole("heading", { level: 1, name: "UI redesign" }).waitFor();
 
-    if (size === "phone") await page.getByRole("button", { name: "Threads", exact: true }).click();
+    if (size === "phone") await fromChat(page, "Threads");
     await page.locator('aside button[data-run="run-tabs"]').click();
     await page.waitForFunction(() => location.hash.includes("subagent=run-tabs"));
     const bar = page.locator('main [data-subagent-chat="run-tabs"]');

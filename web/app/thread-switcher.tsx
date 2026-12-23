@@ -13,7 +13,7 @@ export function ThreadSwitcher({ thread, agents, current, open }: { thread?: Thr
   if (shown.length < 2) return null;
   return <Menu presentation="auto">
     <MenuTrigger aria-label="Switch agent" title="Switch agent in this thread"
-      className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground data-open:bg-accent md:hidden">
+      data-tap className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground data-open:bg-accent md:hidden">
       <ChevronsUpDown aria-hidden className="size-4"/>
     </MenuTrigger>
     <MenuContent align="end" className="z-50 max-h-(--available-height) w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-raised outline-none">

@@ -40,7 +40,11 @@ Run `npm ci && npm run build` in the checkout before `systemctl --user restart t
 
 ## Live updates
 
-The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Chat, thread, Home and Sessions streams list pattern runs without their handoff log and definition; only Teams, on the plain project stream, carries them. The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
+The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Tasks and Pull requests read `view=board`. It and every other view list pattern runs without their handoff log and definition, patterns without their team.dot text and handoffs, and no team templates; only Teams, on the plain project stream, carries them. Every view lists all of the project's runs, patterns, threads, sessions and tasks, because the page computes its counts from them.
+
+The page asks for `rows=1`. It then gets the full `STATE_SNAPSHOT` once per connection, and after that `temmo.state-changes` events that hold only the changed fields and, for lists whose rows have ids, only the changed rows and the keys of removed ones (`web/lib/state-changes.js`). A change that these cannot express, such as `tasks` turning from null into an object, carries the full state. Each event carries a frame number, and every 25 s a `temmo.state-frame` event names the newest one. A page that finds a gap reconnects and starts from a full state, so a lost event leaves a stale row for at most 25 s plus the 3 s reconnect delay. A page without `rows=1`, such as one opened before a deploy, gets a full `STATE_SNAPSHOT` on every change.
+
+The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
 
 On a phone, drag the list down from its top, or up from its bottom, past 70 px to refresh: the app reconnects its stream like **Retry** and shows the same toasts. The gesture uses touch events only and is ignored while text is selected or the focused composer holds a draft; the page keeps `overscroll-none`, so the browser's own reload never fires.
 
@@ -89,7 +93,11 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen, chats included: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the header has no back button and the sidebar no Menu there (`web/app/phone-nav.tsx`). The bar is in the page flow, so the composer always sits above it.
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; where no project is picked, as on Home and in the inbox, it asks which project first), **PRs** and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`). All five tabs keep their places on every screen that shows the bar.
+
+A chat on a phone uses the whole height, so its composer takes the bar's place above the phone's safe area. Its header holds a back arrow with the count of things waiting on you, a title, one short subtitle and one **…** menu. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then the bar's sections (**Threads**, **Decisions** with its count, **Tasks**, **PRs**, **Menu**).
+
+The arrow and the phone's back gesture take the same step (`web/lib/phone-history.js`): the previous screen, the thread list when the chat was opened from it, and Home when a link or a notification opened the chat. A panel is a step over its chat, so the first Back closes the sheet and the second leaves the chat.
 
 Inside a project, pick a level:
 
@@ -100,7 +108,7 @@ Inside a project, pick a level:
 
 The hash records the view: `level=session&session=<addr>&tab=activity|subagents|raw`. `tab=activity` is the timeline and the default; old `tab=chat` links open it too.
 
-Tapping a message's sender avatar or name, or an `@peer#session` tag, opens that session's timeline; an `@harness` tag opens the session list. Tapping a completion or live row opens its session. The operator's own messages stay plain.
+Tapping a message's sender name (or its avatar in the project and thread chats), or an `@peer#session` tag, opens that session's timeline; an `@harness` tag opens the session list. Tapping a completion or live row opens its session. The operator's own messages stay plain.
 
 **Session names** appear next to `harness#label` in the mention picker, the sidebar and the cards. Claude Code: the `session_title` field of its SessionStart and UserPromptSubmit hook input (in the Claude 2.1.330 hook schema). Codex: the thread's newest `thread_name` in `$CODEX_HOME/session_index.jsonl`. OpenCode: the session `title` from `ctx.session.get`, read when the plugin first sees the session. Hooks record it in the local registry at SessionStart, UserPromptSubmit and Stop (`lib/sessions/registry.ts`). Cursor gives none; the UI falls back to the folder name and the first six words of the session's earliest prompt still in the activity history.
 
@@ -151,6 +159,8 @@ On 2026-11-21 the `ai-collab-temmo--activity` topic held only `tool_result` rows
 The line above the box names where a post goes: **Everyone in <project>**, or **Direct to <name>** with the session's short name. Hover it for the raw address.
 
 Type `@` or tap **Mention** to tag a session or harness in a post. A tagged session also gets the post in its direct chat. A tagged harness (`@codex`) gets it in each of its running sessions; with none running, the UI starts one at the project's default start place (defaults.json `startPlace`, OpenShell when the project offers it; see [Configuration](configuration.md)) with the post as its first prompt, at most one start per 10 seconds. A tag posted in a thread's composer starts in the thread's worktree and joins that thread, so it never opens a new one ([Threads](threads.md)). The picker matches fuzzily on address, session name, harness and model, and lists `harness:model` options: `@codex:gpt-5-codex` always starts a new session with that model, if the harness lists it (else the toast says `unknown model`). A post whose tags are **all** `harness:model` starts those sessions and reaches nobody already running: its envelope carries `startOnly`, so no hook, waiter or runner delivers it to a running session (a post that also tags a plain harness, a session or a team is an ordinary post). The toast says what each tag did. Tap a session in the sidebar (the menu on a phone) to chat directly. For a locally registered session, pending direct messages appear in **Queued messages** above the composer. **Edit** updates the text, **Cancel** removes the message from delivery and marks it **Canceled** in the thread. **Send now** marks the message urgent, requests a poll at the next hook, and attempts to wake an idle session. These actions use the shared local inbox state and are available until a delivery path claims the message. Tap **Reply from the composer** under a question to answer an MCP question on the broadcast topic. Mention options, the session picker, and the sidebar show when each session and harness last sent a `msg` envelope (`3m ago`, `never`), computed from history the server already holds.
+
+The composer's **Attach image**, **Mention** and **Actions** are icons; **Send now** gains its label while the agent works.
 
 In a session chat, **Actions** opens the slash commands this session's harness supports (a bottom sheet on a phone, 44 px rows). A command that takes arguments opens a submenu of its values, so `/mode` lists the modes the approval card's mode menu lists (`web/lib/approval-mode.js` `cardModes`: the harness's runner modes, full-access only in OpenShell, from the snapshot's `runnerMode`) and `/team-permission` lists teams, then modes; tapping a value sends the whole command. **/afk** lists on, quiet, off and auto and sends `/afk <mode>`, which sets AFK mode for every project; **auto** opens a submenu of its scopes (risky, all, choices) and sends `/afk auto <scope>`. Commands the harness lacks are listed, disabled, under **Not available for <harness>** with the reason from `web/lib/slash-commands.js`. A session outside the runner also lists its runner-only commands there (`/mode`; `/permission` on Codex, OpenCode and pi; `/model` on Claude, pi and Cursor), because the server refuses them. In OpenShell `/mode` and `/permission` list only the values that set full-access. Below 640 px the **Mention** button shows only its icon so the row fits at 360 px. The `/mode` row shows a badge with the routed session's live mode, and its submenu checks that mode; the `/mode` and `/permission` typeahead marks the same value **now** (`markCurrent` in `web/lib/slash-commands.js`). Each agent's menu follows the agent the composer routes to. A terminal session's live mode is unknown to the UI, so nothing is marked there. Source: `web/app/composer-actions.tsx`, `web/lib/composer-actions.js`.
 
@@ -336,7 +346,7 @@ The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/a
 
 **Approve and land** sends `POST /api/pr-land {project, number, headSha}` and runs in that project's checkout. Each repository keeps the same rules: a build review accepted at that exact commit, green checks, and a merge pinned to the commit shown. Only that project's own task reviews count, except in Temmo's own checkout, where every project's do. A repository with no checks cannot land from here.
 
-**Merge now** shows when auto-merge is off or refuses the PR. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click.
+**Merge now** shows only while auto-merge is off; with it on, the auto-merge rules decide both ways to land. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. When auto-merge is on and refuses an approved PR with green checks, for its risk, the card says to merge it on GitHub or turn auto-merge off. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click. A refusal shows in that PR's card and scrolls into view.
 
 `GET /api/land` lists the open PRs into Temmo's `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
 
@@ -353,7 +363,8 @@ Runs in the host checkout (`/home/b/ai-collab`):
 | `git fetch origin main` or `git merge --ff-only origin/main` fails | `skipped: git fetch origin main: <git message>` or `skipped: git merge --ff-only origin/main: <git message>` |
 | HEAD unchanged after the pull | `skipped: HEAD unchanged at <sha>` |
 | Runner turns in flight, or the DBOS app version changes | `skipped: <reasons>; --force restarts anyway` (`--if-moved` defers, then drains turns instead: [Auto-deploy on a busy runner](deploy-drain.md)) |
-| `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
+| `npm ci --include=dev`, the build or the UI restart fails | `failed: <step>` |
+| The UI verify fails | `failed: UI verify exited 1: <the check that failed and its line, or the errors the page raised>`, without page text or query strings |
 | Pull moved HEAD and the deploy succeeds | `deployed "<newest commit message>" and N more (<old>..<new>)` |
 | `--from` succeeds | `deployed "<commit message>" (<branch> <sha>)`; a detached checkout shows only the sha |
 
@@ -468,7 +479,7 @@ The session header shows a model picker for runner-owned Claude sessions. While 
 **Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
-or its whole task count when nothing waits, and its board reads the same project stream as the chat, so the
+or its whole task count when nothing waits, and its board reads the project stream (`view=board`), so the
 store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
@@ -505,6 +516,56 @@ which draws each file with the highlighter the tool calls use (`PatchBody` in `w
   server answer leaves those lines out (`DIFF_FOLD_LINES` in `lib/pr-flow.ts`), so the card links to the pull request.
 
 `lib/diff-files.ts` splits git's diff text into files for all three.
+
+### One turn of a session
+
+**Changes from** in the Diff tab picks the whole branch (the default) or one turn of the open session, listed newest
+first by start time and prompt.
+
+- A turn's diff compares two git trees of the worktree: one taken when the prompt reached the agent, one when the turn
+  ended. The runner takes them for its own sessions; the hooks take them on UserPromptSubmit and Stop for terminal
+  sessions (`lib/turn-snapshots.ts`), only in worktrees of the project's registered checkout. A scratch index builds
+  each tree, so the checkout's index, branch and refs stay as they are.
+- Untracked, non-ignored files are included. What a turn adds goes to a git object directory of its own,
+  `<stateDir>/<project>/turns/<address>/<store>/`, readable by the owner only, with the repository's objects as its
+  alternate: nothing enters the repository. It is deleted with the turn's record, or when it is two weeks old.
+- All snapshots on the host together stay under 1 GiB: the oldest finished turns lose theirs first, a turn still open
+  never does. A turn's end adds to a running total (`<stateDir>/turn-snapshots.json`) and counts everything only when
+  that is over the limit or an hour old; the runner's sweep counts too. A turn's start checks nothing.
+- The diff holds every change in the folder during the turn, whoever made it, and the tab says so.
+- `<stateDir>/<project>/turns/<address>.json` keeps the last 50 turns of a session, with the first 120 characters of
+  each prompt, readable by the owner only.
+- A turn with no recorded start or end shows no diff. The tab gives the reason and offers the whole branch. The newest
+  turn, while it has no end, compares its start with the worktree as it is now.
+- The tab warns when the diff may hold other work: the branch was rebased or merged during the turn, or switched to
+  another commit (read from the worktree's reflog; plain and amended commits, and a new branch at the same commit, do not count), another session worked in the same folder, or the
+  turn ran in another folder. It also says when untracked files over 512 KiB, or changes inside submodules and nested
+  repositories, were left out.
+- A worktree with more than 1,000 untracked files, or with more than 32 MiB of changed and untracked files together
+  (untracked ones over 512 KiB aside), a repository with no commits and a full disk leave the turn unrecorded; the tab says why.
+- A runner-owned session shows as running while a turn's start is recorded. Stop or Close then ends the recording and cuts
+  the turn, which goes unrecorded; a steer waits for the turn to be sent.
+- A send, or the resume before it, can outlast the runner's 5 s wait. Stop and Close are then remembered and cut the turn
+  as soon as its run begins, and a steer queues behind the turn.
+- A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
+
+### Notes on lines
+
+The operator writes notes on the Diff tab's lines and sends them all to the session as one message
+(`web/app/diff-notes.tsx`, `web/lib/diff-notes.ts`).
+
+- Click or tap a line number, or drag over several, to pick lines. **Add a note** under each file opens the same form
+  for a keyboard or a thumb, and its line fields set the range. Ctrl+Enter or Cmd+Enter saves.
+- The notes and an unsaved draft stay in this browser's `localStorage`, one entry per project, thread and session,
+  until they are sent or removed. Another browser does not see them.
+- A note keeps the text of its lines and up to two neighbours each way. When the diff no longer shows that text at those
+  line numbers, the note is marked and leaves the diff, and the tray shows the code it was about. Its anchor never moves.
+- The message gives each note its `path:line` or `path:start-end`, the quoted code (8 lines at most), and says when the
+  lines have changed since. Its first line says that the quoted lines are code, not instructions.
+- Notes leave the tray only after the server takes the message, and cannot be edited while it is sent. `/api/send` has no
+  idempotency key, so after a failed send the tray says that the message may have arrived.
+- It goes through `POST /api/send` with `literal: true`, which reaches the target session alone: an `@agent` or `#task`
+  starts, wakes and redirects nothing, in the quoted code and in the note's own text alike.
 
 ## Slash commands and context
 
@@ -632,18 +693,19 @@ A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary,
 
 **Elevation** has three tiers. Flat (border, no fill, no shadow): rows inside a card or a turn, and banners. `shadow-surface`: cards on the page and incoming bubbles. `shadow-raised`: the composer, menus, popovers, sheets and the pull-to-refresh pill.
 
-**Turn spine.** In a chat, one agent's consecutive activity rows share a 2px rail in the harness tint (`Spine` in `web/app/activity.jsx`). At that width the Codex tint reads as grey, so the row's header also carries the harness glyph. Rows nested in a tool group or subagent run have no rail of their own.
+**Turn spine.** In a chat, one agent's consecutive activity rows share a 2px rail in the harness tint (`Spine` in `web/app/activity.jsx`). At that width the Codex tint reads as grey, so the row's header also carries the harness glyph. Rows nested in a tool group or subagent run have no rail of their own. A turn names its agent once, by short id with the time, and ends at the final reply, a message from someone else, a card or a marker row (`markTurns` in `web/lib/chat-turns.js`).
+
+**Tool rows.** One tool use is one flat row: icon, tool, argument, and +/- counts for an edit. A finished command shows its last output line under it. More than three uses in a row fold into one **Ran N tools** row. Your own message is **You** and its time above a bubble at the right edge; an address shows only for another recipient.
 
 ## Project views: the menu
 
 The sidebar (**Projects and threads**, `web/app/thread-sidebar.tsx`) lists projects on Home and a project's threads once
-one is picked. On a computer it sits left of the main column; on a phone it fills the screen, and the **Threads** button
-in the main column's header opens it. A picked project adds **New thread in <project>** at the top of its thread list, a
-44 px tap target on a phone.
-On a phone the main column's header repeats it as a **+** button after **Threads**.
+one is picked. On a computer it sits left of the main column; on a phone it fills the screen, and **Threads** in the
+bottom bar or in a chat's **…** menu opens it. A picked project adds **New thread in <project>** at the top of its thread
+list, a 44 px tap target on a phone.
 
 From a project page load, Tab reaches **New thread** in 3 stops on a computer (wordmark, project switcher, New thread)
-and 2 on a phone (Threads, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
+and 2 on a phone (Back, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
 in the accent (`--ring` is `--primary`). When a phone swaps the thread list and the chat, focus moves to the first
 control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the Menu's keyboard
 behaviour.
@@ -653,8 +715,10 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 | Group | Items |
 |---|---|
 | Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
+
+**Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).
 

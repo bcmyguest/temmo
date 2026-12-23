@@ -47,7 +47,12 @@ export function pageSessions(cards: Card[], now: number, page: string | undefine
   return { sessions, sessionsPending: sessions.length < cards.length };
 }
 
-/** Only Patterns draws a run's handoff log and definition, on the plain project stream; every other view omits them. */
+/** Only Teams draws a run's handoff log and definition, on the plain project stream; every other view omits them. */
 export function slimRuns<T extends { handoffs?: unknown; definition?: unknown }>(runs: T[]) {
   return runs.map(({ handoffs: _handoffs, definition: _definition, ...rest }) => rest);
+}
+
+/** Only Teams draws a pattern's team.dot text and handoffs; the composer's mentions keep its roles. */
+export function slimPatterns<T extends { dot?: unknown; handoffs?: unknown }>(patterns: T[]) {
+  return patterns.map(({ dot: _dot, handoffs: _handoffs, ...rest }) => rest);
 }
