@@ -279,39 +279,78 @@ test("closing the panel is one step back in a browser without the Navigation API
   await page.waitForFunction(() => location.hash === "#home");
 });
 
+/** What is wrong in a header: controls that overlap or leave it, and a title too narrow to read. */
+function headerFaults(header) {
+  return header.evaluate(node => {
+    const edge = node.getBoundingClientRect();
+    const items = [...node.querySelectorAll("button, select, h1, h1 ~ *, [data-away-reason]")].filter(item => item.checkVisibility({ visibilityProperty: true }))
+      .map(item => [item.getAttribute("aria-label") || item.textContent, item.getBoundingClientRect()]).filter(([, box]) => box.width > 0);
+    const faults = items.filter(([, box]) => box.left < edge.left || box.right > edge.right).map(([name]) => name + " leaves the header");
+    items.forEach(([name, a], index) => items.slice(index + 1).forEach(([other, b]) => {
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) faults.push(`${name} covers ${other}`);
+    }));
+    const title = node.querySelector("h1").getBoundingClientRect().width;
+    return title < 72 ? [...faults, `the title is ${Math.round(title)} px wide`] : faults;
+  });
+}
+
 test("a wide screen's header fits its own column with the panel open and closed", browserTest, async t => {
   const { fixture, lead, child } = await longChat(t);
   const page = await openChat(t, fixture, lead, 1440);
   const header = page.locator("main > header");
   const faults = [];
-  for (const session of [lead, child]) for (const width of [768, 1024, 1280]) for (const open of [true, false]) {
-    const running = session === child;
-    const at = `${width} px, panel ${open ? "open" : "closed"}${running ? ", turn running" : ""}`;
+  const target = (session, open) => fixture.url + "/#" + new URLSearchParams(session
+    ? { project: fixture.project, level: "session", harness: session.split("#")[0], session, tab: open ? "diff" : "activity" }
+    : { project: fixture.project, level: "project" });
+  const away = page.locator("main > header [data-away-control]"), menuitem = name => page.getByRole("menuitem", { name });
+  for (const state of ["off", "on"]) {
+    if (state === "on") {
+      await page.setViewportSize({ width: 1440, height: 800 });
+      await away.click();
+      await page.getByRole("menuitemradio", { name: /Hold away/ }).click();
+      await page.keyboard.press("Escape");
+      await header.getByRole("button", { name: `Session actions for ${child}, away on`, exact: true }).waitFor();
+    }
+    for (const session of [lead, child]) for (const width of [768, 1024, 1280]) for (const open of [true, false]) {
+      const running = session === child;
+      const at = `${width} px, panel ${open ? "open" : "closed"}${running ? ", turn running" : ""}, away ${state}`;
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(target(session, open));
+      await page.getByRole("complementary", { name: "Thread panel" }).waitFor({ state: open ? "visible" : "detached" });
+      await header.getByRole("button", { name: "Session actions for " + session }).waitFor();
+      if (running) await header.getByRole("button", { name: "Stop " + session }).waitFor();
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `header-${width}-${open ? "open" : "closed"}${running ? "-running" : ""}${state === "on" ? "-away" : ""}.png`), clip: { x: 0, y: 0, width, height: 240 } }); }
+      faults.push(...(await headerFaults(header)).map(fault => `${at}: ${fault}`));
+      const narrowest = width === 768 && open;
+      if (await away.isVisible() !== (!narrowest && (state === "on" || width >= 1024 && !open))) faults.push(`${at}: Away is in the wrong place`);
+      assert.equal(await header.locator("[data-away-mark]").isVisible(), narrowest && state === "on", at + ": the dot");
+    }
+  }
+  await page.goto(target("", false));
+  await header.getByRole("button", { name: "Open tasks" }).click();
+  for (const width of [768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: session.split("#")[0], session, tab: open ? "diff" : "activity" }));
-    await page.getByRole("complementary", { name: "Thread panel" }).waitFor({ state: open ? "visible" : "detached" });
-    await header.getByRole("button", { name: "Session actions for " + session }).waitFor();
-    if (running) await header.getByRole("button", { name: "Stop " + session }).waitFor();
-    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `header-${width}-${open ? "open" : "closed"}${running ? "-running" : ""}.png`), clip: { x: 0, y: 0, width, height: 240 } }); }
-    const { title, clashes } = await header.evaluate(node => {
-      const edge = node.getBoundingClientRect();
-      const items = [...node.querySelectorAll("button, select, h1, h1 ~ *")].map(item => [item.getAttribute("aria-label") || item.textContent, item.getBoundingClientRect()]).filter(([, box]) => box.width > 0);
-      const clashes = items.filter(([, box]) => box.left < edge.left || box.right > edge.right).map(([name]) => name + " leaves the header");
-      items.forEach(([name, a], index) => items.slice(index + 1).forEach(([other, b]) => {
-        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) clashes.push(`${name} covers ${other}`);
-      }));
-      return { title: node.querySelector("h1").getBoundingClientRect().width, clashes };
-    });
-    if (title < 72) clashes.push(`the title is ${Math.round(title)} px wide`);
-    faults.push(...clashes.map(clash => `${at}: ${clash}`));
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `header-${width}-project-tasks.png`), clip: { x: 0, y: 0, width, height: 240 } });
+    faults.push(...(await headerFaults(header)).map(fault => `${width} px, project chat with tasks: ${fault}`));
   }
   assert.deepEqual(faults, []);
+  const actions = header.getByRole("button", { name: "Session actions for " + lead });
+  const focused = () => page.waitForFunction(name => document.activeElement?.getAttribute("aria-label")?.startsWith(name), "Session actions for " + lead);
+  await page.setViewportSize({ width: 768, height: 800 });
+  await page.goto(target(lead, true));
+  await actions.click();
+  await menuitem(/^Away/).click();
+  const choice = page.getByRole("menuitemradio", { name: /Hold away/ });
+  await choice.waitFor();
+  const box = await choice.boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 768 && box.y < 300, "the Away menu opens by the header");
+  await page.keyboard.press("Escape");
+  await focused();
   await page.setViewportSize({ width: 1024, height: 800 });
-  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: "claude", session: lead, tab: "diff" }));
-  await header.getByRole("button", { name: "Session actions for " + lead }).click();
+  await actions.click();
   for (const name of ["Add agent to this thread", "Close panel"]) await page.getByRole("menuitem", { name, exact: true }).waitFor();
   await page.getByRole("menuitem", { name: "Context", exact: true }).click();
   await page.getByRole("dialog", { name: "Context" }).waitFor();
   await page.keyboard.press("Escape");
-  await page.waitForFunction(name => document.activeElement?.getAttribute("aria-label") === name, "Session actions for " + lead);
+  await focused();
 });

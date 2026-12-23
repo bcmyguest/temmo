@@ -269,7 +269,7 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
         {heading}<span aria-hidden className="ml-auto">{collapsed ? "+" : "−"}</span>
       </button> : heading}
     </h2>
-    {!collapsed && (list.length ? <ul className={cn("flex flex-col gap-2", !fullId && "min-h-0 overflow-y-auto overscroll-y-contain")}>{list.map(task => {
+    {!collapsed && (list.length ? <ul data-keep-scroll={fullId ? undefined : status} className={cn("flex flex-col gap-2", !fullId && "min-h-0 overflow-y-auto overscroll-y-contain")}>{list.map(task => {
       const age = task.last ? ageOf(task.last.at, now) : "";
       return fullId
         ? <Card key={task.id} task={task} age={age} compose={compose} open={open} fullId continuation={continuation} recover={recover}/>
@@ -343,7 +343,7 @@ function Agenda({ tasks, waiting, renderWaiting, now, inspect }) {
     rows.get("done")?.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     return rows;
   }, [tasks, asked]);
-  return <div data-agenda className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
+  return <div data-agenda data-keep-scroll="agenda" className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
     <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty="Nothing waits on you."
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
     {!tasks.length && <p className="text-sm text-muted-foreground">No tasks yet. New tasks show here when the task store changes.</p>}
@@ -377,7 +377,7 @@ function ShippedRow({ item, now }) {
 function ShippedList({ board, now, markSeen }) {
   const [busy, setBusy] = useState(false);
   const shipped = board?.shipped ?? [];
-  return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2">
+  return <div data-keep-scroll="shipped" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2">
     <div className="flex min-w-0 items-center gap-2">
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{shipped.length ? `${plural(shipped.length, "build")} accepted since you last looked` : "Nothing has landed since you last looked."}</p>
       {shipped.length > 0 && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0" disabled={busy}
@@ -471,7 +471,7 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
   const message = useCallback(id => composeRef.current(id), []);
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
   const task = taskId && tasks.find(item => item.id === taskId);
-  return <section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
+  return <section key={taskId || "board"} aria-label="Task board" data-keep-scroll={taskId ? "task " + taskId : undefined} className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
     {board?.error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">Task store is invalid: {board.error}</p>}
     {taskId ? <>

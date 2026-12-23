@@ -90,7 +90,6 @@ test("the Agenda opens first, its count is every badge's count, and accepting it
   await agrees(2, 3);
   await page.getByRole("button", { name: /^Done · 13/ }).waitFor();
   await page.goto(fixture.url + "/#level=home");
-  await page.locator('[data-decisions-link="3"]').getByText("3 waiting on you").waitFor();
   const cards = page.getByRole("region", { name: "Waiting on you", exact: true });
   await cards.getByRole("heading", { name: "Waiting on you · 3" }).waitFor();
   await cards.getByRole("button", { name: /^\d( more)? in Decisions$/ }).waitFor();
@@ -106,7 +105,7 @@ test("the Agenda opens first, its count is every badge's count, and accepting it
   await page.goto(url);
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await page.goto(fixture.url + "/#level=home");
-  await page.locator("[data-decisions-link]").waitFor();
+  await page.getByRole("heading", { name: "Waiting on you · 4" }).waitFor();
   await page.goto(url);
   await page.getByLabel("Status columns").waitFor();
 });
