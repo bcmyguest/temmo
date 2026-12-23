@@ -17,7 +17,7 @@ import { checkPrompt, sessionStartPlace, startSession } from "./sessions/launch.
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { withLock, writeState } from "./state.ts";
 import { autoDefaults } from "./config.ts";
-import { factoryState } from "./factory-switch.ts";
+import { factoryOn } from "./factory-switch.ts";
 import { ACTIVE_ROUND, boardSummary, IDLE_ROUND } from "./board-summary.ts";
 import { fallbackList, formatHarnessModel, parseHarnessModel, type HarnessModel } from "./harness.ts";
 import type { Cfg } from "./messaging.ts";
@@ -779,12 +779,10 @@ async function activate(cfg: Cfg, run: Run, targets: Target[], arrival: Arrival,
       }
       continue;
     }
-    // A factory that may start nothing (off, draining, outside its window) starts no child run; the child's token is dropped and the run records why.
-    const factory = target.role.pattern && run.pattern === "factory" ? factoryState(cfg, env) : null;
-    if (factory && !factory.starts) {
-      const why = factory.state === "draining" ? "factory draining" : factory.state === "scheduled" ? "factory outside its window" : "factory off";
-      await skipChild(cfg, run.id, target, why);
-      details.push(`${why}: ${target.role.id} not started`);
+    // A factory whose project switch is off starts no child run; the child's token is dropped and the run records why.
+    if (target.role.pattern && run.pattern === "factory" && !factoryOn(cfg, env)) {
+      await skipForFactoryOff(cfg, run.id, target);
+      details.push(`factory off: ${target.role.id} not started`);
       continue;
     }
     const result = await launchSafe(cfg, run, target.role, env, start, arrival, target.index);
@@ -924,11 +922,11 @@ export async function applyPatternAdvance(cfg: Cfg, id: string, event: unknown, 
   return { id, status: "running", active: applied.run.active, handoff: applied.record, detail: (activated.details as string[]).join("; ") };
 }
 
-/** Drops the child token a factory run would have started while its factory may start nothing; the run records the outcome and ends when no token is left. */
-async function skipChild(cfg: Cfg, id: string, target: Target, why: string): Promise<void> {
+/** Drops the child token a factory run would have started while its switch is off; the run records the outcome and ends when no token is left. */
+async function skipForFactoryOff(cfg: Cfg, id: string, target: Target): Promise<void> {
   await updateRun(cfg, id, (current) => {
     const live = (current.live ?? []).filter((token: Token) => !(token.role === target.role.id && token.index === target.index));
-    const next: Run = { ...current, live, outcome: why, notes: [...(current.notes ?? []), `${why}: ${target.role.id} not started`] };
+    const next: Run = { ...current, live, outcome: "factory off", notes: [...(current.notes ?? []), `factory off: ${target.role.id} not started`] };
     if (!live.length && next.status === "running") next.status = "done";
     setActive(next);
     return { run: next };

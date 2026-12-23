@@ -33,9 +33,9 @@ async function closeFinishedRoles(runs: Json[], owned: Json[], runner: Runner): 
   }
 }
 
-/** Runs one tick and returns the line to log. `check` reports the state as JSON and starts nothing; `hold` names why no run may start, or "". */
-export async function patternTick({ cfg, pattern, task, runner, env = process.env, now = Date.now(), check = false, limit = 1, hold = () => "" }: {
-  cfg: Cfg; pattern: string; task: string; runner: Runner; env?: NodeJS.ProcessEnv; now?: number; check?: boolean; limit?: number; hold?: () => string;
+/** Runs one tick and returns the line to log. `check` reports the state as JSON and starts nothing. */
+export async function patternTick({ cfg, pattern, task, runner, env = process.env, now = Date.now(), check = false, limit = 1 }: {
+  cfg: Cfg; pattern: string; task: string; runner: Runner; env?: NodeJS.ProcessEnv; now?: number; check?: boolean; limit?: number;
 }): Promise<string> {
   const runs = listRuns(cfg).filter((run: Json) => run.pattern === pattern && run.task === task);
   const ownedList = listOwned(cfg) as Json[];
@@ -52,8 +52,6 @@ export async function patternTick({ cfg, pattern, task, runner, env = process.en
   if (paused) return "skipped: project is paused";
   if (unsettled.length >= limit) return unsettled.map(line).join("; ");
   await closeFinishedRoles(runs, ownedList, runner);
-  const held = hold();
-  if (held) return held;
   const result = await runner.startPattern({ project: cfg.project, name: pattern, task });
   if (result.status !== 201 || result.body?.status !== "running") throw Error(result.body?.detail || result.body?.error || `${pattern} run did not start`);
   return `started: run ${result.body.id}${unsettled.length ? ` beside ${unsettled.map((run: Json) => run.id).join(", ")}` : ""}`;

@@ -7,8 +7,7 @@ import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
 import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, openPrReport, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
 import { checkStalls, STALL_MINUTES, wakeIdleLanes } from "./factory-stall.ts";
-import { factoryOn, factoryState, type FactoryState } from "./factory-switch.ts";
-import { ceilingHold } from "./factory-status.ts";
+import { factoryOn } from "./factory-switch.ts";
 import { repoDir } from "./names.ts";
 import { basePolicy, mergeSweep } from "./merge-sweep.ts";
 import { currentMode, storedMode } from "./mode.ts";
@@ -75,10 +74,10 @@ async function runnerSessions(runner: Json): Promise<Set<string> | undefined> {
  * The board reconcile after the sweep (lib/factory-board.ts): PRs settled by hand move their tasks, stale draft team PRs
  * close and release their tasks, PRs of done or superseded work close, blocked tasks whose blockers are done go back
  * to decided, and decided or blocked tasks drop owners that are no live session. Tells each factory PM which
- * tasks became claimable, unless wake is false. Returns the lines to journal.
+ * tasks became claimable. Returns the lines to journal.
  */
-export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, wake = true, now = Date.now() }: {
-  cfg: Cfg; root: string; runner: Json; tasks: Json; run: LandRun; notify: (address: string, text: string) => Promise<void>; wake?: boolean; now?: number;
+export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, now = Date.now() }: {
+  cfg: Cfg; root: string; runner: Json; tasks: Json; run: LandRun; notify: (address: string, text: string) => Promise<void>; now?: number;
 }): Promise<string[]> {
   const by = "factory-tick";
   const out: string[] = [];
@@ -99,7 +98,7 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, wa
   out.push(...await unblockTasks(tasks, by));
   out.push(...await releaseStaleOwners(tasks, { roles: liveSessions(listRuns(cfg)), sessions: await runnerSessions(runner) }, by));
   const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id));
-  if (wake && claimable.length) {
+  if (claimable.length) {
     for (const { run: factory, pm } of factoryPms(cfg)) {
       const text = `The factory tick made ${claimable.length} decided task(s) claimable (closed or stale PRs, blockers done, owners gone): ${claimable.join(", ")}. Each task's last note says why. Send backlog ready so the lanes claim them.`;
       try { await notify(pm, text); out.push(`woke: ${pm} (run ${factory.id}) about ${claimable.join(", ")}`); } catch (error) { out.push(`could not wake ${pm} (run ${factory.id}): ${(error as Error).message}`); }
@@ -223,28 +222,11 @@ export async function refreshFactoryDefinitions(cfg: Cfg, runner: Json, env: Nod
   return out;
 }
 
-/** The line of a tick whose factory does no work now. */
-function offLine({ state, problem, opensAt }: FactoryState): string {
-  if (state !== "scheduled") return "skipped: factory is off; set \"factory\": true in defaults.json to run it";
-  if (problem) return `skipped: factory is scheduled, but ${problem}`;
-  return `skipped: factory is scheduled, outside its window${opensAt ? ` until ${new Date(opensAt).toISOString()}` : ""}`;
-}
-
-/** Why no factory run may start, read after the sweep: a tick lasts minutes, so its window or state may have ended. */
-function startHold(cfg: Cfg, env: NodeJS.ProcessEnv): string {
-  const factory = factoryState(cfg, env);
-  if (!factory.starts) return factory.state === "draining" ? "skipped: factory is draining" : offLine(factory);
-  return ceilingHold(cfg);
-}
-
 /** The lines to log. `root` is the host checkout the sweep runs gh and git in. */
 export async function factoryTick({ cfg, root, runner, env = process.env, run, tasks = openTasks(cfg.project, env) }: {
   cfg: Cfg; root: string; runner: Json; env?: NodeJS.ProcessEnv; run?: LandRun; tasks?: Json;
 }): Promise<string[]> {
-  const factory = factoryState(cfg, env);
-  if (!factory.ticks) return [offLine(factory)];
-  // Draining: work already claimed finishes, and no message invites a lane to claim more.
-  const draining = factory.state === "draining";
+  if (!factoryOn(cfg, env)) return ["skipped: factory is off; set \"factory\": true in defaults.json to run it"];
   const mission = missionPath(root);
   if (!existsSync(join(root, mission))) return [`skipped: no mission file ${mission}; write the product vision there or set "mission" in ${factoryConfig(root)}`];
   // Under the operator's address the sweep's notice reads as a system message, never as the operator's words.
@@ -253,7 +235,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   const answered = await autoAnswerTasks(tasks, await currentMode(cfg).catch(() => storedMode(cfg)), "auto-mode");
   if (answered.length) await recordAutoQuestions(cfg, answered.map((item) => ({ question: `${item.id}: ${item.question}`, ...(item.options ? { options: item.options.map((label) => ({ label })) } : {}) })));
   const released = await releaseOrphans(cfg, tasks);
-  if (!draining) released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter(Boolean), notify));
+  released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter(Boolean), notify));
   // A PR whose run ended gets a review run (lib/team-templates/review) instead of a message to a gone session.
   const startReview = async (_task: Json, brief: string) => {
     const result = await runner.startPattern({ project: cfg.project, name: REVIEW_PATTERN, task: brief });
@@ -265,13 +247,13 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
   lines.push(...answered.map((item) => `${JOURNAL_PREFIX}auto-answered ${item.id}: ${item.answer}`));
-  lines.push(...(await reconcileBoard({ cfg, root, runner, tasks, run: run ?? execRun, notify, wake: !draining })).map((line) => `${JOURNAL_PREFIX}board: ${line}`));
+  lines.push(...(await reconcileBoard({ cfg, root, runner, tasks, run: run ?? execRun, notify })).map((line) => `${JOURNAL_PREFIX}board: ${line}`));
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
-  const idleLanes = draining ? [] : await wakeIdleLanes({ cfg, tasks, owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
+  const idleLanes = await wakeIdleLanes({ cfg, tasks, owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...idleLanes.map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(...(await refreshFactoryDefinitions(cfg, runner, env, notify)).map((line) => `${JOURNAL_PREFIX}${line}`));
-  lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns, hold: () => startHold(cfg, env) }));
+  lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns }));
   return lines;
 }

@@ -446,20 +446,17 @@ async function checkFactory(page, { project, stateDir }) {
     const phone = viewport.width < 768;
     await page.goto(new URL("/#home", page.url()).href);
     if (phone) await threads.click();
-    const [was, want, file] = index === 0 ? ["Off", "Running", "on\n"] : ["Running", "Off", "off\n"];
-    const button = state => sidebar.getByRole("button", { name: `Factory in ${project}: ${state}`, exact: true });
-    await button(was).waitFor();
-    if (phone) assert.ok((await button(was).boundingBox()).height >= 44);
-    await button(was).click();
-    const sheet = page.getByRole("dialog", { name: "Factory in " + project });
-    const radio = sheet.getByRole("radio", { name: want });
-    await radio.click();
-    await page.waitForFunction(name => [...document.querySelectorAll("[role=radio]")].some(el => el.textContent === name && el.getAttribute("aria-checked") === "true"), want);
-    assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), file);
-    await page.keyboard.press("Escape");
-    await sheet.waitFor({ state: "detached" });
-    await button(want).waitFor();
+    const toggle = sidebar.getByRole("switch", { name: "Factory in " + project });
+    await toggle.waitFor();
+    assert.equal(await sidebar.getByRole("switch").count(), 1, "only the project with a factory schedule has a switch");
+    const want = index === 0;
+    assert.equal(await toggle.getAttribute("aria-checked"), String(!want));
+    await toggle.click();
+    await page.waitForFunction(([name, value]) => document.querySelector(`[aria-label="${name}"]`)?.getAttribute("aria-checked") === value, ["Factory in " + project, String(want)]);
+    assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), want ? "on\n" : "off\n");
+    if (phone) assert.ok((await toggle.evaluate(el => el.closest("label").getBoundingClientRect().height)) >= 44);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await toggle.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
     await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
   }
 }

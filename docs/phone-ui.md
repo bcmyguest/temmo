@@ -559,7 +559,7 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 | Group | Items |
 |---|---|
 | Always | **Decision inbox**, with the count of decisions waiting; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the tasks waiting on your decision, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
+| The picked project | **Project chat**, **Tasks** (the tasks waiting on your decision, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Pause new work** or **Resume new work**, **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).
