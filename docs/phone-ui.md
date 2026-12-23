@@ -58,17 +58,32 @@ A project, session or thread chat opens at its newest message and follows it. Ev
 
 **Thread chat** (`#project=<p>&level=thread&thread=<id>`, a sidebar thread row) shows the thread's channel posts, oldest first, and posts to its listeners; see [Threads](threads.md#thread-view). Its header's Add agent button starts an agent inside the thread; the new-session composer's `Start in <project> →` picker chooses New thread or an existing thread. The sidebar's Project chat row opens the project chat.
 
-**Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, human name, `harness#label` with the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed:
+**Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, human name, `harness#label` with the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed.
 
-| State | Rule (`web/lib/session-state.js`) |
-|---|---|
-| Waiting on you | an open approval or choice (not expired), or an unanswered important question; none once its agent has posted again |
-| AFK hold | online, AFK mode not `off`, the latest row is `turn ended`, and the latest status is `hold`, which the Stop hook publishes only when it waits for the operator (after `wait_for_operator` or an important question). A `start` status ends it when the hold continues with a message or an answer, or at the session's next prompt (Cursor `beforeSubmitPrompt` included), tool call other than the temmo `wait_for_answer` and `wait_for_operator`, subagent start or compaction |
-| Working | an open tool call or running subagent under 15 minutes old, or any activity in the last 60 seconds |
-| Idle / Offline | the registry PID check |
-| Dead | offline, and the card (or a session nested under it) was last active a day ago or more: kept, but behind one tap |
+### Session states
 
-Approvals, choices and questions are answered on the card. The browser opens `/api/events?view=home`; the server adds a `sessions` list to the pushed state and opens each project's status, broadcast and activity topics once on the shared hubs, so Home adds no polling. A project whose topics fail is listed as unavailable. When Home or Sessions holds more than 40 cards, the first state frame carries the live, waiting, and just-active cards and `sessionsPending`, or the 40 most recent cards when none of those exist, and the next frame carries the rest, so the list paints before the full registry arrives. A screen that already shows the full list keeps those cards until the next full frame arrives.
+Every screen takes a session's state from one rule, `sessionState` in `web/lib/session-state.js`. The first row that matches wins:
+
+| State | Rule | Dot |
+|---|---|---|
+| Failed | offline with a reason from the runner | hollow ring |
+| Waiting on you | the operator owes it an answer: an open approval, choice, question or run request of its own, blocking or not, or an unanswered task question it asked or whose task it owns | primary |
+| AFK hold | online, AFK mode not `off`, the latest row is `turn ended`, and the latest status is `hold`, which the Stop hook publishes only when it waits for the operator (after `wait_for_operator` or an important question). A `start` status ends it when the hold continues with a message or an answer, or at the session's next prompt (Cursor `beforeSubmitPrompt` included), tool call other than the temmo `wait_for_answer` and `wait_for_operator`, subagent start or compaction. A running job outranks a hold | foreground |
+| Working | the runner says the turn runs, however long it is silent; or a running job, an open tool call under 15 minutes old, a running subagent, or any activity in the last 60 seconds | live |
+| Idle | online, and none of the above | foreground |
+| Offline | everything else | muted |
+
+A turn silent for `TEMMO_STALL_MS` (default 30 minutes) stops reading Working: the runner's watchdog records a reason, so the session reads Failed with "no harness activity for 30 minutes".
+
+A project row counts its sessions as running, idle, on hold, failed and offline (`projectCounts` and `projectQuiet` in the snapshot). A session held up by the operator shows in the row's "N waiting on you".
+
+A waiting session whose turn goes on also says **still working**, and counts as working. Every dot carries its state's name for a screen reader. Names, chips, dots and text colors come from `STATE_LABELS`, `STATE_CHIP`, `STATE_DOT` and `STATE_TEXT`.
+
+Home shows a failure active in the last 24 hours in its own Failed group, with the runner's reason. Older failures go to the inactive fold, whose label counts them: "Show 353 inactive · 2 failed". A failed session with an open question stays Failed; the question stays in Decisions, and the card says an answer may not wake the agent.
+
+An offline card last active a day ago or more (or whose nested sessions were) is **Dead**: kept, but behind one tap.
+
+Approvals, choices and questions are answered on the card. The browser opens `/api/events?view=home`; the server adds a `sessions` list to the pushed state and opens each project's status, broadcast and activity topics once on the shared hubs, so Home adds no polling. A project whose topics fail is listed as unavailable. When Home or Sessions holds more than 40 cards, the first state frame carries the live, waiting, failed and just-active cards and `sessionsPending`, or the 40 most recent cards when none of those exist, and the next frame carries the rest, so the list paints before the full registry arrives. A screen that already shows the full list keeps those cards until the next full frame arrives.
 
 A runner-owned permission card also shows **Mode: <current> ▾** beside Allow and Deny (under the card when the A2UI surface draws the buttons). The menu lists the runner's permission modes for that harness, keeps `full-access` only for a session in OpenShell, and sends `/mode <mode>` through the `command` action; the card stays open for the pending request whether or not the change succeeds, and the notice line shows the runner's answer. **Allow and switch to auto** appears when the harness offers `auto`: it sends `/mode auto` and allows the request once the runner confirms. Server: `withModeControl` in `web/server/ui.ts` adds `modeControl` to open owned approvals; browser: `web/app/mode-menu.tsx`, `web/lib/approval-mode.js`.
 
@@ -143,7 +158,7 @@ On 2026-11-21 the `ai-collab-temmo--activity` topic held only `tool_result` rows
 
 The line above the box names where a post goes: **Everyone in <project>**, or **Direct to <name>** with the session's short name. Hover it for the raw address.
 
-Type `@` or tap **Mention** to tag a session or harness in a post. A tagged session also gets the post in its direct chat. A tagged harness (`@codex`) gets it in each of its running sessions; with none running, the UI starts one at the project's default start place (defaults.json `startPlace`, OpenShell when the project offers it; see [Configuration](configuration.md)) with the post as its first prompt, at most one start per 10 seconds. A tag posted in a thread's composer starts in the thread's worktree and joins that thread, so it never opens a new one ([Threads](threads.md)). The picker matches fuzzily on address, session name, harness and model, and lists `harness:model` options: `@codex:gpt-5-codex` always starts a new session with that model, if the harness lists it (else the toast says `unknown model`). A post whose tags are **all** `harness:model` starts those sessions and reaches nobody already running: its envelope carries `startOnly`, so no hook, waiter or runner delivers it to a running session (a post that also tags a plain harness, a session or a team is an ordinary post). The toast says what each tag did. Tap a session in the sidebar (the menu on a phone) to chat directly. For a locally registered session, pending direct messages appear in **Queued messages** above the composer. **Edit** updates the text, **Cancel** removes the message from delivery and marks it **Canceled** in the thread. **Send now** marks the message urgent, requests a poll at the next hook, and attempts to wake an idle session. These actions use the shared local inbox state and are available until a delivery path claims the message. Tap **Reply from the composer** under a question to answer an MCP question on the broadcast topic. Mention options, the session picker, and the sidebar show when each session and harness last sent a `msg` envelope (`3m ago`, `never`), computed from history the server already holds.
+Type `@` or tap **Mention** to tag a session or harness in a post. A tagged session also gets the post in its direct chat. A tagged harness (`@codex`) gets it in each of its running sessions; with none running, the UI starts one at the project's default start place (defaults.json `startPlace`, OpenShell when the project offers it; see [Configuration](configuration.md)) with the post as its first prompt, at most one start per 10 seconds. A tag posted in a thread's composer starts in the thread's worktree and joins that thread, so it never opens a new one ([Threads](threads.md)). The picker matches fuzzily on address, session name, harness and model, and lists `harness:model` options: `@codex:gpt-5-codex` always starts a new session with that model, if the harness lists it (else the toast says `unknown model`). A post whose tags are **all** `harness:model` starts those sessions and reaches nobody already running: its envelope carries `startOnly`, so no hook, waiter or runner delivers it to a running session (a post that also tags a plain harness, a session or a team is an ordinary post). The toast says what each tag did. Tap a session in the sidebar (the menu on a phone) to chat directly. For a locally registered session, pending direct messages appear in **Queued messages** above the composer. **Edit** updates the text, **Cancel** removes the message from delivery and marks it **Canceled** in the thread. **Send now** marks the message urgent, requests a poll at the next hook, and attempts to wake an idle session. These actions use the shared local inbox state and are available until a delivery path claims the message. Tap **Reply from the composer** under a question to answer an MCP question on the broadcast topic. Mention options, the session picker, and the sidebar show when each session and harness last sent a `msg` envelope (`3m ago`, `never`), computed from history the server already holds. Every age on every page rounds down (`web/lib/age.js`): 90 minutes reads `1h ago`.
 
 The composer's **Attach image**, **Mention** and **Actions** are icons; **Send now** gains its label while the agent works.
 
@@ -681,7 +696,7 @@ Privacy: the server encrypts each payload end to end for the subscribed browser 
 
 A working thread shows how long its turn has run, timed from the turn's first prompt (`turnStartAt` in the snapshot). A harness that reports no prompt falls back to its oldest open tool call. A thread's diff panel adds untracked, non-ignored files as new files, at most 200 files of up to 512 KiB each, and leaves the git index untouched.
 
-A thread row shows **N working**: its sessions and their spawned children with a live turn, by the rule the project's running count uses, plus each running subagent (`workingCount` in `web/lib/session-state.js`). An idle session counts for nothing.
+A thread row shows **N working**: its sessions and their spawned children with a live turn, by the rule the project's running count uses, plus each running subagent (`workingCount` in `web/lib/session-state.js`). An idle session counts for nothing, and a subagent run gone quiet stays in the tree as idle and uncounted.
 
 A session row shows **N running** when it has running subagents, and the session header shows the same count. A subagent that resumes after its stop counts as running again on its next row.
 
@@ -710,7 +725,7 @@ The UI uses [shadcn/ui](https://ui.shadcn.com/docs) components with Tailwind CSS
 | `--destructive` | Errors, failures and blocked tasks. |
 | `--claude`, `--codex`, `--cursor`, `--opencode`, `--agent` | Which agent, never a state. |
 
-A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary, **working** live, **AFK hold** secondary, **idle** muted, **offline** dashed.
+A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary, **failed** destructive, **working** live, **AFK hold** secondary, **idle** muted, **offline** dashed.
 
 **Elevation** has three tiers. Flat (border, no fill, no shadow): rows inside a card or a turn, and banners. `shadow-surface`: cards on the page and incoming bubbles. `shadow-raised`: the composer, menus, popovers, sheets and the pull-to-refresh pill.
 

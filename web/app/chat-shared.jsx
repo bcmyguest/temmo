@@ -3,19 +3,12 @@
 import { HarnessLogo, hasLogo } from "./logos";
 import { Avatar as BaseAvatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
-import { isLive } from "@/lib/session-state";
+import { ago } from "@/lib/age";
+import { STATE_DOT, STATE_LABELS, STATE_TEXT, isLive } from "@/lib/session-state";
 
 export const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function ago(ms, now) {
-  if (!ms) return "never";
-  const seconds = Math.max(0, Math.round((now - ms) / 1000));
-  if (seconds < 15) return "just now";
-  if (seconds < 60) return seconds + "s ago";
-  if (seconds < 3600) return Math.max(1, Math.round(seconds / 60)) + "m ago";
-  if (seconds < 86400) return Math.round(seconds / 3600) + "h ago";
-  return Math.round(seconds / 86400) + "d ago";
-}
+export { ago };
 
 export const peerOf = address => String(address || "").split("#")[0];
 export const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
@@ -41,8 +34,14 @@ export function SpineRail({ agent, continued }) {
   return <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-current", continued && "-top-2", harnessTint(peerOf(agent)) || "text-agent")}/>;
 }
 
-export function Dot({ online }) {
-  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", online ? "bg-live" : "bg-muted-foreground/40")}/>;
+/** A session state's dot and its name for a screen reader; silent when text beside it already names the state. */
+export function Dot({ state, silent = false }) {
+  return <><span aria-hidden data-dot={state} className={cn("inline-block size-2 shrink-0 rounded-full", STATE_DOT[state])}/>{!silent && <span className="sr-only">{STATE_LABELS[state]}</span>}</>;
+}
+
+/** A session's state by name, for a row with no room for a chip. */
+export function StateText({ state }) {
+  return <span data-state={state} className={cn("shrink-0 text-xs", STATE_TEXT[state])}>{STATE_LABELS[state]}</span>;
 }
 
 /** Team and role for a session address, from the agent list. Empty when the session holds no live role. */

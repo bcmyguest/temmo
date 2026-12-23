@@ -84,7 +84,7 @@ import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from ".
 import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
-import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
+import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
@@ -173,6 +173,8 @@ const ACTIVITY_NAME_MAX = 128;
 const RECIPIENTS_MAX = 5000;
 // Notify only for items this recent that still wait on the operator; older history was seen or has closed.
 const NOTIFY_RECENT_MS = 15 * 60_000;
+// A failed topic read waits this long, then twice as long each time, up to NOTIFY_RETRY_MS.
+const NOTIFY_RETRY_MIN_MS = 1000;
 const NOTIFY_RETRY_MS = 30_000;
 const IMPORTANT_PREFIX = "IMPORTANT, the agent waits for this answer: ";
 const PUSH_ACTIONS = ["key", "subscribe", "test"];
@@ -728,8 +730,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     projects.set(item.project, project);
     named = project;
     // Archive incoming events even while every browser tab is closed.
-    const open = (name: Json) => project.hub.open(name, name === project.activity ? { tailBytes: ACTIVITY_TAIL_BYTES } : undefined).catch(() => {
-      if (!closed) setTimeout(() => open(name), NOTIFY_RETRY_MS).unref?.();
+    const open = (name: Json, wait = NOTIFY_RETRY_MIN_MS) => project.hub.open(name, name === project.activity ? { tailBytes: ACTIVITY_TAIL_BYTES } : undefined).catch(() => {
+      if (!closed) setTimeout(() => open(name, Math.min(wait * 2, NOTIFY_RETRY_MS)), wait).unref?.();
     });
     for (const name of [project.topic, project.status, project.activity, project.receipts, ...project.inboxes.values()]) open(name);
     broadcast();
@@ -1065,13 +1067,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Hooks refresh seenAt on every event; minute resolution keeps snapshot pushes to one per agent per minute.
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
-    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs } of listSessions(cfg)) {
+    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus } of listSessions(cfg)) {
       // The runner's model for a session it holds, else the one its hooks last recorded.
       const model = heldModel || hookModel;
       const where = sessionPlace({ cwd, sandbox }, root), checkout = typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
       const started = typeof parent === "string" && PARENT.test(parent) ? parent : found.get(id)?.parent;
       found.set(id, {
-        id, peer, session, online, seenAt, ...(runningJobs ? { runningJobs } : {}), activeAt: Math.floor((seenAt || 0) / 60_000) * 60_000, registered: true, ...(started ? { parent: started } : {}),
+        id, peer, session, online, seenAt, ...(runningJobs ? { runningJobs } : {}), ...(runnerStatus ? { runnerStatus } : {}), activeAt: Math.floor((seenAt || 0) / 60_000) * 60_000, registered: true, ...(started ? { parent: started } : {}),
         ...(typeof cwd === "string" && isAbsolute(cwd) ? { folder: cleanText(basename(cwd), ACTIVITY_NAME_MAX) } : {}),
         // An offline session whose worktree was deleted has nothing to resume, so its card is dropped.
         ...(worktreeGone({ cwd, online: online || Boolean(runningJobs), sandbox }, root) ? { gone: true } : {}),
@@ -1253,12 +1255,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   // What waits on the operator in one project, and how many (web/lib/attention.js). The snapshot sends both, so the
   // inbox, the bell, the Agenda and every badge show one list and its length. list is every session, gone ones included.
-  function projectWaiting(project: Json, runs: Json, list: Json) {
+  function projectWaiting(project: Json, runs: Json, list: Json, questions: Json[]) {
     const known = new Set(list.map((agent: Json) => agent.id));
     const asking = runAskers(project);
     const prompts = Map.groupBy(projectDecisions(project, runs, list), (item: Json) => item.kind !== "Suspension" && known.has(item.from) ? item.from : "");
     const given: [Json[], number, Json[], Json[]] = [list.map((agent: Json) => ({ ...agent, pending: prompts.get(agent.id), waiting: asking.has(agent.id) })), Date.now(),
-      projectTaskQuestions(project, runs, list), [...(prompts.get("") ?? []), ...projectReviews(project)]];
+      questions, [...(prompts.get("") ?? []), ...projectReviews(project)]];
     const names = new Map(list.map((agent: Json) => [agent.id, agent.name]));
     const items = waitingItems(...given).map((item: Json) => item.kind !== "RunRequest" ? item
       : { ...item, key: "run:" + item.from, project: project.cfg.project, agentName: names.get(item.from), time: 0, body: "Asks to run a script" });
@@ -1270,8 +1272,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return list.filter((agent: Json) => !agent.gone);
   }
 
-  // Home and Sessions cards: each session's facts for sessionState(), its last action and running subagents.
-  function sessionCards(project: Json, list: Json, mode: Json) {
+  // Home and Sessions cards: each session's facts for sessionState(), its last action and running subagents. questions is projectTaskQuestions().
+  function sessionCards(project: Json, list: Json, mode: Json, questions: Json[]) {
     const { cfg, statuses } = project;
     const shown = placed(list);
     const rows = groupSubagents(activityRows(activityList(project)));
@@ -1289,6 +1291,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
     const pending = pendingBySender(project, list);
     const membership = rolesByAddress(listRuns(cfg));
+    const asking = runAskers(project);
+    const asked = new Set(questions.flatMap(item => [item.from, item.owner]));
     const turns = turnStarts(rows);
     return cardWork.decorate(project, shown.map((agent: Json) => {
       const row = latest.get(agent.id);
@@ -1301,6 +1305,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // Only the Stop hook's own "hold" status marks a hold; an ordinary turn end publishes "stop".
         afkHold: mode !== "off" && statuses.get(agent.id)?.event === "hold" && row?.type === "stop",
         ...(lastAction.has(agent.id) ? { lastAction: lastAction.get(agent.id) } : {}), subagents, pending: pending.get(agent.id) || [],
+        ...(asking.has(agent.id) ? { waiting: true } : {}), ...(asked.has(agent.id) ? { taskQuestion: true } : {}),
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
         ...cardContext(cfg, agent),
       };
@@ -1807,8 +1812,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const { mode: { mode, scope: afkScope }, why } = explainMode(record);
     const { ts: _set, ...away } = record.away ?? DEFAULT_AWAY;
     const afk = { why, away, ...(record.prompt ? { promptAt: record.prompt } : {}) };
-    // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
-    const own = sessionCards(project, list, mode);
+    const runs = listRuns(project.cfg);
+    const questions = projectTaskQuestions(project, runs, list);
+    const own = sessionCards(project, list, mode, questions);
     const cardsById = new Map<string, Json>(own.map((card: Json) => [card.id, card]));
     // Child sessions join their parent's subagents on the agent list only; the cards nest them already (sessionTree).
     const kids = childRuns(own);
@@ -1819,17 +1825,18 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const otherAgents = new Map<Json, Json>();
     const agentsOf = (item: Json) => otherAgents.get(item) ?? otherAgents.set(item, agents(item, lastMessages(item))).get(item);
     const otherCards = new Map<Json, Json>();
-    const cardsOf = (item: Json) => otherCards.get(item) ?? otherCards.set(item, sessionCards(item, agentsOf(item), mode)).get(item);
-    const cards = scope === "home" ? shown.flatMap(item => item === project ? sessionCards(item, list, mode)
-      : item.failed ? [] : cardsOf(item))
-      : scope === "sessions" ? sessionCards(project, list, mode) : undefined;
-    const runs = listRuns(project.cfg);
+    const otherQuestions = new Map<Json, Json[]>();
+    const questionsOf = (item: Json): Json[] => otherQuestions.get(item) ?? otherQuestions.set(item, projectTaskQuestions(item, listRuns(item.cfg), agentsOf(item))).get(item) ?? [];
+    const cardsOf = (item: Json) => otherCards.get(item) ?? otherCards.set(item, sessionCards(item, agentsOf(item), mode, questionsOf(item))).get(item);
+    // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
+    const cards = scope === "home" ? shown.flatMap(item => item === project ? own : item.failed ? [] : cardsOf(item))
+      : scope === "sessions" ? own : undefined;
     const finished = finishedRuns(project);
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
     // What waits per project: the lists the inbox, the bell and the Agenda show, and the count every badge shows.
     const waitingByProject = new Map<Json, { items: Json[]; count: number }>(shown.map(item => [item, item.failed ? { items: [], count: 0 }
-      : item === project ? projectWaiting(project, runs, list) : projectWaiting(item, listRuns(item.cfg), agentsOf(item))]));
+      : item === project ? projectWaiting(project, runs, list, questions) : projectWaiting(item, listRuns(item.cfg), agentsOf(item), questionsOf(item))]));
     const attentionByProject = new Map<Json, number>([...waitingByProject].map(([item, { count }]) => [item, count]));
     const waitingItemsOf = (kinds: (kind: string) => boolean) => [...waitingByProject.values()].flatMap(({ items }) => items.filter(item => kinds(item.kind)));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
@@ -1841,6 +1848,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
+      projectQuiet: Object.fromEntries(shown.map(item => [item.cfg.project, quietCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
       // Waiting counts per project, present only when above 0; a failed project has no sessions to count.
       attention: attentionTotal,
       projectAttention: attentionByProject.get(project) ?? 0,
@@ -1865,13 +1873,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;
         const modelControl = owned?.address === agent.id && ["idle", "running"].includes(owned.status)
           ? { current: owned.model || "", busy: owned.status === "running" } : null;
-        const { lastActivityAt, openCallAt, turnStartAt, afkHold, pending, team, role } = card || {};
+        const { lastActivityAt, openCallAt, turnStartAt, afkHold, pending, taskQuestion, team, role } = card || {};
         // The runner's status for a session it holds; the UI offers Stop and End on it.
         const held: Json = owned ?? readOwned(project.cfg, agent.session);
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);

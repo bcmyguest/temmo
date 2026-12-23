@@ -1,6 +1,6 @@
 "use client";
 import { OutcomeCards } from "./outcomes";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ageOf, boardClock, columnsOf, countsOf, COLUMNS, FILTERS, statusLabel } from "@/lib/task-board";
@@ -25,6 +25,8 @@ const AGENDA = [
   ["backlog", "Backlog", "bg-muted-foreground", 10, true],
   ["done", "Done", "bg-muted-foreground/40", 10, true],
 ];
+// Draws the state dot of a session address; the console supplies it.
+const OwnerDots = createContext(() => null);
 const WAITING_SHOWN = 5;
 const SHOW_MORE = 20;
 const LAZY = "[content-visibility:auto] [contain-intrinsic-size:auto_7rem]";
@@ -126,6 +128,10 @@ function TaskMetadata({ task, fullId }) {
   </div>;
 }
 
+function OwnerDot({ owner }) {
+  return useContext(OwnerDots)(owner);
+}
+
 const Card = memo(function Card({ task, age, compose, open, fullId, continuation, recover }) {
   const body = <>
     <TaskMetadata task={task} fullId={fullId}/>
@@ -133,9 +139,8 @@ const Card = memo(function Card({ task, age, compose, open, fullId, continuation
     {task.detail && <p className="text-xs text-muted-foreground break-words">{task.detail}</p>}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       {task.owner ? <span className="flex min-w-0 items-center gap-1.5 font-mono">
-        <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", task.ownerOnline ? "bg-live" : "bg-muted-foreground/40")}/>
+        <OwnerDot owner={task.owner}/>
         <span className="truncate">{task.owner}</span>
-        <span className="sr-only">{task.ownerOnline ? "online" : "offline"}</span>
       </span> : <span>{task.builderUnit || "No owner"}</span>}
       {task.ownerRunningJobs > 0 && <span>{task.ownerRunningJobs} running {task.ownerRunningJobs === 1 ? "job" : "jobs"}</span>}
       {task.run && <Badge variant="outline" className="font-mono">run {task.run}</Badge>}
@@ -294,9 +299,8 @@ function AgendaRow({ task, now, inspect }) {
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <span>{statusLabel(task.status)}</span>
       {owner && <span className="flex min-w-0 items-center gap-1.5 font-mono">
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", task.ownerOnline ? "bg-live" : "bg-muted-foreground/40")}/>
+        {task.owner && <OwnerDot owner={task.owner}/>}
         <span className="min-w-0 truncate">{owner}</span>
-        {task.owner && <span className="sr-only">{task.ownerOnline ? "online" : "offline"}</span>}
       </span>}
       {task.ownerRunningJobs > 0 && <span>{plural(task.ownerRunningJobs, "running job")}</span>}
       {task.run && <span className="font-mono">run {task.run}</span>}
@@ -358,7 +362,7 @@ function ShippedRow({ item, now }) {
   return <li className={cn(CARD, "gap-1")}>
     <div className="flex min-w-0 items-center gap-2">
       <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
-      <span className="shrink-0 text-xs text-muted-foreground">{ageOf(item.at, now)}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{ageOf(item.at, now)} ago</span>
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <span className="font-mono">{item.id}</span>
@@ -388,7 +392,7 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
+export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const viewKey = "task view " + project;
@@ -471,7 +475,7 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
   const message = useCallback(id => composeRef.current(id), []);
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
   const task = taskId && tasks.find(item => item.id === taskId);
-  return <section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
+  return <OwnerDots.Provider value={ownerDot}><section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
     {board?.error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">Task store is invalid: {board.error}</p>}
     {taskId ? <>
@@ -514,5 +518,5 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
         </div>
       </>}
     </>}
-  </section>;
+  </section></OwnerDots.Provider>;
 }

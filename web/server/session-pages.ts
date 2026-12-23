@@ -8,17 +8,21 @@ type Card = {
   lastActivityAt?: number;
   seenAt?: number;
   pending?: unknown[];
+  waiting?: boolean;
+  taskQuestion?: boolean;
+  offlineReason?: string;
+  runningJobs?: number;
 };
 
 const PAGE_AFTER = 40;
 const ACTIVE_MS = 60_000;
 
 function active(card: Card, now: number) {
-  return Boolean(card.online || card.afkHold || card.openCallAt || card.pending?.length
+  return Boolean(card.online || card.afkHold || card.openCallAt || card.pending?.length || card.waiting || card.taskQuestion || card.offlineReason || card.runningJobs
     || (card.lastActivityAt && now - card.lastActivityAt < ACTIVE_MS));
 }
 
-/** The first session page: live, waiting, and just-active cards, with parents and children kept together. */
+/** The first session page: live, waiting, failed and just-active cards, with parents and children kept together. */
 export function pageSessions(cards: Card[], now: number, page: string | undefined) {
   if (page !== "active" || cards.length <= PAGE_AFTER) return { sessions: cards, sessionsPending: false };
   const byId = new Map(cards.map(card => [card.id, card]));

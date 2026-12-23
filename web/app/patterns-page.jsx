@@ -151,7 +151,7 @@ function PatternInspect({ pattern, own, go, act, busy, disabled, notice, raw }) 
   </div>;
 }
 
-export function PatternsPage({ data, project, selected, navigate, call, disabled, models = {} }) {
+export function PatternsPage({ data, project, selected, navigate, call, disabled, models = {}, stateText }) {
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const patterns = [...(data.patterns ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -173,7 +173,7 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
     const run = runs.find(item => item.id === selected.run);
     if (!run) return <p className="py-16 text-center text-sm text-muted-foreground">Run {selected.run} is not in the last 20 runs.</p>;
     // Keyed on the handoff count so the operator's chosen event resets after each advance.
-    return <RunView key={run.id + ":" + (run.handoffs?.length ?? 0)} run={run} data={data} models={models} go={go} act={act} busy={busy} disabled={disabled} notice={notice}/>;
+    return <RunView stateText={stateText} key={run.id + ":" + (run.handoffs?.length ?? 0)} run={run} data={data} models={models} go={go} act={act} busy={busy} disabled={disabled} notice={notice}/>;
   }
 
   const current = patterns.find(item => item.name === selected.pattern);
@@ -263,7 +263,7 @@ function SwitchModel({ run, role, index, address, models, go, act, busy, disable
   </span>;
 }
 
-function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
+function RunView({ run, data, stateText, models = {}, go, act, busy, disabled, notice }) {
   const definition = run.definition ?? { roles: [], handoffs: [] };
   const events = pendingEvents(run);
   const [event, setEvent] = useState(events[0] ?? "");
@@ -294,13 +294,10 @@ function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
           return <li key={role.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5">
             <span className="font-mono font-semibold">{role.id}</span>
             {holders.length > 0 && <Tag tone="border-live/45 bg-live/10 text-foreground dark:text-live">active</Tag>}
-            {(holders.length ? holders : [{ index: 0, address }]).map(holder => {
-              const agent = data.agents?.find(item => item.id === holder.address);
-              return <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>
-                <span className="font-mono text-muted-foreground">{shortAddress(holder.address)}</span>
-                {holder.address && <span className={agent?.online ? "text-live" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
-              </span>;
-            })}
+            {(holders.length ? holders : [{ index: 0, address }]).map(holder => <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>
+              <span className="font-mono text-muted-foreground">{shortAddress(holder.address)}</span>
+              {holder.address && stateText?.(holder.address)}
+            </span>)}
             {run.status === "running" && holders.map(holder => holder.address && <SwitchModel key={"switch-" + holder.index} run={run} role={role} index={holder.index} address={holder.address} models={models} go={go} act={act} busy={busy} disabled={disabled}/>)}
             <span className="ml-auto text-muted-foreground">entered {entered}</span>
           </li>;

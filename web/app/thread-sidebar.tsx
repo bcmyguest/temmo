@@ -11,14 +11,14 @@ import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicat
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
-import { isLive, sessionState, workingCount } from "@/lib/session-state";
+import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
-import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
-import { Dot, ago } from "./chat-shared";
+import { Dot, StateText, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { ThreadPlace } from "./thread-place";
@@ -32,6 +32,8 @@ type Data = {
   decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
   // Sessions per project, as {running, inactive}: a live turn counts as running (web/lib/session-state.js sessionCounts).
   projectCounts?: Record<string, { running: number; inactive: number }>;
+  // The held, failed and offline sessions projectCounts leaves out (quietCounts).
+  projectQuiet?: Record<string, { afk?: number; failed?: number; offline?: number }>;
   // The one attention count (open approvals, unanswered questions and builds to review), the same on the switcher, Home and Waiting on you.
   attention?: number;
   // This project's count: the Waiting on you header and the tab badge show it.
@@ -72,7 +74,7 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
 /** The project picker: the current project's full name, its waiting count, and every project with what is running in it. */
 function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
   const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
-  const rows = projectRows(data.projects, data.projectCounts);
+  const rows = projectRows(data.projects, data.projectCounts, data.projectQuiet);
   const name = current || "All projects";
   return <Menu presentation="auto">
     <MenuTrigger aria-label={name + (waiting > 0 ? `, ${waiting} waiting on you` : "")} className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
@@ -90,7 +92,7 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
             tools/smoke-ui.mjs). */}
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="break-all" data-project-id={row.id}>{row.id}</span>
-          {(row.running > 0 || row.inactive > 0 || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
+          {(projectSummary(row) || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
             {[projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ")}
           </span>}
         </div>
@@ -176,7 +178,7 @@ function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; close: 
     <AlertDialogContent className={DIALOG}>
       <AlertDialogTitle className="text-base font-semibold">Archive {count} inactive {count === 1 ? "thread" : "threads"}?</AlertDialogTitle>
       <AlertDialogDescription className="mt-1 text-muted-foreground">
-        Each has had no update for 24 hours and no session online. They move to the Archived group; Unarchive brings one back.
+        Each has had no update for 24 hours and no session online. They move to the Archived group; Unarchive brings one back. Pinned threads, failed threads and threads with an open question stay.
       </AlertDialogDescription>
       <div className="mt-4 flex justify-end gap-2">
         <AlertDialogClose className={BUTTON}>Cancel</AlertDialogClose>
@@ -201,6 +203,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
   const busy = workingCount(sessions, all, now);
+  const held = sessions.some(agent => !agent.gone && sessionState(agent, now) === "afk");
   const [shut, setShut] = useState(false);
   // A run row opens the run's transcript as the chat (hash subagent=<run id>).
   const openRun: OpenSession = (session, run) => run
@@ -216,7 +219,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
         {unread && <span role="img" aria-label="Unread" data-unread className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
         <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium", unread && "font-bold text-foreground")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>
-          {working || (row.updatedAt ? elapsed(now - row.updatedAt) : "")}
+          {working || (row.updatedAt ? ago(row.updatedAt, now) : "")}
         </span>
       </span>
       {(row.harnesses.length > 0 || (row.prs?.length || 0) > 0 || row.branch || row.place) && <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -226,7 +229,8 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
         <PrBadges prs={row.prs}/>
       </span>}
       {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
-      {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot online/>{busy} working</span>}
+      {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot state="working" silent/>{busy} working</span>}
+      {held && <span data-held className="flex items-center gap-1.5"><Dot state="afk" silent/><StateText state="afk"/></span>}
       </button>
       {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled}/>}
       {sessions.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}
@@ -239,7 +243,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   </li>;
 }
 
-/** One session outside any thread: glyph, short name, and a waiting or working mark. */
+/** One session outside any thread: glyph, short name, and its state. */
 function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; name: string; selected: Selected; now: number; onOpen: () => void }) {
   const state = sessionState(agent, now);
   const current = selected.level === "session" && selected.session === agent.id;
@@ -247,9 +251,8 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
     <button type="button" data-session={agent.id} aria-current={current ? "page" : undefined} onClick={onOpen}
       className={cn("flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent max-md:py-2", current && "font-medium text-foreground", !current && "text-muted-foreground")}>
       <AgentName address={agent.id} name={name} className="flex-1"/>
-      {state === "waiting" || state === "afk" ? <span className="shrink-0 text-xs text-primary">waiting</span>
-        : state === "working" ? <span className="shrink-0 text-xs text-live">working</span>
-        : !isLive(agent, now) && agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
+      {isOpenGroup(state) || state === "failed" ? <StateText state={state}/>
+        : agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
     </button>
   </li>;
 }
@@ -264,7 +267,7 @@ function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children 
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:py-2">
         <ChevronRight aria-hidden className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
-        <span className={cn(id === "waiting" && "text-primary")}>{label}</span>{/* An AFK hold is a row with nothing to answer, so its group can hold rows and no count. */}
+        <span className={cn(id === "waiting" && "text-primary")}>{label}</span>
         {count !== 0 && <span className="tabular-nums">{count ?? rows}</span>}
       </button>
     </h3>
@@ -297,7 +300,7 @@ type Opener = () => HTMLElement | null | undefined;
 /** The app menu with its Archive inactive confirmation; the sidebar foot and the phone bar each render one. */
 export function SidebarMenu({ placement, opener, ...props }: SidebarProps & { placement?: MenuPlacement; opener?: Opener }) {
   const current = sidebarProject(props.data, props.selected);
-  const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now);
+  const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now, props.data.tasks?.tasks || []);
   const [archiving, setArchiving] = useState<string[]>([]);
   return <>
     <AppMenu {...props} placement={placement} opener={opener} current={current} inactive={inactive.length}
@@ -427,7 +430,7 @@ export function ThreadSidebar(props: SidebarProps) {
     </div>}
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
-        {projectRows(data.projects, data.projectCounts).map(row => {
+        {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {
           const factory = data.factories?.[row.id];
           const summary = projectSummary(row);
           return <li key={row.id} className="flex min-w-0 items-center gap-1">
@@ -435,11 +438,13 @@ export function ThreadSidebar(props: SidebarProps) {
               className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
               {/* A div, not a span: the row's first span must stay the id alone (tools/smoke-ui.mjs reads it). */}
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="break-all" data-project-id={row.id}>{row.id}</span>
+                <div className="flex min-w-0 items-start gap-2">
+                  <span className="min-w-0 flex-1 break-all" data-project-id={row.id}>{row.id}</span>
+                  {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting on you</span>}
+                  {row.paused && factory?.state !== "draining" && <span className="shrink-0 text-xs text-muted-foreground">new work held</span>}
+                </div>
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
               </div>
-              {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting on you</span>}
-              {row.paused && factory?.state !== "draining" && <span className="shrink-0 text-xs text-muted-foreground">new work held</span>}
             </button>
             {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={props.openFactory}/>}
           </li>;

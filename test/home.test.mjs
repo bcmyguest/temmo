@@ -25,7 +25,7 @@ test("session state: waiting, AFK hold, working by open call or recent activity,
   const online = { online: true };
   assert.equal(sessionState({ ...online, pending: [{ blocking: true }] }, NOW), "waiting");
   assert.equal(sessionState({ ...online, pending: [{ blocking: true, expiresAt: NOW - 1 }] }, NOW), "idle", "an expired approval no longer waits");
-  assert.equal(sessionState({ ...online, pending: [{ blocking: false }] }, NOW), "idle", "a plain question does not block");
+  assert.equal(sessionState({ ...online, pending: [{ blocking: false }] }, NOW), "waiting", "a plain question waits on the operator too");
   assert.equal(sessionState({ ...online, afkHold: true, lastActivityAt: NOW - 1000 }, NOW), "afk");
   assert.equal(sessionState({ online: false, afkHold: true }, NOW), "offline");
   assert.equal(sessionState({ ...online, openCallAt: NOW - 10 * 60_000 }, NOW), "working");
