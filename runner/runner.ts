@@ -1237,6 +1237,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     };
   }
 
+  // The unread direct messages of one closed session, for a wake.
+  const claimWake = (scfg: Json, address: string, opts: Json = {}): Promise<Json[]> =>
+    deps.claim(scfg, { commit: false, limit: WAKE_BATCH, accept: (m: Json) => direct(m) && m.to === address, ...opts });
+
   // Starts a wake for messages to one closed session; messages that arrive while it runs join its queue instead.
   async function startWake(project: Json, address: string, messages: Json, { adopt = null }: { adopt?: Json } = {}) {
     const id = `${WAKE}:${address}:${messages.at(-1).id}`;
@@ -1254,10 +1258,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (adopt) managedByWorkflow.set(wf.id, adopt.managed === true);
     if (!adapters.has(harness)) return { status: "no-adapter", error: `no ${harness} adapter yet` };
     const previous = wakeTail.get(address);
-    const gate: Json = { id: wf.id, release: () => {}, done: null };
+    const gate: Json = { id: wf.id, release: () => {}, done: null, joining: new Set() };
     gate.done = new Promise<void>((resolve) => { gate.release = resolve; });
     wakeTail.set(address, gate);
     let finished = false;
+    let missed: Json[] = [];
     try {
       if (previous) await previous.done;
       // A wake started while the session workflow closes waits for that close, which writes the ended record.
@@ -1268,10 +1273,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (adopt) {
         // Seen online outside the runner: the user resumed the session, so the hooks and live delivery take its messages.
         if (await wf.step("adopt.check", () => seenOutside(cfg, address))) return { status: "skipped-online" };
-        await wf.step("adopt", () => {
+        // A message the pump's read missed and the stream found no wake for is read here; from now on the stream queues them.
+        const adopted = await wf.step("adopt", async () => {
           if (!readOwned(cfg, label)) writeOwned(cfg, adoptedRecord(wf.id, project, label, { ...adopt, harness }));
-          return null;
+          const waiting = await claimWake(scfg, address).catch(() => []);
+          return { missed: waiting.filter((m: Json) => !first.some((f: Json) => f.id === m.id)) };
         });
+        // A wake recorded by an older runner holds null here.
+        missed = adopted?.missed ?? [];
       }
       const record: Json = readOwned(cfg, label) || fail(500, `no owned record for ${address}`);
       const holder: Json = { s: null, live: null };
@@ -1280,7 +1289,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       // The pad goes before the first turn's messages only: later batches of the same wake already sit in the context.
       const pad = await sessionPad(s);
       let firstTurn = true;
-      for (let batch = first; ; ) {
+      for (let batch = [...first, ...missed]; ; ) {
         // A deploy draining the runner holds the batch unreserved; the restarted runner wakes the session with it.
         if (turnHold.state().holding) await turnHold.admit(s.signal);
         // Reserved under this workflow's id before the turn: the hooks and the waiter skip these messages.
@@ -1367,6 +1376,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     } finally {
       gate.release();
       if (wakeTail.get(address) === gate) wakeTail.delete(address);
+      // A message still being queued counts as late; without this wait it would land in a queue nobody reads.
+      await Promise.allSettled([...gate.joining]);
       // A finished wake hands any message that arrived after its last check to a new wake.
       if (finished) {
         const late = await wf.recv(WAKE_TOPIC, { all: true, timeoutSeconds: 0 });
@@ -1556,7 +1567,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Resume adapters include Cursor; keep reporting missing adapters for live-push harnesses.
         const canWake = adapters.has(session.harness) || PUSHED.has(session.harness);
         if (!canWake || (session.seenAt as number) < now() - SEEN_WITHIN_MS || wakes >= WAKES_PER_TICK || wakeTail.has(session.id)) continue;
-        const messages = await deps.claim(scfg, { commit: false, limit: WAKE_BATCH, accept: (m: Json) => direct(m) && m.to === session.id, ...wake }).catch(() => []);
+        const messages = await claimWake(scfg, session.id, wake).catch(() => []);
         if (!messages.length) continue;
         // managed comes from the registry the hook wrote at an authorised start; the wake's durable input then carries it.
         const adopt = { nativeId: session.sessionId, cwd: session.cwd, ...(session.model ? { model: session.model } : {}), ...(session.managed === true ? { managed: true } : {}) };
@@ -2646,8 +2657,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (m?.kind !== "msg" || typeof m.body !== "string" || !isValidName(m.from)) return;
     const sender = typeof m.session === "string" && SESSION_LABEL.test(m.session) ? m.session : "";
     const attachment = attachmentOf(ev);
-    const item = (s: Json) => ({
-      id: ev.id, from: sender ? `${m.from}#${sender}` : m.from, to: s.record.address, ts: typeof m.ts === "string" ? m.ts : "", body: m.body,
+    const item = (to: string) => ({
+      id: ev.id, from: sender ? `${m.from}#${sender}` : m.from, to, ts: typeof m.ts === "string" ? m.ts : "", body: m.body,
       ...(m.operatorThread === true && m.from === "operator" ? { operatorThread: true } : {}),
       ...(m.from === "operator" && m.system === true ? { system: true } : {}),
       ...(operatorVerified(ev, m) ? { verified: true } : {}),
@@ -2665,15 +2676,21 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (typeof m.toSession === "string") {
       // A direct message or @mention for one owned session.
       if (!SESSION_LABEL.test(m.toSession)) return;
-      const s = sessions.get(`${m.to}#${m.toSession}`);
-      if (!s) return;
+      const address = `${m.to}#${m.toSession}`;
+      const s = sessions.get(address);
+      if (!s) {
+        // The first wake of a thread closed before this runner started has not loaded it yet: its queue takes the message.
+        const own = m.from === m.to && (!sender || sender === m.toSession);
+        if (wakeTail.has(address) && m.priority !== "fyi" && !own) await wake(cfg, address, item(address));
+        return;
+      }
       const copyOf = typeof m.mentionOf === "string" ? m.mentionOf : "";
       // The broadcast and this copy are one operator post. The session takes whichever arrives first.
       if (!takePost(s, String(ev.id), copyOf)) {
         await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
         return;
       }
-      await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+      await deliver(cfg, s, item(s.record.address), m.urgent === true, m.from, sender, true);
       await markLive(s, copyOf ? [String(ev.id), copyOf] : [String(ev.id)]);
     } else if (broadcast && m.to === "all") {
       // A project-chat post reaches an owned session only when it @mentions that session or its harness.
@@ -2685,7 +2702,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
           continue;
         }
-        await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+        await deliver(cfg, s, item(s.record.address), m.urgent === true, m.from, sender, true);
         await markLive(s, [String(ev.id)]);
       }
     }
@@ -2703,12 +2720,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // A direct message to a closed owned session wakes it. While a wake runs, the message joins that wake's queue.
   // A session seen online outside the runner is left to the hooks and live delivery.
-  async function wake(cfg: Json, s: Json, message: Json) {
-    const address = s.record.address;
+  async function wake(cfg: Json, address: string, message: Json) {
     if (seenOutside(cfg, address)) return;
     const inflight = wakeTail.get(address);
     if (inflight) {
-      await durable.send(inflight.id, WAKE_TOPIC, message, { dedupe: `ntfy:${message.id}` });
+      const joining = Promise.resolve(durable.send(inflight.id, WAKE_TOPIC, message, { dedupe: `ntfy:${message.id}` }));
+      inflight.joining.add(joining);
+      await joining.finally(() => inflight.joining.delete(joining));
       return;
     }
     await startWake(cfg.project, address, [message]);
@@ -2729,7 +2747,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (s.record.status === "ended" || s.closing || wakeTail.has(s.record.address)) {
       // A spawned child its parent is closing stays closed: a wake would rerun a finished task. An fyi wakes nothing;
       // it stays in the session's inbox.
-      if (isDirect && !fyi && !s.record.builder && !(s.closing && s.record.spawn)) await wake(cfg, s, message);
+      if (isDirect && !fyi && !s.record.builder && !(s.closing && s.record.spawn)) await wake(cfg, s.record.address, message);
       return;
     }
     // A live session gets the message only after any attachment is in the shared cache, so it reads the file
@@ -2739,7 +2757,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A harness that cannot steer (Cursor) takes an urgent message by cutting the turn instead of waiting it out.
     await send(s.record.address, { text, steer: urgent === true && !fyi ? "interrupt" : !fyi, fyi, messageIds: [message.id], dedupe: `ntfy:${message.id}:${s.record.label}`, ...(isDirect && !s.record.builder ? { wake: message } : {}) }).catch(async (error: Json) => {
       // A close that began while the attachment cached turns the delivery into a wake.
-      if (s.closing && isDirect && !fyi && !s.record.builder && !s.record.spawn) return wake(cfg, s, message);
+      if (s.closing && isDirect && !fyi && !s.record.builder && !s.record.spawn) return wake(cfg, s.record.address, message);
       log(`delivery failed: ${error.message}`);
     });
   }
