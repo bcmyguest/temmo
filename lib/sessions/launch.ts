@@ -229,7 +229,8 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
   env?: NodeJS.ProcessEnv; run?: typeof spawn; git?: typeof runGit; now?: () => number; waitMs?: number;
   onEnd?: (end: { code: number | null; signal: string | null; log: string }) => void;
 } = {}): Promise<{ status: string; detail: string; log?: string; session?: string }> {
-  if (isProjectPaused(cfg)) return { status: "failed", detail: PROJECT_PAUSED };
+  // A pause holds new work; a role of a run already going is that run finishing.
+  if (!patternRole && isProjectPaused(cfg)) return { status: "failed", detail: PROJECT_PAUSED };
   const root = projectRoot(cfg.project, env);
   if (!START_PLACES.includes(place)) return { status: "failed", detail: "Unknown start place" };
   const refused = startRefusal(harness, mode, model);

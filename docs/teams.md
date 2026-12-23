@@ -227,6 +227,30 @@ Each of the three runs adds its own `<kind>-<date>` task, sets it `building`, an
 
 Scout's reach is limited by the OpenShell policy of the project sandbox (`aic-cl-<project>`, `builderPolicy` in `lib/builder/policy.ts`): it allows the model API, the host bus, the package registries in `PACKAGE_HOSTS`, read-only GitHub (`WEB_HOSTS`: `github.com`, `api.github.com`, `raw.githubusercontent.com`, for the `claude` and `node` binaries), plus hosts listed in `~/.config/temmo/sandbox-hosts.json`. Runner sessions keep Claude's `WebSearch` and `WebFetch` (`CLAUDE_SESSION_TOOL_DENY` omits them). `WebSearch` is a server tool the Anthropic API runs, so its traffic is the allowed `api.anthropic.com` call; `WebFetch` fetches from the sandbox, so it reaches only the allowed hosts. Neither was measured inside the sandbox (2026-12-13). The sandbox has no `gh`, so scout reads GitHub over HTTPS: READMEs from `raw.githubusercontent.com/<owner>/<repo>/HEAD/README.md` and repository data from `api.github.com/repos/<owner>/<repo>` (unauthenticated, so GitHub's anonymous rate limit applies). The `read-only` access lets only reads through. The npm registry (`registry.npmjs.org/<name>`) and PyPI (`pypi.org/pypi/<name>/json`) remain reachable.
 
+### Factory states
+
+Each project's factory is in one of four states (`lib/factory-switch.ts`). Set it from the **Factory** item in the menu, the button on the project's Home row, or the status line on the project's screen.
+
+| State | New factory runs | Runs in flight, merge sweep, reconcile | New sessions and threads |
+|---|---|---|---|
+| Off | none | the tick does nothing | allowed |
+| Draining | none | continue | blocked |
+| Running | start under the cap | continue | allowed |
+| Scheduled | as Running inside the window, none outside it | as Running inside the window; the tick does nothing outside it | allowed |
+
+The state is read from two files in `<state dir>/<project>/`: `factory` (`on`, `off` or `scheduled`; without one, `"factory"` in `defaults.json` decides) and the pause marker `new-work-paused`. A pause marker over a factory that is on or scheduled reads as Draining. Over a factory that is off it stays Off, so an upgrade starts no merge sweep the operator had switched off; new sessions stay blocked, and the sheet offers **Allow new sessions**. A project that is on only through `defaults.json`, with no `schedules.json` entry, shows Off because nothing ticks it. A temmo older than these states reads `scheduled` as no switch.
+
+`factory-plan.json` in the same folder holds the window and the daily ceiling (`lib/factory-plan.ts`), both optional:
+
+```json
+{ "timeZone": "America/New_York", "window": { "days": [1, 2, 3, 4, 5], "start": "22:00", "end": "06:00" }, "runsPerDay": 8 }
+```
+
+- `days` counts from Sunday (0) and names the day the window opens. An end at or before the start closes the next day.
+- Times are wall-clock times in `timeZone`, so a window keeps its hours across a daylight-saving change.
+- `runsPerDay` (1 to 500, unset by default) counts the top-level factory runs started since midnight in `timeZone`, from the run records, failed runs included. At the ceiling the tick keeps sweeping and reconciling and starts nothing. A run started by hand counts and is never blocked by the ceiling.
+- A file temmo cannot read holds new runs, and the status line says why.
+
 ### Merge policy
 
 Agents never merge ([ADR 0004](adr/0004-factory-merge-policy-from-main.md)). A scheduled host tick, `node runner/factory-tick.mjs` (`lib/factory-tick.ts`), first puts back as `decided` every building or blocked task whose run is done or failed and whose owner holds no role in a live run (`releaseOrphans`; a fresh claim keeps its task when the run the task still names has ended), so a lane can claim it and continue from that run's `team/<run id>` PR, and messages the PM of each running factory run with the released task ids (`wakeFactoryPm`), since nothing else wakes an idle PM; then it runs the merge sweep (`lib/merge-sweep.ts`) and starts the factory run unless one is unsettled. The sweep re-evaluates every open `team/*` PR into `main` from scratch on each tick, so each push is checked again:
@@ -256,7 +280,7 @@ The policy is a repo file, `.temmo/factory/merge-policy.json` (`.ai-collab/facto
 | `noTap` | reasons that merge without a tap, noted on the task | `existing tests`, `config defaults` |
 | `never` | `{glob, reason}` paths that always need a tap | the policy, CI, `.oncebitten/`, goldens, `runner/`, the bus, approval and sandbox code, config defaults, `.harness/` |
 
-To pause merging, change `mode` to `shadow` or `disabled` in a PR. The tick does nothing until `~/.config/temmo/defaults.json` has `"factory": true`; it logs `skipped: factory is off`.
+To pause merging while the factory runs, change `mode` to `shadow` or `disabled` in a PR. The tick does nothing until `~/.config/temmo/defaults.json` has `"factory": true`; it logs `skipped: factory is off`.
 
 ### Factory config per repo
 

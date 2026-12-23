@@ -7,11 +7,11 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescripti
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { isLive, sessionState } from "@/lib/session-state";
+import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
@@ -19,15 +19,15 @@ import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, workingCount, type ListenSession, type OpenSession } from "./thread-sessions";
 import { Dot, ago } from "./chat-shared";
 import { Logo } from "./logo";
+import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
 import { openSessionPick } from "@/lib/session-panel-route";
-// factory is present only for a project with a scheduled factory tick: whether that factory starts new runs.
-type Project = { id: string; waiting?: number; paused?: boolean; factory?: boolean };
+type Project = { id: string; waiting?: number; paused?: boolean };
 type Selected = { level: string; project?: string; session?: string; tab?: string; thread?: string };
 type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
-  project?: string; projects: Project[]; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
+  project?: string; projects: Project[]; factories?: Record<string, FactoryBrief>; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
   decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
   // Sessions per project, as {running, inactive}: a live turn counts as running (web/lib/session-state.js sessionCounts).
   projectCounts?: Record<string, { running: number; inactive: number }>;
@@ -40,10 +40,10 @@ export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
-  pause: () => void; openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
+  openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
-  setFactory?: (project: string, on: boolean) => void;
+  openFactory?: (project: string) => void;
 };
 // One POST /api/thread op on one thread: rename {title}, pin {pinned}, status {status}.
 export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fields: Record<string, unknown>, done: string) => void;
@@ -87,7 +87,7 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="break-all" data-project-id={row.id}>{row.id}</span>
           {(row.running > 0 || row.inactive > 0 || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
-            {[projectSummary(row), row.paused ? "paused" : ""].filter(Boolean).join(" · ")}
+            {[projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ")}
           </span>}
         </div>
         {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
@@ -296,10 +296,11 @@ export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?
   </>;
 }
 
-/** The app menu: project views, decisions, schedules, harness lessons, the project's pause switch, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
+/** The app menu: project views, decisions, schedules, harness lessons, the project's factory, theme and account. */
+function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
+  const factory = data.factories?.[current];
   const managed = Boolean(current) && !data.autoProjects?.includes(current);
   return <Menu presentation="auto">
     <MenuTrigger aria-label="Menu" className={placement?.trigger || "flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:min-h-11"}>
@@ -327,9 +328,8 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
         {askArchive && <MenuItem className={ITEM} disabled={disabled || inactive === 0} onSelect={askArchive}>
           <span className="flex-1">Archive inactive…</span><span className="text-xs text-muted-foreground tabular-nums">{inactive}</span>
         </MenuItem>}
-        {ready && !data.hosted && <MenuItem className={ITEM} disabled={disabled} onSelect={pause}>
-          <span className="flex-1">{project?.paused ? "Resume new work" : "Pause new work"}</span>
-          {project?.paused && <span className="text-xs text-muted-foreground">paused</span>}
+        {ready && openFactory && factory && <MenuItem className={ITEM} disabled={disabled} onSelect={() => openFactory(current)}>
+          <span className="flex-1">Factory</span><span className="text-xs text-muted-foreground">{stateLabel(factory.state).toLowerCase()}</span>
         </MenuItem>}
         {managed && <MenuSub>
           <MenuSubTrigger className={ITEM}><span className="flex-1">Project actions</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
@@ -376,18 +376,6 @@ function AppMenu({ data, current, navigate, counts, decisions, pause, openSchedu
   </Menu>;
 }
 
-// A factory's on/off switch; the factory tick reads it on its next run (lib/factory-switch.ts). Exported so the
-// project header can carry the same control: the sidebar is hidden on a phone, which is where the operator asks for it.
-export function FactorySwitch({ project, on, disabled, set, label = "Factory" }: { project: string; on: boolean; disabled: boolean; set: (project: string, on: boolean) => void; label?: string }) {
-  return <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent max-md:min-h-11" title={"Factory in " + project + (on ? ": on" : ": off")}>
-    {label}
-    <Switch checked={on} disabled={disabled} aria-label={"Factory in " + project} onCheckedChange={next => set(project, next)}
-      className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-disabled:opacity-50">
-      <SwitchThumb className="block size-3 translate-x-0.5 rounded-full bg-background shadow transition-transform data-checked:translate-x-3.5"/>
-    </Switch>
-  </label>;
-}
-
 export function ThreadSidebar(props: SidebarProps) {
   const { data, selected, now, navigate, newThread, disabled, controls } = props;
   const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
@@ -416,7 +404,7 @@ export function ThreadSidebar(props: SidebarProps) {
     {!home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
       openBoard={props.openTasks || (() => navigate({ project: current, level: "tasks" }))}/>}
     {current && <div className="px-2 pb-2">
-      <button type="button" aria-label={"New thread in " + current} onClick={() => newThread(current)} disabled={disabled || paused} title={paused ? "New work is paused" : undefined}
+      <button type="button" aria-label={"New thread in " + current} onClick={() => newThread(current)} disabled={disabled || paused} title={paused ? "The factory control holds new work" : undefined}
         className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
         <Plus aria-hidden className="size-4 text-muted-foreground"/>New thread
       </button>
@@ -428,7 +416,7 @@ export function ThreadSidebar(props: SidebarProps) {
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts).map(row => {
-          const factory = data.projects.find(item => item.id === row.id)?.factory;
+          const factory = data.factories?.[row.id];
           const summary = projectSummary(row);
           return <li key={row.id} className="flex min-w-0 items-center gap-1">
             <button type="button" onClick={() => navigate({ project: row.id, level: "project" })} data-project-row={row.id}
@@ -439,9 +427,9 @@ export function ThreadSidebar(props: SidebarProps) {
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
               </div>
               {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
-              {row.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
+              {row.paused && factory?.state !== "draining" && <span className="shrink-0 text-xs text-muted-foreground">new work held</span>}
             </button>
-            {factory !== undefined && props.setFactory && <FactorySwitch project={row.id} on={factory} disabled={disabled} set={props.setFactory}/>}
+            {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={props.openFactory}/>}
           </li>;
         })}
         {props.openRepo && <li><button type="button" onClick={props.openRepo} disabled={disabled}

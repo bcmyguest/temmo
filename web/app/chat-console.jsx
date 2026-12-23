@@ -50,7 +50,8 @@ import { ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { AfkToggle } from "./chat-sidebar";
-import { FactorySwitch, ThreadSidebar } from "./thread-sidebar";
+import { FactoryControl, FactoryLine } from "./factory-control";
+import { ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
@@ -144,6 +145,8 @@ export function Console({ account }) {
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const [concurrencyOpen, setConcurrencyOpen] = useState(false);
+  // The project whose factory sheet is open, "" when closed.
+  const [factoryOpen, setFactoryOpen] = useState("");
   const [openRepoOpen, setOpenRepoOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
@@ -291,8 +294,6 @@ export function Console({ account }) {
   const taskLinks = useMemo(() => ({ project, ids: new Set(data.tasks?.tasks.map(task => task.id)) }), [project, data.tasks]);
   // The new-agent composer replaces the chat while it is open.
   const paused = data.projects.some(item => item.id === project && item.paused);
-  // A project with a scheduled factory tick reports its switch; projects without one report nothing, so no control shows.
-  const factoryState = data.projects.find(item => item.id === project)?.factory;
   const composing = level === "project" && Boolean(creating) && creating === project && ready && !paused;
   // The tab badge shows the project's attention count, the same number the sidebar and Home show.
   const viewCounts = { ...projectViewCounts(ready ? data : undefined), waiting: ready ? (data.projectAttention ?? 0) : 0 };
@@ -494,8 +495,7 @@ export function Console({ account }) {
     stop: session => action("interrupt", { target: session }, "Interrupt requested"),
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
-    pause: () => action("project-pause", { paused: !paused }, paused ? "New work resumed" : "New work paused"),
-    setFactory: (id, on) => action("factory", { project: id, on }, (on ? "Factory on in " : "Factory off in ") + id),
+    openFactory: data.hosted ? undefined : setFactoryOpen,
     controls: <>
       <AfkToggle mode={data.mode || "off"} scope={data.afkScope} disabled={!ready || working} set={(mode, scope) => action("afk", { mode, ...(scope ? { scope } : {}) }, "AFK " + mode + (scope ? " " + scope : ""))}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
@@ -544,6 +544,13 @@ export function Console({ account }) {
         <div className="px-4 pt-4"><SheetTitle>Concurrency limits</SheetTitle>
         <SheetDescription>How many runs and sessions go at once</SheetDescription></div>
         <div className="pt-3">{concurrencyOpen && <ConcurrencyLimits/>}</div>
+      </SheetContent>
+    </Sheet>
+    <Sheet open={Boolean(factoryOpen)} onOpenChange={open => !open && setFactoryOpen("")}>
+      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
+        <div className="px-4 pt-4"><SheetTitle className="break-all">Factory in {factoryOpen}</SheetTitle>
+        <SheetDescription>When it starts work, and how much</SheetDescription></div>
+        <div className="pt-3">{factoryOpen && <FactoryControl key={factoryOpen} project={factoryOpen}/>}</div>
       </SheetContent>
     </Sheet>
     <Sheet open={openRepoOpen} onOpenChange={setOpenRepoOpen}>
@@ -606,13 +613,9 @@ export function Console({ account }) {
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
-        {level === "project" && paused && <Badge variant="secondary">New work paused</Badge>}
-        {/* The factory switch on the project's own screen: a phone hides the sidebar, where the Home rows carry it. */}
-        {level === "project" && project && factoryState !== undefined && <FactorySwitch project={project} on={factoryState} disabled={!ready || working}
-          set={(id, on) => threadProps.setFactory?.(id, on)} label="Factory"/>}
         {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. */}
         {project && !home && !inbox && <Button variant="ghost" size="icon" className="md:hidden" aria-label={"New thread in " + project}
-          title={paused ? "New work is paused" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
+          title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
         {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" aria-label={"Add agent to " + (currentThread.title || "this thread")}
           title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
         {(level === "session" || level === "thread") && <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
@@ -648,6 +651,7 @@ export function Console({ account }) {
         {level === "project" && project && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
           title="Tasks and the plan" onClick={() => setProjectPanel(!projectPanel)}><ListTodo/></Button>}
       </header>
+      {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
       {level === "thread" && <ThreadAgents thread={currentThread} agents={data.agents || []} now={now}
         open={session => openSession({ harness: session.split("#")[0], session })}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 justify-end pb-3")}>
@@ -700,7 +704,7 @@ export function Console({ account }) {
             {overview && data.projects.filter(item => item.paused).map(item =>
               <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
                 onClick={() => navigate({ project: item.id, level: "project" })}>
-                <span className="truncate">{item.id}</span><Badge variant="secondary">New work paused</Badge>
+                <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
               </button>)}
             {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}

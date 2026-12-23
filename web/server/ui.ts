@@ -4,7 +4,9 @@ import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeH
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
-import { factoryOn, setFactoryOn } from "../../lib/factory-switch.ts";
+import { FACTORY_STATES, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
+import { writeFactoryPlan } from "../../lib/factory-plan.ts";
+import { factoryStatus } from "../../lib/factory-status.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
@@ -1676,6 +1678,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const count = attentionByProject.get(item) ?? 0;
         return { id: item.cfg.project, peers: item.cfg.peers, ...(isProjectPaused(item.cfg) ? { paused: true } : {}), ...(factories.has(item.cfg.project) ? { factory: factoryOn(item.cfg, env) } : {}), ...(count ? { waiting: count } : {}) };
       }),
+      ...(hosted ? {} : { factories: Object.fromEntries(shown.map(item => [item.cfg.project, factoryBrief(item.cfg, factories)])) }),
+      ...(hosted ? {} : { factoryStatus: factoryStatus(project.cfg, { env, runs, state: shownFactory(project.cfg, factories) }) }),
       // Registered projects marked closed, listed so the sidebar can reopen them.
       closedProjects: closedProjectNames(env).filter(name => !removed.has(name) && (!hosted || projects.has(name))),
       // Projects auto-joined from a session's repo have no projects.json entry, so Close and Delete do not apply.
@@ -2300,10 +2304,21 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       if (action === "factory") {
         if (!projects.has(name)) reject(400, "Select a project");
-        if (typeof input.on !== "boolean") reject(400, "on must be true or false");
-        setFactoryOn(cfg, input.on);
+        const { on, state, plan } = input;
+        if (on === undefined && (state !== undefined || plan !== undefined)) {
+          if (state !== undefined && !FACTORY_STATES.includes(state)) reject(400, "state must be " + FACTORY_STATES.join(", "));
+          if (plan !== undefined && (state ?? shownFactory(cfg).state) === "scheduled" && !plan?.window) reject(400, "Set a window before scheduling the factory");
+          try {
+            if (plan !== undefined) writeFactoryPlan(cfg, plan);
+            if (state !== undefined) setFactoryState(cfg, state as FactoryStateName);
+          } catch (err: Json) { reject(400, err.message); }
+          broadcast();
+          return json(200, { status: state ? "Factory " + state : "Factory limits saved", factory: factoryStatus(cfg, { env, state: shownFactory(cfg) }) });
+        }
+        if (typeof on !== "boolean") reject(400, "on must be true or false");
+        setFactoryOn(cfg, on);
         broadcast();
-        return json(200, { status: input.on ? "Factory on" : "Factory off" });
+        return json(200, { status: on ? "Factory on" : "Factory off" });
       }
       if (["start", "continue-builder", "recover-builder"].includes(action) && isProjectPaused(cfg)) reject(409, PROJECT_PAUSED);
       if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by));
@@ -2920,6 +2935,31 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  /** A project's factory state as the UI shows it: one that only follows defaults.json and that nothing ticks is Off. */
+  function shownFactory(cfg: Json, ticked = factoryProjects(env)): FactoryState {
+    const state = factoryState(cfg, env);
+    if (state.state === "off" || factorySwitch(cfg) || ticked.has(cfg.project)) return state;
+    return { state: "off", ticks: false, starts: false, held: state.held };
+  }
+
+  function factoryBrief(cfg: Json, ticked: Set<string>) {
+    const { state, held } = shownFactory(cfg, ticked);
+    return { state, held };
+  }
+
+  // GET ?project=<id>: that project's factory state, runs in flight and today, window and ceiling (lib/factory-status.ts).
+  async function factoryStatusApi(request: Request) {
+    try {
+      caller(request);
+      if (hosted) reject(403, "The factory is unavailable in hosted mode");
+      const project = projects.get(new URL(request.url).searchParams.get("project") ?? "");
+      if (!project) reject(404, "Unknown project");
+      return json(200, { factory: factoryStatus(project.cfg, { env, state: shownFactory(project.cfg) }) });
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET: the concurrency limits from defaults.json (lib/concurrency.ts) and the starts waiting in the runner's start queue
   // (null when the runner does not answer). PUT {concurrency}: replaces only that key, with the checks of the other
   // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write.
@@ -3030,6 +3070,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     schedules,
     lessons,
     concurrency,
+    factoryStatus: factoryStatusApi,
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
     fallbacks,
