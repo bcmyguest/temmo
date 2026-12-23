@@ -1,10 +1,10 @@
 "use client";
-import { ArrowRightLeft, Bot, ChevronRight, CircleAlert, CirclePlay, CircleStop, Eraser, FileText, Globe, ListTodo, LoaderCircle, Minimize2, Paperclip, Pencil, Plug, Search, SquareArrowOutUpRight, Terminal, TriangleAlert, Wrench } from "lucide-react";
+import { ArrowRightLeft, Bot, Check, ChevronRight, CircleAlert, CirclePlay, CircleStop, Eraser, FileText, Globe, ListTodo, LoaderCircle, Minimize2, Paperclip, Pencil, Plug, Search, SquareArrowOutUpRight, Terminal, TriangleAlert, Wrench } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CodeBlockCode } from "@/components/ui/code-block";
 import { MessageContent } from "@/components/ui/message";
 import { cn } from "@/lib/utils";
-import { groupLabel } from "@/lib/chat-turns";
+import { SPINE, groupLabel } from "@/lib/chat-turns";
 import { clearText, compactionText, modelText } from "@/lib/compaction-view";
 import { activeAgents, failureReason, inputBlocks, readableText, resultLanguage, runState, spawnedSession, subagentLabel, subagentModel, summarize } from "@/lib/activity-rows";
 import { toolDiff } from "@/lib/tool-diff";
@@ -12,12 +12,16 @@ import { elapsed } from "@/lib/thread-groups";
 import { ChoiceCard, askedQuestions } from "./cards";
 import { Counts, ToolDiff } from "./tool-diff";
 import { HarnessMark } from "./agent-mark";
-import { harnessTint, peerOf } from "./chat-shared";
+import { SpineRail, harnessTint, peerOf, short } from "./chat-shared";
 
 const PREVIEW_LINES = 3;
+// Up to this many tool uses in a run show as their own rows; a longer run folds into one.
+const FLAT_TOOLS = 3;
+const SHELL = /^(bash|shell|exec_command|run_terminal_cmd|run_terminal_command|terminal)/i;
+const ROW = "flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm";
 const TOOL_ICONS = [
   [/spawn_agent$/i, Bot],
-  [/^(bash|shell|exec_command|run_terminal_cmd|run_terminal_command|terminal)/i, Terminal],
+  [SHELL, Terminal],
   [/^(read|view|cat|read_file)/i, FileText],
   [/(edit|write|patch|apply_patch|multiedit|notebookedit|delete_file|search_replace)/i, Pencil],
   [/(grep|glob|search|find|ls|list|target_file)/i, Search],
@@ -27,8 +31,6 @@ const TOOL_ICONS = [
   [/todo|plan/i, ListTodo],
 ];
 
-// Row types an agent produced; only these carry the turn spine.
-const SPINE = new Set(["text", "tool_call", "tool_result", "error", "group", "subagent"]);
 const CODE = "font-mono [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_pre]:font-mono";
 // Subagent runs the operator expanded, kept for the page's lifetime.
 const expandedRuns = new Set();
@@ -40,7 +42,7 @@ function Code({ code, language, className }) {
   return <CodeBlockCode code={code} language={language} className={cn(CODE, "text-xs [&>pre]:px-2.5 [&>pre]:py-1.5", className)}/>;
 }
 
-function Result({ item, input, header, summary }) {
+function Result({ item, input }) {
   const [open, setOpen] = useState(false);
   const text = item.output || "";
   const lines = text.split("\n");
@@ -49,7 +51,6 @@ function Result({ item, input, header, summary }) {
   const error = item.type === "error";
   const language = error ? "" : resultLanguage(item.tool, input, text);
   return <div className={cn("min-w-0 rounded-lg border text-xs", error && "border-destructive/50 bg-destructive/10")}>
-    {header && <ToolName tool={item.tool} error={error} summary={summary} className="border-b px-2.5 py-1.5"/>}
     {more ? <details className="group" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary aria-label={error ? "Error details" : "Tool result"} className="flex cursor-pointer list-none items-start gap-1.5 px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
         <ChevronRight className="mt-0.5 size-3.5 shrink-0 transition-transform group-open:rotate-90"/>
@@ -62,16 +63,6 @@ function Result({ item, input, header, summary }) {
       className="flex items-center gap-1.5 border-t px-2.5 py-1.5 font-medium underline-offset-2 hover:underline">
       <Paperclip className="size-3.5"/>Full output ({sizeOf(item.attachment.size)})
     </a>}
-  </div>;
-}
-
-// One line: the tool name, then its summary (the command or path) truncated to the row width.
-function ToolName({ tool, error, summary, className }) {
-  const Icon = error ? TriangleAlert : iconOf(tool);
-  return <div className={cn("flex min-w-0 items-center gap-2 text-sm", className)}>
-    <Icon className={cn("size-4 shrink-0", error ? "text-destructive" : "text-muted-foreground")}/>
-    <span className="shrink-0 font-medium">{tool}</span>
-    {summary && <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{summary}</span>}
   </div>;
 }
 
@@ -96,10 +87,19 @@ function FailedToolCall({ tool, output }) {
   </details>;
 }
 
-function ToolCall({ item }) {
+const diffOf = item => toolDiff(item.tool, item.input, item.result?.output);
+const lastLine = text => (text || "").trimEnd().split("\n").at(-1).trim();
+
+/** The added and removed lines of several tool uses, or null when none is an edit. */
+function countsOf(items) {
+  const files = items.flatMap(item => diffOf(item)?.files || []);
+  return files.length ? { added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0) } : null;
+}
+
+/** One tool use as one flat row: its name, its command or path and an edit's line counts; a tap shows the input and the result. */
+function ToolCall({ item, live = false, openSession }) {
   const [open, setOpen] = useState(false);
-  // A file edit shows its diff: the files it changes in the summary, their diffs when open.
-  const diff = useMemo(() => toolDiff(item.tool, item.input, item.result?.output), [item.tool, item.input, item.result?.output]);
+  const diff = useMemo(() => diffOf(item), [item.tool, item.input, item.result?.output]);
   // An AskUserQuestion call shows its questions as a read-only card; a pending one is answered from its approval card.
   const questions = askedQuestions(item.tool, item.input);
   if (questions) return <div className="flex min-w-0 flex-col gap-1.5">
@@ -107,31 +107,36 @@ function ToolCall({ item }) {
     {item.result?.type === "error" ? <FailedToolCall tool={item.tool} output={item.result.output}/> : item.result && <Result item={item.result} input={item.input}/>}
   </div>;
   if (item.result?.type === "error") return <FailedToolCall tool={item.tool} output={item.result.output}/>;
-  const Icon = iconOf(item.tool);
+  const running = live && !item.result;
+  const Icon = running ? LoaderCircle : iconOf(item.tool);
   const summary = diff ? diff.files.map(file => file.path).join(", ") : summarize(item.input);
   const blocks = open && !diff ? inputBlocks(item.tool, item.input) : [];
+  const child = openSession && spawnedSession(item);
+  const outcome = !open && SHELL.test(item.tool || "") && lastLine(item.result?.output);
   return <div className="flex min-w-0 flex-col gap-1.5">
-    <details className="group min-w-0 rounded-lg border text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary aria-label={"Tool call " + (item.tool || "")} className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
-        <Icon className="size-4 shrink-0 text-muted-foreground"/>
-        <span className="shrink-0 font-medium">{item.tool || "tool"}</span>
+    <div className="flex min-w-0 items-center gap-1.5">
+      <button type="button" data-tap data-tool-row aria-expanded={open} aria-label={groupLabel({ steps: 1, tools: [item.tool || "tool"], rows: [item] })} onClick={() => setOpen(!open)} className={ROW}>
+        <Icon className={cn("size-4 shrink-0", running ? "animate-spin text-live motion-reduce:animate-none" : "text-muted-foreground")}/>
+        <span className="max-w-[60%] shrink-0 truncate font-medium">{item.tool || "tool"}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{summary}</span>
-        {diff && <Counts added={diff.files.reduce((sum, file) => sum + file.added, 0)} removed={diff.files.reduce((sum, file) => sum + file.removed, 0)} className="text-xs"/>}
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"/>
-      </summary>
-      {open && diff && <div className="max-h-96 overflow-auto border-t p-2">
-        <ToolDiff files={diff.files} truncated={diff.truncated}/>
-      </div>}
-      {open && !diff && <div className="max-h-96 overflow-auto border-t">
-        {blocks.length ? blocks.map((block, i) => <Code key={i} code={block.code} language={block.language} className={i > 0 && "border-t"}/>)
-          : <pre className="px-2.5 py-1.5 font-mono text-xs">(no input)</pre>}
-      </div>}
-    </details>
-    {item.result && <Result item={item.result} input={item.input}/>}
+        {diff && <Counts {...countsOf([item])} className="text-xs"/>}
+        <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
+      </button>
+      {child && <GoToAgent label={"Go to spawned agent " + child} onClick={() => openSession(child)}/>}
+    </div>
+    {outcome && <p data-tool-outcome className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground">
+      <Check aria-hidden className="size-3.5 shrink-0"/><span className="min-w-0 truncate font-mono">{outcome}</span>
+    </p>}
+    {open && <div className="max-h-96 overflow-auto rounded-lg border">
+      {diff ? <div className="p-2"><ToolDiff files={diff.files} truncated={diff.truncated}/></div>
+        : blocks.length ? blocks.map((block, i) => <Code key={i} code={block.code} language={block.language} className={i > 0 && "border-t"}/>)
+        : <pre className="px-2.5 py-1.5 font-mono text-xs">(no input)</pre>}
+    </div>}
+    {open && item.result && <Result item={item.result} input={item.input}/>}
   </div>;
 }
 
-function Body({ item }) {
+function Body({ item, live, openSession }) {
   switch (item.type) {
     case "prompt":
       return <MessageContent markdown className="bubble ml-auto max-w-[90%] rounded-2xl rounded-tr-md border border-primary/25 bg-primary/10 px-3 py-1.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{readableText(item.input).text}</MessageContent>;
@@ -139,15 +144,15 @@ function Body({ item }) {
       // No box: the turn spine already marks the agent's own narration.
       return <MessageContent markdown className="bubble max-w-full bg-transparent p-0 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{readableText(item.output).text}</MessageContent>;
     case "tool_call":
-      return <ToolCall item={item}/>;
+      return <ToolCall item={item} live={live} openSession={openSession}/>;
     case "tool_result":
-      // A result without its call names the tool and its command inside its own box.
-      return <Result item={item} input={item.input} header={Boolean(item.tool)} summary={summarize(item.input)}/>;
+      // A harness that reports only the result still gets the one row per tool use.
+      return item.tool ? <ToolCall item={{ ...item, result: item }} openSession={openSession}/> : <Result item={item} input={item.input}/>;
     case "error":
       // A failed call keeps the tool and the outcome on the collapsed row. The full error opens on tap.
       return item.tool
         ? <FailedToolCall tool={item.tool} output={item.output}/>
-        : <Result item={item} input={item.input} header={false} summary={summarize(item.input)}/>;
+        : <Result item={item} input={item.input}/>;
     default: {
       const Icon = { start: CirclePlay, compact: Minimize2, clear: Eraser, model: Bot, limit: CircleAlert, handoff: ArrowRightLeft }[item.type] || CircleStop;
       const label = item.type === "clear" ? clearText(item.clear) : item.type === "model" && item.modelSwitch ? modelText(item.modelSwitch)
@@ -182,25 +187,26 @@ function SubagentRun({ row, when, now, goRun }) {
   </div>;
 }
 
-// One row per run of tool uses between two messages: "Ran …" when collapsed; the live run stays open until a message follows.
+/** A run of tool uses between two messages: a short run as its own rows, a longer one folded into one row. The live run stays open. */
 function ToolGroupRun({ row, when, now, goRun, openSession }) {
   const [manual, setManual] = useState(null);
   const open = manual ?? row.live;
-  // Each child session a spawn_agent call in the group started gets its own Go-to button.
-  const children = openSession ? [...new Set(row.rows.map(spawnedSession).filter(Boolean))] : [];
+  const list = row.rows.map(item => <ActivityRow key={item.id} row={item} when={when} now={now} goRun={goRun} openSession={openSession} live={row.live} nested/>);
+  if (row.rows.length <= FLAT_TOOLS) return <div data-group={row.id} className="flex min-w-0 flex-col gap-2">{list}</div>;
+  // A folded run keeps the Go-to button of each session it started.
+  const children = openSession && !open ? [...new Set(row.rows.map(spawnedSession).filter(Boolean))] : [];
+  const counts = countsOf(row.rows);
   return <div className="flex min-w-0 flex-col gap-2">
     <div className="flex min-w-0 items-center gap-1.5">
-      <button type="button" aria-expanded={open} onClick={() => setManual(!open)}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm">
-        {row.live ? <LoaderCircle className="size-4 shrink-0 animate-spin text-live"/> : <Wrench className="size-4 shrink-0 text-muted-foreground"/>}
+      <button type="button" data-tap aria-expanded={open} onClick={() => setManual(!open)} className={ROW}>
+        {row.live ? <LoaderCircle className="size-4 shrink-0 animate-spin text-live motion-reduce:animate-none"/> : <Wrench className="size-4 shrink-0 text-muted-foreground"/>}
         <span className="min-w-0 flex-1 truncate">{groupLabel(row)}</span>
-        <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}/>
+        {counts && <Counts {...counts} className="text-xs"/>}
+        <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
       </button>
       {children.map(child => <GoToAgent key={child} label={"Go to spawned agent " + child} onClick={() => openSession(child)}/>)}
     </div>
-    {open && <div data-group={row.id} className="ml-3 flex min-w-0 flex-col gap-3 border-l pl-3">
-      {row.rows.map(item => <ActivityRow key={item.id} row={item} when={when} now={now} goRun={goRun} nested/>)}
-    </div>}
+    {open && <div data-group={row.id} className="flex min-w-0 flex-col gap-2">{list}</div>}
   </div>;
 }
 
@@ -212,38 +218,42 @@ export function GoToAgent({ label = "Go to agent", onClick, className }) {
   </button>;
 }
 
-/** An agent's row on its turn spine: a 2px rail in the harness tint that joins the row above it into one turn. */
-function Spine({ row, className, children }) {
-  const tint = harnessTint(peerOf(row.agent)) || "text-agent";
-  return <article data-type={row.type} data-agent={row.agent} data-spine={peerOf(row.agent)} className={cn("relative flex min-w-0 flex-col gap-1 pl-3.5", className)}>
-    <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-current [[data-spine]+[data-spine]>&]:-top-5", tint)}/>
+/** An agent's row on its turn spine; a continued row sits closer to the one above. */
+function Spine({ row, continued, className, children }) {
+  return <article data-type={row.type} data-agent={row.agent} data-spine={peerOf(row.agent)} className={cn("relative flex min-w-0 flex-col gap-1.5 pl-3.5", continued && "-mt-3", className)}>
+    <SpineRail agent={row.agent} continued={continued}/>
     {children}
   </article>;
 }
 
-/** One activity row; goRun opens a subagent run, openSession a session spawn_agent started; nested rows sit inside another row's spine. */
-export function ActivityRow({ row, when, now, goRun, openSession, nested = false }) {
+/** Who speaks, once per turn: harness glyph, short id in the harness tint, and when. */
+function TurnHead({ row, label, when }) {
+  return <div data-turn-head className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+    <HarnessMark peer={peerOf(row.agent)}/>
+    <span title={row.agent} className={cn("min-w-0 truncate font-mono font-semibold", harnessTint(peerOf(row.agent)))}>{short(row.agent)}</span>
+    {label && <span className="shrink-0">· {label}</span>}
+    {row.time > 0 && <time className="shrink-0" dateTime={new Date(row.time * 1000).toISOString()}>· {when(row.time * 1000)}</time>}
+  </div>;
+}
+
+/** One activity row; goRun opens a subagent run, openSession a session spawn_agent started; nested rows sit inside another row's spine, continued ones follow the same agent's row. */
+export function ActivityRow({ row, when, now, goRun, openSession, live = false, nested = false, continued = false }) {
   const spined = !nested && Boolean(row.agent) && SPINE.has(row.type);
-  const Row = spined ? Spine : "article";
-  const attrs = spined ? { row } : { "data-type": row.type, "data-agent": row.agent };
-  if (row.type === "subagent") return <Row {...attrs} className="flex min-w-0 flex-col gap-1">
-    <SubagentRun row={row} when={when} now={now} goRun={goRun}/>
-  </Row>;
-  // The glyph names the harness: at 2px the Codex and generic agent tints read as grey.
-  const who = row.agent && <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs"><HarnessMark peer={peerOf(row.agent)}/><span className={cn("min-w-0 truncate", harnessTint(peerOf(row.agent)))}>{row.agent}</span></span>;
-  if (row.type === "group") return <Row {...attrs} className="flex min-w-0 flex-col gap-1">
-    <div className="flex text-xs text-muted-foreground">{who}</div>
-    <ToolGroupRun row={row} when={when} now={now} goRun={goRun} openSession={openSession}/>
-  </Row>;
-  return <Row {...attrs} className={cn("flex min-w-0 flex-col gap-1", row.type === "prompt" && "items-end")}>
-    <div className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+  const label = row.type === "text" ? readableText(row.output).label || row.tool : "";
+  const body = row.type === "subagent" ? <SubagentRun row={row} when={when} now={now} goRun={goRun}/>
+    : row.type === "group" ? <ToolGroupRun row={row} when={when} now={now} goRun={goRun} openSession={openSession}/>
+    : <Body item={row} live={live} openSession={openSession}/>;
+  if (spined) return <Spine row={row} continued={continued}>
+    {!continued && <TurnHead row={row} label={label} when={when}/>}
+    {body}
+  </Spine>;
+  return <article data-type={row.type} data-agent={row.agent} className={cn("flex min-w-0 flex-col gap-1", row.type === "prompt" && "items-end")}>
+    {!nested && <div className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
       {row.type === "prompt" && <span className="font-medium text-foreground">Prompt</span>}
-      {row.type === "text" && <span className="font-medium text-foreground">{readableText(row.output).label || row.tool || "Agent"}</span>}
-      {row.type === "text" && who}
       {row.time > 0 && <time className="shrink-0" dateTime={new Date(row.time * 1000).toISOString()}>{when(row.time * 1000)}</time>}
-    </div>
-    <Body item={row}/>
-  </Row>;
+    </div>}
+    {body}
+  </article>;
 }
 
 /** "Working now" with each agent running: the session with an open tool call, and its running subagents. */
@@ -256,7 +266,7 @@ export function Working({ rows, now, agents = [] }) {
   return <div role="status" className="flex min-w-0 flex-col gap-2 text-sm text-muted-foreground">
     {sessions.length > 0 && <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <LoaderCircle className="size-4 animate-spin text-live motion-reduce:animate-none"/>Working now
-      {sessions.map(item => <span key={item.key} data-agent={item.agent} className="inline-flex items-center gap-1 font-mono text-xs text-foreground"><HarnessMark peer={peerOf(item.agent)} className="size-3.5"/>{item.agent}</span>)}
+      {sessions.map(item => <span key={item.key} data-agent={item.agent} title={item.agent} className="inline-flex items-center gap-1 font-mono text-xs text-foreground"><HarnessMark peer={peerOf(item.agent)} className="size-3.5"/>{short(item.agent)}</span>)}
     </p>}
     {runs.length > 0 && <div className="flex min-w-0 flex-col gap-2">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}

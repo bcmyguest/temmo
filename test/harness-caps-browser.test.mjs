@@ -12,6 +12,7 @@ const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
 const VIEWS = [360, 1024].flatMap(width => ["light", "dark"].map(colorScheme => ({ width, colorScheme })));
 const CUTS = "Send now cuts the running turn and starts the next one with this.";
 const ADDS = "Send now adds this to the running turn.";
+const WARNING = "Send now stops the current turn";
 const NEXT_CALL = "Send now reaches the agent at its next tool call.";
 
 // Registers a live session; status set makes it runner-owned.
@@ -58,8 +59,24 @@ test("a session's composer and menu say what its harness can do, and offer no mo
       await open(session);
       const note = page.getByText(text, { exact: true });
       await note.waitFor();
-      assert.ok(await note.isVisible());
+      const form = page.locator("form:has(#composer)");
+      const warning = form.getByText(WARNING, { exact: true });
+      const { height } = await form.boundingBox();
+      if (phone) {
+        const send = form.getByRole("button", { name: "Send now", exact: true });
+        assert.equal(await send.evaluate(node => document.getElementById(node.getAttribute("aria-describedby")).textContent), text, "the button says what it does");
+        assert.ok((await note.boundingBox()).width <= 1, "no hint line on a phone");
+        assert.equal(await warning.count(), 0, "an empty box has nothing to warn about");
+        assert.ok(height <= 130, `the empty composer is ${height} px high`);
+      } else assert.ok(await note.isVisible());
       await page.getByRole("textbox", { name: "Message", exact: true }).fill("Check the failing test first");
+      if (phone) {
+        if (session === cursor) {
+          await warning.waitFor();
+          assert.ok((await warning.boundingBox()).height < 24, "the warning is one line");
+        } else assert.equal(await warning.count(), 0, "only a cut turn is worth a warning");
+        assert.equal((await form.boundingBox()).height, height, "the composer does not jump");
+      } else assert.equal(await warning.isVisible(), false);
       await fits();
       await shot("send-now-" + session.harness);
       await page.getByRole("textbox", { name: "Message", exact: true }).fill("");

@@ -398,7 +398,7 @@ async function checkInactive(page, fixture) {
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session" }));
   await hide.waitFor();
   await page.goto(fixture.url + "/#project=" + fixture.project);
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).click();
+  await fromChat(page, "Threads");
   const group = page.getByRole("navigation", { name: "Threads", exact: true }).getByRole("button", { name: /^Inactive sessions/ });
   await group.click();
   assert.equal(await group.getAttribute("aria-expanded"), "true");
@@ -419,7 +419,16 @@ async function checkOperatorWorkflow(page) {
   await checkProjectNav(page, { project });
 }
 
-// The menu reaches each project view at phone and desktop width; New thread keeps a 44px tap target on a phone, where Menu sits in the bottom bar.
+/** Opens one of the bottom bar's sections from a phone's chat, whose header menu holds them in place of the bar. */
+export async function fromChat(page, section) {
+  await page.getByRole("button", { name: /^(Chat actions|Session actions for )/ }).filter({ visible: true }).click();
+  // A click during the menu's open animation scrolls it out of view and closes it.
+  await page.getByRole("menu").evaluate(menu => Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  await page.getByRole("menuitem", { name: section, exact: typeof section === "string" }).click();
+  if (section === "Menu") await (await import("../test/helpers/settled.mjs")).settled(page.getByRole("menuitem", { name: "Settings", exact: true }));
+}
+
+// The menu reaches each project view at phone and desktop width; New thread keeps a 44px tap target on a phone, where Menu sits in the bottom bar outside a chat.
 async function checkProjectNav(page, { project }) {
   const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
   const threads = page.getByRole("button", { name: "Threads", exact: true });
@@ -430,7 +439,7 @@ async function checkProjectNav(page, { project }) {
     await page.goto(new URL("/#home", page.url()).href);
     if (phone) await threads.click();
     await sidebar.getByRole("navigation", { name: "Threads" }).getByRole("button").filter({ has: page.getByText(project, { exact: true }) }).first().click();
-    if (phone) await threads.click();
+    if (phone) await fromChat(page, "Threads");
     const create = sidebar.getByRole("button", { name: "New thread in " + project });
     await create.waitFor();
     if (phone) assert.ok((await create.boundingBox()).height >= 44);
@@ -473,7 +482,7 @@ async function checkFactory(page, { project, stateDir }) {
 }
 
 async function checkUiSdk(page, fixture) {
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Menu", exact: true }).click();
+  await fromChat(page, "Menu");
   await page.getByRole("menuitem", { name: "Project actions", exact: true }).click();
   // The submenu opens past the phone's bottom edge, so a pointer click can't reach it; focus and Enter select it.
   await page.getByRole("menuitem", { name: "Request an outcome" }).focus();

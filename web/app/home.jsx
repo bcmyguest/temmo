@@ -48,7 +48,7 @@ function Action({ action }) {
 export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, focusAfter, label = "Actions for " + node.id }) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className={cn("shrink-0", detailsAction ? "size-11" : "size-8")} aria-label={label}><MoreHorizontal className="size-4"/></Button></DropdownMenuTrigger>
-    <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+    <DropdownMenuContent align="end" className="max-md:min-w-56 max-md:[&_[data-slot=dropdown-menu-item]]:min-h-11" onCloseAutoFocus={event => {
       // The closing menu holds focus, so a form its item opened gets it here.
       const next = focusAfter?.();
       if (next) { event.preventDefault(); next.focus(); }
