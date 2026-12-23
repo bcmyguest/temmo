@@ -33,7 +33,8 @@ import { RunRequests } from "./run-requests";
 import { PreviewLinks, PreviewsSettings } from "./previews";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
-import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
+import { lastActivityOf } from "@/lib/thread-unread";
+import { readFleet } from "@/lib/fleet-threads";
 import { DecisionQueue, WaitingItem } from "./decisions";
 import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
@@ -52,6 +53,7 @@ import { ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { AfkToggle } from "./chat-sidebar";
+import { RecentThreads } from "./fleet-threads";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
@@ -137,6 +139,8 @@ export function Console({ account }) {
   const [pull, setPull] = useState(0);
   // Threads this browser opened, id to the time it opened them: they read at once, before the server's next list.
   const [opened, setOpened] = useState({});
+  // True while the thread list holds only the unread ones; the count that turns it on sits in the list and on Home.
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const pullFrom = useRef(null);
   const pullRef = useRef(0);
   const [pullSide, setPullSide] = useState("top");
@@ -284,6 +288,7 @@ export function Console({ account }) {
     api("thread", { project, op: "seen", thread: openedId }).catch(() => {});
   }, [project, openedId, openedActivity, ready]);
   const shownThreads = useMemo(() => (data.threads || []).map(item => opened[item.id] > (item.seenAt || 0) ? { ...item, seenAt: opened[item.id] } : item), [data.threads, opened]);
+  const fleet = useMemo(() => readFleet(data.fleetThreads, opened), [data.fleetThreads, opened]);
   const tasksView = level === "tasks";
   const composeTask = selected.composeTask || "";
   const taskLinks = useMemo(() => ({ project, ids: new Set(data.tasks?.tasks.map(task => task.id)) }), [project, data.tasks]);
@@ -488,8 +493,12 @@ export function Console({ account }) {
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
+  // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
+  const listScreen = !wide && navOpen;
+  // One control, mounted in the header of the screen shown.
+  const awayControl = <AfkToggle mode={data.mode || "off"} scope={data.afkScope} afk={data.afk} now={now} disabled={!ready || working} set={(change, done) => action("afk", change, done)}/>;
   const threadProps = {
-    data: { ...counted, threads: shownThreads }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
+    data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, away: listScreen ? awayControl : null, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
@@ -498,16 +507,13 @@ export function Console({ account }) {
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
     controls: <>
-      <AfkToggle mode={data.mode || "off"} scope={data.afkScope} afk={data.afk} now={now} disabled={!ready || working} set={(change, done) => action("afk", change, done)}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
       <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
-        decisions={allDecisions} unread={unreadCount(shownThreads, data.agents)} now={now} openInbox={() => navigate({ level: "inbox" })}/>
+        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>
     </>,
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.
   const sessionName = level === "session" ? identity || shortName(agent, currentThread?.title) || short(selected.session) : "";
-  // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
-  const listScreen = !wide && navOpen;
   const asideRef = useRef(null);
   const headerRef = useRef(null);
   const barRef = useRef(null);
@@ -614,9 +620,13 @@ export function Console({ account }) {
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
-        {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. */}
-        {project && !home && !inbox && <Button variant="ghost" size="icon" className="md:hidden" aria-label={"New thread in " + project}
+        {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. With no project picked, its form names the project and picks another. */}
+        {project && !selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="order-1 md:hidden" aria-label="New thread" title="New thread"
+          disabled={!ready || working} onClick={() => newSession(project)}><Plus/></Button>}
+        {selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className={cn("transition-colors md:hidden", level !== "project" && "order-1")} aria-label={"New thread in " + project}
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
+        {/* The Away control keeps one place on every screen: on a phone, one button stands right of it. */}
+        {!listScreen && awayControl}
         {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" aria-label={"Add agent to " + (currentThread.title || "this thread")}
           title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
         {(level === "session" || level === "thread") && <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
@@ -703,24 +713,27 @@ export function Console({ account }) {
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">Loading sessions…</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
-            {overview && data.projects.filter(item => item.paused).map(item =>
-              <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
-                onClick={() => navigate({ project: item.id, level: "project" })}>
-                <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
-              </button>)}
-            {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
+            {overview && <DecisionsLink count={allDecisions.length} open={() => navigate({ level: "inbox" })}/>}
             {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
               empty={home ? "No sessions in any project yet." : "No sessions in " + project + " yet."}
               dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
-              openInbox={() => navigate({ level: "inbox" })}/>}
-            {/* One list: PrFlow shows all the old Land panel did, plus the task, approval, diff and Merge now. */}
+              openInbox={() => navigate({ level: "inbox" })}>
+              {overview && <RecentThreads fleet={fleet} now={now} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}
+                filter={{ on: unreadOnly, set: on => { setUnreadOnly(on); if (on && !wide) setNavOpen(true); } }}/>}
+            </SessionList>}
+            {/* One list: on Home PrFlow is a line with the open count and the PRs that can land now; the PRs page has them all. */}
             {overview && <PrFlow/>}
+            {overview && data.projects.filter(item => item.paused).map(item =>
+              <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
+                onClick={() => navigate({ project: item.id, level: "project" })}>
+                <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
+              </button>)}
+            {overview && <LandReviews landing={data.landing} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {inbox && <DecisionQueue decisions={allDecisions} {...itemProps} seen={seenDecisions} markSeen={markDecisionSeen}/>}
-            {overview && <DecisionsLink count={allDecisions.length} open={() => navigate({ level: "inbox" })}/>}
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
               open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
               markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}

@@ -79,6 +79,7 @@ import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
+import { capFleet, projectFleet } from "../lib/fleet-threads.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
 import { createAuth, type Auth } from "./auth.ts";
@@ -1851,6 +1852,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       ...(hosted ? {} : deployedField(env)),
       startable: startable(project),
       threads: project.threads?.list(operator) || [],
+      // Every project's threads, capped, on every scope: the All projects sidebar and Home list them and count the unread ones.
+      fleetThreads: capFleet(shown.flatMap(item => item.failed ? [] : projectFleet(item.cfg.project, item.threads?.list(operator) || [],
+        item === project ? own : cardsOf(item), waitingByProject.get(item)?.items ?? [], Date.now()))),
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.

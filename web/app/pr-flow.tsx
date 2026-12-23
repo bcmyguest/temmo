@@ -22,6 +22,8 @@ const onHashChange = (changed: () => void) => {
   window.addEventListener("hashchange", changed);
   return () => window.removeEventListener("hashchange", changed);
 };
+/** Every address but the PRs page is Home, the only other place that mounts this list. */
+const hashHome = () => parseSelection(location.hash.replace(/^#/, "")).level !== "pull-requests";
 /** The project the address names, or "" on Home and on a PRs page that names none. */
 const hashProject = () => parseSelection(location.hash.replace(/^#/, "")).project;
 
@@ -36,6 +38,7 @@ export function emptyText(repos: Repo[]) {
 /** The phone's PR list: title, branch, linked task, approval, CI, and a read-only diff. Approve and land asks the server's forge gate. */
 export function PrFlow() {
   const project = useSyncExternalStore(onHashChange, hashProject, () => "");
+  const home = useSyncExternalStore(onHashChange, hashHome, () => false);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -72,14 +75,23 @@ export function PrFlow() {
     }
   }
 
+  // Home names the list and links to it; only a PR the operator can land now keeps its card there.
+  const heading = <h2 className="text-sm font-medium text-muted-foreground">
+    <a href="#level=pull-requests" data-home-prs={flow?.prs.length} className="flex min-h-9 items-center gap-1 rounded-md hover:text-foreground max-md:min-h-11">
+      Pull requests{flow && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5"/>
+    </a>
+  </h2>;
+  if (!flow && home) return <section aria-label="PR flow">{heading}</section>;
   if (!flow) return <section aria-label="PR flow" className="space-y-2"><p role="status" className="text-sm">Loading PRs…</p></section>;
+  const shown = home ? flow.prs.filter(pr => pr.gate.merge || (pr.approved && pr.checks === "success")) : flow.prs;
   const numbers = flow.prs.map(pr => pr.number);
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className="space-y-3">
-    {flow.error && <p role="alert" className="text-sm break-words">{flow.error}</p>}
-    {flow.prs.length === 0 && empty && !flow.error && <p className="text-sm">{empty}</p>}
-    {flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
-    {flow.prs.length > 0 && <ul className="space-y-3">{flow.prs.map(pr =>
+    {home && heading}
+    {!home && flow.error && <p role="alert" className="text-sm break-words">{flow.error}</p>}
+    {!home && flow.prs.length === 0 && empty && !flow.error && <p className="text-sm">{empty}</p>}
+    {!home && flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
+    {shown.length > 0 && <ul className="space-y-3">{shown.map(pr =>
       <li key={pr.repo + pr.number} className="space-y-1 rounded-md border p-3">
         {flow.repos.length > 1 && <div className="text-sm text-muted-foreground break-all">{pr.repo}</div>}
         <a href={pr.url} className="font-medium break-words underline">#{pr.number} {pr.title}</a>
@@ -96,7 +108,7 @@ export function PrFlow() {
           onClick={() => void approveAndLand(pr, true)}>Merge now</Button>}
         {!pr.gate.merge && <p className="text-sm break-words">Cannot auto-merge: {pr.gate.reason}</p>}
       </li>)}</ul>}
-    {failed.length > 0 && <details className="text-sm">
+    {!home && failed.length > 0 && <details className="text-sm">
       <summary className="flex min-h-11 cursor-pointer items-center">{failed.length === 1 ? `PRs not listed for ${failed[0].project}` : `PRs not listed for ${failed.length} projects`}</summary>
       <ul className="space-y-1">{failed.map(repo => <li key={repo.project} className="break-words">{repo.project}: {repo.error}</li>)}</ul>
     </details>}
