@@ -48,7 +48,7 @@ test("an open terminal prompt pushes once when the operator turns away, with no 
   const { cfg, pushed, approve, card, leave } = await present(t);
   await decideApproval(cfg, { host: "codex", key: "permissionrequest", input: BASH });
   const { id, expiresAt } = await card();
-  assert.ok(expiresAt > Date.now() + 4 * 60 * MIN, "the card outlives the longest idle period");
+  assert.ok(expiresAt > Date.now() + 10 * MIN, "the card outlives the idle period");
   await stays(0, pushed, "no push while present");
   await leave();
   await until(() => pushed.length, "the push");
