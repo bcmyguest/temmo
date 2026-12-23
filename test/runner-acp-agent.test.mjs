@@ -104,3 +104,19 @@ test("the control socket takes an agent's session address and refuses an unknown
   assert.deepEqual(body, runner.get(started.session));
   await assert.rejects(route(runner, "GET", new URL(`http://runner/v1/sessions/nobody/${label}`), {}), (error) => error.status === 400);
 });
+
+test("a live session of an agent removed from the registry can still be read, interrupted and closed", async (t) => {
+  const { runner, env } = await setup(t);
+  const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  t.after(() => { for (const [key, value] of Object.entries(before)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  Object.assign(process.env, { HOME: env.HOME, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME });
+  const started = await runner.start({ project: "demo", harness: "gemini", prompt: "hello", place: "folder" });
+  const [name, label] = started.session.split("#");
+  writeFileSync(acpAgentsFile(env), JSON.stringify({ agents: [] }), { mode: 0o600 });
+  const at = (suffix = "") => new URL(`http://runner/v1/sessions/${name}/${label}${suffix}`);
+  assert.equal((await route(runner, "GET", at(), {}))[0], 200);
+  assert.equal((await route(runner, "POST", at("/interrupt"), {}))[0], 202);
+  assert.equal((await route(runner, "DELETE", at(), {}))[0], 200);
+  // A name neither registered nor held is still no address.
+  await assert.rejects(route(runner, "GET", new URL(`http://runner/v1/sessions/${name}/${"0".repeat(16)}`), {}), (error) => error.status === 400);
+});

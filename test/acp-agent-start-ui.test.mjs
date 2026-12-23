@@ -41,13 +41,16 @@ async function setup(t, { startPlace = "folder", runnerStarts = true, extra = {}
     { name: "quiet", command: "gemini", asks: false },
   ] }), { mode: 0o600 });
   const starts = [];
-  const runner = () => ({ start: async (input) => { starts.push(input); return { status: 201, body: { status: "started", session: SESSION } }; } });
+  const runner = () => ({
+    start: async (input) => { starts.push(input); return { status: 201, body: { status: "started", session: SESSION } }; },
+    continueBuilder: async (input) => { starts.push(input); return { status: 201, body: { status: "started", session: SESSION } }; },
+  });
   const ui = createUi({ projects: loadProjects(env, { host: "operator" }), env, runner, runnerStarts });
   t.after(() => ui.close());
-  const post = async (body) => {
-    const response = await ui.handle(new Request(`${base}/api/start`, {
+  const post = async (body, action = "start") => {
+    const response = await ui.handle(new Request(`${base}/api/${action}`, {
       method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify(body),
-    }), "start");
+    }), action);
     return { status: response.status, body: await response.json() };
   };
   return { post, starts, ran };
@@ -104,4 +107,12 @@ test("an agent that asks starts with no mode named, so the runner's supervised d
   const { post, starts } = await setup(t, { extra: { TEMMO_ALLOW_HOST_AGENT: "1" } });
   await post({ project: "demo", harness: "gemini", prompt: "x", place: "folder" });
   assert.equal(starts[0].permissionMode, undefined);
+});
+
+test("a builder cannot be continued with an agent: that start shows no place and no mode", async (t) => {
+  const { post, starts } = await setup(t);
+  const got = await post({ project: "demo", id: "task-1", harness: "gemini" }, "continue-builder");
+  assert.equal(got.status, 400, JSON.stringify(got.body));
+  assert.match(got.body.error, /Gemini CLI cannot continue a builder/);
+  assert.equal(starts.length, 0);
 });

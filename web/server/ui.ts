@@ -586,6 +586,17 @@ function hostModes(harness: string, place: string, env: NodeJS.ProcessEnv): stri
   return PERMISSION_MODES.filter((mode) => !permissionSettings(harness, mode, place, env).error);
 }
 
+/** The mode a configured ACP agent's start names at this place: the configured default, else supervised, else its only mode; or why it has none. */
+function agentStartMode(project: string, harness: string, place: string, env: NodeJS.ProcessEnv): { mode: string; error?: undefined } | { error: string; mode?: undefined } {
+  const allowed = hostModes(harness, place, env);
+  const got = startPermission({ project, allowed, place, env });
+  if (got && "error" in got) return { error: got.error };
+  if (got) return { mode: got.mode };
+  if (allowed.includes("supervised")) return { mode: "supervised" };
+  if (allowed.length) return { mode: allowed[0] };
+  return { error: permissionSettings(harness, "full-access", place, env).error ?? `${harness} has no permission mode here` };
+}
+
 /** The Claude --permission-mode name of a runner mode (CLAUDE_CLI_MODES reversed). */
 const claudeNameOf = (mode: string) => Object.entries(CLAUDE_CLI_MODES).find(([, runnerMode]) => runnerMode === mode)?.[0];
 
@@ -950,13 +961,19 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const hostOnly = hostOnlyAgent(options.harness, startPlaces(report.project).includes("openshell"), env);
     if (options.harness === "pi" || acpAgent(options.harness, env) || (where === "openshell" && (!openshellRunner(env) || threadTree))) {
       const placed = threadTree ? { place: where === "openshell" ? "openshell" : "worktree", worktreePath: threadTree } : { place: where };
+      // An agent's tag names its mode, as the composer does: the note states it, and an agent that never asks has no default to fall to.
+      const resolved = acpAgent(options.harness, env) ? agentStartMode(cfg.project, options.harness, placed.place, env) : null;
+      if (resolved && "error" in resolved) return refuse(": " + resolved.error);
+      const agentMode = resolved?.mode ?? "";
       const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
-        .start({ project: cfg.project, harness: options.harness, prompt: checked.text, ...placed, system: options.system === true, ...(options.model ? { model: options.model } : {}) })
+        .start({ project: cfg.project, harness: options.harness, prompt: checked.text, ...placed, system: options.system === true, ...(agentMode ? { permissionMode: agentMode } : {}), ...(options.model ? { model: options.model } : {}) })
         .catch(() => null);
-      if (result?.status === 202) return " queued: " + result.body.detail;
+      // An agent's note names where it runs and with which approvals, whether the start opened or was queued.
+      const note = agentMode ? `${hostOnly ? ` on this machine, not in the sandbox (temmo has no sandbox install for ${hostOnly}),` : ""} in ${result?.body?.permissionMode ?? agentMode} mode` : "";
+      if (result?.status === 202) return " queued: " + result.body.detail + (note ? ";" + note : "");
       if (!result || result.status !== 201) return refuse(": " + (result?.body?.error || "the session runner is unavailable"));
       if (inThread) await report.project.threads?.claim(result.body.session, { thread: inThread, prompt: checked.text });
-      return hostOnly ? ` starting on this machine, not in the sandbox: temmo has no sandbox install for ${hostOnly}` : " starting a new session";
+      return note ? " starting" + note : " starting a new session";
     }
     // A tag start runs unattended, like a spawned member: Claude on the host takes auto unless defaults.json names a
     // claudePermissionMode; in OpenShell startSession runs it with bypassPermissions.
@@ -2484,6 +2501,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by));
       if (action === "skip") return json(201, await skipDecision(project, { id, taskId }, by));
 
+      // A builder continues on the task's worktree with no place or mode asked of the operator; an ACP agent starts only where both are shown.
+      if (["continue-builder", "recover-builder"].includes(action) && acpAgent(harness, env)) reject(400, `${acpAgent(harness, env)?.label} cannot continue a builder; pick a built-in harness`);
       if (action === "continue-builder") {
         if (!startable(project).includes(harness)) reject(400, "Select an available harness");
         const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
