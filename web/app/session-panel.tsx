@@ -7,6 +7,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer";
 import { cn } from "@/lib/utils";
 import type { Thread } from "@/lib/thread-groups";
+import { PrComments } from "./pr-comments";
 import { DiffView, Empty } from "./session-diff";
 
 export const PANEL_TABS = [["diff", "Diff"], ["pr", "PR"], ["subagents", "Activity"], ["tasks", "Tasks"], ["raw", "Raw"]] as const;
@@ -14,10 +15,11 @@ export type PanelTab = (typeof PANEL_TABS)[number][0];
 const TAB = "inline-flex h-8 items-center rounded-sm px-2.5 text-sm text-muted-foreground hover:text-foreground data-selected:bg-accent data-selected:text-foreground max-md:h-11";
 const PR_STATE = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" } satisfies Record<string, string>;
 
-function PrView({ thread }: { thread?: Thread }) {
+function PrView({ project, thread, session, sessionName }: { project: string; thread?: Thread; session?: string; sessionName?: string }) {
   if (!thread) return <Empty>This session belongs to no thread.</Empty>;
   if (!thread.prs?.length) return <Empty>No pull request is attached to this thread.</Empty>;
-  return <ul className="flex flex-col divide-y">
+  const open = thread.prs.some(pr => pr.state === "open" || pr.state === "draft");
+  return <><ul className="flex flex-col divide-y">
     {thread.prs.map(pr => <li key={pr.id || pr.number} className="flex min-w-0 items-center gap-3 px-3 py-2.5 text-sm">
       <GitPullRequest aria-hidden className={cn("size-4 shrink-0", pr.state === "open" ? "text-foreground" : "text-muted-foreground")}/>
       <span className="flex min-w-0 flex-1 flex-col">
@@ -27,15 +29,16 @@ function PrView({ thread }: { thread?: Thread }) {
       {pr.url && <a href={pr.url} target="_blank" rel="noreferrer noopener" className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
         Open<ExternalLink aria-hidden className="size-3"/></a>}
     </li>)}
-  </ul>;
+  </ul>
+  {open && session && <div className="border-t"><PrComments key={thread.id + session} project={project} thread={thread.id} agent={{ name: sessionName || "the agent", session }}/></div>}</>;
 }
 
 type PanelProps = {
   tab: PanelTab; setTab: (tab: PanelTab) => void; close: () => void; project: string; thread?: Thread; activity?: ReactNode; raw?: ReactNode;
-  tasks: ReactNode; tabs?: PanelTab[]; diffRevision?: string;
+  tasks: ReactNode; tabs?: PanelTab[]; diffRevision?: string; session?: string; sessionName?: string;
 };
 
-function PanelBody({ tab, setTab, close, project, thread, activity, raw, tasks, tabs, diffRevision }: PanelProps) {
+function PanelBody({ tab, setTab, close, project, thread, activity, raw, tasks, tabs, diffRevision, session, sessionName }: PanelProps) {
   return <Tabs value={tab} onValueChange={(next: unknown) => setTab(next as PanelTab)} className="flex h-full min-h-0 flex-col">
     <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
       <TabsList aria-label="Panel" className="flex flex-1 items-center gap-0.5">
@@ -45,7 +48,7 @@ function PanelBody({ tab, setTab, close, project, thread, activity, raw, tasks, 
         className="grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-11"><X aria-hidden className="size-4"/></button>
     </div>
     <TabsPanel value="diff" className="min-h-0 flex-1 overflow-y-auto">{tab === "diff" && <DiffView project={project} thread={thread} revision={diffRevision}/>}</TabsPanel>
-    <TabsPanel value="pr" className="min-h-0 flex-1 overflow-y-auto"><PrView thread={thread}/></TabsPanel>
+    <TabsPanel value="pr" className="min-h-0 flex-1 overflow-y-auto">{tab === "pr" && <PrView project={project} thread={thread} session={session} sessionName={sessionName}/>}</TabsPanel>
     <TabsPanel value="subagents" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{tab === "subagents" && activity}</TabsPanel>
     <TabsPanel value="tasks" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{tab === "tasks" && tasks}</TabsPanel>
     <TabsPanel value="raw" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{tab === "raw" && raw}</TabsPanel>
