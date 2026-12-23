@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { loadProjects, stateDir, autoDefaults, autoDeployEnabled } from "../lib/config.ts";
 import { autoDeployEntry, readLastDeploy, restartNote } from "../lib/land.ts";
 import { HARNESSES } from "./contract.ts";
+import { readAcpAgents } from "../lib/acp-agents.ts";
+import { acpAdapter } from "./adapters/acp.ts";
 import { openWorkflows, resolveWorkflowEngine } from "../lib/workflows.ts";
 import { pgReachable, pgUrl } from "../lib/postgres.ts";
 import { createRunner } from "./runner.ts";
@@ -23,8 +25,8 @@ const PROJECT_REFRESH_MS = 60_000;
 /** The durable log path: TEMMO_RUNNER_DB, else <state dir>/runner.db. */
 export const runnerDb = (env = process.env) => env.TEMMO_RUNNER_DB || join(stateDir(env), "runner.db");
 
-/** Imports runner/adapters/<harness>.ts (.js in the built package, else .mjs) for each name; a missing module is skipped and reported. */
-export async function loadAdapters(names, { dir = join(HERE, "adapters"), env = process.env, log = () => {} } = {}) {
+/** Imports runner/adapters/<harness>.ts (.js in the built package, else .mjs) for each name; a missing module is skipped and reported. acp adds the configured ACP agents. */
+export async function loadAdapters(names, { dir = join(HERE, "adapters"), env = process.env, log = () => {}, acp = false } = {}) {
   const adapters = new Map();
   for (const harness of names) {
     if (!HARNESSES.includes(harness)) { log(`unknown harness ${harness}`); continue; }
@@ -40,6 +42,10 @@ export async function loadAdapters(names, { dir = join(HERE, "adapters"), env = 
     if (adapter?.harness !== harness) throw new Error(`adapters/${harness}.mjs returned no ${harness} adapter`);
     adapters.set(harness, adapter);
   }
+  // One adapter per ACP agent the operator configured; a refused entry or file is reported and starts nothing.
+  const registry = acp ? readAcpAgents(env) : { agents: [], problems: [] };
+  for (const problem of registry.problems) log(problem);
+  for (const agent of registry.agents) adapters.set(agent.name, acpAdapter(agent)({ env }));
   return adapters;
 }
 
@@ -50,7 +56,7 @@ export async function main(env = process.env) {
   const projects = loadProjects(env, { host: "runner" });
   if (!projects.length) log("no enabled project; serving the control socket only");
   const names = env.TEMMO_RUNNER_HARNESSES === "none" ? [] : String(env.TEMMO_RUNNER_HARNESSES || HARNESSES.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
-  const adapters = await loadAdapters(names, { dir: env.TEMMO_RUNNER_ADAPTER_DIR || join(HERE, "adapters"), env, log });
+  const adapters = await loadAdapters(names, { dir: env.TEMMO_RUNNER_ADAPTER_DIR || join(HERE, "adapters"), env, log, acp: env.TEMMO_RUNNER_HARNESSES !== "none" });
   const db = runnerDb(env);
   mkdirSync(dirname(db), { recursive: true, mode: 0o700 });
   const release = acquireLock(join(dirname(db), "runner.lock"));
