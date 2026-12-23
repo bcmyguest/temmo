@@ -7,7 +7,9 @@ import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
 import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
 import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, deployName, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
+import { verifyFailure } from "./deploy-verify.ts";
 import { operatorConfigs } from "./mode.ts";
+import { secretSeeds } from "./redact.ts";
 import { publishProofArtifact, reportArtifact } from "./pr-artifact.ts";
 import { installedServices } from "./names.ts";
 import { pluginUpdateCommands, refreshPluginCopies } from "./plugin-copy.ts";
@@ -399,7 +401,7 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   const restart = await run("systemctl", ["--user", "restart", `${installedServices(env, ["ui"])[0]}.service`], { encoding: "utf8" });
   if (restart.status !== 0) return { ...built, ...failed(`UI restart exited ${restart.status}`) };
   const verify = await run(nodePath, [join(built.tree, "deploy", "verify-ui.mjs")], { cwd: built.tree, env, encoding: "utf8" });
-  if (verify.status !== 0) return { ...built, ...failed(`UI verify exited ${verify.status}`) };
+  if (verify.status !== 0) return { ...built, ...failed(verifyFailure(verify, secretSeeds(env, []))) };
   // Without this, installed plugin copies keep the code from the last temmo setup.
   if (!env.HOME) return built;
   try {
