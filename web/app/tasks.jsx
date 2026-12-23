@@ -374,7 +374,7 @@ function StateCard({ title, error = false, busy = false, children }) {
  * The default task view: what waits on the operator first, then the tasks by what they need. waiting is this project's
  * part of the one waiting list, so its count is the count every badge shows. A task answered there is not repeated below.
  */
-function Agenda({ tasks, waiting, renderWaiting, now, inspect }) {
+function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect }) {
   // One string, so a clock tick that rebuilds waiting does not regroup every task.
   const asked = waiting.filter(item => ["TaskQuestion", "Review"].includes(item.kind)).map(item => item.task.id).join(" ");
   const groups = useMemo(() => {
@@ -384,7 +384,7 @@ function Agenda({ tasks, waiting, renderWaiting, now, inspect }) {
     return rows;
   }, [tasks, asked]);
   return <div data-agenda className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
-    <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty="Nothing waits on you."
+    <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
     {!tasks.length && <StateCard title="No tasks yet">File one with <span className="font-mono">temmo task add</span>, or let a factory run scout one. New tasks show here as soon as the store changes.</StateCard>}
     {AGENDA.map(([id, name, dot, first, folded]) => groups.get(id) && <AgendaGroup key={id} id={id} name={name} dot={dot} first={first} folded={folded}
@@ -518,11 +518,14 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
   const task = taskId && tasks.find(item => item.id === taskId);
   return <section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
-    {board?.error && <StateCard error title="Task store is invalid">{board.error}. {kept && "The tasks below are the last good copy. "}Fix the file or restore it; this page reloads on its own.</StateCard>}
+    {board?.error && <StateCard error title="Task store is invalid">{board.error}. {kept && "The tasks below are the last good copy. "}Fix the file or restore it; this page reloads on its own. Task questions and builds cannot be answered until then.</StateCard>}
     {taskId ? <>
       <Button type="button" size="sm" variant="outline" className="self-start max-md:h-11" onClick={back}>Back to tasks</Button>
+      {/* An answer has to be written to the store, so an unreadable one disables the cards' controls. */}
+      <fieldset disabled={Boolean(board?.error)} className="contents">
       {task?.question && !task.question.answer && renderWaiting?.({ kind: "TaskQuestion", key: "task:" + task.id, project, from: task.question.by, time: task.question.at / 1000, task, taskRow: task })}
       {task?.review && decideReview && <ul><ReviewTask task={task} review={task.review} decide={decideReview}/></ul>}
+      </fieldset>
       {task ? <Column status={task.status} list={[task]} fullId now={clock} compose={message} open={openOwner} continuation={continuation} recover={recover && recoverTask}/>
         : board && !board.error && <p role="status">Task #{taskId} was not found.</p>}
     </> : <>
@@ -537,7 +540,7 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
         </div>
       </div>
       {board === null ? <StateCard busy>Reading the task store for {project}.</StateCard> : view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={shown} now={clock} markSeen={markSeen}/> : view === "agenda"
-        ? (kept || !board?.error) && <Agenda tasks={tasks} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
+        ? (kept || !board?.error) && <Agenda tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}

@@ -458,7 +458,8 @@ its first rows (5 waiting, 8 in progress, 5 blocked, 10 backlog, 10 done) and **
 A row names its status only in Backlog, where the group holds two. Work in progress or blocked without an owner reads "no
 owner", and a task in review with nothing to judge says why: no build was submitted, the build was already accepted or
 returned, or its branch moved. While the store loads, when it is empty and when it cannot be read, one card says so. An
-unreadable store keeps the last good tasks on the page, marked as such, until the file is fixed.
+unreadable store keeps the last good tasks on the page, marked as such, until the file is fixed. Until then the page says that task questions and builds cannot be answered,
+disables their controls on a task's own page, and calls an empty **Waiting on you** group unknown.
 
 The board scrolls in its own container rather than growing the page, so it never makes the body jump as cards resize. A
 long list stays smooth on a phone because of three things: each card is `content-visibility: auto` (the browser skips

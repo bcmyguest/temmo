@@ -63,12 +63,34 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
   }
 
   const page = await open(browser, url, 360, "light");
+  const asked = await browser.newPage(), built = await browser.newPage();
+  await asked.goto(url + "&task=diff-cache");
+  await built.goto(url + "&task=sidebar-width");
+  const controls = [asked.getByRole("button", { name: "By commit", exact: true }), asked.getByRole("textbox", { name: /^Answer for / }),
+    built.getByRole("button", { name: "Accept build" }), built.getByRole("button", { name: "Return", exact: true })];
+  for (const control of controls) {
+    await control.waitFor(WAIT);
+    assert.ok(await control.isEnabled(), "a readable store takes the answer");
+  }
   writeFileSync(store, "{ broken");
   const alert = page.getByRole("alert").filter({ hasText: "Task store is invalid" });
   await alert.waitFor(WAIT);
-  assert.match(await alert.textContent(), /The tasks below are the last good copy/);
+  assert.match(await alert.textContent(), /The tasks below are the last good copy\..*Task questions and builds cannot be answered until then\./);
+  const waiting = page.getByRole("region", { name: "Waiting on you" });
+  // Prompts from agents still wait; the group is empty once they are skipped.
+  const skips = waiting.getByRole("button", { name: "Skip", exact: true });
+  for (let left = await skips.count(); left > 0; left--) {
+    await skips.first().click();
+    await skips.nth(left - 1).waitFor({ state: "detached", ...WAIT });
+  }
+  await waiting.getByText("Unknown while the task store is invalid.").waitFor(WAIT);
+  assert.equal(await waiting.getByText("Nothing waits on you.").count(), 0);
+  for (const tab of [asked, built]) await tab.getByRole("alert").filter({ hasText: "Task store is invalid" }).waitFor(WAIT);
+  for (const control of controls) assert.ok(await control.isDisabled(), "an unreadable store takes no answer");
   assert.ok(await page.getByRole("heading", { name: /^In progress · \d+/ }).isVisible(), "the last good tasks stay on the page");
   if (shots) await page.screenshot({ path: join(shots, "tasks-invalid-360-light.png"), animations: "disabled" });
   writeFileSync(store, good);
   await alert.waitFor({ state: "detached", ...WAIT });
+  await built.getByRole("alert").filter({ hasText: "Task store is invalid" }).waitFor({ state: "detached", ...WAIT });
+  assert.ok(await controls[2].isEnabled(), "a repaired store takes the answer again");
 });

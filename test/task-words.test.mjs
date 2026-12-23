@@ -69,6 +69,6 @@ test("loading, empty and unreadable each show one card that says what to do", ()
   assert.match(board(null), /role="status"[^>]*>.*Reading the task store for demo\./);
   assert.match(board({ tasks: [] }), /No tasks yet<\/p>File one with <span[^>]*>temmo task add</);
   const broken = board({ tasks: [], error: "Unexpected token" });
-  assert.match(broken, /role="alert"[^>]*><p[^>]*>Task store is invalid<\/p>Unexpected token\./);
+  assert.match(broken, /role="alert"[^>]*><p[^>]*>Task store is invalid<\/p>Unexpected token\..*Task questions and builds cannot be answered until then\./);
   assert.doesNotMatch(broken, /No tasks yet|last good copy/);
 });
