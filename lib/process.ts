@@ -46,11 +46,12 @@ function exe(pid: number): string {
   try { return readlinkSync(`/proc/${pid}/exe`); } catch { return ""; }
 }
 
-// Subcommands that run one prompt and exit; Codex takes them after its options, so any argument counts.
+// Arguments that run one prompt and exit; Codex takes its subcommands after its options, and its -p is --profile.
 const ONE_SHOT = new Map([["codex", ["exec", "e", "review"]], ["opencode", ["run"]]]);
+const PRINT = ["-p", "--print"];
 
 function isHeadless(harness: string, args: string[]): boolean {
-  return ["-p", "--print", ...(ONE_SHOT.get(harness) ?? [])].some((arg) => args.includes(arg, 1));
+  return (ONE_SHOT.get(harness) ?? PRINT).some((arg) => args.includes(arg, 1));
 }
 
 /** Nearest ancestor that is the harness process, as {pid, start}; start is /proc stat field 22 so PID reuse is detectable. */

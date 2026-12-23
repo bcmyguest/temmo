@@ -58,3 +58,14 @@ test("a plain node process is not a harness", { skip: !linux }, async (t) => {
   assert.notEqual(harnessProcess("claude", child.pid)?.pid, child.pid);
   assert.notEqual(harnessProcess("codex", child.pid)?.pid, child.pid);
 });
+
+test("codex -p is --profile, so only its exec run counts as a one-prompt run", { skip: !linux }, async (t) => {
+  const codex = join(tmp(t), "codex");
+  copyFileSync(process.execPath, codex);
+  chmodSync(codex, 0o755);
+  const wait = ["-e", "setTimeout(() => {}, 30_000)", "--"];
+  const profile = await run(t, codex, [...wait, "-p", "work"]);
+  const exec = await run(t, codex, [...wait, "-p", "work", "exec"]);
+  assert.equal(harnessProcess("codex", profile.pid)?.headless, false);
+  assert.equal(harnessProcess("codex", exec.pid)?.headless, true);
+});

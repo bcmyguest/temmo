@@ -11,7 +11,7 @@
 
 The mode comes from the prompts you type in a terminal, or from one you set by hand; see [Detection](#detection).
 
-In mode `on`, `quiet` or `auto`, permission prompts also go to the phone; see [Approvals](approvals.md#phone-approvals). In mode `off`, Claude Code and Codex prompts (`AskUserQuestion` included) show in the UI as cards labelled "Answer in the terminal", while the terminal asks as usual. Each one still open when you turn away sends one push, and Claude Code's then take a phone answer; see [View-only cards](approvals.md#view-only-cards-afk-off).
+In mode `on`, `quiet` or `auto`, permission prompts also go to the phone; see [Approvals](approvals.md#phone-approvals). In mode `off`, Claude Code and Codex prompts (`AskUserQuestion` included) show in the UI as cards labelled "Answer in the terminal", while the terminal asks as usual. A one-prompt run (`claude -p`, `codex exec`) has no terminal, so its prompts take phone answers in mode `off` too. Each one still open when you turn away sends one push, and Claude Code's then take a phone answer; see [View-only cards](approvals.md#view-only-cards-afk-off).
 
 **Why `auto-afk` uses `default` permission mode.** Claude Code's `auto` mode lets a classifier deny risky tool calls outright, and the operator cannot approve a denial from the phone. In `default` mode the same call becomes a permission prompt, which temmo sends to the phone as an approval card ([Approvals](approvals.md#phone-approvals)). Claude sessions start in `auto` by default ([`claudePermissionMode`](configuration.md)); set `auto-afk` to start in `default` while AFK is `on`, `quiet` or `auto`, and `inherit` leaves the user's own mode.
 
