@@ -1,4 +1,4 @@
-// A2UI operations for a run-in-terminal card (lib/run-terminal.mjs), and the mapping of its Run or Reject action back.
+// A2UI operations for a run-in-terminal card (lib/run-terminal.mjs), and the mapping of its Run or Deny action back.
 import { A2UI_CATALOG_ID, A2UI_VERSION } from "./a2ui.js";
 
 const RUN_ID = /^[a-f0-9]{24}$/;
@@ -16,7 +16,7 @@ const seconds = ms => (ms / 1000).toFixed(ms < 10_000 ? 1 : 0) + " s";
 /** The status line of a request that is no longer waiting for a click. */
 export function runOutcome(request) {
   const by = request.by ? " · " + request.by : "";
-  if (request.status === "rejected") return "Rejected" + by;
+  if (request.status === "rejected") return "Denied" + by;
   if (request.status === "expired") return "Expired before anyone ran it";
   if (request.status === "refused") return "Refused: " + (request.why || "closed") + by;
   if (request.status === "running") return "Running" + by;
@@ -38,7 +38,7 @@ export function runOperations(request, now = Date.now()) {
   const components = [
     { id: "root", component: "Column", children: [] },
     text("title", "Run in terminal"),
-    { id: "badge", component: "Chip", text: pending ? "waiting" : request.status === "pending" ? "expired" : failed ? "failed" : request.status, tone: pending ? "default" : failed ? "danger" : "muted" },
+    { id: "badge", component: "Chip", text: pending ? "waiting" : request.status === "pending" ? "expired" : failed ? "failed" : request.status === "rejected" ? "denied" : request.status, tone: pending ? "default" : failed ? "danger" : "muted" },
     { id: "heading", component: "Row", children: ["title", "badge"], justify: "spaceBetween", align: "center" },
     text("reason", request.reason),
     text("from", "From " + request.session, "caption"),
@@ -50,7 +50,7 @@ export function runOperations(request, now = Date.now()) {
   if (pending) {
     const checks = [{ condition: { call: "required", args: { value: { path: "/shown" } } }, message: "Checking the script hash" }];
     components.push(...button("run", "Run", "primary", "run", { id: request.id, sha256: { path: "/shown" } }, checks));
-    components.push(...button("reject", "Reject", "default", "reject", { id: request.id }));
+    components.push(...button("reject", "Deny", "default", "reject", { id: request.id }));
     components.push({ id: "actions", component: "Row", children: ["reject", "run"], justify: "end" });
     components.push(text("expires", `Expires ${new Date(request.expiresAt).toISOString().slice(11, 16)} UTC · times out after ${request.timeoutS} s`, "caption"));
     children.push("actions", "expires");

@@ -1,5 +1,5 @@
 "use client";
-// The one pointer to the Decision inbox from views that used to answer decisions in place: Home and session cards.
+// The one pointer to the Decisions page from views that used to answer decisions in place: Home and session cards.
 import { Button } from "@ui-sdk/react/button";
 import { Inbox } from "lucide-react";
 import { cn } from "@/lib/utils";

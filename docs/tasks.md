@@ -89,7 +89,7 @@ Reservations are advisory. They live on the task document as `reservations` (`li
 
 ## Decisions
 
-An agent that needs the operator to decide puts a question on the task (`task ask` or `task_update` `ask`), optionally with choices. The Agenda shows it under **Waiting on you**, as does the [decision inbox](phone-ui.md#decisions), and every waiting count includes it. The operator taps a choice or types an answer; `POST /api/decide` (`{project, id, answer}`) stores it as `question.answer` plus a `Decision: …` progress line. No agent turn runs: the next agent run reads the answer from `task_list` and clears the question with `clear_question` once it has acted.
+An agent that needs the operator to decide puts a question on the task (`task ask` or `task_update` `ask`), optionally with choices. The Agenda shows it under **Waiting on you**, as does the [Decisions page](phone-ui.md#decisions), and every waiting count includes it. The operator taps a choice or types an answer; `POST /api/decide` (`{project, id, answer}`) stores it as `question.answer` plus a `Decision: …` progress line. No agent turn runs: the next agent run reads the answer from `task_list` and clears the question with `clear_question` once it has acted.
 
 ## Outcomes
 

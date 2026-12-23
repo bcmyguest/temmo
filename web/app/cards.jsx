@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ChoiceList, ChoiceSummary } from "@/components/ui/choice-list";
 import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
-import { ALWAYS_LABEL, allowLabel, BLOCKING_LABEL, cardNote, IN_TERMINAL, SKIPPED, approvalOutcome, offersSessionGrant, isBlocking, approvalSurfaceId, questionText, questionSurfaceId, terminalHint } from "@/lib/a2ui";
+import { ALWAYS_LABEL, allowLabel, BLOCKING_LABEL, cardNote, IN_TERMINAL, SKIPPED, approvalOutcome, offersSessionGrant, isBlocking, approvalSurfaceId, questionText, questionSurfaceId, summaryDetail, terminalHint, toolName } from "@/lib/a2ui";
 import { prOutcome, prSurfaceId } from "@/lib/a2ui-pr";
 import { CARD, Surface, SurfaceContext } from "@/components/a2ui/surface";
 import { ModeMenu } from "./mode-menu";
@@ -16,8 +16,11 @@ import { ConfirmButton } from "./pattern-graph";
 
 export { approvalOutcome };
 
-/** AskUserQuestion questions: options as buttons (checkboxes when multiSelect), an Other field, one Submit; read-only without onSubmit. */
-export function ChoiceCard({ questions, answers, onSubmit, disabled, title, skip }) {
+/** The notice after an answer to an approval, when the server names none. */
+export const sentNotice = ({ decision }) => decision === "deny" ? "Deny sent" : decision ? "Allow sent" : "Answer sent";
+
+/** AskUserQuestion questions: options as buttons (checkboxes when multiSelect), an Other field, one Answer button; read-only without onSubmit. asked says who asked and when. */
+export function ChoiceCard({ questions, answers, onSubmit, disabled, title, skip, asked }) {
   const [picked, setPicked] = useState(() => questions.map(() => []));
   const [other, setOther] = useState(() => questions.map(() => ""));
   const readOnly = !onSubmit || Boolean(answers);
@@ -55,10 +58,11 @@ export function ChoiceCard({ questions, answers, onSubmit, disabled, title, skip
         </ChoiceList>}
       </section>;
     })}
+    {asked}
     {(!readOnly || skip) && <div className="flex items-center justify-end gap-2">
       {skip}
       {!readOnly && <Button className="h-11 rounded-md px-4 sm:h-8 sm:px-3.5" disabled={disabled || !complete}
-        onClick={() => onSubmit(Object.fromEntries(questions.map((q, i) => [q.question, value(i)])))}>Submit</Button>}
+        onClick={() => onSubmit(Object.fromEntries(questions.map((q, i) => [q.question, value(i)])))}>Answer</Button>}
     </div>}
   </div>;
 }
@@ -95,8 +99,8 @@ function CardModeMenu({ approval, disabled, act, setMode }) {
     setMode={mode => setMode({ target: control.address, mode })} allow={() => act({ id: approval.id, decision: "allow" })}/>;
 }
 
-/** A permission request or choice an agent waits on: Allow / Deny (or the choice card) until it closes, then the outcome; skip is the Skip button of a list that draws this card. */
-export function LegacyApprovalCard({ approval, now, disabled, act, setMode, skip }) {
+/** A permission request or choice an agent waits on: Allow / Deny (or the choice card) until it closes, then the outcome; a list that draws this card passes its Skip button and the line saying who asked and when. */
+export function LegacyApprovalCard({ approval, now, disabled, act, setMode, skip, asked }) {
   const outcome = approvalOutcome(approval, now);
   const open = !outcome;
   // No answer buttons: the hook published this card while AFK was off, so the terminal prompt answers it.
@@ -105,20 +109,21 @@ export function LegacyApprovalCard({ approval, now, disabled, act, setMode, skip
   if (approval.questions) {
     return <div className="flex w-full flex-col gap-1.5" data-terminal={terminal || undefined}>
       <ChoiceCard questions={approval.questions} answers={approval.answers} disabled={disabled || !open || terminal}
-        title={approval.harness + " asks · " + (!open ? "closed" : terminal ? IN_TERMINAL : "answer to continue")}
+        title={"Question" + (!open ? " · closed" : terminal ? " · " + IN_TERMINAL : "")} asked={asked}
         onSubmit={open && !terminal ? answers => act({ id: approval.id, answers }) : undefined} skip={skip}/>
       {outcome && <p className="text-xs text-muted-foreground" data-outcome={approval.state}>{outcome}{approval.by && " · " + approval.by}</p>}
     </div>;
   }
   return <div className={cn(CARD, "flex flex-col gap-2", open && "border-primary/50")} data-card="approval" data-terminal={terminal || undefined}>
-    <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldQuestion className="size-3.5"/>{approval.harness} asks permission · {approval.tool}</p>
-    {approval.summary && <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/50 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{approval.summary}</pre>}
+    <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldQuestion className="size-3.5"/>Permission · {toolName(approval.tool)}</p>
+    {summaryDetail(approval) && <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/50 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{summaryDetail(approval)}</pre>}
+    {asked}
     {open && !terminal && cardNote(approval) && <p className="text-xs text-muted-foreground">{cardNote(approval)}</p>}
     {open && terminal ? <p className="flex items-center gap-1.5 text-xs font-medium text-primary"><SquareTerminal className="size-3.5 shrink-0"/>{IN_TERMINAL}<span className="font-normal text-muted-foreground">· {terminalHint(approval.mode)}</span></p>
       : open ? <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "allow" })}><Check/>{allowLabel(approval)}</Button>
-      {offersSessionGrant(approval) && <Button size="sm" variant="outline" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "always" })}><CheckCheck/>{ALWAYS_LABEL}</Button>}
-      <Button size="sm" variant="outline" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "deny" })}><X/>Deny</Button>
+      <Button size="sm" className="rounded-md max-md:h-11" disabled={disabled} onClick={() => act({ id: approval.id, decision: "allow" })}><Check/>{allowLabel(approval)}</Button>
+      {offersSessionGrant(approval) && <Button size="sm" variant="outline" className="rounded-md max-md:h-11" disabled={disabled} onClick={() => act({ id: approval.id, decision: "always" })}><CheckCheck/>{ALWAYS_LABEL}</Button>}
+      <Button size="sm" variant="outline" className="rounded-md max-md:h-11" disabled={disabled} onClick={() => act({ id: approval.id, decision: "deny" })}><X/>Deny</Button>
       {skip}
       <span className="ms-auto"><CardModeMenu approval={approval} disabled={disabled} act={act} setMode={setMode}/></span>
     </div> : <p className="text-xs text-muted-foreground" data-outcome={approval.state}>{outcome}{approval.by && " · " + approval.by}</p>}
@@ -156,21 +161,22 @@ function LegacyPrCard({ createPr }) {
   </div>;
 }
 
-/** An ask_question post: the question, then its answer, Skipped, or an answer field; skip is the Skip button of a list that draws this card. */
-export function LegacyQuestionCard({ body, answer, by, skipped, disabled, onAnswer, taskLinks, skip }) {
+/** An ask_question post: the question, then its answer, Skipped, or an answer field; a list that draws this card passes its Skip button and the line saying who asked and when. */
+export function LegacyQuestionCard({ body, answer, by, skipped, disabled, onAnswer, taskLinks, skip, asked }) {
   const [draft, setDraft] = useState("");
   return <div className={cn(CARD, "flex flex-col gap-2", !answer && !skipped && "border-primary/50")} data-card="question">
     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><CircleHelp className="size-3.5"/>Question</p>
     {!answer && !skipped && isBlocking(body) && <Badge variant="secondary" className="h-5 border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary">{BLOCKING_LABEL}</Badge>}
     <MessageContent markdown taskLinks={taskLinks} className="bubble max-w-full bg-transparent p-0 text-base leading-relaxed">{typeof body === "string" ? questionText(body) : body}</MessageContent>
+    {asked}
     {answer ? <p className="text-xs text-muted-foreground">Answered: <span className="font-medium text-foreground">{answer}</span>{by && " · " + by}</p>
       : skipped ? <p className="text-xs text-muted-foreground" data-outcome="skipped">{SKIPPED}</p>
-      : <div className="flex flex-col gap-2">
-        <Textarea aria-label="Answer" placeholder="Your answer…" value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)} className="min-h-9 text-sm"/>
-        <div className="flex items-center gap-2">
-          <Button size="sm" className="rounded-md" disabled={disabled || !draft.trim()} onClick={async () => { if (await onAnswer(draft.trim())) setDraft(""); }}>Submit</Button>
-          {skip}
-        </div>
+      : <div className="flex items-end gap-2">
+        {/* One line like a task question's field; a long answer grows it. */}
+        <Textarea aria-label="Answer" placeholder="Your answer" rows={1} value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)}
+          className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-background px-3 py-1.5 text-sm max-md:min-h-11 max-md:py-2.5"/>
+        <Button size="sm" className="h-9 max-md:h-11" disabled={disabled || !draft.trim()} onClick={async () => { if (await onAnswer(draft.trim())) setDraft(""); }}>Answer</Button>
+        {skip}
       </div>}
   </div>;
 }
@@ -186,9 +192,10 @@ export function askedQuestions(tool, input) {
   }
 }
 
-export function SuspensionCard({ suspension, disabled, resume }) {
-  return <div className="flex min-w-0 flex-col items-start gap-2 rounded-xl border p-3">
+export function SuspensionCard({ suspension, disabled, resume, asked }) {
+  return <div className="flex min-w-0 flex-col items-start gap-2 rounded-2xl border bg-card p-3">
     <p role="alert" className="text-xs">{suspension.reason}. Waiting for operator confirmation.</p>
+    {asked}
     <ConfirmButton label="Resume handoff" confirmLabel="Resume"
       question={`Allow ${suspension.from} → ${suspension.to} on "${suspension.on}" to exceed the limit?`}
       disabled={disabled} onConfirm={resume}/>

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { runOutcome } from "@/lib/a2ui-run";
-import { decidedLabel } from "@/lib/run-row";
+import { decidedLabel, runWord } from "@/lib/run-row";
 import { cn } from "@/lib/utils";
 
 export type RunRequest = {
@@ -44,7 +44,7 @@ const textLines = (text: string) => text.split("\n");
 export function RunChip({ request, waiting }: { request: RunRequest; waiting?: boolean }) {
   const label = waiting ? "waiting" : decidedLabel(request);
   return <Badge variant={label === "failed" ? "destructive" : "outline"} className={cn("h-5 shrink-0 px-2 text-xs font-medium",
-    label === "waiting" ? "border-primary/40 bg-primary/10 text-primary" : label === "running" ? "border-live/45 bg-live/10 text-foreground dark:text-live" : label !== "failed" && "text-muted-foreground")}>{label}</Badge>;
+    label === "waiting" ? "border-primary/40 bg-primary/10 text-primary" : label === "running" ? "border-live/45 bg-live/10 text-foreground dark:text-live" : label !== "failed" && "text-muted-foreground")}>{runWord(label)}</Badge>;
 }
 
 /** cwd on one line, cut from the start so the folder names nearest the script stay in view. */
@@ -97,13 +97,13 @@ function Hash({ request, check, full }: { request: RunRequest; check: Check; ful
 function Actions({ request, hex, decide, disabled }: { request: RunRequest; hex: string; decide?: Decide; disabled?: boolean }) {
   return <div className="flex shrink-0 justify-end gap-2">
     <Button type="button" variant="outline" size="sm" className="h-11 rounded-md px-4 sm:h-8" disabled={disabled || !decide}
-      onClick={() => decide?.(request, "reject")}>Reject</Button>
+      onClick={() => decide?.(request, "reject")}>Deny</Button>
     <Button type="button" size="sm" className="h-11 rounded-md px-4 sm:h-8" disabled={disabled || !decide || !hex}
       title={hex ? undefined : "Run waits for the browser's hash of the script to match"} onClick={() => decide?.(request, "run", hex)}>Run</Button>
   </div>;
 }
 
-/** A run waiting for Run or Reject: heading, reason, cwd, the script's line count and hash check, then the buttons.
+/** A run waiting for Run or Deny: heading, reason, cwd, the script's line count and hash check, then the buttons.
  * Opened from its row (inRow), it leaves the heading and reason to the row above it. */
 export function PendingCard({ request, density, decide, disabled, open, inRow }: {
   request: RunRequest; density: Density; decide?: Decide; disabled?: boolean; open: (focus: Focus) => void; inRow?: boolean;
@@ -160,7 +160,7 @@ function Section({ label, text, focus, tail, children }: { label: string; text: 
   </section>;
 }
 
-/** Everything about one run in a bottom sheet: the full reason, cwd, the whole script with its sha256 check, and output; Run and Reject while it waits. */
+/** Everything about one run in a bottom sheet: the full reason, cwd, the whole script with its sha256 check, and output; Run and Deny while it waits. */
 export function RunSheet({ request, waiting, focus, close, decide, disabled }: {
   request: RunRequest; waiting: boolean; focus: Focus; close: () => void; decide?: Decide; disabled?: boolean;
 }) {

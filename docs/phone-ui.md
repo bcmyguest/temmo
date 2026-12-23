@@ -74,7 +74,7 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen, chats included: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the header has no back button and the sidebar no Menu there (`web/app/phone-nav.tsx`). The bar is in the page flow, so the composer always sits above it.
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decisions page with the waiting count beside it. Below 768 px a bottom bar sits under every screen, chats included: **Threads** (the list), **Decisions** (with its count), **Tasks** (the current project's board; absent on Home and in Decisions) and **Menu** (the app menu), so the header has no back button and the sidebar no Menu there (`web/app/phone-nav.tsx`). The bar is in the page flow, so the composer always sits above it.
 
 Inside a project, pick a level:
 
@@ -289,11 +289,11 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Decisions
 
-**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The decision inbox (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names the inbox page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
+**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The Decisions page (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names that page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
 
 A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
 
-**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Decide** on a task question. In the Decision inbox and the Agenda it sits inside the card it dismisses. `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
+**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Answer** on a question. In Decisions and the Agenda it sits inside the card it dismisses. Each card there also says who asked and how long ago, with a link to the asking session. An answer to a request that has already ended is refused with "Already answered or expired. Nothing was sent. Open the session to see what the agent did." `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
 
 | Decision | What Skip does |
 |---|---|
@@ -303,7 +303,7 @@ A question or approval stops counting once its agent posts again (`latestPosts`,
 | Usage-limit card | The same `approval-end`, and the stored card is marked skipped, so no pick is accepted. The next report of that window opens a fresh card. |
 | Task question | Clears the question (as `task_update clear_question`) and adds the progress line `Skipped by operator`. Nothing goes to the channel. |
 | Suspended pattern run | Not offered: the run has no prompt to fall back on. Resume it, or leave it waiting. |
-| Build to review, run-in-terminal request | Not offered: accept or return the build; run or decline the script in the session. |
+| Build to review, run-in-terminal request | Not offered: accept or return the build; run or deny the script in the session. |
 
 A closed card shows **Skipped**. A second Skip, or an answer after a Skip, returns 409. A runner-owned approval offers no Skip and the route answers 409, because the runner session has no terminal prompt to take over.
 
@@ -366,7 +366,7 @@ Set `TEMMO_AUTO_DEPLOY=1`, or `"autoDeploy": true` in `defaults.json`, to add a 
 
 ## Run in terminal
 
-With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` request appears as a card at the top of the project's screens (a session chat shows only that session's requests) and sends a push like an approval. The card shows the reason, the session, the cwd, the numbered script, and its sha256 with the browser's own hash check. **Run** runs the shown bytes with bash on the host as the UI service's user; **Reject** closes the request. Each request runs at most once and expires after 15 minutes. Only a request waiting for Run or Reject shows as a full card. Running and finished requests fold into one summary line above it, such as `Running 1 · 3 done · 1 failed` (`runSummary` in `web/lib/run-row.ts`); tapping it lists one row per run, and tapping a row opens its card with the script, output tails and exit. Approval comes only from this card over `POST /api/a2ui`; a bus reply cannot run a script. See [Run in terminal](run-in-terminal.md).
+With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` request appears as a card at the top of the project's screens (a session chat shows only that session's requests) and sends a push like an approval. The card shows the reason, the session, the cwd, the numbered script, and its sha256 with the browser's own hash check. **Run** runs the shown bytes with bash on the host as the UI service's user; **Deny** closes the request. Each request runs at most once and expires after 15 minutes. Only a request waiting for Run or Deny shows as a full card. Running and finished requests fold into one summary line above it, such as `Running 1 · 3 done · 1 failed` (`runSummary` in `web/lib/run-row.ts`); tapping it lists one row per run, and tapping a row opens its card with the script, output tails and exit. Approval comes only from this card over `POST /api/a2ui`; a bus reply cannot run a script. See [Run in terminal](run-in-terminal.md).
 
 ## Dev server previews
 
@@ -630,7 +630,7 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 
 | Group | Items |
 |---|---|
-| Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
+| Always | **Decisions**, with the count waiting on you; **Recent progress** |
 | The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 

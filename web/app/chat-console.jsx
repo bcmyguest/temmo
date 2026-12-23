@@ -20,6 +20,7 @@ import { LandReviews } from "./land-reviews";
 import { DeployedBanner } from "./land-panel";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
+import { sentNotice } from "./cards";
 import { ReviewTask, TaskBoard, TaskQuestionCard } from "./tasks";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
 import { pendingSend, unconfirmed } from "@/lib/pending-sends";
@@ -325,7 +326,7 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -485,7 +486,7 @@ export function Console({ account }) {
   const anyWaiting = counted.projects.some(project => project.waiting > 0);
   const panel = level === "session" && selected.session && PANEL.includes(selected.tab) ? selected.tab : "";
   const setPanel = tab => navigate({ ...selected, project, tab, run: "" });
-  // What the Decision inbox and the Agenda give each waiting item.
+  // What the Decisions page and the Agenda give each waiting item.
   const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
   // The board's props, shared by the Tasks level and the panel's Tasks tab.
@@ -758,7 +759,7 @@ export function Console({ account }) {
                   : <ActivityRow row={entry.activity} when={at => ago(at, now)} now={now} goRun={goRun} openSession={openAddress}/>;
                 return <ChatMessage message={entry.message} operator={data.operator} me={account.user?.login} now={now} open={openAddress} disabled={!ready || working} taskLinks={taskLinks}
                   detail={agentDetail(data.agents.find(agent => agent.id === entry.message.from))} name={shortName(data.agents.find(agent => agent.id === entry.message.from))}
-                  act={payload => action("approve", payload, "Sent")} answer={(id, body) => action("reply", { question: id, body }, "Reply sent")}
+                  act={payload => action("approve", payload, sentNotice(payload))} answer={(id, body) => action("reply", { question: id, body }, "Answer sent")}
                   skip={payload => action("skip", payload, "Skipped")} setMode={changeMode}
                   replyFrom={target => setReplyTo(target)}/>;
               }}
