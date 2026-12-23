@@ -4,11 +4,11 @@
 // --test. Importing this file runs nothing.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { availableParallelism, loadavg, tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { TEST_TIMEOUT_SCALE, testConcurrency, waitForCores, withoutConcurrency } from "../lib/test-timeouts.ts";
+import { busyCores, TEST_TIMEOUT_SCALE, testConcurrency, waitForCores, withoutConcurrency } from "../lib/test-timeouts.ts";
 
 const START_WAIT_MS = 20 * 60_000;
 export const TEST_FILES = "test/**/*.test.mjs";
@@ -39,9 +39,10 @@ export function failedFiles(xml, base = root) {
 /** Runs node --test with args; returns the exit code (1 when node was killed by a signal). */
 export async function main(args, env = process.env) {
   const cpus = availableParallelism();
-  const waited = await waitForCores({ cpus, load: () => loadavg()[0], maxWaitMs: Number(env.TEMMO_TEST_START_WAIT_MS ?? START_WAIT_MS), sleep: async (ms) => { await wait(ms); } });
-  if (waited >= 1000) console.error(`npm test: waited ${Math.round(waited / 1000)} s for the host's load to fall`);
-  const concurrency = testConcurrency({ cpus, load: loadavg()[0], env });
+  const sleep = async (ms) => { await wait(ms); };
+  const waited = await waitForCores({ cpus, busy: () => busyCores({ sleep }), maxWaitMs: Number(env.TEMMO_TEST_START_WAIT_MS ?? START_WAIT_MS), sleep });
+  if (waited >= 1000) console.error(`npm test: waited ${Math.round(waited / 1000)} s for free cores`);
+  const concurrency = testConcurrency({ cpus, busy: await busyCores({ sleep }), env });
   const childEnv = { ...env, TEMMO_TEST_TIMEOUT_SCALE: env.TEMMO_TEST_TIMEOUT_SCALE || TEST_TIMEOUT_SCALE };
   // A caller's own reporter, or TEMMO_TEST_RERUN=0, gets the plain run with no rerun.
   if (env.TEMMO_TEST_RERUN === "0" || args.some((arg) => arg.startsWith("--test-reporter"))) return status(spawnSync(process.execPath, nodeTestArgs(concurrency, args), { cwd: root, stdio: "inherit", env: childEnv }));
@@ -72,9 +73,9 @@ function status(run) {
   return run.status ?? 1;
 }
 
-// The caller's flags without its file arguments, so the rerun runs only the failed files.
-function withoutFiles(args) {
-  return args.filter((arg) => !(/\.[cm]?js$/.test(arg) || arg.includes("*")));
+// The caller's flags without its file arguments or shard, so the rerun runs every failed file and no other.
+export function withoutFiles(args) {
+  return args.filter((arg) => !(/\.[cm]?js$/.test(arg) || arg.includes("*") || arg.startsWith("--test-shard=")));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main(process.argv.slice(2));
