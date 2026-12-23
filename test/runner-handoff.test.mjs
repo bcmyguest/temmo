@@ -294,9 +294,11 @@ test("boot ends an unclaimed thread whose workflow died mid-move, and a message 
   claude.open = (_options, { signal }) => new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("stopped"))); });
   const old = await begin();
   await idle(old);
-  handoff(old).catch(() => {});
+  const move = handoff(old).catch(() => {});
   await until(() => count(codex, "close") === 1, "the old handle to close");
   await runner.stop();
+  // The stopped move restores the record as it fails, so the reboot starts only after it.
+  await move;
   killWorkflow(ctx, record(old));
   const next = await reboot(t, ctx);
   assert.equal(record(old).status, "ended");
