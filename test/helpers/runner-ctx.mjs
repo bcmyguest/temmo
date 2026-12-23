@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { loadConfig } from "../../lib/config.ts";
 import { openDurable } from "../../lib/durable.ts";
 import { createRunner } from "../../runner/runner.ts";
+import { scaled } from "./time.mjs";
 import { fileEnd, tempDir } from "./tmp.mjs";
 
 // Spawned codex and claude children need OpenShell; the fake stands in so the tests never depend on the host.
@@ -43,8 +44,9 @@ export function makeRunner(ctx, adapters, { watch = false, delivery = {} } = {})
   return { durable, runner };
 }
 
+/** Polls check until it is truthy; fails naming `what` after ms, stretched by npm test's load factor. */
 export async function until(check, what, ms = 4000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + scaled(ms);
   for (;;) {
     const value = check();
     if (value) return value;
