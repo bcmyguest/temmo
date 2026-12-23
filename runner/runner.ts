@@ -159,8 +159,12 @@ function runGit(file: Json, args: Json, options: Json): Promise<{ code: Json; st
 
 // Commands with a control of their own; a raw /clear would move the session to a new native id.
 const RUNNER_COMMANDS = new Set(["clear", "compact", "model"]);
+// Commands that change what temmo sets for a session: its permission mode, compaction threshold and MCP servers.
+const MANAGED_COMMANDS = new Set(["config", "auto-mode-setup", "autocompact", "mcp"]);
 // Queued inputs as one run: texts joined, message ids merged.
 const merge = (batch: Json) => ({ text: batch.map((i: Json) => i.text).join("\n\n"), messageIds: batch.flatMap((i: Json) => i.messageIds || []) });
+// Input a replaced session leaves behind: reported, and never a wake of the session that was replaced.
+const undelivered = (batch: Json[]) => batch.map(({ wake: _, ...input }: Json) => input);
 // The code-mode setting a record and adapter options carry; omitted when unknown (records from before the setting).
 const codeModeField = (codeMode: Json) => (typeof codeMode === "boolean" ? { codeMode } : {});
 
@@ -397,10 +401,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * At most one restart per turn; a fresh conversation still over the threshold stops the restarts for good.
    * Resolves the token count it restarted at, 0 when there is no restart.
    */
-  async function restartWithPad(s: Json, wf: Json): Promise<number> {
+  async function restartWithPad(s: Json, wf: Json, carried = 0): Promise<number> {
     const r = s.record;
     if (!restartTokens || r.padOff || r.padRestart === false || s.closing || r.approvals.length) return 0;
-    if (await wf.pending("input") > 0) return 0;
+    if (carried || await wf.pending("input") > 0) return 0;
     const tokens = await contextTokensNow(s);
     if (tokens === null || tokens < restartTokens) { s.padRestarted = false; return 0; }
     if (s.padRestarted) {
@@ -710,6 +714,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function endSession(s: Json, reason: Json) {
     delete s.record.down;
+    delete s.record.closing;
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
     if (s.live) await s.live.close().catch(() => {});
     else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record)).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
@@ -1048,17 +1053,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const gitNote = place === "openshell" && !builder ? SANDBOX_GIT_NOTE : "";
     let next: Json = { text: input.prompt + (spawn || member ? selfNote() : "") + sandboxLessons + gitNote + setupNote(setup), messageIds: [], system: input.system ?? Boolean(builder || patternRun) };
     let unread: Json[] = [];
-    // fyi input never starts a turn: an fyi-only batch waits here and runs ahead of the next other input.
+    // fyi input never starts a turn: an fyi-only batch waits here and runs ahead of the next other input but a command.
     let held: Json[] = [];
     // Input received behind a slash command, or a command behind other input: it waits here for its own turn.
     let carried: Json[] = [];
-    // The carried input behind the next turn. A close that comes first joins it to the undelivered input, unrun.
-    let waited: Json[] | null = null;
+    // The carried input behind the next turn. A close queued before it runs joins it to the undelivered input.
+    let waited: Json[] = [];
     let overtaken: Json[] = [];
     for (;;) {
       if (!next) {
         const late = carried.length > 0;
-        const received = carried.length ? carried : await wf.recv("input", { all: true });
+        const received = late ? carried : await wf.recv("input", { all: true });
         if (received.some((i: Json) => i.close)) {
           s.closing = true;
           unread = [...overtaken, ...held, ...received.filter((i: Json) => !i.close)];
@@ -1084,7 +1089,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       }
       const turn = next;
       const parked = waited;
-      next = waited = null;
+      next = null;
+      waited = [];
       // A spawned child reports each run inside its steps, so the step sequence (the DBOS golden) is unchanged.
       const reports = Boolean(s.record.spawn && s.record.parent);
       const cut = async (runId: string | null, reason: Json) => {
@@ -1102,10 +1108,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       };
       // Outside the step, so the recorded step sequence is unchanged: input to an offline harness waits for its restart,
       // and input that arrives while a deploy drains waits for the restarted runner.
-      const late = () => Boolean(parked && s.closing);
+      const late = () => parked.length > 0 && Boolean(s.closing || s.record.closing);
       if (turnHold.state().holding && !late()) await turnHold.admit(s.signal);
       if (s.record.down && !late()) await restarted(s);
       const sent = await wf.step("run.send", async () => {
+        // Decided inside this step, so a replay answers from the recorded result.
         if (late()) return { overtaken: true };
         try {
           const handle = await liveHandle(s, staged);
@@ -1132,9 +1139,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         }
       }, { onCut: async () => reportCut(await cut(null, "runner restarted before the harness accepted the input")) });
       // The cut may fall after the harness accepted the input, so the resend asks the child to check before redoing it.
-      if (sent.replaced) break;
+      if (sent.replaced) {
+        unread = undelivered(carried);
+        break;
+      }
       if (sent.overtaken) {
-        overtaken.push(...parked!);
+        overtaken.push(...parked);
         continue;
       }
       if (sent.resumeChild) {
@@ -1153,7 +1163,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Piece 5: the threshold restart is decided inside this step, so a replay answers from the recorded result.
         if (done?.outcome === "success") await recordFirstTurnContext(s);
         // A turn that hands off does not restart: the restart's continue below would skip its handoff.
-        if (done?.outcome === "success" && !done.handoff && await restartWithPad(s, wf)) done.restart = true;
+        if (done?.outcome === "success" && !done.handoff && await restartWithPad(s, wf, carried.length)) done.restart = true;
         // A pattern role whose turn errored or hit a usage limit continues on the next model of its fallback chain.
         const stopped = patternRun && done && !done.cut ? (done.outcome === "error" ? `turn failed: ${done.message ?? "error"}` : s.patternLimit) : undefined;
         delete s.patternLimit;
@@ -1161,7 +1171,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (patternRun && done && !done.cut && !done.replaced) await nudgeMember(s, done, turn);
         return done;
       }, { onCut: async () => reportCut(await interrupted()) });
-      if (finished?.replaced) break;
+      if (finished?.replaced) {
+        unread = undelivered(carried);
+        break;
+      }
       if (finished?.resumeChild) {
         next = { text: await resumePrompt(s), messageIds: [], system: true };
         continue;
@@ -2229,7 +2242,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     const adapter = adapterOf(s.record.harness);
     if (s.record.status === "ended" || !adapter.capabilities.commands) return [];
-    return s.live?.listCommands ? s.live.listCommands() : adapter.listCommands(projectRoot(s.record.project, env), env);
+    const listed = await (s.live?.listCommands ? s.live.listCommands() : adapter.listCommands(projectRoot(s.record.project, env), env));
+    return listed.filter((c: Json) => !MANAGED_COMMANDS.has(c.name));
   }
 
   /** Runs one of the session's own slash commands as its own turn; the answer lands in the chat. */
@@ -2238,6 +2252,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (typeof name !== "string" || !name || typeof args !== "string") fail(400, "Give a command name");
     if (s.record.status === "ended") fail(409, "The owned session has ended");
     if (RUNNER_COMMANDS.has(name)) fail(409, `/${name} has its own control`);
+    if (MANAGED_COMMANDS.has(name)) fail(409, `/${name} changes settings temmo manages for this session`);
     const handle = await liveHandle(s);
     if (!handle.listCommands) fail(409, `${s.record.harness} takes no slash commands`);
     if (!(await handle.listCommands()).some((c: Json) => c.name === name)) fail(404, `This session has no /${name} command`);
@@ -2369,14 +2384,20 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A wake closes itself after its run, so only the session workflow takes the close input.
     if (!s.woken) {
       s.closing = true;
-      await durable.send(s.workflowId, "input", { close: true }).catch(() => {});
+      await durable.send(s.workflowId, "input", { close: true }).then(() => {
+        // Kept on the record until the session ends: a runner restart loses s.closing while the close still waits.
+        if (s.record.status === "ended") return;
+        s.record.closing = true;
+        save(s);
+      }).catch(() => {});
     }
     const timer = new AbortController();
     await Promise.race([durable.result(s.workflowId).catch(() => {}), delay(CLOSE_WAIT_MS, null, { signal: timer.signal }).catch(() => {})]);
     timer.abort();
     await reconcileFailedBuilder(s.record);
     // The workflow already ended (or never recovered) and left the record open: nothing else will end it.
-    if (s.record.status !== "ended" && !(await workflowOpen(s.workflowId))) await endSession(s, "closed by the operator");
+    // A stopping runner's engine answers nothing, so the restarted runner finishes the close.
+    if (!stopped && s.record.status !== "ended" && !(await workflowOpen(s.workflowId))) await endSession(s, "closed by the operator");
     return { status: s.record.status === "ended" ? "ended" : "closing" };
   }
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
 import { loadConfig, sessionLabel } from "../lib/config.ts";
-import { writeOwned } from "../lib/sessions/registry.ts";
+import { listOwned, writeOwned } from "../lib/sessions/registry.ts";
 import { writeState } from "../lib/state.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { commandFor, matchCommands, ownCommands } from "../web/lib/slash-commands.js";
@@ -59,6 +59,49 @@ test("a close runs nothing that waited behind a command", async (t) => {
   await until(() => texts().length === 3 && runner.get(session).status === "running", "the command running");
   assert.equal((await runner.close(session)).status, "ended");
   assert.deepEqual(texts().slice(2), ["/usage hang"]);
+});
+
+test("a close queued before a runner restart runs nothing that waited behind a command", async (t) => {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const ctx = setup(fake);
+  const boot = async (slow = false) => {
+    const adapter = createFakeAdapter({ harness: "claude", commands: LISTED });
+    const open = adapter.open.bind(adapter);
+    adapter.open = async (...args) => {
+      const handle = await open(...args);
+      const interrupt = handle.interrupt.bind(handle);
+      handle.interrupt = async () => (slow && adapter.slow ? undefined : interrupt());
+      return handle;
+    };
+    const { runner } = makeRunner(ctx, [adapter]);
+    await runner.boot();
+    return { runner, adapter, texts: () => adapter.calls.filter(call => call.op === "send").map(call => call.text) };
+  };
+  const first = await boot(true);
+  const { session } = await first.runner.start({ project: "demo", harness: "claude", prompt: "first" });
+  await until(() => first.runner.get(session).status === "idle", "idle");
+  await first.runner.send(session, { text: "hang one" });
+  await until(() => first.runner.get(session).status === "running" && first.texts().length === 2, "running");
+  await first.runner.runCommand(session, { name: "usage", args: "hang" });
+  await first.runner.send(session, { text: "after" });
+  await first.runner.interrupt(session);
+  await until(() => first.texts().length === 3 && first.runner.get(session).status === "running", "the command running");
+  first.adapter.slow = true;
+  const closing = first.runner.close(session).catch(() => {});
+  await until(() => listOwned(ctx.cfg).some(record => record.closing), "the close queued and recorded");
+  await first.runner.stop();
+  await closing;
+  const second = await boot();
+  t.after(() => second.runner.stop());
+  await until(() => second.runner.get(session).status === "ended", "ended", 8000);
+  assert.deepEqual(second.texts(), []);
+});
+
+test("commands that change what temmo manages are neither listed nor run", async (t) => {
+  const { runner, session } = await owned(t, { commands: [{ name: "usage" }, { name: "config" }, { name: "mcp" }] });
+  assert.deepEqual(await runner.sessionCommands(session), [{ name: "usage" }]);
+  await assert.rejects(runner.runCommand(session, { name: "config" }), /temmo manages/);
 });
 
 test("an unlisted name, a command with its own control and a harness without commands are refused", async (t) => {

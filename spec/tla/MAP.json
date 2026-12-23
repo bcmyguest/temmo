@@ -45,7 +45,7 @@
       "name": "WakeClose",
       "spec": "spec/tla/WakeClose.tla",
       "files": ["runner/runner.ts"],
-      "switches": ["WokenSend", "CloseDirect", "ChildWake", "FyiHold"],
+      "switches": ["WokenSend", "CloseDirect", "ChildWake", "FyiHold", "CarryClose"],
       "trace": null
     }
   ]
