@@ -1,9 +1,5 @@
-// View state that outlives a remount: composer drafts per conversation, Home's scroll and expanded groups.
-// Drafts also live in localStorage, because a phone drops a background tab and its memory with it.
+// In-memory view state that outlives a remount: composer drafts per conversation, Home's scroll and expanded groups.
 export const MEMORY_MAX = 200;
-export const DRAFT_PREFIX = "temmo:draft:";
-export const DRAFT_SAVE_MS = 300;
-export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 
 /** One conversation's draft key: project chat and activity share project + "", a session's views share its address. */
 export function conversationKey(project, session = "") {
@@ -22,65 +18,9 @@ export function createMemory(max = MEMORY_MAX) {
       if (map.size > max) map.delete(map.keys().next().value);
     },
     delete: key => map.delete(key),
-    clear: () => map.clear(),
     get size() { return map.size; },
   };
 }
 
-// The browser's own storage; a private window can refuse even the property read.
-function browserStorage() {
-  try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; }
-}
-
-/**
- * A memory whose text also survives a reload. Each draft has its own storage key, so two tabs never overwrite each
- * other's conversations. Writes wait DRAFT_SAVE_MS after the last edit; flush() writes at once. A storage that is
- * full or refused leaves the drafts in memory.
- */
-export function createDrafts({ storage = browserStorage(), max = MEMORY_MAX, now = Date.now } = {}) {
-  const memory = createMemory(max);
-  const dirty = new Set();
-  let timer;
-  const quietly = work => { try { return work(); } catch { return undefined; } };
-  const keys = () => quietly(() => Array.from({ length: storage?.length ?? 0 }, (_, at) => storage.key(at)).filter(key => key?.startsWith(DRAFT_PREFIX))) ?? [];
-  const saved = keys().map(key => {
-    const row = quietly(() => JSON.parse(storage.getItem(key)));
-    return { key, text: row?.text, at: row?.at };
-  }).sort((a, b) => (a.at || 0) - (b.at || 0));
-  const usable = saved.filter(row => typeof row.text === "string" && row.text && now() - row.at < DRAFT_MAX_AGE_MS).slice(-max);
-  for (const row of saved) if (!usable.includes(row)) quietly(() => storage.removeItem(row.key));
-  for (const row of usable) memory.set(row.key.slice(DRAFT_PREFIX.length), row.text);
-
-  function flush() {
-    clearTimeout(timer);
-    for (const key of dirty) {
-      const text = memory.get(key, "");
-      quietly(() => text ? storage?.setItem(DRAFT_PREFIX + key, JSON.stringify({ text, at: now() })) : storage?.removeItem(DRAFT_PREFIX + key));
-    }
-    dirty.clear();
-  }
-  return {
-    get: memory.get,
-    set(key, value) {
-      memory.set(key, value);
-      dirty.add(key);
-      clearTimeout(timer);
-      // A cleared draft was sent or discarded, so it must not come back after a crash.
-      if (!value) return flush();
-      timer = setTimeout(flush, DRAFT_SAVE_MS);
-    },
-    flush,
-    /** Sign-out: the next person on this device must not read them. */
-    clear() {
-      clearTimeout(timer);
-      dirty.clear();
-      memory.clear();
-      for (const key of keys()) quietly(() => storage.removeItem(key));
-    },
-  };
-}
-
-export const drafts = createDrafts();
-// pagehide is the last event a phone reliably fires before it drops the page.
-if (typeof window !== "undefined") window.addEventListener?.("pagehide", drafts.flush);
+export const drafts = createMemory();
 export const views = createMemory();

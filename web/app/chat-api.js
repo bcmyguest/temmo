@@ -1,5 +1,4 @@
 // The console's network layer: the POST helper, the build check, the auth ping, and what each hash selection streams.
-import { drafts } from "@/lib/view-memory";
 import { toast } from "sonner";
 import { parseSelection } from "@/lib/selection";
 import { SEND_CONFIRMATION, readSendConfirmation } from "@/lib/send-confirmation";
@@ -78,7 +77,6 @@ export async function checkBuild() {
 }
 
 export async function signOut() {
-  drafts.clear();
   await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   window.dispatchEvent(new Event(AUTH_CHECK));
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, ListPlus, ShieldCheck, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,7 +11,6 @@ import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-mode
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
-import { conversationKey, drafts } from "@/lib/view-memory";
 
 export const PROMPT_PLACEHOLDER = "Plan, search, build anything";
 const MODE_HINTS = { agent: "Build and edit", ask: "Answers, read-only", plan: "Plans, read-only" };
@@ -245,14 +244,8 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const place = env === "existing" ? "worktree" : env;
   const [result, setResult] = useState(null);
   const [posting, setPosting] = useState(false);
-  // The draft survives a project switch (the console remounts the composer with it), a close and a reload.
-  const draftKey = conversationKey(project, "#new");
-  const [text, setText] = useState(() => draft || drafts.get(draftKey, ""));
-  const setDraft = value => { setText(value); drafts.set(draftKey, value); };
-  const moveTo = id => { drafts.set(draftKey, ""); drafts.set(conversationKey(id, "#new"), text); switchProject?.(id, text); };
-  // "Start and add another" leaves the composer open; this row links to the thread it just started.
-  const [added, setAdded] = useState(null);
-  const addedReady = Boolean(added?.session) && agents.some(agent => agent.id === added.session);
+  // The draft survives a project switch: the console remounts the composer on the new project with it.
+  const [text, setDraft] = useState(draft);
   // A picked model or harness outranks the configured default when the model lists arrive later.
   const picked = useRef(false);
   const busy = disabled || posting;
@@ -288,20 +281,18 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
   const failure = result && result.status !== "started" ? [result.status, result.detail].filter(Boolean).join(" · ") : "";
 
-  async function submit({ another = false } = {}) {
+  async function submit() {
     const prompt = text.trim();
     if (!canSend || !prompt) return;
     setPosting(true);
     setResult(null);
-    setAdded(null);
     try {
       // A new worktree always names its base, so the toolbar's "from main" is what git uses.
       const where = envPayload(env, env === "worktree" ? { ...pick, base: pick.base || current || "HEAD" } : pick);
       const payload = { harness: choice.harness, prompt, startMode: mode, ...(inThread ? { thread } : where), ...(choice.model ? { model: choice.model } : {}), ...(inThread ? {} : codeModeField(choice.harness, codeMode, mode, place)), ...(permission?.send || {}) };
       const next = await start(payload);
-      const started = next?.status === "started";
-      if (another && started) setAdded({ session: next.session, prompt, warning: next.warning }); else setResult(next);
-      if (started) setDraft("");
+      setResult(next);
+      if (next?.status === "started") setDraft("");
     } catch (error) {
       setResult({ status: "failed", detail: error.message });
     } finally {
@@ -312,7 +303,6 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   // because there the send button is the way to submit.
   function onKeyDown(event) {
     if (event.key === "Escape") { event.preventDefault(); close(); return; }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); submit({ another: true }); return; }
     if (coarse || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     submit();
@@ -323,7 +313,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
       <div className="flex items-center justify-between gap-2 px-1 pb-1">
         <h2 className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           <span className="shrink-0">Start in</span>
-          <ProjectPill projects={projects} project={project} busy={busy} switchTo={moveTo}/>
+          <ProjectPill projects={projects} project={project} busy={busy} switchTo={id => switchProject?.(id, text)}/>
           <span className="shrink-0">→</span>
           <ThreadPill threads={threads} thread={inThread ? thread : ""} set={setThread}/>
         </h2>
@@ -339,18 +329,13 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
             <ModelPill choice={choice} startable={startable} models={models} set={item => { picked.current = true; setChoice(item); }}/>
             {!inThread && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
             <PermissionPill choice={permission} harness={choice.harness} set={setPermissionPick}/>
-            <Button type="button" variant="ghost" size="icon" aria-label="Start and add another" title="Start and add another (Ctrl or ⌘ + Enter)" disabled={!canSend}
-              onClick={() => submit({ another: true })} className="ml-auto size-8 shrink-0 rounded-md"><ListPlus/></Button>
-            <Button type="button" size="icon" aria-label="Start session" disabled={!canSend} onClick={() => submit()}
-              className="size-8 shrink-0 rounded-md"><ArrowUp/></Button>
+            <Button type="button" size="icon" aria-label="Start session" disabled={!canSend} onClick={submit}
+              className="ml-auto size-8 shrink-0 rounded-md"><ArrowUp/></Button>
           </div>
         </>}
     </div>
     {startable.length > 0 && !inThread && <SessionToolbar project={project} places={places} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
-    {added && <p role="status" data-new-session-status="added" className="flex min-w-0 items-center gap-1 px-2 pt-1.5 text-xs text-muted-foreground">
-      <span className="min-w-0 truncate">Started “{added.prompt}”{added.warning ? " · " + added.warning : ""}</span>
-      {addedReady && <Button type="button" variant="link" size="xs" className="min-h-11 shrink-0 md:min-h-0" onClick={() => { close(); open(added.session); }}>Open</Button>}</p>}
     {failure && <p role="status" data-new-session-status="failed" className="px-2 pt-1.5 text-xs text-destructive">{failure}</p>}
     {result?.status === "started" && <p role="status" data-new-session-status="started" className="px-2 pt-1.5 text-xs text-muted-foreground">
       {[result.detail, result.permissionMode && "permission " + result.permissionMode, result.warning].filter(Boolean).join(" · ")}{result.session && !joined ? " · waiting for " + result.session.split("#")[1] + " to report" : ""}</p>}
