@@ -13,7 +13,8 @@ import { withMentions } from "@/lib/mentions";
 import { ChatImage } from "./chat-image";
 import { ApprovalCard, PrCard, QuestionCard } from "./cards";
 import { Quote } from "./quote";
-import { Avatar, ago, clock, short } from "./chat-shared";
+import { HarnessMark } from "./agent-mark";
+import { Avatar, SpineRail, ago, clock, harnessTint, peerOf, short } from "./chat-shared";
 
 const RECEIPTS = { sending: ["Sending", Clock], sent: ["Sent", Check], delivered: ["Read by some sessions", CheckCheck], read: ["Read", CheckCheck] };
 
@@ -48,7 +49,8 @@ export function QueueRow({ message, disabled, change }) {
   </li>;
 }
 
-export function ChatMessage({ message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks }) {
+/** here is the open session, whose chat needs no avatars or address; continued joins the message to the turn above it. */
+export function ChatMessage({ here = "", continued = false, message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks }) {
   const bubble = useMemo(() => ({ plugins: remarkPluginsFor(taskLinks) }), [taskLinks]);
   const sender = message.from || message.sender || "ntfy";
   const outgoing = sender === operator;
@@ -68,27 +70,31 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
   const cardHead = <><Avatar address={sender} by={other} className="size-6 text-xs"/><span className="truncate" title={sender}>{name || short(sender)}</span></>;
   // Cards take the whole row on a phone, so long option descriptions wrap less.
   const card = message.kind === "Approval" || message.kind === "CreatePr" || (message.kind === "Question" && Boolean(message.question));
-  return <MessagePrimitive.Root data-message-id={message.id} data-reply-id={message.replyId} className={cn("flex max-w-full gap-3", outgoing && "flex-row-reverse")}
+  // In the agent's own chat a permission card names the agent itself, so no line above repeats it.
+  const headed = Boolean(here) && message.kind === "Approval" && !message.approval?.questions;
+  return <MessagePrimitive.Root data-message-id={message.id} data-reply-id={message.replyId} data-spine={continued ? peerOf(sender) : undefined}
+    className={cn("relative flex max-w-full gap-3", outgoing && "flex-row-reverse", continued && "-mt-3 pl-3.5")}
     onClick={event => { const tag = event.target.closest?.("[data-mention]"); if (tag) open(tag.textContent.replace(/^@/, "").split(/[:/]/)[0]); }}>
-    {openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
-    <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1 sm:max-w-[82%]" : "max-w-[82%]", outgoing ? "items-end" : "items-start")}>
-      <div className="flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        {openable ? <button type="button" aria-label={"Open " + sender} title={sender} onClick={go}
-          className="font-medium text-foreground underline-offset-2 hover:underline">{label}</button>
+    {continued && <SpineRail agent={sender} continued/>}
+    {here || outgoing ? null : openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
+    <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1 sm:max-w-[82%]" : here && !outgoing ? "max-w-full" : "max-w-[85%]", outgoing ? "items-end" : "items-start")}>
+      {!headed && <div className="flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        {continued ? null : openable ? <button type="button" aria-label={"Open " + sender} title={sender} onClick={go}
+          className={cn("inline-flex min-h-6 min-w-0 items-center gap-1.5 font-medium underline-offset-2 hover:underline", here ? cn("font-mono font-semibold", harnessTint(peerOf(sender))) : "text-foreground")}>{here && <HarnessMark peer={peerOf(sender)}/>}<span className="truncate">{label}</span></button>
           : <span className="font-medium text-foreground" title={message.by ? shown + " · " + message.by : shown}>{outgoing ? other || "You" : label}</span>}
         {detail && <span data-agent-detail className="text-xs text-muted-foreground">{"· " + detail}</span>}
-        {message.to && message.to !== "all" && (message.to.includes("#") && message.to !== operator
-          ? <button type="button" title={message.to} aria-label={"Open " + message.to} onClick={() => open(message.to)} className="underline-offset-2 hover:underline">→ {short(message.to)}</button>
+        {message.to && message.to !== "all" && message.to !== here && !(here && message.to === operator) && (message.to.includes("#") && message.to !== operator
+          ? <button type="button" title={message.to} aria-label={"Open " + message.to} onClick={() => open(message.to)} className="min-h-6 underline-offset-2 hover:underline">→ {short(message.to)}</button>
           : <span title={message.to}>→ {short(message.to)}</span>)}
-        {message.terminal && <Badge variant="outline" data-terminal title="Typed in the agent's terminal" className="h-4 px-1.5 text-xs">terminal</Badge>}
+        {message.terminal && <span data-terminal className="sr-only">{"typed in the agent's terminal"}</span>}
         {message.replyTo && <Badge variant="outline" data-answer title={"Answers question " + message.replyTo} className="h-4 px-1.5 text-xs">answer</Badge>}
-        {at > 0 && <time dateTime={new Date(at).toISOString()} title={clock.format(at)}>{ago(at, now)}</time>}
+        {at > 0 && <time dateTime={new Date(at).toISOString()} title={clock.format(at) + (message.terminal ? " · typed in the agent's terminal" : "")}>{ago(at, now)}</time>}
         {replyFrom && message.receipt !== "sending" && message.kind !== "Approval" && message.kind !== "Question" && <button type="button" data-tap aria-label={"Reply to " + sender} title="Reply" onClick={() => replyFrom({ id: message.replyId || message.id, sender, prefill, body: message.body })}
-          className="rounded-md p-0.5 hover:bg-muted hover:text-foreground"><Reply className="size-3.5"/></button>}
+          className="grid size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground"><Reply className="size-3.5"/></button>}
         {message.scope === "all" && <Badge variant="secondary" className="h-4 px-1.5 text-xs">to all</Badge>}
         {message.urgent && !message.cancelled && <span role="img" aria-label="Sent now" title="Sent now: delivered at the agent's next tool call" data-urgent className="text-foreground"><Zap className="size-3.5"/></span>}
         {outgoing && (message.queueStatus ? <span>{message.queueStatus}</span> : <Ticks state={message.receipt}/>)}
-      </div>
+      </div>}
       {message.quote && <Quote quote={message.quote} label={short(message.quote.sender)}/>}
       {message.kind === "Approval" ? <ApprovalCard approval={message.approval} now={now} disabled={disabled} act={act} skip={skip} setMode={setMode} head={cardHead}/>
         : message.kind === "CreatePr" && message.createPr ? <PrCard createPr={message.createPr}/>

@@ -10,7 +10,7 @@ npm run build
 
 [Verification](verification.md) covers the model-based tests and `npm run tlc`.
 
-`npm test` runs `scripts/run-tests.mjs`. It runs a quarter of the cores' test files at once, capped at the cores the 1-minute load average leaves free, at least 2 (`testConcurrency` in `lib/test-timeouts.ts`); `TEMMO_TEST_CONCURRENCY=<n>` sets the count. It also sets `TEMMO_TEST_TIMEOUT_SCALE=3`, which multiplies the runner's session-open timeout (`startTimeoutMs` and the builder start) and the bus request timeout (`cfg.timeoutMs` in `lib/messaging.ts`: publish, cached poll, stream open). Waits written in test files are not scaled; the lower concurrency gives them free cores.
+`npm test` runs `scripts/run-tests.mjs`. It runs a quarter of the cores' test files at once, capped at the cores the 1-minute load average leaves free, at least 2 (`testConcurrency` in `lib/test-timeouts.ts`); `TEMMO_TEST_CONCURRENCY=<n>` sets the count. It also sets `TEMMO_TEST_TIMEOUT_SCALE=3`, which multiplies the runner's session-open timeout (`startTimeoutMs` and the builder start) and the bus request timeout (`cfg.timeoutMs` in `lib/messaging.ts`: publish, cached poll, stream open). The shared `until` helpers (`test/helpers/runner-ctx.mjs`, `test/helpers/sandbox-lab.mjs`) scale their limit by it too. A wait written in a test file scales only if it uses `scaled` (`test/helpers/time.mjs`); the lower concurrency gives the others free cores.
 
 ### Waiting for async work
 
@@ -186,7 +186,7 @@ The pi handle has `setModel` and `setPermissionMode`. `SUPPORT.pi.model` is `uns
 
 ## Try a branch on the phone UI
 
-`temmo deploy --from <branch|path>` builds a branch or worktree and restarts the services on it; `temmo deploy --main` returns to main. Run `temmo deploy --install-units` once first. Auto deploy holds while a branch is deployed. See [Deploy a branch or worktree](phone-ui.md#deploy-a-branch-or-worktree).
+`temmo deploy --from <branch|path>` builds a branch or worktree and restarts the services on it; `temmo deploy --main` returns to main. Run `temmo deploy --install-units` once first. Auto deploy holds while a branch is deployed, and the UI shows `Updates paused, N behind`. See [Deploy a branch or worktree](phone-ui.md#deploy-a-branch-or-worktree).
 
 ## Session registry
 

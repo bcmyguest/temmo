@@ -10,31 +10,36 @@ import { Input } from "@ui-sdk/react/input";
 import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input";
 import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import { cn } from "@/lib/utils";
-import { DAYS, DAY_NAMES, FACTORY_STATES, stateLabel, statusParts } from "@/lib/factory-state";
+import { DAYS, DAY_NAMES, FACTORY_STATES, nextTickText, saveLimits, stateLabel, statusParts } from "@/lib/factory-state";
 
 export type FactoryName = "off" | "draining" | "running" | "scheduled";
 export type FactoryPlan = { timeZone: string; window: { days: number[]; start: string; end: string } | null; runsPerDay: number | null };
 /** A project row's share of the state; the selected project and the sheet carry the rest. */
 export type FactoryBrief = { state: FactoryName; held: boolean };
 export type FactoryStatus = FactoryBrief & {
-  starts: boolean; problem?: string; runs: { inFlight: number; cap: number };
+  starts: boolean; problem?: string; runs: { inFlight: number; cap: number }; lanes: number;
+  tick?: { at: number; everyMs: number } | { problem: string };
   today: { runs: number; ceiling: number | null; resetsAt: number }; plan: FactoryPlan | null; timeZone: string; changesAt?: number | null;
 };
 export type FactoryChange = { state?: FactoryName; plan?: FactoryPlan; held?: boolean };
+/** The machine-wide limits the sheet edits; null goes back to the default. */
+export type LimitChange = { factoryRuns?: number | null; lanes?: number | null };
+type Save = (change: FactoryChange, limits?: LimitChange) => Promise<boolean>;
 type Saved = { ok: true; status: FactoryStatus } | { ok: false; error: string };
 
 const ICONS = { off: CircleOff, draining: Hourglass, running: Play, scheduled: CalendarClock };
 const BUTTON = "inline-flex min-h-9 items-center justify-center rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11";
 const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const INPUT = "min-h-9 min-w-0 rounded-md border bg-background px-2 text-sm max-md:min-h-11";
+const MINUTE_MS = 60_000;
 const STEP = "grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11";
 // Selection shows as a filled, outlined, bolder segment: neutral, so the accent keeps meaning "waiting on you".
-const PICK = "flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:border-foreground/40 data-[checked]:bg-background data-[checked]:font-semibold data-[checked]:text-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
+const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:border-foreground/40 data-[checked]:bg-background data-[checked]:font-semibold data-[checked]:text-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 
 /** A project's factory state as a button that opens the sheet. */
 export function FactoryButton({ project, factory, disabled, open }: { project: string; factory: FactoryBrief; disabled?: boolean; open: (project: string) => void }) {
   const Icon = ICONS[factory.state];
-  return <button type="button" disabled={disabled} onClick={() => open(project)} aria-haspopup="dialog" aria-label={`Factory in ${project}: ${stateLabel(factory.state)}`}
+  return <button type="button" disabled={disabled} onClick={() => open(project)} aria-haspopup="dialog" aria-label={factory.state === "off" ? `Factory off in ${project}` : `Factory in ${project}: ${stateLabel(factory.state)}`}
     className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground disabled:opacity-50 max-md:min-h-11">
     <Icon aria-hidden className="size-3.5"/>{factory.state === "off" ? "Factory off" : stateLabel(factory.state)}
   </button>;
@@ -77,27 +82,55 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
     });
     return () => { alive = false; };
   }, [project, ask]);
-  const save = async (change: FactoryChange) => {
+  const save: Save = async (change, limits) => {
     setBusy(true);
     setError("");
+    const refused = limits ? await saveLimits(limits) : "";
+    if (refused) { setBusy(false); setError("Not saved: " + refused); return false; }
     const result = await ask(project, change);
     setBusy(false);
-    if (result.ok) setStatus(result.status); else setError(result.error);
+    if (result.ok) setStatus(result.status); else setError((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error);
     return result.ok;
   };
   if (!status) return <p className={cn("px-4 pb-6 text-sm", error ? "text-destructive" : "text-muted-foreground")} role={error ? "alert" : undefined}>{error ? "Could not load the factory: " + error : "Loading factory…"}</p>;
   return <FactoryForm status={status} busy={busy} error={error} save={save}/>;
 }
 
+/** Reads the clock itself, outside the live region, so a passing minute is not announced. */
+function NextTick({ tick }: { tick: NonNullable<FactoryStatus["tick"]> }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), MINUTE_MS / 2);
+    return () => clearInterval(timer);
+  }, []);
+  return <p className="-mt-3 text-sm text-muted-foreground tabular-nums">{nextTickText(tick, now)}</p>;
+}
+
+/** One stepper of the pair; 1 to 8 is the range lib/concurrency.ts accepts for both. */
+function Limit({ label, fallback, value, set }: { label: string; fallback: number; value: number | null; set: (value: number | null) => void }) {
+  return <Field className="flex min-w-0 flex-col gap-1">
+    <FieldLabel className="text-sm">{label}</FieldLabel>
+    <NumberInput value={value} onValueChange={next => set(next)} min={1} max={8} step={1}>
+      <NumberInputGroup className="flex items-center gap-1">
+        <NumberInputDecrement aria-label={"Decrease " + label.toLowerCase()} className={STEP}><Minus aria-hidden className="size-3.5"/></NumberInputDecrement>
+        <NumberInputControl placeholder={String(fallback)} className={cn(INPUT, "w-full max-w-16 text-center tabular-nums")}/>
+        <NumberInputIncrement aria-label={"Increase " + label.toLowerCase()} className={STEP}><Plus aria-hidden className="size-3.5"/></NumberInputIncrement>
+      </NumberInputGroup>
+    </NumberInput>
+  </Field>;
+}
+
 const NEW_WINDOW = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
 const ZONES = "factory-time-zones";
 
-export function FactoryForm({ status, busy, error, save }: { status: FactoryStatus; busy: boolean; error: string; save: (change: FactoryChange) => Promise<boolean> }) {
+export function FactoryForm({ status, busy, error, save }: { status: FactoryStatus; busy: boolean; error: string; save: Save }) {
   const { plan } = status;
   // Scheduled needs a window before it can be saved, so picking it without one opens the form first.
   const [choosing, setChoosing] = useState(false);
   const [window, setWindow] = useState(plan?.window ?? NEW_WINDOW);
   const [ceiling, setCeiling] = useState<number | null>(plan?.runsPerDay ?? null);
+  const [cap, setCap] = useState<number | null>(status.runs.cap);
+  const [lanes, setLanes] = useState<number | null>(status.lanes);
   const [timeZone, setTimeZone] = useState(plan?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? status.timeZone);
   const shown = choosing ? "scheduled" : status.state;
   const pick = async (state: string | null) => {
@@ -108,13 +141,14 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = { timeZone, runsPerDay: ceiling, window: shown === "scheduled" ? window : plan?.window ?? null };
-    if (await save({ plan: next, ...(choosing ? { state: "scheduled" as const } : {}) })) setChoosing(false);
+    const limits: LimitChange = { ...(cap !== status.runs.cap ? { factoryRuns: cap } : {}), ...(lanes !== status.lanes ? { lanes } : {}) };
+    if (await save({ plan: next, ...(choosing ? { state: "scheduled" as const } : {}) }, Object.keys(limits).length ? limits : undefined)) setChoosing(false);
   };
   // Off, or outside its window: a pause here must not start the merge sweep, so it only holds sessions.
   const idle = !status.starts && status.state !== "draining";
   const overnight = window.end <= window.start;
   return <div className="flex flex-col gap-4 px-4 pb-6">
-    <RadioGroup value={shown} onValueChange={next => void pick(next)} disabled={busy} aria-label="Factory state" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted p-1">
+    <RadioGroup value={shown} onValueChange={next => void pick(next)} disabled={busy} aria-label="Factory state" className="flex flex-wrap gap-0.5 rounded-lg border bg-muted p-1">
       {FACTORY_STATES.map(([id, label]) => {
         const Icon = ICONS[id as FactoryName];
         return <Radio key={id} value={id} disabled={id === "draining" && idle} className={PICK}><Icon aria-hidden className="size-3.5"/>{label}</Radio>;
@@ -125,8 +159,9 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
       <p className="text-muted-foreground tabular-nums">{choosing ? "Not saved yet: set the window below." : statusParts(status).join(" · ")}</p>
       {idle && <p className="text-muted-foreground">Draining is unavailable: the factory is not running, so nothing drains.</p>}
       {status.problem && <p className="break-words text-destructive">{status.problem}</p>}
-      {error && <p role="alert" className="break-words text-destructive">Not saved: {error}</p>}
+      {error && <p role="alert" className="break-words text-destructive">{error}</p>}
     </div>
+    {status.tick && <NextTick tick={status.tick}/>}
     {idle && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
       <p className="min-w-0 flex-1 basis-48">{status.held ? "New sessions and threads are held." : "New sessions and threads can start."}</p>
       <button type="button" disabled={busy} onClick={() => void save({ held: !status.held })} className={cn(BUTTON, "border")}>{status.held ? "Allow new sessions" : "Hold new sessions"}</button>
@@ -144,6 +179,13 @@ export function FactoryForm({ status, busy, error, save }: { status: FactoryStat
             <Input type="time" required value={window.end} onValueChange={end => setWindow({ ...window, end })} className={INPUT}/></Field>
         </div>
       </fieldset>}
+      <div className="flex flex-col gap-1">
+        <div className="grid grid-cols-2 gap-3">
+          <Limit label="Run limit" fallback={1} value={cap} set={setCap}/>
+          <Limit label="Lanes per run" fallback={3} value={lanes} set={setLanes}/>
+        </div>
+        <p className="text-xs text-muted-foreground">Both apply to every project. Empty uses the default. A factory run already started keeps its lanes.</p>
+      </div>
       <Field className="flex min-w-0 flex-col gap-1">
         <FieldLabel className="text-sm">Factory runs per day</FieldLabel>
         <NumberInput value={ceiling} onValueChange={next => setCeiling(next)} min={1} max={500} step={1}>

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 240_000 };
 const SHOTS = process.env.TEMMO_SHOTS_DIR || "";
@@ -22,8 +22,8 @@ test("the attention count is 3 on the switcher, Needs you, the tab badge and Hom
     const page = await browser.newPage({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
     await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");
     const bar = page.getByRole("navigation", { name: "Sections" });
-    // On a phone the thread list is behind the bar's Threads button.
-    if (phone) await bar.getByRole("button", { name: "Threads", exact: true }).tap();
+    // On a phone the thread list is behind the chat menu's Threads.
+    if (phone) await fromChat(page, "Threads");
     const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
     // The project switcher's number.
     await sidebar.locator('[aria-label="3 waiting on you"]').waitFor();

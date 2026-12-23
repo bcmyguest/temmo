@@ -1,9 +1,9 @@
-// The phone's bottom bar (Threads, Decisions, Tasks, Menu) under the chat, and the desktop sidebar's Decisions button.
+// The phone's bottom bar (Threads, Decisions, Tasks, Menu) outside a chat, the chat menu that replaces it there, and the desktop sidebar's Decisions button.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 
 // Set TEMMO_SCREENSHOTS to a directory to keep the 360px chat and the desktop sidebar.
 const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
@@ -19,11 +19,22 @@ async function open(t, options, hash) {
   return { fixture, page };
 }
 
-test("at 360px the bar sits under the composer with 44px tabs, and Decisions and Tasks open their views", browserTest, async (t) => {
+test("at 360px the chat takes the bar's place and its menu opens the thread list, where the bar has 44px tabs and opens Decisions", browserTest, async (t) => {
   const { page } = await open(t, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true }, { level: "project" });
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.waitFor();
   const bar = page.getByRole("navigation", { name: "Sections" });
+  await page.getByRole("button", { name: "Chat actions" }).waitFor();
+  assert.equal(await bar.count(), 0, "no bar in a chat");
+  const [composerBox, mainBox] = [await composer.boundingBox(), await page.locator("main").boundingBox()];
+  assert.ok(composerBox && composerBox.y + composerBox.height <= 780 + 0.5, "the composer sits inside the viewport: " + JSON.stringify(composerBox));
+  assert.ok(mainBox && Math.abs(mainBox.y + mainBox.height - 780) <= 0.5, "the main column reaches the bottom edge");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, "phone-nav-360-chat.png") });
+
+  await fromChat(page, "Threads");
+  const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
+  await sidebar.waitFor();
   await bar.waitFor();
   const tabs = ["Threads", /^Decisions/, "Tasks", "Menu"];
   for (const name of tabs) {
@@ -31,20 +42,18 @@ test("at 360px the bar sits under the composer with 44px tabs, and Decisions and
     assert.ok(box && box.height >= 44 && box.width >= 44, String(name) + " is a 44px target: " + JSON.stringify(box));
   }
   const barBox = await bar.boundingBox();
-  const [composerBox, mainBox] = [await composer.boundingBox(), await page.locator("main").boundingBox()];
-  assert.ok(composerBox && barBox && composerBox.y + composerBox.height <= barBox.y + 0.5, "the composer ends above the bar: " + JSON.stringify({ composerBox, barBox }));
-  assert.ok(mainBox && mainBox.y + mainBox.height <= barBox.y + 0.5, "the main column ends where the bar starts");
+  const listBox = await sidebar.boundingBox();
+  assert.ok(listBox && barBox && listBox.y + listBox.height <= barBox.y + 0.5, "the list ends where the bar starts: " + JSON.stringify({ listBox, barBox }));
   assert.ok(barBox.y + barBox.height <= 780 + 0.5, "the bar sits inside the viewport");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
   assert.equal(await page.getByRole("button", { name: "Threads", exact: true }).count(), 1, "the header's Threads button is gone");
   assert.equal(await page.getByRole("button", { name: "Menu", exact: true }).count(), 1, "the sidebar Menu is hidden");
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, "phone-nav-360-chat.png") });
 
   const decisions = bar.getByRole("button", { name: /^Decisions/ });
   await decisions.tap();
   await page.getByRole("region", { name: "Decision inbox" }).waitFor();
   assert.equal(await decisions.getAttribute("aria-current"), "page");
-  assert.equal(await bar.getByRole("button", { name: "Tasks", exact: true }).count(), 0, "no Tasks without a project");
+  assert.equal(await bar.getByRole("button", { name: "Tasks", exact: true }).count(), 1, "Tasks keeps its slot without a project");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "phone-nav-360-inbox.png") });
 
   const threads = bar.getByRole("button", { name: "Threads", exact: true });
@@ -58,7 +67,7 @@ test("the bar's Tasks opens the board and Menu opens the app menu", browserTest,
   const { page } = await open(t, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true }, { level: "project" });
   const bar = page.getByRole("navigation", { name: "Sections" });
   const tasks = bar.getByRole("button", { name: "Tasks", exact: true });
-  await tasks.tap();
+  await fromChat(page, "Tasks");
   await page.getByRole("heading", { name: "Tasks", exact: true, level: 1 }).waitFor();
   assert.equal(await tasks.getAttribute("aria-current"), "page");
   await bar.getByRole("button", { name: "Menu", exact: true }).tap();

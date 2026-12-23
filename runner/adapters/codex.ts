@@ -13,7 +13,8 @@ import { CODEX_NO_SUBAGENT_ARGS } from "../../lib/subagent-guard.ts";
 import { codexSandboxEnv, createCodexSandbox, withSelfNote } from "./cli-sandbox.ts";
 import { PATTERN_ROLE_ENV } from "../../lib/tool-sets.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
-import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
+import { ACCOUNT_USAGE, APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
+import { codexUsage } from "../../lib/account-usage.ts";
 import { tokensFromCodex } from "../../lib/turn-usage.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
@@ -163,6 +164,7 @@ function compactTokens(session: Json, usage: Json) {
 }
 
 function onNotification(server: Json, { method, params }: Json) {
+  if (method === "account/rateLimits/updated") return accountUsage(server, params?.rateLimits);
   const session = server.sessions.get(params?.threadId);
   if (!session) return;
   // A compaction turn: its own turn lifecycle, not a prompt run, so it never opens a RUN.
@@ -279,6 +281,14 @@ function toolCall(session: Json, id: Json, name: Json, input: Json, output: Json
     type: EventType.TOOL_CALL_RESULT, toolCallId: id, messageId: `${id}:result`, role: "tool", content: output,
     metadata: { temmo: { toolCallName: name, failed } },
   });
+}
+
+// The notification names an account, not a thread, so one session carries it: a running one, else the first.
+function accountUsage(server: Json, snapshot: Json) {
+  const usage = codexUsage(snapshot);
+  const sessions: Json[] = [...server.sessions.values()];
+  const session = sessions.find((s) => s.turnId) ?? sessions[0];
+  if (usage) session?.ctx.emit({ type: EventType.CUSTOM, name: ACCOUNT_USAGE, value: usage });
 }
 
 function tokenUsage(session: Json, usage: Json) {
@@ -626,7 +636,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
     },
     restore: (record: Json) => sandbox?.restore(record),
     reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
-    release: (record: Json) => (sandbox ? sandbox.release(record) : Promise.resolve(true)),
+    release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
   };
   if (!sandbox) return adapter;
   const { open, resume, restart } = adapter;

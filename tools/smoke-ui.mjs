@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -123,7 +123,9 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     });
   }
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
-  const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
+  // holdThreads: the store lists no threads until releaseThreads(), so the list reaches a page after its chat is ready.
+  let held = holdThreads;
+  const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : [], () => held) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }), previewAddress }));
   const next = createRequire(import.meta.url)("next");
@@ -135,6 +137,12 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     url: `http://127.0.0.1:${server.address().port}`,
     project: cfg.project, address, sessions, configHome: env.XDG_CONFIG_HOME, threads: threadList, stateDir: cfg.stateDir,
     inject: (topic, message) => fake.inject(topic, message),
+    // A registry write makes the server list the threads again.
+    releaseThreads() {
+      held = false;
+      const file = join(cfg.stateDir, cfg.project, "registry", address + ".json");
+      writeState(file, JSON.parse(readFileSync(file, "utf8")));
+    },
     messageDeliveries: (body, urgent = false) => fake.state.publishes.flatMap(post => {
       const message = parseEnvelope(post.message);
       return message?.kind === "msg" && message.body === body && Boolean(message.urgent) === urgent ? [[post.topic, message.toSession]] : [];
@@ -172,11 +180,11 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
 }
 
 /** A thread store held in memory: the fixture's threads, read-only apart from what the UI asks. */
-function memoryThreads(list) {
+function memoryThreads(list, held = () => false) {
   const find = id => list.find(thread => thread.id === id) || list[0];
   const settings = new Map();
   return {
-    list: async () => list, sync: async () => ({}), get: async id => find(id), create: async () => list[0], update: async id => find(id),
+    list: async () => held() ? [] : list, sync: async () => ({}), get: async id => find(id), create: async () => list[0], update: async id => find(id),
     moveSession: async id => find(id), attachPr: async id => find(id), detachPr: async id => find(id),
     // Thread channels (docs/threads.md): listening settings kept in memory, keyed "thread session".
     channel: async id => {
@@ -390,7 +398,7 @@ async function checkInactive(page, fixture) {
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session" }));
   await hide.waitFor();
   await page.goto(fixture.url + "/#project=" + fixture.project);
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).click();
+  await fromChat(page, "Threads");
   const group = page.getByRole("navigation", { name: "Threads", exact: true }).getByRole("button", { name: /^Inactive sessions/ });
   await group.click();
   assert.equal(await group.getAttribute("aria-expanded"), "true");
@@ -411,7 +419,16 @@ async function checkOperatorWorkflow(page) {
   await checkProjectNav(page, { project });
 }
 
-// The menu reaches each project view at phone and desktop width; New thread keeps a 44px tap target on a phone, where Menu sits in the bottom bar.
+/** Opens one of the bottom bar's sections from a phone's chat, whose header menu holds them in place of the bar. */
+export async function fromChat(page, section) {
+  await page.getByRole("button", { name: /^(Chat actions|Session actions for )/ }).filter({ visible: true }).click();
+  // A click during the menu's open animation scrolls it out of view and closes it.
+  await page.getByRole("menu").evaluate(menu => Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  await page.getByRole("menuitem", { name: section, exact: typeof section === "string" }).click();
+  if (section === "Menu") await (await import("../test/helpers/settled.mjs")).settled(page.getByRole("menuitem", { name: "Settings", exact: true }));
+}
+
+// The menu reaches each project view at phone and desktop width; New thread keeps a 44px tap target on a phone, where Menu sits in the bottom bar outside a chat.
 async function checkProjectNav(page, { project }) {
   const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
   const threads = page.getByRole("button", { name: "Threads", exact: true });
@@ -422,7 +439,7 @@ async function checkProjectNav(page, { project }) {
     await page.goto(new URL("/#home", page.url()).href);
     if (phone) await threads.click();
     await sidebar.getByRole("navigation", { name: "Threads" }).getByRole("button").filter({ has: page.getByText(project, { exact: true }) }).first().click();
-    if (phone) await threads.click();
+    if (phone) await fromChat(page, "Threads");
     const create = sidebar.getByRole("button", { name: "New thread in " + project });
     await create.waitFor();
     if (phone) assert.ok((await create.boundingBox()).height >= 44);
@@ -447,7 +464,7 @@ async function checkFactory(page, { project, stateDir }) {
     await page.goto(new URL("/#home", page.url()).href);
     if (phone) await threads.click();
     const [was, want, file] = index === 0 ? ["Off", "Running", "on\n"] : ["Running", "Off", "off\n"];
-    const button = state => sidebar.getByRole("button", { name: `Factory in ${project}: ${state}`, exact: true });
+    const button = state => sidebar.getByRole("button", { name: state === "Off" ? `Factory off in ${project}` : `Factory in ${project}: ${state}`, exact: true });
     await button(was).waitFor();
     if (phone) assert.ok((await button(was).boundingBox()).height >= 44);
     await button(was).click();
@@ -465,7 +482,7 @@ async function checkFactory(page, { project, stateDir }) {
 }
 
 async function checkUiSdk(page, fixture) {
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Menu", exact: true }).click();
+  await fromChat(page, "Menu");
   await page.getByRole("menuitem", { name: "Project actions", exact: true }).click();
   // The submenu opens past the phone's bottom edge, so a pointer click can't reach it; focus and Enter select it.
   await page.getByRole("menuitem", { name: "Request an outcome" }).focus();

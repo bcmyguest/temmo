@@ -43,18 +43,6 @@ export function endedSession(agent: Agent, all: Agent[], depth = 0): boolean {
   return depth >= 3 || all.filter(kid => kid.parent === agent.id && kid.id !== agent.id).every(kid => endedSession(kid, all, depth + 1));
 }
 
-/** Every agent working under a thread: its live sessions, their live child sessions and their unfinished subagent runs. */
-export function workingCount(sessions: Agent[], all: Agent[], now: number): number {
-  const seen = new Set<string>();
-  const visit = (agent: Agent, depth: number): number => {
-    if (seen.has(agent.id) || depth > 3) return 0;
-    seen.add(agent.id);
-    const kids = all.filter(kid => kid.parent === agent.id && kid.id !== agent.id);
-    return (sessionLive(agent, now) ? 1 : 0) + openRuns(agent).length + kids.reduce((sum, kid) => sum + visit(kid, depth + 1), 0);
-  };
-  return sessions.reduce((sum, agent) => sum + visit(agent, 0), 0);
-}
-
 /** The sessions under a thread, children nested under their parent; every row opens its session. */
 export function SessionTree({ sessions, all, label, title, selected, now, open, listen, stop }: {
   sessions: Agent[]; all: Agent[]; label: string; title?: string; selected: Selected; now: number; open: OpenSession; listen?: Listen; stop?: (session: string) => void;

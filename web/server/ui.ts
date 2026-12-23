@@ -1,5 +1,5 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
-import { landReviews, mergeReview, type Receipt } from "./land-reviews.ts";
+import { landReviews, mergeReview, openableReviews, reviewKey, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
 import { forgeEnabled } from "../../lib/forge.ts";
 import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
@@ -8,6 +8,7 @@ import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitc
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
 import { contextWindow } from "../../lib/model-windows.ts";
+import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
@@ -15,6 +16,7 @@ import { AUTO_SCOPES, DEFAULT_MODE, MODES, latestMode, operatorPrompt, projectRe
 import { DEFAULT_AWAY, explainMode, isIdleMinutes, AWAY_MODES } from "../../lib/mode-record.ts";
 import { buildEvent, encodeEnvelope, envelopeToEvent, projectEvent, readWireRecord } from "../../lib/agui.ts";
 import { ACTIVITY_BATCH, STREAM_ERROR } from "../lib/ui-events.js";
+import { STATE_CHANGES, STATE_FRAME, indexState, stateChanges } from "../lib/state-changes.js";
 import { execFile } from "node:child_process";
 import { mkdirSync, watch } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
@@ -49,11 +51,12 @@ import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionF
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
-import { REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
+import { PLAIN_DIFF, REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
 import { listModels } from "../../lib/models.ts";
-import { createDiffCache, diffKey, readThreadDiff, worktreeStamp } from "./thread-diff.ts";
+import { createDiffCache, diffKey, readThreadDiff, readTurnDiff, turnRows, worktreeStamp } from "./thread-diff.ts";
+import { readTurns, type TurnRecord, type TurnSnapshot } from "../../lib/turn-snapshots.ts";
 import { createSessionCardWork } from "./session-card-work.ts";
-import { pageSessions, slimRuns } from "./session-pages.ts";
+import { pageSessions, slimPatterns, slimRuns } from "./session-pages.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -71,6 +74,7 @@ import { REVIEW_ACTIONS, STATUSES, TaskNotFoundError, openTasks } from "../../li
 import { priorityOf } from "../../lib/task-order.ts";
 import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDestinations } from "../lib/message-routing.js";
 import { taskTags } from "../lib/task-tags.js";
+import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
@@ -81,6 +85,7 @@ import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
+import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { sendToThread } from "../../lib/thread-channels.ts";
@@ -92,7 +97,7 @@ import { runnerClient, runnerUp } from "../../runner/client.ts";
 import { runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
-import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
+import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
@@ -627,6 +632,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   let lastStartAt = 0;
   let closed = false;
   let landing: Landing = { running: false, receipts: [] };
+  // Reviews whose PR this server opened; they stay in review, so without this the button would offer them again.
+  const openedReviews = new Set<string>();
 
   const start = launch === startSession ? startSession : async (cfg: Json, options: Json) =>
     isProjectPaused(cfg) ? { status: "failed", detail: PROJECT_PAUSED } : launch(cfg, options);
@@ -644,6 +651,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     pushTimer.unref?.();
   }
   const cardWork = createSessionCardWork({ env, broadcast });
+  const updatesHold = hosted ? null : deployHold(env);
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
 
@@ -1729,6 +1737,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return project.startable.list;
   }
 
+  // Every harness Home can start or has a reading for, with its open windows; the page draws the bars and the warning.
+  function accountUsage(available: readonly string[]) {
+    const recorded = readAccountUsage(stateDir(env));
+    return { warnPercent: usageWarnPercent(env), harnesses: [...new Set([...available, ...Object.keys(recorded)])].map(harness => ({ harness, windows: recorded[harness] ?? [] })) };
+  }
+
   // Start places (folder, worktree, openshell) for the project, cached like startable().
   function startPlaces(project: Json) {
     if (hosted) return [];
@@ -1743,14 +1757,22 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   const canLand = (project: Json) => !hosted && project.tasks && taskRoot(project) === landingCheckout;
 
+  // The review batch, and how many reviews it would open a PR for among these projects.
+  function landingField(shown: Json[]) {
+    const targets = shown.filter(canLand).map(item => ({ name: item.cfg.project, tasks: item.tasks }));
+    return targets.length ? { landing, openable: openableReviews(targets, openedReviews) } : {};
+  }
+
   // The plain-text diff of one build, capped so a huge change cannot exhaust memory or the connection.
   async function diffRange(root: string, base: Json, commit: Json) {
-    const { stdout } = await runFile("git", ["diff", "--no-ext-diff", "--no-textconv", base, commit, "--"],
+    const { stdout } = await runFile("git", ["diff", ...PLAIN_DIFF, base, commit, "--"],
       { cwd: root, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => reject(422, "The build diff is unavailable or larger than 4 MiB"));
     return stdout;
   }
 
-  function snapshot({ project, harness, session, scope, thread, activity, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+  function snapshot({ project, harness, session, scope, thread, activity, board, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; board?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+    // Every other page's stream leaves out pattern.dot, pattern.handoffs, templates, run.handoffs and run.definition.
+    const teamsPage = !(scope || thread || activity || board);
     const last = lastMessages(project);
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
@@ -1836,7 +1858,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       cleared: thread || scope === "home" ? 0 : project.hub.history.cleared(chatKey(project.cfg.project, session)),
       ...(page ? { sessions: page.sessions, ...(page.sessionsPending ? { sessionsPending: true } : {}) } : {}),
       ...(scope === "home" ? {
-        ...(!hosted ? { shipped: shown.flatMap(item => item.failed ? [] :
+        ...(!hosted ? { accountUsage: accountUsage(shown.flatMap(item => item.failed ? [] : startable(item))), shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
         unavailable: shown.filter(item => item.failed).map(item => item.cfg.project),
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.
@@ -1846,10 +1868,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       decisions: waitingItemsOf(kind => kind !== "TaskQuestion" && kind !== "Review"),
       taskDecisions: waitingItemsOf(kind => kind === "TaskQuestion"),
       reviewDecisions: waitingItemsOf(kind => kind === "Review"),
-      ...((scope === "home" ? shown.some(canLand) : canLand(project)) ? { landing } : {}),
+      ...landingField(scope === "home" ? shown : [project]),
       ...(hosted ? { hosted: true } : {}),
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
+      updatesPaused: updatesHold?.view(),
       startable: startable(project),
       threads: project.threads?.list(operator) || [],
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
@@ -1865,9 +1888,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       startPlace: startPlaces(project).includes(startPlaceSetting(env)) ? startPlaceSetting(env) : "folder",
       openshellHarnesses: startPlaces(project).includes("openshell") ? openshellHarnesses(env) : [],
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
-      patterns: hosted ? [] : patternRows(project.cfg, env),
-      templates: teamTemplates(),
-      runs: (scope || thread || activity ? slimRuns(runs.slice(0, 20)) : runs.slice(0, 20)),
+      patterns: hosted ? [] : teamsPage ? patternRows(project.cfg, env) : slimPatterns(patternRows(project.cfg, env)),
+      templates: teamsPage ? teamTemplates() : [],
+      runs: teamsPage ? runs.slice(0, 20) : slimRuns(runs.slice(0, 20)),
       tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
         hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
         project.tasks ? (task, sessions) => builderAssignment(project.cfg.project, task, sessions, env) : undefined,
@@ -1936,7 +1959,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
   function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.history, client.operator, client.sessionPage]);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.board, client.history, client.operator, client.sessionPage]);
     const current = views?.get(key) ?? snapshot(client);
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
@@ -1944,13 +1967,27 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     client.hasReview = current.tasks.tasks.some(task => task.review && !task.review.decision);
     client.hasRunningJobs = current.agents.some(agent => agent.runningJobs) || current.sessions?.some((agent: Json) => agent.runningJobs);
     pushSurfaces(client, current);
+    if (client.rows) pushChanges(client, current);
+    else pushState(client, current);
+    pushActivity(client);
+  }
+
+  // A page that asked for rows=1 gets the full state once, then numbered frames with only what changed since the one before.
+  function pushChanges(client: Json, current: Json) {
+    const index = indexState(current);
+    const changes = client.index && stateChanges(client.index, index, current);
+    if (!client.index) client.send(buildEvent(EventType.STATE_SNAPSHOT, { snapshot: current }));
+    else if (changes) client.send(buildEvent(EventType.CUSTOM, { name: STATE_CHANGES, value: { frame: ++client.frame, ...changes } }));
+    client.index = index;
+  }
+
+  function pushState(client: Json, current: Json) {
     const state = JSON.stringify(buildEvent(EventType.STATE_SNAPSHOT, { snapshot: current }));
     if (state !== client.last) {
       if (!client.last && client.legacy) client.write(`event: state\ndata: ${JSON.stringify(current)}\n\n`);
       client.last = state;
       client.write(`data: ${state}\n\n`);
     }
-    pushActivity(client);
   }
 
   async function load(client: Json) {
@@ -2003,12 +2040,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         (cfg.peers.length && !cfg.peers.includes(harness)))) reject(400, "Unknown harness");
     // view=activity adds the activity stream: one session's, or the project overview without a session.
     const mode = url.searchParams.get("view");
+    // view=board is the plain project stream without what only Teams draws; Tasks and Pull requests read it.
     // view=home adds every project's session cards; view=sessions this project's.
     const scope = mode === "home" || mode === "sessions" ? mode : "";
     // thread=<id> makes the feed that thread's channel posts (docs/threads.md "Thread view").
     const thread = url.searchParams.get("thread") || "";
     if (thread && !THREAD_ID.test(thread)) reject(400, "Unknown thread");
-    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", legacy: url.searchParams.get("frames") !== "agui", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
+    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", board: mode === "board", legacy: url.searchParams.get("frames") !== "agui", rows: url.searchParams.get("frames") === "agui" && url.searchParams.get("rows") === "1", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
   }
 
   // GET /api/land: the open PRs into main with their checks, and the last deploy result.
@@ -2114,7 +2152,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const body = new ReadableStream({
       start(controller) {
         client = {
-          ...selected, ready: false, last: "", surfaces: new Map(), operator: auth?.user(request)?.login || "operator",
+          ...selected, ready: false, last: "", index: null, frame: 0, surfaces: new Map(), operator: auth?.user(request)?.login || "operator",
           ...(hosted ? {
             authorized: () => Boolean((auth as Auth).user(request)),
             disconnect() { if (clients.has(client)) client.end(); },
@@ -2136,6 +2174,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           // Home also picks up merges that move origin/main without changing a task.
           // A local delivery claim can complete without a receipt or registry update.
           if (client.ready && (client.hasQueuedMessages || client.hasRunningJobs || client.hasOpenTasks || client.hasReview || (!hosted && client.scope === "home")) && clients.has(client)) push(client);
+          // Names the newest frame, so a page that missed it reconnects now instead of at the next change.
+          if (client.index && clients.has(client)) client.send(buildEvent(EventType.CUSTOM, { name: STATE_FRAME, value: { frame: client.frame } }));
         }, KEEPALIVE_MS);
         keepalive.unref?.();
         // An aborted request also ends the body, so a reader of the stream sees it finish instead of waiting forever.
@@ -2148,8 +2188,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       cancel: close,
     });
     // Next gzips this stream and flushes each write; "no-transform" here would turn that off.
+    // Closing the connection with the stream lets the server stop at once: Node keeps an idle one for about 6 s.
     return new Response(body, {
-      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "Connection": "close", "X-Accel-Buffering": "no" },
     });
   }
 
@@ -2232,6 +2273,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
    * A thread's changes as plain text: its worktree against the merge-base with its base ref, uncommitted edits and
    * untracked files included. Cached on the worktree's HEAD, index and the viewer's activity revision (thread-diff.ts);
    * fresh=1 recomputes. Headers name the commit, the base ref and when git last ran.
+   * With session and turn, one recorded turn's changes instead; list=turns names that session's turns.
    * The worktree must be one git lists for the project checkout, so a stored path cannot point the diff elsewhere.
    */
   async function threadDiff(request: Request) {
@@ -2249,12 +2291,25 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const gitFile = findExecutable("git", env.PATH);
       if (!gitFile) reject(409, "git is not installed");
       const tree = thread.worktree || root;
-      const found = await worktreeStamp(tree);
-      const { diff, cached } = await diffCache.get(diffKey(tree, found?.stamp, query.get("rev") ?? ""),
-        () => readThreadDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, head: found?.head || "" }), query.get("fresh") === "1");
+      const address = query.get("session") ?? "";
+      if (address && !thread.sessions?.includes(address)) reject(404, "The session is not in this thread");
+      const turns: TurnRecord[] = address ? readTurns(project.cfg, address) : [];
+      if (query.get("list") === "turns") return json(200, { turns: turnRows(turns) });
+      const picked = query.get("turn");
+      const turn = picked ? turns.find(item => item.id === picked) : undefined;
+      if (picked && !turn) reject(404, "This turn is not recorded");
+      const row = turn && turnRows(turns).find(item => item.id === turn.id);
+      if (row?.state === "unrecorded") reject(409, `No diff for this turn: ${row.reason}`);
+      const cwd = turn?.root ?? tree;
+      const found = await worktreeStamp(cwd);
+      const revision = query.get("rev") ?? "";
+      const { diff, cached } = await diffCache.get(diffKey(cwd, found?.stamp, turn ? `${address} ${turn.id} ${turn.end?.tree ?? ""} ${revision}` : revision),
+        () => turn ? readTurnDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, scope: project.cfg, address, turn: turn as TurnRecord & { start: TurnSnapshot } })
+          : readThreadDiff({ gitFile, env, root, tree, baseRef: thread.baseRef, head: found?.head || "" }), query.get("fresh") === "1");
       return new Response(diff.text, { headers: {
         "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
         "X-Diff-Head": diff.head, "X-Diff-Base": diff.base, "X-Diff-At": String(diff.at), "X-Diff-Cache": cached ? "hit" : "miss",
+        ...(diff.caveats?.length ? { "X-Diff-Caveats": diff.caveats.join(",") } : {}),
       } });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });
@@ -2451,7 +2506,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         broadcast();
         landReviews(targets, {
           by: by ? `operator:${by}` : "operator",
-          merge: review => runMergeReview(review, env),
+          async merge(review) {
+            const result = await runMergeReview(review, env);
+            if (result.opened) openedReviews.add(reviewKey(review));
+            return result;
+          },
           onReceipt(result) {
             landing.receipts.push(result);
             broadcast();
@@ -2500,7 +2559,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
             else if (held !== undefined) setProjectPaused(cfg, held);
           } catch (err: Json) { reject(400, err.message); }
           broadcast();
-          return json(200, { status: state ? "Factory " + state : held === undefined ? "Factory limits saved" : held ? "New sessions held" : "New sessions allowed", factory: factoryStatus(cfg, { env, state: shownFactory(cfg) }) });
+          return json(200, { status: state ? "Factory " + state : held === undefined ? "Factory limits saved" : held ? "New sessions held" : "New sessions allowed", factory: await sheetStatus(cfg) });
         }
         if (typeof on !== "boolean") reject(400, "on must be true or false");
         setFactoryOn(cfg, on);
@@ -2941,10 +3000,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(201, { sent: true });
       }
       recipient(cfg, target);
+      // A literal post goes to its target alone: tags in the code it quotes start, wake and redirect nothing.
+      if (input.literal !== undefined && (typeof input.literal !== "boolean" || !target.includes("#"))) reject(400, "literal must be true or false, for a post to one session");
+      const literal = input.literal === true;
       const reply = replyTo === undefined || replyTo === null || replyTo === "" ? null : replyQuote(replyTo, body, quote);
       const text = reply?.quoted ? reply.body : body.trim();
       const { tagged, destinations } = messageDestinations(text, target,
-        action === "send" && project.tasks ? () => project.tasks.list() : null);
+        action === "send" && project.tasks && !literal ? () => project.tasks.list() : null);
       const [primary] = destinations;
       // A post tagged only @harness:model starts sessions; it names nobody running, so no running session takes it.
       const startOnly = !attachment && !hosted && action === "send" && !reply?.quoted && destinations.size === 1 && primary === "all"
@@ -3007,7 +3069,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       const confirmed = { sent: true, ...(reply?.quoted ? { quoted: true } : {}), ...(wake ? { wake } : {}) };
       const result = () => notes.length ? { ...confirmed, status: "Sent", detail: notes.join(" · ") } : confirmed;
-      if (hosted || action !== "send") return json(201, result());
+      if (hosted || literal || action !== "send") return json(201, result());
       const complete = async () => {
         notes.push(...await routeMentions(project, text, primary, by, channelSent ?? destinations, attachment, broadcastId, input.thread));
         return result();
@@ -3167,6 +3229,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return { state, held };
   }
 
+  /** The factory sheet's status; the next tick costs a runner request, so the snapshot leaves it out. */
+  async function sheetStatus(cfg: Json) {
+    const status = factoryStatus(cfg, { env, state: shownFactory(cfg) });
+    return status.ticks ? { ...status, tick: await nextFactoryTick(cfg, { env, socket: runnerSocket(env) }) } : status;
+  }
+
   // GET ?project=<id>: that project's factory state, runs in flight and today, window and ceiling (lib/factory-status.ts).
   async function factoryStatusApi(request: Request) {
     try {
@@ -3174,7 +3242,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (hosted) reject(403, "The factory is unavailable in hosted mode");
       const project = projects.get(new URL(request.url).searchParams.get("project") ?? "");
       if (!project) reject(404, "Unknown project");
-      return json(200, { factory: factoryStatus(project.cfg, { env, state: shownFactory(project.cfg) }) });
+      return json(200, { factory: await sheetStatus(project.cfg) });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });
     }
@@ -3217,6 +3285,30 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       return json(201, { status, ...opened });
     } catch (err: Json) {
       return json(err instanceof OpenRepoError ? err.status : err.status || 400, { error: err.message });
+    }
+  }
+
+  // GET ?project=<id>: one project's name, id, clone, remote and default branch; POST { project, name } sets its display
+  // name, with the checks of the other operator writes. Hosted mode answers the id alone and refuses the edit.
+  async function projectInfoApi(request: Request) {
+    try {
+      caller(request);
+      if (request.method !== "GET" && request.method !== "POST") reject(405, "Method not allowed");
+      let id = new URL(request.url).searchParams.get("project") ?? "";
+      if (request.method === "POST") {
+        assertSameOrigin(request, allowedOrigin);
+        if (hosted) reject(403, "Project names are edited on the host machine");
+        if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+        const body = await payload(request);
+        id = String(body.project ?? "");
+        if (!projects.has(id)) reject(404, "Unknown project");
+        if (typeof body.name !== "string") reject(400, "name is text");
+        setProjectName(env, id, body.name);
+      }
+      const project = projects.get(id) ?? reject(404, "Unknown project");
+      return json(200, hosted ? { id, name: "", hosted: true } : await projectInfo(id, taskRoot(project), env));
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
     }
   }
 
@@ -3282,6 +3374,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     shownMode = nowMode;
     tendTerminalPrompts(mode.mode);
     if (!clients.size) return;
+    void updatesHold?.refresh().then(changed => { if (changed) broadcast(); });
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
       catch { /* a checkout that cannot be read stays off the card */ }
@@ -3300,6 +3393,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     factoryStatus: factoryStatusApi,
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
+    projectInfo: projectInfoApi,
     fallbacks,
     previews: previewsApi,
     preview: previewApi,

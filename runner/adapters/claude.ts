@@ -9,10 +9,11 @@ import { sessionLabel } from "../../lib/config.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { childEnv } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
+import { claudeUsage } from "../../lib/account-usage.ts";
 import { classifyLimit } from "../../lib/limits.ts";
 import { claudeCodeModeSettings } from "../../lib/code-mode.ts";
 import { CLAUDE_SUBAGENT_TOOLS } from "../../lib/subagent-guard.ts";
-import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, LIMIT, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
+import { ACCOUNT_USAGE, APPROVAL_REQUESTED, APPROVAL_RESOLVED, LIMIT, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
 import { tokensFromClaude } from "../../lib/turn-usage.ts";
 import { busMcpServer, codeMcpServer } from "../../lib/sandbox-app.ts";
 import { HOME_IN } from "../../lib/sandbox.ts";
@@ -201,6 +202,8 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
       // sdk.d.ts:6224; only a rejected window is a limit (lib/limits.ts).
       const limit = classifyLimit("claude", { kind: "rate_limit_event", rate_limit_info: msg.rate_limit_info });
       if (limit) ctx.emit({ type: EventType.CUSTOM, name: LIMIT, value: limit, ...attribution });
+      const usage = claudeUsage(msg.rate_limit_info);
+      if (usage) ctx.emit({ type: EventType.CUSTOM, name: ACCOUNT_USAGE, value: usage });
     } else if (msg.type === "result") {
       // An API error can end with subtype "success" and its reason only in `result`.
       finishRun(msg.is_error && !run?.cancelled ? { error: msg.errors?.join("; ") || (typeof msg.result === "string" && msg.result) || msg.subtype } : {});
@@ -474,7 +477,7 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
     },
     restore: (record: Json) => sandbox?.restore(record),
     reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
-    release: (record: Json) => (sandbox ? sandbox.release(record) : Promise.resolve(true)),
+    release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
     // Sandboxes outlive the runner, so their sessions resume after a restart.
     async shutdown() {},
   };

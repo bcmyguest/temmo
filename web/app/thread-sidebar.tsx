@@ -11,13 +11,13 @@ import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicat
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
-import { isLive, sessionState } from "@/lib/session-state";
+import { isLive, sessionState, workingCount } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
-import { SessionTree, missingSession, workingCount, type ListenSession, type OpenSession } from "./thread-sessions";
+import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
 import { Dot, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
@@ -43,7 +43,7 @@ export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
-  openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
+  openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openInfo?: (project: string) => void; openSettings?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   openFactory?: (project: string) => void;
@@ -51,9 +51,9 @@ export type SidebarProps = {
 // One POST /api/thread op on one thread: rename {title}, pin {pinned}, status {status}.
 export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fields: Record<string, unknown>, done: string) => void;
 
-const MENU = "z-50 min-w-56 rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-raised outline-none";
-const ITEM = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 focus-visible:-outline-offset-2 data-highlighted:bg-accent data-disabled:cursor-default data-disabled:opacity-50 max-sm:min-h-11";
-const LABEL = "px-2 pb-1 pt-2 text-xs text-muted-foreground";
+export const MENU = "z-50 min-w-56 rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-raised outline-none";
+export const ITEM = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 focus-visible:-outline-offset-2 data-highlighted:bg-accent data-disabled:cursor-default data-disabled:opacity-50 max-sm:min-h-11";
+export const LABEL = "px-2 pb-1 pt-2 text-xs text-muted-foreground";
 const SEP = "my-1 h-px bg-border";
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 const DIALOG = "m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
@@ -291,30 +291,33 @@ function DecisionsButton({ count, current, navigate }: { count: number; current:
 
 export type MenuPlacement = { trigger: string; dot: string; side: "top"; align: "start" | "end"; children?: ReactNode };
 
+/** Finds the control that opened the menu when its own trigger is out of sight. */
+type Opener = () => HTMLElement | null | undefined;
+
 /** The app menu with its Archive inactive confirmation; the sidebar foot and the phone bar each render one. */
-export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?: MenuPlacement }) {
+export function SidebarMenu({ placement, opener, ...props }: SidebarProps & { placement?: MenuPlacement; opener?: Opener }) {
   const current = sidebarProject(props.data, props.selected);
   const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now);
   const [archiving, setArchiving] = useState<string[]>([]);
   return <>
-    <AppMenu {...props} placement={placement} current={current} inactive={inactive.length}
+    <AppMenu {...props} placement={placement} opener={opener} current={current} inactive={inactive.length}
       askArchive={props.archiveThreads && current ? () => setArchiving(inactive.map(thread => thread.id)) : undefined}/>
     <ArchiveInactiveDialog ids={archiving} close={() => setArchiving([])} archive={props.archiveThreads}/>
   </>;
 }
 
 /** The app menu: project views, decisions, schedules, harness lessons, the project's factory, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
+function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, openInfo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement, opener }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement; opener?: Opener }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
   const factory = data.factories?.[current];
   const managed = Boolean(current) && !data.autoProjects?.includes(current);
   return <Menu presentation="auto">
-    <MenuTrigger aria-label="Menu" className={placement?.trigger || "flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:min-h-11"}>
+    <MenuTrigger aria-label="Menu" {...(opener && { "aria-hidden": true, tabIndex: -1 })} className={placement?.trigger || "flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:min-h-11"}>
       {placement?.children || <><Settings2 aria-hidden className="size-4"/>Menu</>}
       {(decisions > 0 || counts.waiting > 0) && <span className={cn("size-1.5 rounded-full bg-primary", placement?.dot)} role="img" aria-label="Waiting on you"/>}
     </MenuTrigger>
-    <MenuContent side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
+    <MenuContent finalFocus={opener} side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
       <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
         <span className="flex-1">Decision inbox</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
       </MenuItem>
@@ -338,6 +341,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
         {ready && openFactory && factory && <MenuItem className={ITEM} disabled={disabled} onSelect={() => openFactory(current)}>
           <span className="flex-1">Factory</span><span className="text-xs text-muted-foreground">{stateLabel(factory.state).toLowerCase()}</span>
         </MenuItem>}
+        {openInfo && <MenuItem className={ITEM} onSelect={() => openInfo(current)}><span className="flex-1">Project info</span></MenuItem>}
         {managed && <MenuSub>
           <MenuSubTrigger className={ITEM}><span className="flex-1">Project actions</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
           <MenuSubContent className={MENU}>

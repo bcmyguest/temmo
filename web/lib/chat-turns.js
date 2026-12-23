@@ -9,6 +9,11 @@ export const SLACK_S = 30;
 // The browser has no environment; the wake flag is a server-side concern.
 const NO_ENV = {};
 
+// Row types an agent produced; only these carry the turn spine.
+export const SPINE = new Set(["text", "tool_call", "tool_result", "error", "group", "subagent"]);
+// Messages drawn as cards name their agent themselves.
+const CARDS = new Set(["Approval", "CreatePr", "Question"]);
+
 const isStep = row => row.type === "tool_call" || row.type === "subagent" || ((row.type === "tool_result" || row.type === "error") && Boolean(row.tool));
 const oneLine = text => text.replace(/\s+/g, " ").trim();
 const clip = text => text.length > SUMMARY_CHARS ? text.slice(0, SUMMARY_CHARS - 1).trimEnd() + "…" : text;
@@ -152,4 +157,22 @@ export function groupLabel(group) {
 /** "Working on <summary> · 3 steps" for a turn row. */
 export function turnLabel(row) {
   return "Working on " + row.summary + (row.steps ? " · " + row.steps + (row.steps === 1 ? " step" : " steps") : "");
+}
+
+/** The agent session an entry belongs to on the turn spine, or "" for the operator, the system, a card or a marker row. */
+function speakerOf({ activity, message }) {
+  if (activity) return SPINE.has(activity.type) ? activity.agent || "" : "";
+  const from = message?.from || message?.sender || "";
+  return from.includes("#") && !message.system && !CARDS.has(message.kind) ? from : "";
+}
+
+/** Marks each entry that continues the turn of the agent above it, so one turn names its agent once; a turn's final reply ends it. */
+export function markTurns(entries) {
+  let last = "";
+  return entries.map(entry => {
+    const speaker = speakerOf(entry);
+    const continued = Boolean(speaker) && speaker === last;
+    last = String(entry.message?.id || "").startsWith("final:") ? "" : speaker;
+    return continued ? { ...entry, continued } : entry;
+  });
 }

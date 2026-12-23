@@ -2,16 +2,22 @@
 import { cn } from "@/lib/utils"
 import { StickToBottom } from "use-stick-to-bottom"
 
+// use-stick-to-bottom locks to the bottom again whenever short content shrinks, so stopScroll alone does not hold a view in place.
+const stay = (_, { scrollElement }) => scrollElement.scrollTop
+
+/** The scroll container; follow keeps it at its newest content, and without it the list never moves by itself. */
 function ChatContainerRoot({
   children,
   className,
+  follow = true,
   ...props
 }) {
   return (
     <StickToBottom
       className={cn("flex overflow-hidden", className)}
       resize="smooth"
-      initial="instant"
+      initial={follow ? "instant" : false}
+      targetScrollTop={follow ? undefined : stay}
       role="log"
       {...props}
     >

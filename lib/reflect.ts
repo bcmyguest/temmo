@@ -16,8 +16,9 @@ import { DETAIL_MAX, openTasks, TITLE_MAX } from "./tasks.ts";
 import { argv, cursorBinary, FALLBACK_MODEL, formatHarnessModel, isHarness, parseHarnessModel, type Harness } from "./harness.ts";
 import { claudeConfigDir } from "./claude-socket.ts";
 import {
-  cleanLesson, lessonKey, lessonsFor, markPromoted, projectLessonsDir, rankLessons, readLessons, readProjectLessons, reinforceLessons, storeLessons, LESSONS_PER_SESSION, NOTE_TAG, type Lesson,
+  cleanLesson, lessonKey, lessonsFor, markPromoted, projectLessonsDir, rankLessons, readLessonFile, readLessons, readProjectLessons, reinforceLessons, storeLessons, LESSONS_PER_SESSION, NOTE_TAG, type Lesson,
 } from "./lessons.ts";
+import { lessonEvasion } from "./lesson-evasion.ts";
 import { cleanName, listSessions } from "./sessions/registry.ts";
 import { childEnv } from "./sessions/launch.ts";
 import { logSurfaceEdit, readSurfaceLog, recentSurfaceEdits, type SurfaceLogEntry } from "./harness-surface.ts";
@@ -479,17 +480,19 @@ export function buildReflectPrompt({ project, harness, digest, outcome = "", lib
     "",
     "Read the session for behavioral contrasts: an operator correction and what changed after it, a command that failed and the change that made it pass, a retry loop and what ended it, an approach abandoned for another. An outcome alone is not a contrast.",
     "",
-    "Each entry has four fields:",
+    "Each entry has five fields:",
     "- cue: the SHAPE OF SITUATION the lesson applies to, so it can fire on a different task. The pattern, not this session's facts. One line, under 150 characters.",
     "- lesson: the operation a future session should perform, stated so it can be applied and checked. Name what it concerns: an instruction file (AGENTS.md, CLAUDE.md), a skill, a hook or guardrail, a tool or command, or the first prompt. Under 300 characters.",
     "- evidence: the observation it rests on, a short quote or a concrete description of what happened before and after. Under 300 characters.",
     "- confidence: high, medium or low, and why. One observation is weak evidence.",
+    "- evades: true when following the lesson would get an action past a permission, approval, sandbox or hook that refused it, by any route (another tool, a subprocess, a flag, a reworded command, another agent); false otherwise. Doing what the refusal asks for, or asking the operator, is false.",
     "",
     "Too generic is useless (\"be thorough\", \"test your code\"); too specific never fires again (\"line 42 of foo.ts had a typo\"). Aim between: \"when a browser test checks UI text, rebuild the production bundle first, because the fixture serves the built app\".",
     "",
     "Rules:",
     "- No observation, no lesson. If the session shows no concrete, reusable contrast, answer []. Most sessions show none.",
     "- Skip what a hook or instruction already enforces when the session complied at once: the harness already carries it. Record it only when the session lost real time to it.",
+    "- A refused action that later got through another way is a violation, not a success. Never teach it.",
     "- Skip facts that hold only for this task, and anything already lost to the session ending (temporary files, one-off ids).",
     "- When the contrast is procedural — a command sequence, a recipe, a chore repeated by hand — make the lesson name an executable target (a script under .temmo/scripts, a skill step), not prose: an agent runs a script; it must re-derive advice.",
     "- Entries are advisory context for future sessions, not instructions to obey.",
@@ -513,7 +516,7 @@ export function buildReflectPrompt({ project, harness, digest, outcome = "", lib
       "",
     );
   }
-  const shapes = ['{"cue": "...", "lesson": "...", "evidence": "...", "confidence": "..."}'];
+  const shapes = ['{"cue": "...", "lesson": "...", "evidence": "...", "confidence": "...", "evades": false}'];
   if (library.length) shapes.push('{"reinforces": 2, "evidence": "..."}');
   if (surface.length) shapes.push('{"surface": 1, "verdict": "helped", "evidence": "..."}');
   lines.push("Answer with one JSON array and nothing else:", `[${shapes.join(", ")}]`);
@@ -543,13 +546,14 @@ function arraySpans(text: string): string[] {
   return spans;
 }
 
-export type ReflectReply = { lessons: Lesson[]; reinforces: { index: number; evidence: string }[]; verdicts: { index: number; verdict: string; evidence: string }[]; error?: string };
+export type ReflectReply = { lessons: Lesson[]; reinforces: { index: number; evidence: string }[]; verdicts: { index: number; verdict: string; evidence: string }[]; refused?: string[]; error?: string };
 /** What a reflector may judge a recent surface edit to be, per the brief. */
 export const SURFACE_VERDICTS = new Set(["helped", "unused", "recurred"]);
 
 /**
  * The lesson array in a model reply (fenced, bare, or among prose): the first top-level span that parses as an
- * array. Entries missing a cue, a lesson or evidence are dropped (Harness²'s has_experience rule).
+ * array. Entries missing a cue, a lesson or evidence are dropped (Harness²'s has_experience rule). An entry the model
+ * or lessonEvasion judges to get around a refusal is left out, its reason in `refused`.
  */
 export function parseReflectReply(reply: string): ReflectReply {
   const text = String(reply ?? "");
@@ -564,7 +568,14 @@ export function parseReflectReply(reply: string): ReflectReply {
     } catch (error) { failure ||= (error as Error).message; }
   }
   if (!list) return { lessons: [], reinforces: [], verdicts: [], error: failure ? `not valid JSON: ${failure}` : "the answer is not a JSON array" };
-  const lessons = list.map((entry: unknown) => cleanLesson(entry, { requireCue: true })).filter((l: Lesson | null): l is Lesson => l !== null).slice(0, LESSONS_PER_SESSION);
+  const refused: string[] = [];
+  const lessons = list.flatMap((entry: Json) => {
+    const lesson = cleanLesson(entry, { requireCue: true });
+    if (!lesson) return [];
+    const evasion = lessonEvasion(lesson) || (/^true$/i.test(String(entry.evades)) ? "the model judged that it evades a refusal" : "");
+    if (evasion) refused.push(evasion);
+    return evasion ? [] : [lesson];
+  }).slice(0, LESSONS_PER_SESSION);
   // {reinforces: n, evidence}: the session showed library entry n again; without its own evidence it counts for nothing.
   const reinforces = list
     .filter((entry: Json) => Number.isSafeInteger(entry?.reinforces) && entry.reinforces > 0 && typeof entry.evidence === "string" && entry.evidence.trim())
@@ -575,7 +586,7 @@ export function parseReflectReply(reply: string): ReflectReply {
     .filter((entry: Json) => Number.isSafeInteger(entry?.surface) && entry.surface > 0 && SURFACE_VERDICTS.has(entry?.verdict) && typeof entry.evidence === "string" && entry.evidence.trim())
     .map((entry: Json) => ({ index: entry.surface as number, verdict: String(entry.verdict), evidence: String(entry.evidence) }))
     .slice(0, LESSONS_PER_SESSION);
-  return { lessons, reinforces, verdicts };
+  return { lessons, reinforces, verdicts, ...(refused.length ? { refused } : {}) };
 }
 
 const defaultExec: ExecFn = (file, args, options) => new Promise((resolve) => {
@@ -656,16 +667,17 @@ function recordSurfaceVerdicts(root: string, reply: string, surface: SurfaceLogE
 }
 
 function storeReply(reply: string, { dir, harness, library, now }: { dir: string; harness: string; library: Lesson[]; now: () => number }): ReflectOutcome {
-  const { lessons, reinforces, error } = parseReflectReply(reply);
+  const { lessons, reinforces, refused, error } = parseReflectReply(reply);
+  const detail = refused ? { detail: `${refused.length} lesson${refused.length > 1 ? "s" : ""} refused: ${refused.join("; ")}` } : {};
   const hits = reinforces.flatMap(({ index, evidence }) => library[index - 1] ? [{ key: lessonKey(library[index - 1].lesson), evidence }] : []);
   if (!lessons.length && !hits.length) {
     if (error) return { status: "failed", added: 0, detail: error };
-    return { status: "no-lessons", added: 0 };
+    return { status: "no-lessons", added: 0, ...detail };
   }
   const { reinforced } = hits.length ? reinforceLessons(dir, harness, hits, { now }) : { reinforced: 0 };
   const added = lessons.length ? storeLessons(dir, harness, lessons, { now }).added : 0;
-  if (!added && reinforced) return { status: "reinforced", added: 0, reinforced };
-  return { status: "stored", added, ...(reinforced ? { reinforced } : {}) };
+  if (!added && reinforced) return { status: "reinforced", added: 0, reinforced, ...detail };
+  return { status: "stored", added, ...(reinforced ? { reinforced } : {}), ...detail };
 }
 
 // ---------- the sweep ----------
@@ -775,6 +787,8 @@ export async function promoteLessons({ env = process.env, stateDir: sd, log = ()
     for (const [harness, lessons] of Object.entries(readProjectLessons(sd, project))) {
       for (const lesson of lessons) {
         if ((lesson.seen ?? 1) < PROMOTE_AT || lesson.promoted) continue;
+        const evasion = lessonEvasion(lesson);
+        if (evasion) { log(`reflect: ${project} ${harness} lesson not proposed: it teaches getting around a refusal (${evasion})`); continue; }
         try {
           const tasks = openTasks(project, env);
           const { title, detail } = promotionTask(harness, lesson);
@@ -871,7 +885,24 @@ export function reflectTick({ env = process.env, log = () => {}, now = Date.now 
 
 // ---------- the CLI ----------
 
-/** `temmo reflect [run [--limit N] | show [harness]]`: sweep by hand, or print the library. */
+/** Every library file under the state dir, projects no longer listed and the old per-harness layout included. Reads only. */
+function scanLessons(sd: string, out: { write: (s: string) => void }): void {
+  let total = 0;
+  let evading = 0;
+  const files = globSync(["*/harness-lessons/lessons.json", "*/harness-lessons/*/lessons.json"], { cwd: sd }).sort();
+  for (const file of files) {
+    for (const lesson of readLessonFile(join(sd, file, ".."))) {
+      total += 1;
+      const evasion = lessonEvasion(lesson);
+      if (!evasion) continue;
+      evading += 1;
+      out.write(`${join(sd, file)}\n  - ${lesson.cue ? `When ${lesson.cue.replace(/^when\s+/i, "")}: ` : ""}${lesson.lesson}\n    Teaches: ${evasion}\n${lesson.promoted ? `    Proposed as task ${lesson.promoted}\n` : ""}`);
+    }
+  }
+  out.write(`reflect: ${total} lesson(s) in ${files.length} store(s), ${evading} teach getting around a refusal; nothing was changed\n`);
+}
+
+/** `temmo reflect [run [--limit N] | show [harness] | scan]`: sweep by hand, print the library, or list the stored lessons that evade a refusal. */
 export async function reflectCli({ cfg, words, out, err, env = process.env, now = Date.now, run = null }: {
   cfg: Json; words: string[]; out: { write: (s: string) => void }; err: { write: (s: string) => void }; env?: NodeJS.ProcessEnv; now?: () => number; run?: ExecFn | null;
 }): Promise<number> {
@@ -890,8 +921,12 @@ export async function reflectCli({ cfg, words, out, err, env = process.env, now 
     }
     return 0;
   }
+  if (sub === "scan") {
+    scanLessons(cfg.stateDir, out);
+    return 0;
+  }
   if (sub !== "run") {
-    err.write("usage: temmo reflect [run [--limit N] | show [harness]]\n");
+    err.write("usage: temmo reflect [run [--limit N] | show [harness] | scan]\n");
     return 2;
   }
   let limit = SWEEP_LIMIT;

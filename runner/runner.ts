@@ -47,7 +47,8 @@ import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, projectRo
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
 import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../lib/turn-usage.ts";
-import { TURN_USAGE } from "./contract.ts";
+import { ACCOUNT_USAGE, TURN_USAGE } from "./contract.ts";
+import { recordAccountUsage } from "../lib/account-usage.ts";
 import { parseCodeMode, resolveCodeMode } from "../lib/code-mode.ts";
 import { openTasks } from "../lib/tasks.ts";
 import { describeFinish, finishMemberBranch, landFinishRequest } from "../lib/land-member.ts";
@@ -73,6 +74,7 @@ import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
+import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 import { localModel, MODEL_PROBE_MS, modelProblem } from "./model-health.ts";
 
@@ -98,6 +100,8 @@ export const PR_IDLE_CLOSE_MS = 10 * 60_000;
 const PR_CLOSE_RECHECK_MS = 60_000;
 export const START_GAP_MS = 10_000;
 export const CLOSE_WAIT_MS = 10_000;
+// How long Stop, Close and a steer wait for a turn that is starting; past it they act on the record as it is.
+const START_WAIT_MS = 5_000;
 // How long a handoff waits for origin/main to reach the run's sandbox clone before it goes on without it.
 export const CLONE_FETCH_MS = 120_000;
 export const MANUAL_RUN_GAP_MS = 10_000;
@@ -184,7 +188,7 @@ function view(s: Json) {
   const r = s.record;
   return {
     session: r.address, harness: r.harness, project: r.project, nativeId: r.nativeId, workflowId: r.workflowId, cwd: r.cwd,
-    place: r.place, status: r.status, permissionMode: r.permissionMode, ...(r.model ? { model: r.model } : {}), ...codeModeField(r.codeMode), run: r.run, lastActivityAt: s.lastActivityAt,
+    place: r.place, status: s.starting ? "running" : r.status, permissionMode: r.permissionMode, ...(r.model ? { model: r.model } : {}), ...codeModeField(r.codeMode), run: r.run, lastActivityAt: s.lastActivityAt,
     ...(r.taskId ? { taskId: r.taskId } : {}), ...(r.firstTurnContext ? { firstTurnContext: r.firstTurnContext } : {}), approvals: r.approvals.map(({ id, tool, summary }: Json) => ({ id, tool, summary })), ...(r.cut ? { cut: r.cut } : {}),
   };
 }
@@ -256,6 +260,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Worktrees placeCwd created in this process, so only a new one runs its setup.
   const freshWorktrees = new Set<string>();
   let stopped = false;
+  const snapshots = new Set<Promise<void>>();
   // One CI watch per PR url (docs/harness2-v2.md step 3): a new request for the PR replaces the old watch, and stop() ends them all.
   const ciWatches: CiWatches = new Map();
   // The deploy drain: while it holds, no new turn starts (lib/turn-hold.ts, docs/deploy-drain.md).
@@ -352,6 +357,71 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return s.publishing;
   }
 
+  // stop() waits for these: a process that exits during a snapshot leaves its files behind.
+  function tracked(snapshot: Promise<void>): Promise<void> {
+    snapshots.add(snapshot);
+    return snapshot.finally(() => { snapshots.delete(snapshot); });
+  }
+
+  function markBegin(cfg: Json, address: string, { cwd, place, prompt, key, cancel }: { cwd: string; place?: string; prompt: string; key: string; cancel?: AbortSignal }) {
+    return beginTurn(cfg, address, { cwd, prompt, env, key, cancel, ...(place === "openshell" ? { unreadable: "the agent works in a sandbox" } : {}) });
+  }
+
+  // Worktree snapshots around each turn (lib/turn-snapshots.ts), one at a time per session. A failure never stops a turn.
+  function markTurn(s: Json, prompt?: string, key = "", cancel?: AbortSignal): Promise<void> {
+    const { address, cwd, place } = s.record;
+    const mark = () => prompt === undefined ? endTurn(s.cfg, address, env) : markBegin(s.cfg, address, { cwd, place, prompt, key, cancel });
+    s.turnMark = tracked((s.turnMark ?? Promise.resolve()).then(mark).catch((error: Json) => log(`${address}: turn snapshot failed: ${error.message}`)));
+    return s.turnMark;
+  }
+
+  // Marks a turn's start. The session shows as running from here, but its record does not: a steer into a "running"
+  // session with no turn sent yet throws. Stop, Close and a steer wait for startSettled instead.
+  async function markStart(s: Json, prompt: string, key?: string) {
+    const cancel = new AbortController();
+    s.starting = { cancel, ...Promise.withResolvers<void>() };
+    s.lastActivityAt = now();
+    s.onRunStarted = null;
+    const cut = AbortSignal.any([cancel.signal, s.signal]);
+    const ended = new Promise<void>(resolve => { cut.addEventListener("abort", () => resolve(), { once: true }); });
+    // Not only the snapshot's own cancel: it may still queue behind the last turn's end.
+    await Promise.race([markTurn(s, prompt, key, cut), ended]);
+  }
+
+  // The turn reached the harness, or never will. True when a Stop came first: the caller owes the turn its interrupt.
+  function settleStart(s: Json) {
+    const stopped = s.starting?.cancel.signal.aborted === true;
+    s.starting?.resolve();
+    s.starting = null;
+    return stopped;
+  }
+
+  // Codex reports the run after its send returns, and an interrupt before that report does nothing.
+  function turnSent(s: Json, handle: Json, runId: string) {
+    if (!settleStart(s) || s.finished.has(runId)) return;
+    const stop = () => { handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`)); };
+    if (s.record.run) stop();
+    else s.onRunStarted = stop;
+  }
+
+  async function startSettled(s: Json) {
+    if (s.starting) await Promise.race([s.starting.promise, delay(START_WAIT_MS, undefined, { ref: false })]);
+  }
+
+  // Stops the turn that is starting, however long its send takes. False when the caller must interrupt the harness itself.
+  async function stopStarting(s: Json) {
+    if (!s.starting) return false;
+    s.starting.cancel.abort();
+    await startSettled(s);
+    return !(s.starting && s.record.run);
+  }
+
+  // Started at once, before anything else touches the worktree; the stop row waits for it, so a viewer finds it recorded.
+  function markTurnEnd(s: Json) {
+    const marked = markTurn(s);
+    enqueuePublish(s, () => marked);
+  }
+
   // Writes the session's buffered tool-call activity into its pad once per turn end (roadmap stage 3, piece 3),
   // then stamps the worktree HEAD beside the lines so an injection can tell whether the pad went stale since (piece 6).
   function flushPadActivity(s: Json) {
@@ -446,7 +516,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     try { recordRunnerConstraints(cfg, address, { [source]: lines }); } catch (error: Json) { log(`${address}: pad constraint write failed: ${error.message}`); }
   }
 
+  // Records the account's plan usage, which is host-wide; a failed write never breaks the turn.
+  function recordUsage(s: Json, e: Json) {
+    const problem = eventProblem(e);
+    if (problem) return log(`${s.record.harness}: dropped event (${problem})`);
+    for (const { key, percent } of e.value.windows) if (percent === null) log(`${s.record.harness}: account usage: unreadable percent for ${key}`);
+    try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${s.record.harness}: account usage write failed: ${error.message}`); }
+  }
+
   function onEvent(s: Json, e: Json) {
+    // Any session may carry an account report, so it says nothing about this one: it leaves the stall stamp and the down mark alone.
+    if (e?.type === EventType.CUSTOM && isEvent(e.name, ACCOUNT_USAGE)) return stopped ? undefined : recordUsage(s, e);
     // Any adapter event proves the harness is still producing; the stall watchdog reads this stamp.
     s.lastActivityAt = now();
     // A session released after its start was cancelled stays ended; its harness's late run events must not reopen it.
@@ -494,9 +574,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       case EventType.RUN_ERROR:
         // The turn is over: its buffered activity reaches the pad in one write, before anything reads the session again.
         flushPadActivity(s);
+        markTurnEnd(s);
         r.status = "idle";
         r.run = null;
         r.lastTurnAt = now();
+        holdForLanding(s);
         recordTurnUsage(s);
         for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
         save(s);
@@ -544,6 +626,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const system = e.type === EventType.RUN_STARTED && s.systemPrompt === true;
     if (e.type === EventType.RUN_STARTED) delete s.systemPrompt;
     enqueuePublish(s, () => publishEvent(s.cfg, r.harness, e, { system }));
+    if (e.type === EventType.RUN_STARTED && s.onRunStarted) {
+      s.onRunStarted();
+      s.onRunStarted = null;
+    }
   }
 
   // Settles a card AFK auto mode declined before it was published, so no approval-end goes out either.
@@ -684,6 +770,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function cutRun(s: Json, runId: string | null, reason: Json) {
     const r = s.record;
     for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
+    settleLanding(s);
     r.cut = { runId: runId || "unsent", at: now(), reason };
     r.status = "idle";
     r.run = null;
@@ -716,8 +803,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     delete s.record.down;
     delete s.record.closing;
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
-    if (s.live) await s.live.close().catch(() => {});
-    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record)).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
+    const tell = (text: string) => sendMessage(s.cfg, "all", text).then(() => {}, (error: Json) => log(`${s.record.address}: kept-work notice failed: ${error.message}`));
+    if (s.live) await s.live.close({ tell }).catch(() => {});
+    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell })).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
     s.live = null;
     const wasLive = s.record.status !== "ended";
     s.record.status = "ended";
@@ -773,11 +861,36 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // by name like any worktree session's, or the agent opens its PR with request_pr. Pattern members (land finish), builders
   // and spawned children with a merge target (mergeChild) land their own way; a child on its own branch lands here.
   // Uncommitted work stays in the sandbox; a failure is noted once per distinct reason.
+  function landsTurn(s: Json) {
+    const r = s.record;
+    return r.place === "openshell" && !r.builder && !r.patternRun && !r.spawn?.mergeInto && Boolean(s.live?.syncBack);
+  }
+
+  // Idle means the host worktree is current: a turn that will land stays running, and its stop row waits, until settleLanding.
+  function holdForLanding(s: Json) {
+    if (!s.landsNext || s.landing || s.signal.aborted || !landsTurn(s)) return;
+    s.record.status = "running";
+    const landed = new Promise<void>((resolve) => { s.landing = resolve; });
+    const stopping = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
+    enqueuePublish(s, () => Promise.race([landed, stopping]));
+  }
+
+  // Ends the hold whether the landing worked or not. A run that started meanwhile keeps the session running.
+  function settleLanding(s: Json) {
+    s.landsNext = false;
+    if (!s.landing) return;
+    s.landing();
+    s.landing = undefined;
+    if (s.record.status !== "running" || s.record.run) return;
+    s.record.status = "idle";
+    save(s);
+  }
+
   async function landTurn(s: Json) {
     const r = s.record;
-    if (r.place !== "openshell" || r.builder || r.patternRun || r.spawn?.mergeInto || !s.live?.syncBack) return;
+    if (!landsTurn(s)) return settleLanding(s);
     try {
-      const landed = await s.live.syncBack({ commitsOnly: true });
+      const landed = await s.live.syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
       delete s.landNote;
       if (typeof landed !== "number" || landed < 1) return;
       const branch = (await hostGit()?.(["rev-parse", "--abbrev-ref", "HEAD"], r.cwd))?.stdout.trim();
@@ -1000,6 +1113,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     const label = sessionLabel(opened.nativeId);
     const cfg = sessionCfg(project, harness, label);
+    // The claim shows the session as idle, so the first turn's snapshot comes before it; a replay marks at the send instead.
+    const firstTurnMarked = Boolean(input.prompt) && !wf.replaying;
+    if (firstTurnMarked) await tracked(markBegin(cfg, `${harness}#${label}`, { cwd, place, prompt: input.prompt, key: `${wf.id}:0`, cancel: wf.signal })
+      .catch((error: Json) => log(`${harness}#${label}: turn snapshot failed: ${error.message}`)));
     const claim = await wf.step("claim", async () => {
       const record: Json = {
         v: 1, label, address: `${harness}#${label}`, workflowId: wf.id, harness, nativeId: opened.nativeId, project, cwd, place, permissionMode,
@@ -1030,6 +1147,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       return { ended: claim.failed };
     }
     const s = runtime(wf, readOwned(cfg, label) || fail(500, "owned record missing"), holder);
+    s.firstTurnMarked = firstTurnMarked;
     if (spawn && !wf.replaying) traceSpawn("Register", parent, wf.id);
     await recordSession(cfg, { id: opened.nativeId, cwd, harness, event: "owned", proc, ...(parent ? { parent } : {}), ...(place === "openshell" ? { sandbox: true } : {}) })
       .catch((error: Json) => log(`${harness}: could not record ${s.record.address} owned: ${error.message}`));
@@ -1060,6 +1178,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // The carried input behind the next turn. A close queued before it runs joins it to the undelivered input.
     let waited: Json[] = [];
     let overtaken: Json[] = [];
+    // A replay counts the same turns, so a restart before the send names this turn as it did the first time.
+    let turns = 0;
     for (;;) {
       if (!next) {
         const late = carried.length > 0;
@@ -1089,6 +1209,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       }
       const turn = next;
       const parked = waited;
+      const key = `${wf.id}:${turns++}`;
       next = null;
       waited = [];
       // A spawned child reports each run inside its steps, so the step sequence (the DBOS golden) is unchanged.
@@ -1115,26 +1236,34 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Decided inside this step, so a replay answers from the recorded result.
         if (late()) return { overtaken: true };
         try {
+          // Before the handle: a restart during the snapshot must not leave this turn on a closed one.
+          if (s.firstTurnMarked) s.firstTurnMarked = false;
+          else await markStart(s, turn.text, key);
           const handle = await liveHandle(s, staged);
           while (s.switchingModel) await s.switchingModel.catch(() => {});
           s.record.status = "running";
           s.lastActivityAt = now();
           save(s);
+          s.landsNext = true;
           const { system, command, ...message } = turn;
           s.systemPrompt = system;
           const { runId } = await handle.send({ ...message, text: command ? message.text : await freshBrief(s, message.text) });
+          turnSent(s, handle, runId);
           if (!command) delete s.lostConversation;
           publishReceipts(s.cfg, turn.messageIds);
           return { runId };
         } catch (error: Json) {
+          const stopped = settleStart(s);
           delete s.systemPrompt;
           if (s.signal.aborted) throw error;
+          // The run may have ended before the send failed: its hold would keep the row below, and every later one, waiting.
+          settleLanding(s);
           s.record.status = "idle";
           save(s);
           await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `input not delivered: ${error.message}` }));
           if (reports) await reportToParent(s, { outcome: "error", message: `input not delivered: ${error.message}` });
           // A pattern role whose harness refuses input fails over inside this step, so the recorded step sequence is unchanged.
-          if (patternRun && await failoverMember(s, `input not delivered: ${error.message}`)) return { error: error.message, replaced: true };
+          if (patternRun && !stopped && await failoverMember(s, `input not delivered: ${error.message}`)) return { error: error.message, replaced: true };
           return { error: error.message };
         }
       }, { onCut: async () => reportCut(await cut(null, "runner restarted before the harness accepted the input")) });
@@ -1237,6 +1366,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     };
   }
 
+  // The unread direct messages of one closed session, for a wake.
+  const claimWake = (scfg: Json, address: string, opts: Json = {}): Promise<Json[]> =>
+    deps.claim(scfg, { commit: false, limit: WAKE_BATCH, accept: (m: Json) => direct(m) && m.to === address, ...opts });
+
   // Starts a wake for messages to one closed session; messages that arrive while it runs join its queue instead.
   async function startWake(project: Json, address: string, messages: Json, { adopt = null }: { adopt?: Json } = {}) {
     const id = `${WAKE}:${address}:${messages.at(-1).id}`;
@@ -1254,10 +1387,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (adopt) managedByWorkflow.set(wf.id, adopt.managed === true);
     if (!adapters.has(harness)) return { status: "no-adapter", error: `no ${harness} adapter yet` };
     const previous = wakeTail.get(address);
-    const gate: Json = { id: wf.id, release: () => {}, done: null };
+    const gate: Json = { id: wf.id, release: () => {}, done: null, joining: new Set() };
     gate.done = new Promise<void>((resolve) => { gate.release = resolve; });
     wakeTail.set(address, gate);
     let finished = false;
+    let missed: Json[] = [];
     try {
       if (previous) await previous.done;
       // A wake started while the session workflow closes waits for that close, which writes the ended record.
@@ -1268,10 +1402,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (adopt) {
         // Seen online outside the runner: the user resumed the session, so the hooks and live delivery take its messages.
         if (await wf.step("adopt.check", () => seenOutside(cfg, address))) return { status: "skipped-online" };
-        await wf.step("adopt", () => {
+        // A message the pump's read missed and the stream found no wake for is read here; from now on the stream queues them.
+        const adopted = await wf.step("adopt", async () => {
           if (!readOwned(cfg, label)) writeOwned(cfg, adoptedRecord(wf.id, project, label, { ...adopt, harness }));
-          return null;
+          const waiting = await claimWake(scfg, address).catch(() => []);
+          return { missed: waiting.filter((m: Json) => !first.some((f: Json) => f.id === m.id)) };
         });
+        // A wake recorded by an older runner holds null here.
+        missed = adopted?.missed ?? [];
       }
       const record: Json = readOwned(cfg, label) || fail(500, `no owned record for ${address}`);
       const holder: Json = { s: null, live: null };
@@ -1280,7 +1418,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       // The pad goes before the first turn's messages only: later batches of the same wake already sit in the context.
       const pad = await sessionPad(s);
       let firstTurn = true;
-      for (let batch = first; ; ) {
+      for (let batch = [...first, ...missed]; ; ) {
         // A deploy draining the runner holds the batch unreserved; the restarted runner wakes the session with it.
         if (turnHold.state().holding) await turnHold.admit(s.signal);
         // Reserved under this workflow's id before the turn: the hooks and the waiter skip these messages.
@@ -1304,6 +1442,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           for (let attempt = 1; ; attempt += 1) {
             try {
               s.record.status = "idle";
+              if (attempt === 1) await markStart(s, inbox);
               await recordSession(cfg, { id: record.nativeId, cwd: record.cwd, harness, event: "owned", proc })
                 .catch((error: Json) => log(`${harness}: could not record ${record.address} owned: ${error.message}`));
               const handle = await liveHandle(s);
@@ -1313,15 +1452,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               save(s);
               // A lost conversation takes the brief and the pad ahead of the inbox, in place of the pad-led text.
               const { runId } = await handle.send({ text: s.lostConversation ? await freshBrief(s, inbox, pad) : text, messageIds });
+              turnSent(s, handle, runId);
               delete s.lostConversation;
               await markDelivered(scfg, batch.flatMap((m: Json) => typeof m.mentionOf === "string" && m.mentionOf ? [m.id, m.mentionOf] : [m.id]));
               publishReceipts(cfg, messageIds);
               return { runId, ...(attempt > 1 ? { attempts: attempt } : {}) };
             } catch (error: Json) {
+              const stopped = settleStart(s);
               if (s.signal.aborted) throw error;
               s.record.status = "ended";
               save(s);
-              const retry = !error.mayHaveStarted && error.retryable === true && attempt < WAKE_SEND_ATTEMPTS;
+              const retry = !stopped && !error.mayHaveStarted && error.retryable === true && attempt < WAKE_SEND_ATTEMPTS;
               if (retry) {
                 // A refused handle is bound to the thread that refused: drop it and let the next attempt resume afresh.
                 s.live = null;
@@ -1367,6 +1508,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     } finally {
       gate.release();
       if (wakeTail.get(address) === gate) wakeTail.delete(address);
+      // A message still being queued counts as late; without this wait it would land in a queue nobody reads.
+      await Promise.allSettled([...gate.joining]);
       // A finished wake hands any message that arrived after its last check to a new wake.
       if (finished) {
         const late = await wf.recv(WAKE_TOPIC, { all: true, timeoutSeconds: 0 });
@@ -1461,7 +1604,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // project channel when it has none; a new adapter event re-arms it. A channel post wakes no session unless it @mentions one.
   function noticeStalledTurns() {
     for (const s of sessions.values()) {
-      if (s.record.status !== "running") continue;
+      if (s.record.status !== "running" || s.landing) continue;
       const idle = now() - s.lastActivityAt;
       if (idle <= stallMs || s.stallNotifiedAt === s.lastActivityAt) continue;
       s.stallNotifiedAt = s.lastActivityAt;
@@ -1556,7 +1699,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Resume adapters include Cursor; keep reporting missing adapters for live-push harnesses.
         const canWake = adapters.has(session.harness) || PUSHED.has(session.harness);
         if (!canWake || (session.seenAt as number) < now() - SEEN_WITHIN_MS || wakes >= WAKES_PER_TICK || wakeTail.has(session.id)) continue;
-        const messages = await deps.claim(scfg, { commit: false, limit: WAKE_BATCH, accept: (m: Json) => direct(m) && m.to === session.id, ...wake }).catch(() => []);
+        const messages = await claimWake(scfg, session.id, wake).catch(() => []);
         if (!messages.length) continue;
         // managed comes from the registry the hook wrote at an authorised start; the wake's durable input then carries it.
         const adopt = { nativeId: session.sessionId, cwd: session.cwd, ...(session.model ? { model: session.model } : {}), ...(session.managed === true ? { managed: true } : {}) };
@@ -2160,11 +2303,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (s.woken) fail(409, "The session is answering a woken direct message and closes after it; send a direct message");
     if (s.closing) fail(409, "The owned session is closing");
     const wantsSteer = steer === true || steer === "steer" || steer === "interrupt";
-    if (wantsSteer && !s.record.down && s.record.status === "running") {
-      const canSteer = adapterOf(s.record.harness).capabilities.steer;
+    if (wantsSteer) await startSettled(s);
+    const starting = s.starting;
+    const canSteer = wantsSteer && adapterOf(s.record.harness).capabilities.steer;
+    // A turn still starting, or a landing that holds the session running, has nothing to steer: the message queues behind it.
+    if (wantsSteer && !s.record.down && (starting ? !canSteer : s.record.status === "running" && !s.landing)) {
       if (canSteer || steer === "interrupt") {
-        const handle = await liveHandle(s);
-        if (canSteer && handle.steer) {
+        const handle = starting ? null : await liveHandle(s);
+        if (canSteer && handle?.steer) {
           // Steer does not write the input queue, so the bus dedupe key is kept here and a repeat stays one steer.
           const key = dedupe ? `steer:${address}:${dedupe}` : null;
           if (key && await durable.getKv(key)) return { status: "duplicate" };
@@ -2176,7 +2322,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Queue first, so the turn cannot end into an empty loop between the cut and the input.
         const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}) }, { dedupe });
         if (!fresh) return { status: "duplicate" };
-        if (handle.interrupt) await handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
+        if (starting && s.starting === starting) starting.cancel.abort();
+        else await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
         publishReceipts(s.cfg, messageIds);
         return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
@@ -2213,8 +2360,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function interrupt(address: string) {
     const s = find(address);
-    if (s.record.status !== "running") return { status: "idle" };
-    await (await liveHandle(s)).interrupt();
+    const stopping = await stopStarting(s);
+    if (!s.starting && (s.record.status !== "running" || s.landing)) return { status: "idle" };
+    if (!stopping) await (await liveHandle(s)).interrupt();
     return { status: "interrupting" };
   }
 
@@ -2346,8 +2494,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function reconcileFailedBuilder(record: Json) {
     if (!record.builder || record.status === "ended") return;
     const workflow = await durable.status(record.workflowId);
-    if (workflow?.status !== "ERROR") return;
-    const reason = workflow.error || "Builder workflow failed";
+    const dead = workflow?.status === RECOVERY_LIMIT_STATUS;
+    if (!dead && workflow?.status !== "ERROR") return;
+    const reason = dead ? "stopped after too many runner restarts" : workflow.error || "Builder workflow failed";
     try {
       markOwnedBuilderFailed(record.project, record.builder, record.address, reason, env);
       const session = sessions.get(record.address);
@@ -2375,10 +2524,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     await reconcileFailedBuilder(s.record);
     if (s.record.status === "ended") return { status: "ended" };
-    if (s.record.status === "running") await s.live?.interrupt().catch(() => {});
+    const stopping = await stopStarting(s);
+    if (!stopping && s.record.status === "running" && !s.landing) await s.live?.interrupt().catch(() => {});
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so
     // the turn's wait ends now instead of holding the close until CLOSE_WAIT_MS, forever on every retry.
-    if (s.record.status === "running" && !s.record.run) {
+    if (s.record.status === "running" && !s.record.run && !s.landing) {
       s.closedWithoutRun = true;
       s.wake();
     }
@@ -2409,7 +2559,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * After recovery: a record still running with no run has no turn to finish it (a restart cut the send before
    * RUN_STARTED, or the run events were dropped). It goes idle while its workflow is pending, else it ends; without this
    * the UI shows it working, close waits on it and the spawn stall alarm keeps paging its parent.
-   * An idle record whose workflow passed the restart limit ends too: nothing reads its queue, and an ended one can be reopened.
+   * A record whose workflow passed the restart limit ends too, mid-run or idle: nothing reads its queue, and an ended one can be
+   * reopened. Its sandbox stays: no claim survives a restart, and the hourly sweep removes copies only once they landed.
    */
   async function reconcileGhostRuns() {
     for (const cfg of configs.values()) {
@@ -2418,10 +2569,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const own = s && s.workflowId === stored.workflowId ? s : null;
         const record: Json = own ? own.record : stored;
         if (record.builder) continue;
-        const dead = !own && record.status === "idle" && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
+        const dead = !own && ["idle", "running"].includes(record.status) && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
         if (!dead && (record.status !== "running" || record.run)) continue;
         // A recovered turn that is resuming its harness or already sent holds a handle; its own run events settle it.
-        if (own && (own.live || own.resuming)) continue;
+        if (own && (own.live || own.resuming || own.starting)) continue;
         const reason = dead ? "stopped after too many runner restarts; send it a message to reopen it" : "runner restarted with no run in flight";
         try {
           const gone = dead || !(await workflowOpen(record.workflowId));
@@ -2433,6 +2584,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               await recordSession(scfg, { id: record.nativeId, cwd: record.cwd, harness: record.harness, event: "ended" })
                 .catch((error: Json) => log(`could not record ${record.address} ended: ${error.message}`));
               await publishEnded(scfg, record.harness, reason).catch(() => {});
+              // The run died with its workflow, so nothing else tells the parent. An idle child already reported its last run.
+              if (record.status === "running" && record.spawn && record.parent) {
+                traceSpawn("End", record.parent, record.workflowId);
+                await reportToParent({ cfg: scfg, record }, { outcome: "interrupted", message: reason });
+              }
             }
           }
           log(dead ? `${record.address}: ended: ${reason}` : `${record.address}: running with no run after a restart; now ${gone ? "ended" : "idle"}`);
@@ -2521,7 +2677,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       reapTimer.unref();
     }
     if (watch && sweepMs > 0) {
-      sweepTimer = setInterval(() => sweepSandboxes().catch((error: Json) => log(`sandbox sweep failed: ${error.message}`)), sweepMs);
+      const trimSnapshots = async () => {
+        for (const dir of new Set([...configs.values()].map(cfg => cfg.stateDir))) await sweepSnapshots(dir).catch((error: Json) => log(`old turn snapshots stay: ${error.message}`));
+      };
+      void trimSnapshots();
+      sweepTimer = setInterval(() => {
+        void trimSnapshots();
+        sweepSandboxes().catch((error: Json) => log(`sandbox sweep failed: ${error.message}`));
+      }, sweepMs);
       sweepTimer.unref();
     }
     const recovered = [];
@@ -2646,8 +2809,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (m?.kind !== "msg" || typeof m.body !== "string" || !isValidName(m.from)) return;
     const sender = typeof m.session === "string" && SESSION_LABEL.test(m.session) ? m.session : "";
     const attachment = attachmentOf(ev);
-    const item = (s: Json) => ({
-      id: ev.id, from: sender ? `${m.from}#${sender}` : m.from, to: s.record.address, ts: typeof m.ts === "string" ? m.ts : "", body: m.body,
+    const item = (to: string) => ({
+      id: ev.id, from: sender ? `${m.from}#${sender}` : m.from, to, ts: typeof m.ts === "string" ? m.ts : "", body: m.body,
       ...(m.operatorThread === true && m.from === "operator" ? { operatorThread: true } : {}),
       ...(m.from === "operator" && m.system === true ? { system: true } : {}),
       ...(operatorVerified(ev, m) ? { verified: true } : {}),
@@ -2665,15 +2828,21 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (typeof m.toSession === "string") {
       // A direct message or @mention for one owned session.
       if (!SESSION_LABEL.test(m.toSession)) return;
-      const s = sessions.get(`${m.to}#${m.toSession}`);
-      if (!s) return;
+      const address = `${m.to}#${m.toSession}`;
+      const s = sessions.get(address);
+      if (!s) {
+        // The first wake of a thread closed before this runner started has not loaded it yet: its queue takes the message.
+        const own = m.from === m.to && (!sender || sender === m.toSession);
+        if (wakeTail.has(address) && m.priority !== "fyi" && !own) await wake(cfg, address, item(address));
+        return;
+      }
       const copyOf = typeof m.mentionOf === "string" ? m.mentionOf : "";
       // The broadcast and this copy are one operator post. The session takes whichever arrives first.
       if (!takePost(s, String(ev.id), copyOf)) {
         await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
         return;
       }
-      await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+      await deliver(cfg, s, item(s.record.address), m.urgent === true, m.from, sender, true);
       await markLive(s, copyOf ? [String(ev.id), copyOf] : [String(ev.id)]);
     } else if (broadcast && m.to === "all") {
       // A project-chat post reaches an owned session only when it @mentions that session or its harness.
@@ -2685,7 +2854,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           await markDelivered(s.cfg, [String(ev.id)]).catch(() => {});
           continue;
         }
-        await deliver(cfg, s, item(s), m.urgent === true, m.from, sender, true);
+        await deliver(cfg, s, item(s.record.address), m.urgent === true, m.from, sender, true);
         await markLive(s, [String(ev.id)]);
       }
     }
@@ -2703,12 +2872,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // A direct message to a closed owned session wakes it. While a wake runs, the message joins that wake's queue.
   // A session seen online outside the runner is left to the hooks and live delivery.
-  async function wake(cfg: Json, s: Json, message: Json) {
-    const address = s.record.address;
+  async function wake(cfg: Json, address: string, message: Json) {
     if (seenOutside(cfg, address)) return;
     const inflight = wakeTail.get(address);
     if (inflight) {
-      await durable.send(inflight.id, WAKE_TOPIC, message, { dedupe: `ntfy:${message.id}` });
+      const joining = Promise.resolve(durable.send(inflight.id, WAKE_TOPIC, message, { dedupe: `ntfy:${message.id}` }));
+      inflight.joining.add(joining);
+      await joining.finally(() => inflight.joining.delete(joining));
       return;
     }
     await startWake(cfg.project, address, [message]);
@@ -2729,7 +2899,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (s.record.status === "ended" || s.closing || wakeTail.has(s.record.address)) {
       // A spawned child its parent is closing stays closed: a wake would rerun a finished task. An fyi wakes nothing;
       // it stays in the session's inbox.
-      if (isDirect && !fyi && !s.record.builder && !(s.closing && s.record.spawn)) await wake(cfg, s, message);
+      if (isDirect && !fyi && !s.record.builder && !(s.closing && s.record.spawn)) await wake(cfg, s.record.address, message);
       return;
     }
     // A live session gets the message only after any attachment is in the shared cache, so it reads the file
@@ -2739,7 +2909,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A harness that cannot steer (Cursor) takes an urgent message by cutting the turn instead of waiting it out.
     await send(s.record.address, { text, steer: urgent === true && !fyi ? "interrupt" : !fyi, fyi, messageIds: [message.id], dedupe: `ntfy:${message.id}:${s.record.label}`, ...(isDirect && !s.record.builder ? { wake: message } : {}) }).catch(async (error: Json) => {
       // A close that began while the attachment cached turns the delivery into a wake.
-      if (s.closing && isDirect && !fyi && !s.record.builder && !s.record.spawn) return wake(cfg, s, message);
+      if (s.closing && isDirect && !fyi && !s.record.builder && !s.record.spawn) return wake(cfg, s.record.address, message);
       log(`delivery failed: ${error.message}`);
     });
   }
@@ -2811,6 +2981,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       s.live = null;
       await s.publishing;
     }
+    while (snapshots.size) await Promise.allSettled(snapshots);
     for (const adapter of adapters.values()) await adapter.shutdown().catch(() => {});
   }
 

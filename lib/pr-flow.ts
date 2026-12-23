@@ -2,13 +2,13 @@
 // Approve-and-land goes through the forge provider (lib/forge.ts), so the flag, approval, risk and green checks all gate it.
 // gh runs through an injected `run`, as in lib/land.ts; tests pass a fake.
 import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRun } from "./land.ts";
-import { forgeEnabled, githubForge, landPr, verdict, type Forge, type ForgePr, type Landed, type Verdict } from "./forge.ts";
+import { autoRefusals, directRefusals, forgeEnabled, githubForge, landPr, verdict, type Forge, type ForgePr, type Landed, type Verdict } from "./forge.ts";
 import { collisionMatrixCached, type CollisionMatrix } from "./pr-collision.ts";
 import type { GateOptions } from "./merge-gate.ts";
 import { parseDiff, type DiffEntry } from "./diff-files.ts";
 
 const NO_RISK = "risk is unknown";
-const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
+const NO_RISK_TEXT = "no risk level recorded yet";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh prints JSON and the task store holds untyped records
 type Json = any;
@@ -18,6 +18,8 @@ type Scope = { run?: LandRun; cwd?: string };
 /** A project's checkout, with the tasks whose reviews can approve its PRs. */
 export type PrProject = { project: string; cwd: string; tasks: TaskLike[] };
 type ProjectFlow = { repo: PrRepo; prs: Json[]; collisions?: Awaited<ReturnType<typeof listFlow>>["collisions"] };
+/** Why the server would refuse each of a PR's buttons; an empty list means it would act. */
+export type Refusals = { auto: string[]; direct: string[] };
 export type PrRepo = { project: string; repo?: string; base?: string; error?: string };
 
 /** A file whose changed lines are more than this is listed without its patch. */
@@ -33,11 +35,19 @@ async function gh(run: LandRun, cwd: string, argv: string[]): Promise<string> {
   return String(result.stdout).trim();
 }
 
-/** The forge gate, with a refusal for a missing risk record worded as what is missing. */
+/** A missing risk record, worded as what is missing. */
+const worded = (reason: string) => reason === NO_RISK ? NO_RISK_TEXT : reason;
+
+/** The forge gate, with its refusal worded for the operator. */
 function gateOf(forge: ForgePr, enabled: boolean): Verdict {
   const decision = verdict(forge, enabled);
-  if (!decision.merge && decision.reason === NO_RISK) return { merge: false, reason: NO_RISK_TEXT };
-  return decision;
+  return decision.merge ? decision : { merge: false, reason: worded(decision.reason) };
+}
+
+/** Every reason each button would be refused. A direct merge exists only with auto-merge off; with it on, the gate decides both. */
+function refusalsOf(forge: ForgePr, enabled: boolean): Refusals {
+  const auto = autoRefusals(forge, enabled).map(worded);
+  return { auto, direct: enabled ? auto : directRefusals(forge) };
 }
 
 /** The task whose build review is on this branch: the one accepted at this head if any, else the first on the branch. */
@@ -62,7 +72,7 @@ export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean) {
       number: pr.number, title: pr.title, url: pr.url, branch: pr.headRefName, headSha: pr.headRefOid,
       additions: pr.additions, deletions: pr.deletions, task: task ? task.id : null,
       approved: forge.approved, checks: checkState(forge.checks),
-      gate: gateOf(forge, enabled),
+      gate: gateOf(forge, enabled), refusals: refusalsOf(forge, enabled),
     };
   });
 }
@@ -134,8 +144,8 @@ export async function approveAndLand({ run = execRun, cwd = HOST_CHECKOUT }: Sco
 
 /** Merges a PR now, without waiting for checks: the operator asked for it directly. Refused unless approved and green. */
 async function mergeDirectly(forge: Forge, pr: ForgePr): Promise<Landed> {
-  if (!pr.approved) return { action: "refused", reason: "the PR head is not approved" };
-  if (checkState(pr.checks) !== "success") return { action: "refused", reason: `checks ${checkState(pr.checks)}` };
+  const [refusal] = directRefusals(pr);
+  if (refusal) return { action: "refused", reason: refusal };
   try {
     return { action: "auto-merge", detail: await forge.mergeNow(pr) };
   } catch (error) {
