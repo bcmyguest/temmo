@@ -58,6 +58,7 @@ test("session cards drop a session whose worktree is gone, and keep the rest", a
   const state = await firstUpdate(ui.events(new Request(`${base}/api/events?project=demo&view=sessions`, { signal: ctrl.signal })), "state");
   assert.deepEqual(state.sessions.map(card => card.id), [`claude#${keep.session}`], "the gone worktree's card is dropped");
   assert.deepEqual(state.projectCounts.demo, { running: 0, inactive: 1 }, "and it is not counted as inactive");
+  assert.deepEqual(state.projectQuiet.demo, {}, "nor as offline");
   assert.equal(state.harnesses.find(h => h.id === "claude").sessions, 1, "nor in the harness count");
   assert.ok(state.agents.some(agent => agent.id === `claude#${gone.session}`), "the registry entry is kept for its activity");
 });
