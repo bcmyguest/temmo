@@ -51,8 +51,8 @@ test("a renamed session reaches the page after its frame was lost", browserTest,
   writeState(file, { ...JSON.parse(readFileSync(file, "utf8")), name: "Lost name" });
   await page.waitForFunction(() => window.lostFrames === 1);
   assert.equal(await page.getByText("Lost name").count(), 0, "the page missed the change");
-  writeState(join(registry, "claude#aaaaaaaaaaaa.json"), { id: "claude#aaaaaaaaaaaa", sessionId: "later", name: "Later session", cwd: "/tmp", harness: "claude", seenAt: Date.now() });
-  await page.locator("main").getByText("Lost name").first().waitFor({ timeout: 20_000 });
+  // Nothing else changes: the 25 s keepalive alone shows the gap.
+  await page.getByText("Lost name").first().waitFor({ timeout: 45_000 });
   assert.equal(streams.length, opened + 1, "one reconnect");
   assert.deepEqual(errors, []);
 });
