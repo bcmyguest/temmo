@@ -28,11 +28,11 @@ const MATCHERS: Record<string, (view: ProcessView) => boolean> = {
   pi: ({ names, script }) => names.includes("pi") || script.includes("/@mariozechner/pi-coding-agent/"),
 };
 
-function stat(pid: number): { ppid: number; start: string } | null {
+function stat(pid: number): { state: string; ppid: number; start: string } | null {
   try {
     const text = readFileSync(`/proc/${pid}/stat`, "utf8");
     const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
-    return { ppid: Number(fields[1]), start: fields[19] };
+    return { state: fields[0], ppid: Number(fields[1]), start: fields[19] };
   } catch {
     return null;
   }
@@ -46,6 +46,13 @@ function exe(pid: number): string {
   try { return readlinkSync(`/proc/${pid}/exe`); } catch { return ""; }
 }
 
+// Subcommands that run one prompt and exit; Codex takes them after its options, so any argument counts.
+const ONE_SHOT = new Map([["codex", ["exec", "e", "review"]], ["opencode", ["run"]]]);
+
+function isHeadless(harness: string, args: string[]): boolean {
+  return ["-p", "--print", ...(ONE_SHOT.get(harness) ?? [])].some((arg) => args.includes(arg, 1));
+}
+
 /** Nearest ancestor that is the harness process, as {pid, start}; start is /proc stat field 22 so PID reuse is detectable. */
 export function harnessProcess(harness: string, from: number = process.ppid): HarnessProcess | null {
   const matches: ((view: ProcessView) => boolean) | undefined = MATCHERS[harness];
@@ -57,8 +64,8 @@ export function harnessProcess(harness: string, from: number = process.ppid): Ha
     const binary = basename(exe(pid));
     // A node process also goes by its script's name, as a JS entry started through its bin symlink (`node …/bin/claude`).
     const names = [basename(args[0] || ""), binary, ...(binary.startsWith("node") ? [basename(args[1] || "")] : [])];
-    // headless: a print-mode run (`claude -p`) that exits after one prompt and is never idle.
-    if (matches({ argv: args, names, script: args[1] || "" })) return { pid, start: info.start, headless: args.includes("-p") || args.includes("--print") };
+    // headless: a one-prompt run (`claude -p`, `codex exec`) that exits after one prompt and is never idle.
+    if (matches({ argv: args, names, script: args[1] || "" })) return { pid, start: info.start, headless: isHeadless(harness, args) };
     pid = info.ppid;
   }
   return null;
@@ -74,8 +81,11 @@ export function processStart(pid: number): string | null {
   return stat(pid)?.start ?? null;
 }
 
+/** Whether this exact process still runs; a killed one its parent has not reaped yet (state Z) does not. */
 export function isRunning(proc: { pid?: unknown; start?: unknown } | null | undefined): boolean {
-  return Boolean(proc && Number.isInteger(proc.pid) && stat(proc.pid as number)?.start === proc.start);
+  if (!proc || !Number.isInteger(proc.pid)) return false;
+  const now = stat(proc.pid as number);
+  return now?.start === proc.start && now?.state !== "Z";
 }
 
 /**

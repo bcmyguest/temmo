@@ -155,7 +155,7 @@ The Patterns page (the project's **Teams** view, in the rail on a computer and t
 **Send now** adds `urgent: true` to the send request. While a session's turn runs, a line under the composer says what the button does there: adds to the running turn (runner-held Claude, Codex, OpenCode, pi), cuts it and starts the next one (runner-held Cursor), or reaches the agent at its next tool call (a session outside the runner). `web/lib/harness-caps.js` mirrors the adapters' `steer` capability, and `test/harness-caps.test.mjs` fails when it drifts. A project or thread chat shows no line. A message whose envelope has `urgent: true` shows ⚡. A queued message has the same **Send now** button: it marks that message urgent, and a runner-owned session steers it or cuts the turn so the message does not wait for the turn to end. See [Urgent messages](messaging.md#urgent-messages-send-now).
 When a direct phone message targets a Claude or Codex session with a visible draft in a local tmux pane, the composer holds the message before publishing. Tap **Send anyway** to publish it immediately, or use **Send** again after clearing or submitting the terminal draft. The check is best effort and uses the terminal cursor row.
 
-The **AFK** switch in the thread sidebar's footer, or **Actions** › **/afk**, sets the operator mode to `on`, `off`, `quiet`, or `auto` with a scope (`risky`, `all`, `choices`; see [Auto mode](afk.md#auto-mode)). Each change publishes a mode record to the broadcast topic of every project. The latest mode envelope in history is the current mode (none means `off`); the chat never shows mode envelopes. See [AFK mode](afk.md).
+The AFK control in the thread sidebar's footer shows the current state, why, and whether you hold it. **Automatic** follows the prompts you type at a terminal ([Detection](afk.md#detection)); **Hold present** and **Hold away** override it. The same menu sets what agents do while you are away and the idle minutes. **Actions** › **/afk** holds `on`, `off`, `quiet`, or `auto` with a scope (`risky`, `all`, `choices`; see [Auto mode](afk.md#auto-mode)). Each change publishes a mode record to the broadcast topic of every project. The latest mode envelope in history is the current mode (none means `off`); the chat never shows mode envelopes. See [AFK mode](afk.md).
 
 ## Start a session from the phone
 
@@ -294,6 +294,7 @@ Home's **Operator decisions** list and the decision inbox (`#inbox`, **Waiting o
 | Decision | What Skip does |
 |---|---|
 | Permission approval or `AskUserQuestion` choice | Publishes `approval-end` with reason `skipped` from `operator` and no reply. The waiting hook returns no decision, as on `afk-off`, so the harness shows its own terminal prompt; nothing is allowed or denied. |
+| Prompt open in a terminal (view-only card) | The same `approval-end`, in any AFK mode. It only dismisses the card: the terminal dialog stays open and usable, and nothing is allowed or denied. |
 | `ask_question` question or choice | The same `approval-end` removes the card from the queue and clears its wait. The tool returns `status: "skipped"`, or the Stop hook resumes the agent with a skip notice if it was waiting. |
 | Usage-limit card | The same `approval-end`, and the stored card is marked skipped, so no pick is accepted. The next report of that window opens a fresh card. |
 | Task question | Clears the question (as `task_update clear_question`) and adds the progress line `Skipped by operator`. Nothing goes to the channel. |
@@ -499,10 +500,11 @@ The UI server sends a Web Push notification, even with every tab closed, for act
 |---|---|---|
 | Permission approval | `Approve <tool> · <peer#session>`, body is the command or path summary | yes |
 | Choice card (`AskUserQuestion`) | `Choose · <peer#session>`, body is the first question | yes |
+| Prompt open in a terminal when you [turn away](afk.md#detection) | as the two rows above when the phone can answer it, else `Waits in the terminal · <peer#session>` | yes |
 | `ask_question` | `Question · …` or `Important question · …`, body is the question | when the agent set `important` |
 | Direct message to the operator | `Message · <peer#session>` | no |
 
-Progress, activity, and status send nothing. The server keeps every project's broadcast and inbox topics open from startup (`web/instrumentation.js`) and notifies an item once: only while it is still pending and less than 15 minutes old, with sent IDs remembered for 24 hours across restarts. Important notifications replace the earlier one for the same item with a new alert (`renotify`) and stay on screen until dismissed. Tapping a notification focuses or opens the UI at that session's thread.
+Progress, activity, and status send nothing. The server keeps every project's broadcast and inbox topics open from startup (`web/instrumentation.js`) and notifies an item once: only while it is still pending and less than 15 minutes old (a prompt open in a terminal at any age), with sent IDs remembered for 24 hours across restarts. Important notifications replace the earlier one for the same item with a new alert (`renotify`) and stay on screen until dismissed. Tapping a notification focuses or opens the UI at that session's thread.
 
 Enable it on an Android phone:
 

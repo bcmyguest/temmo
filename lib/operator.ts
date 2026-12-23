@@ -1,7 +1,8 @@
 // Operator phone replies: matching, the reply wait (stream or poll), the approval-end envelope, and the wait limit.
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
-import { parseMode } from "./mode.ts";
+import { mergeRecords, parseMode, resolveMode } from "./mode-record.ts";
+import { projectRecord } from "./mode.ts";
 import { pollCached, streamEvents, type Cfg } from "./messaging.ts";
 
 export const WAIT_MAX_S = 45;
@@ -148,7 +149,10 @@ async function streamWait<T>(o: WaitOptions<T>): Promise<WaitOutcome<T>> {
         for await (const event of stream(o.cfg, [o.topic], { since, signal: ctrl.signal, onOpen: () => backoff.reset() })) {
           since = event.id;
           if (o.afterMode !== undefined) {
-            const mode = parseMode(event.message);
+            const record = parseMode(event.message);
+            // The sending machine may not know of a mode held by hand, so its prompt alone must not end the wait.
+            const known = record && mergeRecords(projectRecord([o.cfg]), record);
+            const mode = known && resolveMode(known);
             if (mode?.mode === "off" && mode.ts > o.afterMode) return { status: "afk-off" };
           }
           const outcome = scanEvent(event, o);

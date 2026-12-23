@@ -2,7 +2,9 @@ import { alertPriority, readAlertLevel } from "./alerts.ts";
 /**
  * Operator AFK mode: on (away), off (present, default), quiet (alerts and blocking questions only), auto (away; agents
  * answer their own questions within a scope: risky, all or choices).
- * The temmo.mode event carries the mode, timestamp and optional GitHub login. Latest timestamp wins.
+ * The mode is what the operator set by hand, or else what terminal prompts say (lib/mode-record.ts resolves it).
+ * The temmo.mode event carries the hand-set mode, its time and optional GitHub login, and may add the away policy and
+ * the newest terminal prompt. Each part's latest time wins.
  * Sessions learn the mode from claimInbox (recorded in session state) and from one fetch at SessionStart.
  * A failed fetch is unknown, not off: off is what the topic says when its cached history holds no mode envelope.
  */
@@ -12,44 +14,23 @@ import { broadcastTopic, isGithubLogin, listProjects, loadConfig } from "./confi
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { readState, statePath, withLock, writeState } from "./state.ts";
 import type { StateConfig } from "./store.ts";
-import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
-// oxlint-disable-next-line typescript/no-explicit-any -- state and envelope JSON; validMode checks each field
+import { encodeEnvelope } from "./agui.ts";
+import {
+  AUTO_SCOPES, DEFAULT_AUTO_SCOPE, DEFAULT_MODE, MODES, explainMode, mergeRecords, parseMode, readRecord, resolveMode, withScope,
+  type AwayPolicy, type Mode, type ModeRecord, type ShownMode,
+} from "./mode-record.ts";
+// oxlint-disable-next-line typescript/no-explicit-any -- state and envelope JSON; readRecord checks each field
 type Json = any;
 
-/** A mode and the time the operator set it (ms; 0 for the default). */
-export interface Mode {
-  mode: string;
-  ts: number;
-  scope?: string;
-}
-
-export const MODES: string[] = ["on", "off", "quiet", "auto"];
-// Which questions auto mode answers itself: all but risky kinds, every one, or only those with options.
-export const AUTO_SCOPES: string[] = ["risky", "all", "choices"];
-export const DEFAULT_AUTO_SCOPE = "risky";
 // The ask_question kinds that still reach the phone under scope risky.
 export const RISK_KINDS: string[] = ["paid", "destructive", "merge", "scope"];
-export const DEFAULT_MODE: Readonly<Mode> = Object.freeze({ mode: "off", ts: 0 });
-const HISTORY = "12h"; // policy window: a mode older than this no longer describes the operator
+const HISTORY = "12h"; // how far back a read looks on the topic; the project record keeps anything older
 // The mode this machine last read for the project, beside its sessions, so a session with no record of its own knows it.
 const PROJECT_MODE_FILE = "operator-mode.json";
+export { AUTO_SCOPES, DEFAULT_AUTO_SCOPE, DEFAULT_MODE, MODES, parseMode, type Mode, type ModeRecord } from "./mode-record.ts";
 export { WAKE_ENV, WAKE_PROMPT, machinePrompt, operatorPrompt } from "./machine-prompt.ts";
 
 type ModeReadOptions = { poll?: (cfg: Cfg, topic: string, since: string) => Promise<Array<{ message: string }>> };
-
-/** The mode envelope as {mode, ts}, or null for anything else. */
-export function parseMode(raw: unknown): Mode | null {
-  const m = parseWireEnvelope(raw);
-  if (m?.kind !== "mode" || m.from !== "operator") return null;
-  if (!MODES.includes(m.mode) || !Number.isSafeInteger(m.ts) || m.ts < 0) return null;
-  return withScope(m.mode, m.ts, m.scope);
-}
-
-// A mode record; auto carries its scope, an unknown or missing one read as the default.
-function withScope(mode: string, ts: number, scope: unknown): Mode {
-  if (mode !== "auto") return { mode, ts };
-  return { mode, ts, scope: AUTO_SCOPES.includes(scope as string) ? scope as string : DEFAULT_AUTO_SCOPE };
-}
 
 /** Whether the operator is away from the terminal: every mode but off. */
 export function isAway(mode: string | undefined): boolean {
@@ -76,37 +57,20 @@ export function autoRefusesApprovals(m: Mode | null | undefined): boolean {
   return m?.mode === "auto" && (m.scope ?? DEFAULT_AUTO_SCOPE) === "all";
 }
 
-/** Latest mode in a list of bus events (oldest first); a tie goes to the later event. */
-export function latestMode(events: Array<{ message: string }>, start: Mode | null = null): Mode | null {
-  let best = start;
-  for (const ev of events) {
-    const m = parseMode(ev.message);
-    if (m && (!best || m.ts >= best.ts)) best = m;
-  }
-  return best;
+/** The record a list of bus events adds up to (oldest first), on top of start; a tie goes to the later event. */
+export function latestMode(events: Array<{ message: string }>, start: ModeRecord | null = null): ModeRecord | null {
+  return events.reduce((best, ev) => mergeRecords(best, parseMode(ev.message)), start);
 }
 
-/** Merge a mode into session state in place; returns true when it changed the state. */
-export function recordMode(state: { mode?: Json; [key: string]: unknown }, m: Mode | null | undefined): boolean {
-  if (!m || (state.mode && Number(state.mode.ts) > m.ts)) return false;
-  if (state.mode?.mode === m.mode && state.mode?.ts === m.ts && state.mode?.scope === m.scope) return false;
-  state.mode = withScope(m.mode, m.ts, m.scope);
+const sameRecord = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Merge a record into session state in place; returns true when it changed the state. */
+export function recordMode(state: { mode?: Json; [key: string]: unknown }, m: ModeRecord | null | undefined): boolean {
+  if (!m) return false;
+  const merged = mergeRecords(readRecord(state.mode), m);
+  if (sameRecord(state.mode, merged)) return false;
+  state.mode = merged;
   return true;
-}
-
-// A recorded mode as {mode, ts}, or null for anything else (missing, half-written, or an unknown mode name).
-function validMode(m: Json): Mode | null {
-  return m && MODES.includes(m.mode) && Number.isFinite(m.ts) ? withScope(m.mode, m.ts, m.scope) : null;
-}
-
-/** The newest of the given modes by ts, or null when none of them is one. */
-function newestMode(...modes: unknown[]): Mode | null {
-  let best: Mode | null = null;
-  for (const cand of modes) {
-    const m = validMode(cand);
-    if (m && (!best || m.ts > best.ts)) best = m;
-  }
-  return best;
 }
 
 function projectModeFile(cfg: StateConfig): string {
@@ -114,33 +78,38 @@ function projectModeFile(cfg: StateConfig): string {
 }
 
 /**
- * The last mode any session on this machine read for the project, or null when none has.
+ * What this machine last knew for the project, or null when nothing was read or set here.
  * The topic keeps mode envelopes for 12 hours, so a mode set earlier is gone from its cache; this record keeps it.
  */
-export function projectMode(cfg: StateConfig): Mode | null {
+export function projectMode(cfg: StateConfig): ModeRecord | null {
   try {
-    return validMode(JSON.parse(readFileSync(projectModeFile(cfg), "utf8")));
+    return readRecord(JSON.parse(readFileSync(projectModeFile(cfg), "utf8")));
   } catch {
     return null;
   }
 }
 
-/**
- * Records the mode this machine read for the project, for a later session whose own read fails.
- * Any successful read counts, including one that found no envelope (off, read at that moment); a failed read does not.
- */
-export function saveProjectMode(cfg: Cfg, m: Mode | null | undefined): void {
-  if (!validMode(m) || !((m as Mode).ts > 0)) return;
-  const seen = projectMode(cfg);
-  if (seen && seen.ts >= (m as Mode).ts) return;
-  try {
-    writeState(projectModeFile(cfg), withScope((m as Mode).mode, (m as Mode).ts, (m as Mode).scope));
-  } catch { /* no project record only costs the fallback */ }
+/** Merges a record into the project's, for later sessions and for reads that fail. A record that says nothing is not kept. */
+export async function saveProjectMode(cfg: StateConfig, m: ModeRecord | null | undefined): Promise<void> {
+  if (!m || !(m.ts > 0 || m.prompt || m.away)) return;
+  const file = projectModeFile(cfg);
+  // Merged under the lock: two hooks writing at once must not drop a mode the operator set.
+  await withLock(file, async () => {
+    const seen = projectMode(cfg);
+    const merged = mergeRecords(seen, m);
+    if (!sameRecord(seen, merged)) writeState(file, merged);
+  }).catch(() => {}); // no project record only costs the fallback
 }
 
-/** The newest mode recorded for this session or for the project, without network; null when neither has one. */
+/** Everything recorded for this session and its project, without network; null when neither has a record. */
+function localRecord(cfg: StateConfig): ModeRecord | null {
+  return mergeRecords(projectMode(cfg), readRecord(readState(statePath(cfg)).mode));
+}
+
+/** The mode the local records resolve to, without network; null when there is none. */
 export function recordedMode(cfg: StateConfig): Mode | null {
-  return newestMode(readState(statePath(cfg)).mode, projectMode(cfg));
+  const record = localRecord(cfg);
+  return record && resolveMode(record);
 }
 
 /** Mode recorded locally for this session or peer, without network; a mode nothing recorded reads as the default off. */
@@ -152,26 +121,30 @@ export function storedMode(cfg: Cfg): Mode {
  * The current mode, or null when this session cannot tell: the read failed and neither this session nor the project
  * records a mode. Null is not off — only a read of the topic, or the local record of one, may say off.
  */
-export async function currentModeKnown(cfg: Cfg, { poll = pollCached }: ModeReadOptions = {}): Promise<Mode | null> {
+export async function currentModeKnown(cfg: Cfg, opts: ModeReadOptions = {}): Promise<Mode | null> {
+  const record = await currentRecord(cfg, opts);
+  return record && resolveMode(record);
+}
+
+/** The record currentModeKnown resolves: the topic's last 12 hours joined with what this machine recorded. */
+export async function currentRecord(cfg: Cfg, { poll = pollCached }: ModeReadOptions = {}): Promise<ModeRecord | null> {
   if (!cfg.enabled) return null;
-  let read: Mode | null;
+  let read: ModeRecord | null;
   try {
     read = latestMode(await poll(cfg, broadcastTopic(cfg.project), HISTORY));
   } catch {
     // An unreachable topic says nothing about the mode: the last read on this machine stands, and no record is unknown.
-    return recordedMode(cfg);
+    return localRecord(cfg);
   }
   const file = statePath(cfg);
-  const r = await withLock<Mode>(file, async () => {
+  await withLock(file, async () => {
     const state = readState(file);
     // A successful read is knowledge: with no envelope in the cached history the mode is off. That record carries
     // ts 0, so any real envelope outranks it, and the mode note announces the default once, as documented.
     if (recordMode(state, read ?? DEFAULT_MODE)) writeState(file, state);
-    return validMode(state.mode) ?? { ...DEFAULT_MODE };
-  }).catch(() => ({ locked: false as const }));
-  const mode: Mode = (r.locked ? r.value : validMode(read)) ?? { ...DEFAULT_MODE };
-  saveProjectMode(cfg, mode);
-  return mode;
+  }).catch(() => {});
+  await saveProjectMode(cfg, read);
+  return mergeRecords(localRecord(cfg), read) ?? { ...DEFAULT_MODE };
 }
 
 /** Fetch the latest mode from the broadcast topic, record it locally, and return it; unknown reads as the default off. */
@@ -180,21 +153,45 @@ export async function currentMode(cfg: Cfg, opts: ModeReadOptions = {}): Promise
 }
 
 /** Publish one mode envelope to each config's broadcast topic; by names the UI user; scope applies to auto only. Returns per-project results; never throws. */
-export async function publishMode(cfgs: Cfg[], mode: string, { now = Date.now(), send = publish, by, scope }: { now?: number; send?: typeof publish; by?: string; scope?: string } = {}): Promise<Array<{ project: string; ok: boolean; error?: string }>> {
+export async function publishMode(cfgs: Cfg[], mode: string, { now = Date.now(), send = publish, by, scope }: { now?: number; send?: typeof publish; by?: string; scope?: string } = {}): Promise<PublishResult[]> {
   if (!MODES.includes(mode)) throw new Error(`mode must be one of ${MODES.join(", ")}`);
   if (by !== undefined && !isGithubLogin(by)) throw new Error("by must be a GitHub login");
   if (scope !== undefined && (mode !== "auto" || !AUTO_SCOPES.includes(scope))) throw new Error(`scope must be one of ${AUTO_SCOPES.join(", ")}, with mode auto`);
-  const fields = { from: "operator", mode, ts: now, ...(mode === "auto" ? { scope: scope ?? DEFAULT_AUTO_SCOPE } : {}), ...(by ? { by } : {}) };
+  const set = withScope(mode, now, scope);
+  return sendRecord(cfgs, set, `temmo: operator AFK mode ${[set.mode, set.scope].filter(Boolean).join(" ")}`, { send, priority: alertPriority(readAlertLevel(), "other"), by });
+}
+
+/** Hands the mode back to terminal prompts, or changes what happens while away. Every part this machine knows travels along. */
+export async function publishAfk(cfgs: Cfg[], { clear = false, away }: { clear?: boolean; away?: Omit<AwayPolicy, "ts"> }, { now = Date.now(), send = publish, by }: { now?: number; send?: typeof publish; by?: string } = {}): Promise<PublishResult[]> {
+  if (by !== undefined && !isGithubLogin(by)) throw new Error("by must be a GitHub login");
+  const known = projectRecord(cfgs);
+  const record = readRecord({ ...known, ...(clear ? { clear: true, ts: now } : {}), ...(away ? { away: { ...away, ts: now } } : {}) });
+  if (!record || (away && record.away?.ts !== now)) throw new Error("invalid away policy");
+  return sendRecord(cfgs, record, clear ? "temmo: AFK follows the terminal" : "temmo: away policy changed", { send, priority: alertPriority(readAlertLevel(), "other"), by });
+}
+
+/** What this machine recorded across the given projects; the mode is one for all of them. */
+export function projectRecord(cfgs: StateConfig[]): ModeRecord {
+  return cfgs.map(projectMode).reduce(mergeRecords, null) ?? { ...DEFAULT_MODE };
+}
+
+type PublishResult = { project: string; ok: boolean; error?: string };
+
+/** Sends one record to each project's broadcast topic and keeps it on this machine once sent; never throws. */
+export async function sendRecord(cfgs: Cfg[], record: ModeRecord, title: string, { send = publish, priority, by, signal }: { send?: typeof publish; priority?: number; by?: string; signal?: AbortSignal } = {}): Promise<PublishResult[]> {
+  // A version without detection reads ts 0 as "set just now"; a cleared mode from ts 1 loses to any real one there and says the same here.
+  const never = record.ts > 0 ? {} : { ts: 1, clear: true };
+  const fields = { from: "operator", ...record, ...never, ...(by ? { by } : {}) };
   return Promise.all(cfgs.map(async (cfg) => {
     try {
-      await send(cfg, broadcastTopic(cfg.project), encodeEnvelope("mode", fields, cfg.wire), { title: `temmo: operator AFK mode ${mode}${mode === "auto" ? ` ${fields.scope}` : ""}`, priority: alertPriority(readAlertLevel(), "other") });
+      await send(cfg, broadcastTopic(cfg.project), encodeEnvelope("mode", fields, cfg.wire), { title, priority, ...(signal ? { signal } : {}) });
+      await saveProjectMode(cfg, record);
       return { project: cfg.project, ok: true };
     } catch (error) {
       return { project: cfg.project, ok: false, error: (error as Error).message };
     }
   }));
 }
-
 
 /** Operator configs for every project in projects.json; falls back to the environment's project. */
 export function operatorConfigs(env: NodeJS.ProcessEnv = process.env): Cfg[] {
@@ -257,6 +254,14 @@ export function modeNote(mode: string, { session = "", afkWaitS = 600, scope = D
   }
 }
 
+// Each terminal prompt moves a detected mode's time, so such a mode is announced again only when it differs from the last note.
+function noted(state: ReturnType<typeof readState>, { mode, why }: ShownMode): boolean {
+  if ((state.modeNotedTs ?? 0) === mode.ts) return true;
+  return (why === "present" || why === "idle") && state.modeNotedAs === noteKey(mode);
+}
+
+const noteKey = (m: Mode): string => [m.mode, m.scope].filter(Boolean).join(" ");
+
 /**
  * The mode note this session has not seen yet (or always, with force), marking it as seen.
  * The default (no envelope seen) counts as already announced. Returns "" when there is nothing new.
@@ -269,10 +274,13 @@ export async function takeModeNote(cfg: Cfg, { force = false }: { force?: boolea
   const r = await withLock<string>(file, async () => {
     const state = readState(file);
     // A mode this machine never read is unknown, and unknown must not be announced as off.
-    const m = newestMode(state.mode, projectMode(cfg));
-    if (!m) return "";
-    if (!force && (state.modeNotedTs ?? 0) === m.ts) return "";
+    const record = mergeRecords(projectMode(cfg), readRecord(state.mode));
+    if (!record) return "";
+    const shown = explainMode(record);
+    const m = shown.mode;
+    if (!force && noted(state, shown)) return "";
     state.modeNotedTs = m.ts;
+    state.modeNotedAs = noteKey(m);
     writeState(file, state);
     return modeNote(m.mode, { session: cfg.session, afkWaitS: cfg.afkWaitS, scope: m.scope });
   }).catch(() => ({ locked: false as const }));
@@ -285,13 +293,15 @@ export async function takeModeNote(cfg: Cfg, { force = false }: { force?: boolea
  */
 export async function takeOwnedModeNote(cfg: Cfg, { force = false }: { force?: boolean } = {}): Promise<string> {
   if (!cfg.enabled || !cfg.session) return "";
-  const m = await currentMode(cfg).catch(() => storedMode(cfg));
+  const shown = explainMode(await currentRecord(cfg).catch(() => null) ?? localRecord(cfg) ?? DEFAULT_MODE);
+  const m = shown.mode;
   const file = statePath(cfg);
   const r = await withLock<string>(file, async () => {
     const state = readState(file);
-    if (!force && (state.modeNotedTs ?? 0) === m.ts) return "";
+    if (!force && noted(state, shown)) return "";
     const wasAuto = state.modeNotedAuto === true;
     state.modeNotedTs = m.ts;
+    state.modeNotedAs = noteKey(m);
     if (m.mode === "auto") state.modeNotedAuto = true;
     else delete state.modeNotedAuto;
     writeState(file, state);

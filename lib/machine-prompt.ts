@@ -7,7 +7,7 @@ export const WAKE_PROMPT = "Read the pending Temmo operator messages for this ex
 export const WAKE_ENV = "TEMMO_WAKE";
 export const SYSTEM_PROMPT_ENV = "TEMMO_SYSTEM_PROMPT";
 // Prompt text that harness machinery (task notifications, subagent hand-backs), other agents, or temmo produced.
-export const MACHINE_PREFIXES = ["<task-notification>", "[SYSTEM NOTIFICATION", "<agent-message", "<cross-session-message", "[temmo]", "Another Claude session sent a message"];
+export const MACHINE_PREFIXES = ["<task-notification>", "[SYSTEM NOTIFICATION", "<agent-message", "<cross-session-message", "[temmo]", "Another Claude session sent a message", "[pulsar]", "<channel"];
 
 /** True when prompt text came from harness machinery, another agent, or temmo itself. */
 export function machinePrompt(prompt: unknown): boolean {

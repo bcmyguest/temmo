@@ -11,7 +11,8 @@ import { ACTIVITY_DEFAULT, ACTIVITY_MAX, formatActivity, sessionActivity } from 
 const ACTIVITY_FOLLOW_MS = 2000;
 import { formatHistory, formatInbox, formatMessageLine } from "./format.ts";
 import { readInbox } from "./messaging.ts";
-import { AUTO_SCOPES, DEFAULT_AUTO_SCOPE, MODES, currentModeKnown, operatorConfigs, publishMode, storedMode } from "./mode.ts";
+import { AUTO_SCOPES, DEFAULT_AUTO_SCOPE, MODES, currentRecord, operatorConfigs, projectRecord, publishAfk, publishMode, storedMode } from "./mode.ts";
+import { AWAY_MODES, DEFAULT_AWAY, IDLE_MINUTES, explainMode, isIdleMinutes, type AwayPolicy } from "./mode-record.ts";
 import { agentDirectory, listSessions, readOwned, sessionDirectory, setIdentity } from "./sessions/registry.ts";
 import { respond, sendAndAwait, waitForIdle, waitForMessages, waitForReply } from "./agents.ts";
 import { interruptSession } from "./sessions/control.ts";
@@ -81,6 +82,10 @@ export const USAGE = `usage: temmo <command>
   afk auto [risky|all|choices]
                               AFK auto: agents answer their own questions (default risky: all but paid, destructive,
                               merge and scope questions; all: every one; choices: only questions with options)
+  afk clear                   end a mode set by hand; prompts typed at a terminal decide again
+  afk away on|quiet|auto [scope]
+                              the mode while no prompt is typed at a terminal
+  afk idle <minutes>          minutes without a terminal prompt before you count as away (default 10)
   team list                   list teams for this project (global teams.json merged; project overrides)
   team create <name> <member>...
                               create or replace a project team (members are harness or harness:model)
@@ -241,6 +246,10 @@ function waitForLocalKey(input: KeyInput): Promise<boolean> {
   });
 }
 
+const AFK_SETTINGS = ["clear", "away", "idle"];
+const AFK_USAGE = `temmo: usage: afk ${MODES.join("|")}|park, or afk auto [${AUTO_SCOPES.join("|")}]; afk clear follows terminal prompts, `
+  + `with afk away ${AWAY_MODES.join("|")} [auto scope] and afk idle <${IDLE_MINUTES.join("-")} minutes>\n`;
+
 async function afk([mode, ...extra]: string[], { env, out, err, now, input }: Streams & { env: Env; now?: () => number; input: KeyInput }): Promise<number> {
   const cfgs = operatorConfigs(env);
   if (!cfgs.length) {
@@ -250,14 +259,17 @@ async function afk([mode, ...extra]: string[], { env, out, err, now, input }: St
   if (mode === undefined) {
     // A mode this machine has never read is unknown; printing OFF here would claim the operator is at the terminal.
     for (const cfg of cfgs) {
-      const m = await currentModeKnown(cfg);
-      out.write(`${cfg.project}\t${m ? [m.mode, m.scope].filter(Boolean).join(" ") : "unknown"}\n`);
+      const record = await currentRecord(cfg);
+      const shown = record && explainMode(record);
+      const detected = shown && record.prompt && (shown.why === "present" || shown.why === "idle") ? `\tlast terminal prompt ${new Date(record.prompt).toISOString()}` : "";
+      out.write(`${cfg.project}\t${shown ? [shown.mode.mode, shown.mode.scope].filter(Boolean).join(" ") : "unknown"}${detected}\n`);
     }
     return 0;
   }
+  if (AFK_SETTINGS.includes(mode)) return afkSetting(cfgs, mode, extra, { out, err, now });
   const scope = mode === "auto" ? extra.shift() : undefined;
   if (extra.length || (!MODES.includes(mode) && mode !== "park") || (scope !== undefined && !AUTO_SCOPES.includes(scope))) {
-    err.write(`temmo: usage: afk ${MODES.join("|")}|park, or afk auto [${AUTO_SCOPES.join("|")}]\n`);
+    err.write(AFK_USAGE);
     return 1;
   }
   if (mode === "park") {
@@ -271,9 +283,32 @@ async function afk([mode, ...extra]: string[], { env, out, err, now, input }: St
   }
   const results = await publishMode(cfgs, mode, { ...(now ? { now: now() } : {}), ...(scope ? { scope } : {}) });
   const shown = mode === "auto" ? `auto ${scope ?? DEFAULT_AUTO_SCOPE}` : mode;
+  return afkResults(results, shown, { out, err });
+}
+
+function afkResults(results: Awaited<ReturnType<typeof publishMode>>, shown: string, { out, err }: Pick<Streams, "out" | "err">): number {
   for (const r of results) out.write(r.ok ? `afk ${shown}: ${r.project}\n` : "");
   for (const r of results) if (!r.ok) err.write(`temmo: afk ${shown}: ${r.project}: ${r.error}\n`);
   return results.every((r) => r.ok) ? 0 : 1;
+}
+
+/** `afk clear`, `afk away <mode> [scope]` and `afk idle <minutes>`: what terminal prompts decide once no mode is held by hand. */
+async function afkSetting(cfgs: ReturnType<typeof operatorConfigs>, name: string, args: string[], { out, err, now }: Pick<Streams, "out" | "err"> & { now?: () => number }): Promise<number> {
+  // A mode set on another machine must be read first, or clearing would publish an older one.
+  await Promise.all(cfgs.map((cfg) => currentRecord(cfg)));
+  const { ts: _set, ...away } = projectRecord(cfgs).away ?? DEFAULT_AWAY;
+  const [value, scope] = args;
+  let change: { clear?: boolean; away?: Omit<AwayPolicy, "ts"> } | null = null;
+  if (name === "clear" && !args.length) change = { clear: true };
+  if (name === "idle" && args.length === 1 && isIdleMinutes(Number(value))) change = { away: { ...away, idle: Number(value) } };
+  if (name === "away" && AWAY_MODES.includes(value) && args.length <= (value === "auto" ? 2 : 1) && (scope === undefined || AUTO_SCOPES.includes(scope))) {
+    change = { away: { mode: value, idle: away.idle, ...(value === "auto" ? { scope: scope ?? DEFAULT_AUTO_SCOPE } : {}) } };
+  }
+  if (!change) {
+    err.write(AFK_USAGE);
+    return 1;
+  }
+  return afkResults(await publishAfk(cfgs, change, now ? { now: now() } : {}), [name, ...args].join(" "), { out, err });
 }
 
 // Live and recent sessions of this project on this machine; needs only the project, not a peer name.

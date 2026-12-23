@@ -2,8 +2,9 @@
  * Phone approvals: a permission prompt (or Claude's AskUserQuestion) turned into a question on the broadcast topic
  * that the operator answers from the UI or the phone, only while AFK mode is on or quiet.
  * Claude's AskUserQuestion is asked in PreToolUse (decideQuestion): a phone answer returns permissionDecision "allow" with updatedInput.answers.
- * In mode off (Claude and Codex) the hook publishes the same fields as {kind:"approval-view", mode:"terminal"}, a view-only card, returns
- * no decision at once, and a later hook event of that session closes it with reason "terminal".
+ * In mode off (Claude and Codex) the hook publishes the same fields as {kind:"approval-view", mode:"terminal"}, a view-only card, and a
+ * later hook event of that session closes it with reason "terminal". Codex's hook returns no decision at once. Claude's, whose
+ * dialog shows while the hook runs, marks the card waits:true and stays for a phone answer, which the UI offers once the operator is away.
  * The temmo.approval event carries the card. "reply <id> allow|deny" or a choice answer replies; only a reply the bus
  * stamped operator-verified (lib/operator-token.ts) decides, so another bus client's reply grants nothing.
  * The temmo.approval-end event closes both card types.
@@ -18,7 +19,10 @@ import { cleanQuestions, fitApprovalEnvelope, text, type CleanQuestion } from ".
 import { publish, sendMessage, streamEvents, type Cfg } from "./messaging.ts";
 import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
-import { autoAnswers, autoRefusesApprovals, currentModeKnown, storedMode } from "./mode.ts";
+import { autoAnswers, autoRefusesApprovals, currentModeKnown, projectMode, storedMode } from "./mode.ts";
+import { DEFAULT_AWAY } from "./mode-record.ts";
+import { isRunning } from "./process.ts";
+import { watchCall } from "./transcript.ts";
 import { AUTO_ANSWER, recordAutoQuestions } from "./questions.ts";
 import { approvalEnd, parseChoice, waitForOperatorReply } from "./operator.ts";
 import { sendReceipts } from "./receipts.ts";
@@ -36,6 +40,11 @@ export const TERMINAL_HOSTS = new Set(["claude", "codex"]);
 const TOOL_END_KEYS = new Set(["posttooluse", "posttoolusefailure"]);
 const TURN_END_KEYS = new Set(["stop", "stopfailure", "userpromptsubmit", "sessionend"]);
 const TERMINAL_OPEN_MAX = 20;
+// A card whose hook waits lives as long as the hook may; the PermissionRequest hook timeout in hooks.json is longer.
+const WAITING_CARD_MS = 11 * 60 * 60_000;
+const DIALOG_POLL_MS = 1000;
+// The first Claude Code measured to draw its dialog while the PermissionRequest hook runs, and to take the hook's late answer.
+const DIALOG_OVER_HOOK = [2, 1, 353];
 const SUMMARY_MAX = 300;
 const TOOL_MAX = 128;
 // "always": allow, and let the runner answer the same tool kind for the rest of an owned session (Cursor).
@@ -63,9 +72,19 @@ export type ApprovalRequest = { tool: string; summary: string; input: Json; ques
 // message: the deny reason the agent reads, when it is not the operator's.
 export type Decision = { behavior: "allow" | "deny"; answers?: Record<string, string>; scope?: "once" | "session"; switchTo?: string; message?: string };
 type HookDecision = { behavior: string; message?: string; updatedInput?: Json; updatedPermissions?: Json[] };
-type TerminalCard = { id: string; tool: string; summary: string; expiresAt: number };
-export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead };
+type Proc = { pid: number; start: string };
+// proc: the harness process showing the prompt, when this machine can name it.
+type TerminalCard = { id: string; tool: string; summary: string; expiresAt: number; proc?: Proc };
+export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead; dialogOpen?: boolean; proc?: Proc | null };
 type SavedRead = (cfg: Cfg) => string | undefined;
+
+/** Whether the harness shows its dialog while the hook still runs. An unmeasured version counts as no: a waiting hook would hide the prompt. */
+export function dialogOverHook(harness: string, env: NodeJS.ProcessEnv): boolean {
+  const version = /^claude-code_(\d+)-(\d+)-(\d+)_/.exec(env.AI_AGENT ?? "")?.slice(1).map(Number);
+  if (harness !== "claude" || !version) return false;
+  const at = version.findIndex((part, i) => part !== DIALOG_OVER_HOOK[i]);
+  return at < 0 || version[at] > DIALOG_OVER_HOOK[at];
+}
 
 // A terminal session's saved /permission mode (registry entry); a runner-owned session changes mode through the runner.
 function savedPermission(cfg: Cfg): string | undefined {
@@ -103,11 +122,11 @@ export function approvalRequest(host: string | undefined, key: string | undefine
 }
 
 /** The approval envelope within the wire message cap (MESSAGE_MAX_BYTES); null if it cannot fit. */
-export function approvalMessage(cfg: Cfg, host: string, req: Omit<ApprovalRequest, "input">, { id, expiresAt, ts = new Date().toISOString(), view = false, owned = false, switchTo = "" }: { id: string; expiresAt: number; ts?: string; view?: boolean; owned?: boolean; switchTo?: string }): string | null {
+export function approvalMessage(cfg: Cfg, host: string, req: Omit<ApprovalRequest, "input">, { id, expiresAt, ts = new Date().toISOString(), view = false, waits = false, owned = false, switchTo = "" }: { id: string; expiresAt: number; ts?: string; view?: boolean; waits?: boolean; owned?: boolean; switchTo?: string }): string | null {
   // A view-only card has its own kind, so readers that answer "approval" envelopes never offer Allow / Deny for it.
   const kind = view ? "approval-view" : "approval";
   const base = {
-    ...(view ? { mode: "terminal" } : {}), from: cfg.peer, ...(cfg.session ? { session: cfg.session } : {}),
+    ...(view ? { mode: "terminal" } : {}), ...(waits ? { waits } : {}), from: cfg.peer, ...(cfg.session ? { session: cfg.session } : {}),
     harness: host, id, tool: req.tool, summary: req.summary, expiresAt, ts, ...(owned ? { owned: true } : {}), ...(switchTo ? { switchTo } : {}),
   };
   return fitApprovalEnvelope(kind, base, req.questions, cfg.wire);
@@ -146,7 +165,7 @@ function terminalFile(cfg: Cfg): string {
   return statePath(cfg).replace(/\.json$/, ".terminal.json");
 }
 
-// This session's open view-only cards: [{id, tool, summary, expiresAt}].
+// This session's open view-only cards.
 function openTerminalCards(cfg: Cfg): TerminalCard[] {
   try {
     const list = JSON.parse(readFileSync(terminalFile(cfg), "utf8")).open;
@@ -170,18 +189,59 @@ async function updateTerminalCards(cfg: Cfg, change: (open: TerminalCard[]) => T
 
 const endMessage = (cfg: Cfg, id: string, reason: string) => approvalEnd(cfg, id, reason, cfg.session ? { session: cfg.session } : {});
 
-// Mode off: the card shows in the UI without answer buttons; the terminal prompt answers it.
-async function publishTerminalCard(cfg: Cfg, host: string, req: ApprovalRequest, { now, send }: { now: () => number; send: Send }): Promise<void> {
-  if (!TERMINAL_HOSTS.has(host) || !cfg.session) return;
+// The life of a card no hook waits on: long enough that one raised by the last prompt typed still shows, and is pushed, when the operator goes idle.
+function viewOnlyMs(cfg: Cfg): number {
+  return (projectMode(cfg)?.away ?? DEFAULT_AWAY).idle * 60_000 + cfg.approvalS * 1000;
+}
+
+// Mode off: the card shows in the UI without answer buttons; the terminal prompt answers it. waits: this hook stays for a phone answer.
+async function publishTerminalCard(cfg: Cfg, host: string, req: ApprovalRequest, { now, send, waits = false, proc }: { now: () => number; send: Send; waits?: boolean; proc?: Proc | null }): Promise<TerminalCard | null> {
+  if (!TERMINAL_HOSTS.has(host) || !cfg.session) return null;
   const id = randomBytes(6).toString("hex");
-  const expiresAt = now() + cfg.approvalS * 1000;
-  const message = approvalMessage(cfg, host, req, { id, expiresAt, view: true });
-  if (!message) return;
+  const expiresAt = now() + (waits ? WAITING_CARD_MS : viewOnlyMs(cfg));
+  const message = approvalMessage(cfg, host, req, { id, expiresAt, view: true, waits });
+  if (!message) return null;
   const sender = `${cfg.peer}#${cfg.session}`;
   const title = (req.questions ? `Question in the terminal for ${sender}: ${req.summary}` : `${req.tool} waits in the terminal for ${sender}: ${req.summary}`).slice(0, 200);
   await send(cfg, broadcastTopic(cfg.project), message, { title, priority: alertPriority(readAlertLevel(), "question", 2), click: deepLink({ project: cfg.project }), signal: AbortSignal.timeout(END_TIMEOUT_MS) });
   const t = now();
-  await updateTerminalCards(cfg, (open) => [...open.filter((c) => c.expiresAt > t), { id, tool: req.tool, summary: req.summary, expiresAt }]);
+  const card = { id, tool: req.tool, summary: req.summary, expiresAt, ...(proc ? { proc: { pid: proc.pid, start: proc.start } } : {}) };
+  await updateTerminalCards(cfg, (open) => [...open.filter((c) => c.expiresAt > t), card]);
+  return card;
+}
+
+/** Whether the process showing this session's terminal card has died; false when this machine holds no record of it. */
+export function terminalCardDead(cfg: Cfg, id: string): boolean {
+  const proc = openTerminalCards(cfg).find((c) => c.id === id)?.proc;
+  return Boolean(proc) && !isRunning(proc);
+}
+
+/** Closes a card whose process died; published first, so a failed publish leaves it for the next try. */
+export async function closeDeadCard(cfg: Cfg, id: string, send: Send = publish, onPublished?: Json): Promise<void> {
+  await send(cfg, broadcastTopic(cfg.project), endMessage(cfg, id, "cancelled"), { title: "temmo approval cancelled", priority: 1, signal: AbortSignal.timeout(END_TIMEOUT_MS), onPublished });
+  await updateTerminalCards(cfg, (open) => open.filter((c) => c.id !== id));
+}
+
+// The phone's answer to a prompt whose dialog is already open; null once the terminal answered it or the harness left.
+async function answerOverDialog(cfg: Cfg, req: ApprovalRequest, card: TerminalCard, { now, stream, send, signal, t0, transcript }: { now: () => number; stream: Stream; send: Send; signal?: AbortSignal; t0: number; transcript: unknown }): Promise<Decision | null> {
+  const over = new AbortController();
+  const callEnded = watchCall(transcript, { tool: req.tool, input: req.input, since: t0 });
+  // Why nothing would read an answer any more, or "". Claude's death does not stop the hook, nor does every terminal answer.
+  let why = "";
+  const check = () => (why ||= signal?.aborted || (card.proc && !isRunning(card.proc)) ? "cancelled" : callEnded?.() ? "terminal" : "");
+  const watch = setInterval(() => { if (check() || !openTerminalCards(cfg).some((c) => c.id === card.id)) over.abort(); }, DIALOG_POLL_MS);
+  const outcome = await waitForOperatorReply({
+    cfg, topic: broadcastTopic(cfg.project), id: card.id, deadline: Date.now() + card.expiresAt - now(), signal: signal ? AbortSignal.any([signal, over.signal]) : over.signal,
+    mode: "stream", since: String(Math.floor(t0 / 1000)), questions: req.questions, stream, read: (reply) => reply.verified ? replyDecision(req, reply.answer) : null,
+  }).finally(() => clearInterval(watch));
+  const mine = await updateTerminalCards(cfg, (open) => open.filter((c) => c.id !== card.id));
+  if (!mine.length) return null;
+  // Read again: the answer may have come after the prompt closed and before the next poll.
+  const closed = check();
+  const decision = !closed && outcome.status === "reply" ? outcome.value : null;
+  if (decision) sendReceipts(cfg, [(outcome as { messageId: string }).messageId]);
+  await endCard(cfg, req, card.id, decision, closed || outcome.status, send);
+  return decision;
 }
 
 /**
@@ -246,6 +306,12 @@ export async function autoDecline(cfg: Cfg, mode: Mode | null | undefined, req: 
  * Posts the request as a card and waits for the phone reply, then posts its end envelope.
  * Returns {decision} when the phone answered, null when no card went out or nobody answered.
  */
+async function endCard(cfg: Cfg, req: ApprovalRequest, id: string, decision: Decision | null, status: string, send: Send): Promise<void> {
+  const reason = decision ? (req.questions ? "answered" : decision.behavior === "allow" ? "allowed" : "denied") : status;
+  // The operator's Skip already closed the card.
+  if (reason !== "skipped") await send(cfg, broadcastTopic(cfg.project), endMessage(cfg, id, reason), { title: `temmo approval ${reason}`, priority: 1, signal: AbortSignal.timeout(END_TIMEOUT_MS) }).catch(() => {});
+}
+
 async function phoneRound(cfg: Cfg, host: string, req: ApprovalRequest, { now, stream, send, signal, baseTs, switchTo = "" }: { now: () => number; stream: Stream; send: Send; signal?: AbortSignal; baseTs: number; switchTo?: string }): Promise<{ decision: Decision } | null> {
   const id = randomBytes(6).toString("hex");
   const t0 = now();
@@ -266,22 +332,21 @@ async function phoneRound(cfg: Cfg, host: string, req: ApprovalRequest, { now, s
   });
   const decision = outcome.status === "reply" ? outcome.value : null;
   if (decision) sendReceipts(cfg, [(outcome as { messageId: string }).messageId]);
-  const reason = decision ? (req.questions ? "answered" : decision.behavior === "allow" ? "allowed" : "denied") : outcome.status;
-  // The operator's Skip already closed the card.
-  if (reason !== "skipped") await send(cfg, broadcastTopic(cfg.project), endMessage(cfg, id, reason), { title: `temmo approval ${reason}`, priority: 1, signal: AbortSignal.timeout(END_TIMEOUT_MS) }).catch(() => {});
+  await endCard(cfg, req, id, decision, outcome.status, send);
   return decision ? { decision } : null;
 }
 
 /**
  * Asks the operator's phone about one permission request and returns the hook output.
  * Returns the no-decision output immediately when approvals are disabled or the request is unknown, and when AFK mode
- * is off after publishing a view-only card (Claude and Codex). A mode that cannot be read is not off: only a reading
+ * is off after publishing a view-only card (Claude and Codex); with dialogOpen it then waits behind the open dialog for
+ * a phone answer. A mode that cannot be read is not off: only a reading
  * of off publishes the view-only card, so a headless session is never told the operator is at a terminal.
  * Claude: a session in auto mode keeps its prompts unless a saved /permission mode differs; that card's Allow also switches the mode.
  */
 export async function decideApproval(cfg: Cfg, {
   host, key, input = {}, signal, now = Date.now, stream = streamEvents, send = publish,
-  mode = host === "cursor" ? storedMode : currentModeKnown, saved = savedPermission,
+  mode = host === "cursor" ? storedMode : currentModeKnown, saved = savedPermission, dialogOpen = false, proc,
 }: ApprovalOptions = {}) {
   const none = approvalOutput(host, null);
   const req = approvalRequest(host, key, input);
@@ -292,8 +357,10 @@ export async function decideApproval(cfg: Cfg, {
   // Cursor publishes no card either way (it is not a terminal host), so its default off claims nothing about AFK.
   const base = await Promise.resolve(mode(cfg)).catch(() => null);
   if (base?.mode === "off") {
-    await publishTerminalCard(cfg, host as string, req, { now, send }).catch(() => {});
-    return none;
+    const t0 = now();
+    const card = await publishTerminalCard(cfg, host as string, req, { now, send, waits: dialogOpen, proc }).catch(() => null);
+    if (!card || !dialogOpen) return none;
+    return approvalOutput(host, await answerOverDialog(cfg, req, card, { now, stream, send, signal, t0, transcript: input.transcript_path }), req);
   }
   const declined = await autoDecline(cfg, base, req);
   if (declined) return approvalOutput(host, { behavior: "deny", message: declined }, req);
@@ -313,14 +380,16 @@ export async function decideApproval(cfg: Cfg, {
  * as off publishes that card: an unreadable mode still asks the phone, so it never claims the operator is present.
  */
 export async function decideQuestion(cfg: Cfg, {
-  host = "claude", input = {}, signal, now = Date.now, stream = streamEvents, send = publish, mode = currentModeKnown,
+  host = "claude", input = {}, signal, now = Date.now, stream = streamEvents, send = publish, mode = currentModeKnown, dialogOpen = false, proc,
 }: ApprovalOptions = {}) {
   const req = approvalRequest(host, "permissionrequest", input);
   if (!cfg.enabled || !req?.questions || cfg.approvalS <= 0) return {};
-  await markAsked(cfg, input.tool_use_id).catch(() => {});
   const base = await Promise.resolve(mode(cfg)).catch(() => null);
+  // The dialog opens only after this hook returns, so its own PermissionRequest hook publishes the card and waits.
+  if (base?.mode === "off" && dialogOpen) return {};
+  await markAsked(cfg, input.tool_use_id).catch(() => {});
   if (base?.mode === "off") {
-    await publishTerminalCard(cfg, host, req, { now, send }).catch(() => {});
+    await publishTerminalCard(cfg, host, req, { now, send, proc }).catch(() => {});
     return {};
   }
   // AFK auto mode: the agent picks its own option; the reason reaches it as the tool's result.

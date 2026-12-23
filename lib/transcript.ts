@@ -3,17 +3,21 @@
  * - Claude Code appends {"type":"queue-operation","operation":"enqueue","content":"…"} to the transcript
  *   (Stop input transcript_path) when a typed or Remote Control prompt waits for the hook.
  * - Codex appends {"session_id","ts","text"} to $CODEX_HOME/history.jsonl when the user presses Enter.
- * Both formats are undocumented, so every failure means "nothing queued" (the wait goes on as before).
- * Only bytes appended after the watch starts are read; nothing from these files is published.
+ * Also detects a tool call that ended while its PermissionRequest hook waits (watchCall).
+ * The formats are undocumented, so every failure means "nothing seen" (the wait goes on as before).
+ * Nothing from these files is published.
  */
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { operatorPrompt } from "./mode.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- transcript JSONL entries; each field is checked before use
 type Json = any;
 
 const READ_MAX_BYTES = 4 * 1024 * 1024;
+// How far before its hook started a call's own entry is looked for.
+const CALL_LOOKBACK_BYTES = 1024 * 1024;
 
 type QueueCheck = () => boolean;
 /** True when queued content came from the operator. */
@@ -34,13 +38,13 @@ function readRange(path: string, from: number, to: number): string {
 }
 
 /**
- * check() that reads the complete JSON lines appended to path since the watch began and reports
- * whether any satisfies match(entry). Null when the file is unreadable now.
+ * check() that reads the complete JSON lines appended to path since the watch began (or lookback bytes earlier) and
+ * reports whether any satisfies match(entry). Null when the file is unreadable now.
  */
-function watchAppended(path: string, match: (entry: Record<string, Json>) => boolean): QueueCheck | null {
+function watchAppended(path: string, match: (entry: Record<string, Json>) => boolean, lookback = 0): QueueCheck | null {
   let offset: number;
   try {
-    offset = statSync(path).size;
+    offset = Math.max(0, statSync(path).size - lookback);
   } catch {
     return null;
   }
@@ -65,6 +69,28 @@ function watchAppended(path: string, match: (entry: Record<string, Json>) => boo
       return false;
     }
   };
+}
+
+/**
+ * For a PermissionRequest hook: a check() reporting whether the call it asks about has a result in Claude's transcript.
+ * A prompt rejected with typed feedback fires no hook event and leaves the hook running (measured on 2.1.353). The hook
+ * input names no call id, so identical calls are told apart by time: one that ended before since is an earlier call,
+ * one made after it a later call. Null when there is no readable transcript.
+ */
+export function watchCall(path: unknown, { tool, input, since }: { tool: unknown; input: unknown; since: number }): QueueCheck | null {
+  if (typeof path !== "string" || !isAbsolute(path)) return null;
+  const ended = new Map<string, boolean>();
+  return watchAppended(path, (e) => {
+    const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
+    const at = Date.parse(e.timestamp);
+    for (const b of blocks) {
+      if (b?.type === "tool_use" && b.name === tool && at <= since && isDeepStrictEqual(b.input, input)) ended.set(b.id, false);
+      else if (b?.type === "tool_result" && ended.has(b.tool_use_id)) {
+        if (at > since) ended.set(b.tool_use_id, true); else ended.delete(b.tool_use_id);
+      }
+    }
+    return ended.size > 0 && [...ended.values()].every(Boolean);
+  }, CALL_LOOKBACK_BYTES);
 }
 
 /**

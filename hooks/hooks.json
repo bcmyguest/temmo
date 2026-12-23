@@ -17,7 +17,7 @@
     "PreCompact": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --activity --host claude", "async": true, "timeout": 5 }] }],
     "PostModelSwitch": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --activity --host claude", "async": true, "timeout": 5 }] }],
     "PostCompact": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --activity --host claude", "async": true, "timeout": 5 }] }],
-    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --host claude", "timeout": 600 }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --host claude", "timeout": 43200 }] }],
     "PermissionDenied": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --host claude", "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --host claude", "timeout": 660 }, { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --rewake --host claude", "asyncRewake": true, "timeout": 3600, "rewakeMessage": "temmo delivered peer messages while this session was idle.", "rewakeSummary": "temmo: new peer message" }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/temmo-hook.mjs\" --activity --host claude", "async": true, "timeout": 5 }] }],

@@ -32,12 +32,12 @@ A sandbox clone has no remote (`uploadClone` drops it), so an agent inside one c
 
 ## Phone approvals
 
-In AFK mode `on`, `quiet` or `auto`, a permission prompt becomes a card in the UI and a high-priority notification on the phone; `auto` answers questions (`AskUserQuestion` included) itself and, in scope `all`, refuses permission prompts with no card ([AFK auto](afk.md)). In mode `off` the hook returns at once with no decision, so the terminal prompt shows as usual; on Claude Code and Codex it first publishes a [view-only card](#view-only-cards-afk-off).
+In AFK mode `on`, `quiet` or `auto`, a permission prompt becomes a card in the UI and a high-priority notification on the phone; `auto` answers questions (`AskUserQuestion` included) itself and, in scope `all`, refuses permission prompts with no card ([AFK auto](afk.md)). In mode `off` the terminal prompt shows as usual; on Claude Code and Codex the hook first publishes a [view-only card](#view-only-cards-afk-off).
 
 | Harness | Hook | Phone answer | No answer |
 |---|---|---|---|
 | Claude Code | `PermissionRequest` (fires only when a dialog is about to show) | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`, or `deny` with a message | `{}` |
-| Claude Code `AskUserQuestion` | `PreToolUse`, matcher `AskUserQuestion` (blocks; the `PermissionRequest` of the same call posts no second card) | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{…original input, "answers":{question → label}}}}` (multi-select labels joined with `, `; "Other" text kept as typed) | `{}` |
+| Claude Code `AskUserQuestion` | `PreToolUse`, matcher `AskUserQuestion` (blocks; the `PermissionRequest` of the same call posts no second card; in mode `off` on a version that draws its dialog over the hook, that `PermissionRequest` hook publishes the card and waits instead) | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{…original input, "answers":{question → label}}}}` (multi-select labels joined with `, `; "Other" text kept as typed) | `{}` |
 | Codex | `PermissionRequest` | `behavior` and, for deny, `message` only | `{}` |
 | Cursor | `beforeShellExecution`, `beforeMCPExecution` (not registered; see [Unverified](#unverified)) | `{"permission":"allow"\|"deny", user_message, agent_message}` | `{"permission":"ask"}` |
 | OpenCode 2 | permission `evaluate` with `effect: "ask"` (tool name = `action`, summary = its `resources`) | the plugin sets `effect` to `allow`, or `deny` with `message` | `effect` stays `ask`: OpenCode publishes its own prompt |
@@ -102,7 +102,16 @@ If auto mode refuses the verified allow, the rejected field or output goes in th
 
 ### View-only cards (AFK off)
 
-An answer from the UI cannot reach a terminal prompt that is already showing, so in mode `off` the card only mirrors it. The Claude Code or Codex `PermissionRequest` hook publishes the approval fields, cleaned and size-capped as in mode `on`, as a view-only card with `mode: "terminal"` (priority 2, no web push), records the card in the session's `.terminal.json` state file, and returns `{}` at once; the publish is capped at 1.5 s. The UI shows the question and options without answer buttons, labelled "Answer in the terminal", and `POST /api/approve` answers 409. A separate kind keeps readers that answer `approval` envelopes from offering buttons that nothing reads.
+In mode `off` the terminal prompt shows, and the card mirrors it. The Claude Code or Codex `PermissionRequest` hook publishes the approval fields, cleaned and size-capped as in mode `on`, as a card with `mode: "terminal"` (priority 2) and records it in the session's `.terminal.json` state file; the publish is capped at 1.5 s. The UI shows the question and options without answer buttons, labelled "Answer in the terminal", and `POST /api/approve` answers 409. A separate kind keeps readers that answer `approval` envelopes from offering buttons that nothing reads.
+
+When the resolved mode turns away with such a card open, the UI server sends one push for it, with or without a browser open. What the phone can then do depends on the harness:
+
+| Harness | After you turn away |
+|---|---|
+| Claude Code 2.1.353 and later | The card gains its answer buttons. Claude draws the dialog while its hook still runs, so the hook stays (`waits: true` on the card) and returns the phone's answer, which closes the dialog. An answer in the terminal takes effect at once and ends the hook within a second or so. A phone answer that arrives after that, or after Claude died, is refused and never shows as allowed. |
+| Claude Code before 2.1.353 or of unknown version, Codex | The card stays view-only; the push reads "Waits in the terminal". The hook has returned `{}`, so nothing would read an answer. |
+
+The version comes from `AI_AGENT` in the hook's environment (`dialogOverHook` in `lib/approvals.ts`). The behaviour was measured on 2.1.353, for permission prompts and `AskUserQuestion`; no earlier version was tested, and a dialog hidden behind a waiting hook would lock out an operator at the terminal. Codex was not measured.
 
 Only a mode read as `off` publishes that card. A read that failed is not off: the hook asks the phone like it would in mode `on`, so a headless session whose mode fetch fails never tells the UI the operator is at the terminal while AFK is on. The card's hint follows the live mode from the broadcast history rather than the mode at publish time, so a card that outlives a change never says "AFK is off" while AFK is on (or the reverse for a hook whose read failed).
 
@@ -113,7 +122,18 @@ A later hook event of the same session publishes `approval-end` with reason `ter
 | `PostToolUse`, `PostToolUseFailure` | the oldest open card with the same tool and summary |
 | `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd` | every open card of the session |
 
-`PreToolUse` and `Notification` close nothing: both can fire while the prompt still shows. A denied prompt whose tool reports no failure stays open until the turn ends. A card no event closes expires after `TEMMO_APPROVAL_S`. Cursor and OpenCode publish no view-only card.
+`PreToolUse` and `Notification` close nothing: both can fire while the prompt still shows. Some endings fire no event:
+
+| Ending | What closes the card |
+|---|---|
+| Esc, **No**, or a closed terminal (Claude Code) | Claude stops the waiting hook with SIGTERM; the hook closes the card with reason `cancelled`. |
+| **No** with typed feedback (Claude Code) | No event and no signal. The waiting hook reads the call's result in the session transcript (`watchCall` in `lib/transcript.ts`) and closes its own card, so an identical later call keeps its card. |
+| The session process dies (`kill -9`, crash) | The waiting hook watches the harness process, not its own parent, which is a shell. The UI server on the same machine also closes any card whose recorded process has died (`tendTerminalPrompts` in `web/server/ui.ts`). Reason `cancelled`. |
+| **Skip** in the UI | Reason `skipped`, in any mode. It dismisses the card only: a waiting hook returns no decision and the terminal dialog stays open and usable. The phone can no longer answer that prompt. |
+
+Without a waiting hook, a denied prompt whose tool reports no failure stays open until the turn ends or the card expires, and a deny followed by an identical call closes the older of the two cards first.
+
+A card whose hook waits lives 11 hours, within the 12-hour timeout of Claude's `PermissionRequest` hook. A card no hook waits on lives one idle period plus `TEMMO_APPROVAL_S`, 19 minutes by default: with less, a card raised by the last prompt you typed would expire before you count as away, and never be pushed. The UI server cannot check a process on another machine, so those cards wait for an event, a Skip or their expiry. Cursor and OpenCode publish no view-only card.
 
 **Trust.** Only an operator-verified reply approves; any bus client can still post a reply, which grants nothing. To allow one exact call that auto mode or a rule blocked, an agent calls `request_approval` and the UI signs it. See [Security model](security.md#signed-approvals).
 

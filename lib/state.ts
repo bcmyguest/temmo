@@ -18,6 +18,7 @@ export interface PeerState {
   queue?: Json;
   mode?: Json;
   modeNotedTs?: number;
+  modeNotedAs?: string;
   modeNotedAuto?: boolean;
   [key: string]: Json;
 }
@@ -33,6 +34,7 @@ export function readState(file: string): PeerState {
       ...(s.queue && typeof s.queue === "object" ? { queue: s.queue } : {}),
       ...(s.mode && typeof s.mode === "object" ? { mode: s.mode } : {}),
       ...(Number.isFinite(s.modeNotedTs) ? { modeNotedTs: s.modeNotedTs } : {}),
+      ...(typeof s.modeNotedAs === "string" ? { modeNotedAs: s.modeNotedAs } : {}),
       ...(s.modeNotedAuto === true ? { modeNotedAuto: true } : {}),
     };
   }

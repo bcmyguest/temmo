@@ -10,7 +10,8 @@ import { factoryStatus } from "../../lib/factory-status.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
-import { AUTO_SCOPES, MODES, operatorPrompt, publishMode as publishModeAll } from "../../lib/mode.ts";
+import { AUTO_SCOPES, DEFAULT_MODE, MODES, latestMode, operatorPrompt, projectRecord, publishAfk, saveProjectMode, publishMode as publishModeAll, type ModeRecord } from "../../lib/mode.ts";
+import { DEFAULT_AWAY, explainMode, isIdleMinutes, AWAY_MODES } from "../../lib/mode-record.ts";
 import { buildEvent, encodeEnvelope, envelopeToEvent, projectEvent, readWireRecord } from "../../lib/agui.ts";
 import { ACTIVITY_BATCH, STREAM_ERROR } from "../lib/ui-events.js";
 import { execFile } from "node:child_process";
@@ -42,7 +43,7 @@ import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
-import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, parseChoice, replyDecision } from "../../lib/approvals.ts";
+import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
@@ -179,16 +180,9 @@ export async function publishMode(cfgs: Json, mode: Json, by: string | undefined
   if (failed.length) throw new Error(`Mode publish failed for ${failed.map(r => r.project).join(", ")}`);
 }
 
-// Latest operator mode envelope in the given events; none means off.
-function latestMode(events: Json) {
-  let latest = { mode: "off", at: 0, scope: undefined as string | undefined };
-  for (const event of events) {
-    const envelope = parseEnvelope(event.message);
-    if (envelope?.kind !== "mode" || envelope.from !== "operator" || !MODES.includes(envelope.mode as string)) continue;
-    const at = Number(envelope.ts) || event.time * 1000;
-    if (at >= latest.at) latest = { mode: envelope.mode as string, at, scope: envelope.mode !== "auto" ? undefined : AUTO_SCOPES.includes(envelope.scope as string) ? envelope.scope as string : "risky" };
-  }
-  return latest;
+// The operator's mode record across the given projects: their loaded events joined with what this machine recorded.
+function modeRecord(projects: Json[]): ModeRecord {
+  return latestMode(projects.flatMap(item => item.hub.events(item.topic)), projectRecord(projects.map(item => item.cfg))) ?? { ...DEFAULT_MODE };
 }
 
 const FILE_NAME = IMAGE_FILE;
@@ -310,7 +304,7 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
   const approval = {
     id: e.id, harness: cleanText(e.harness, 10) || "other", tool: cleanText(e.tool, ACTIVITY_NAME_MAX) || "tool",
     summary: cleanText(e.summary, 300) || "", expiresAt: Number.isSafeInteger(e.expiresAt) ? e.expiresAt : 0,
-    ...(questions ? { questions } : {}), ...(e.kind === "approval-view" ? { terminal: true } : {}), ...(e.owned === true ? { owned: true } : {}),
+    ...(questions ? { questions } : {}), ...(e.kind === "approval-view" ? { terminal: true, ...(e.waits === true ? { waits: true } : {}) } : {}), ...(e.owned === true ? { owned: true } : {}),
     ...(typeof e.switchTo === "string" && CLAUDE_SWITCH_MODES.has(e.switchTo) ? { switchTo: e.switchTo } : {}),
     ...(e.signedFor ? { signed: e.signedFor } : {}),
   };
@@ -346,7 +340,7 @@ const closerIdCache = new WeakMap<object, string | null>();
 function promptId(event: Json): string | null {
   if (!promptIdCache.has(event)) {
     const item = entry(event);
-    promptIdCache.set(event, item?.kind === "Approval" && !item.approval.terminal ? item.approval.id : item?.kind === "Question" && item.question ? item.question : null);
+    promptIdCache.set(event, item?.kind === "Approval" ? item.approval.id : item?.kind === "Question" && item.question ? item.question : null);
   }
   return promptIdCache.get(event) as string | null;
 }
@@ -696,7 +690,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   for (const item of configs) addProject(item);
   const fallback = projects.values().next().value;
 
-  // New approvals, choice cards, questions, and direct messages to the operator become one push each.
+  // A card for a prompt already open in the terminal; the phone answers it only while the operator is away and its hook still waits.
+  function inTerminal(approval: Json, mode: string) {
+    return approval.terminal === true && !(approval.waits && mode !== "off");
+  }
+
+  // New approvals, choice cards, questions, and direct messages to the operator become one push each. Prompts
+  // open in a terminal go out through tendTerminalPrompts instead.
   function notifyActions(project: Json, topic: Json, added: Json) {
     const name = project.cfg.project;
     if (hiddenProjects().has(name)) return;
@@ -712,7 +712,6 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const item = baseEntry(event);
         if (item?.kind === "Approval") {
           const { id, harness, tool, summary, questions, expiresAt, terminal } = item.approval;
-          // A view-only card (AFK off) is answered at the terminal, so it sends no push.
           if (terminal || ends.has(id) || replies.has(id) || (expiresAt && expiresAt < Date.now())) continue;
           send(id, questions ? { kind: "choice", sender: item.sender, harness, text: questions[0].question, important: true }
             : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true });
@@ -728,6 +727,53 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const item = baseEntry(event);
         // A system message is temmo's own machinery, not the operator's words, so it sends no phone push.
         if (item?.kind === "Message" && item.to === "operator" && item.thread && item.from !== "operator" && !item.system) send(event.id, { kind: "message", sender: item.from, text: item.body });
+      }
+    }
+  }
+
+  const pushedTerminal = new Set<string>();
+  const endedTerminal = new Set<string>();
+  const closingTerminal = new Set<string>();
+
+  // The config of the session that sent an entry, for its state files on this machine; null for any other sender.
+  function senderConfig(project: Json, sender: string): Json {
+    if (!PARENT.test(sender)) return null;
+    const [peer, session] = sender.split("#");
+    return { ...project.cfg, peer, session };
+  }
+
+  // Whether the process behind a terminal card has died, as far as this machine can tell.
+  function promptDied(project: Json, { sender, approval }: Json) {
+    const cfg = approval.terminal && senderConfig(project, sender);
+    return Boolean(cfg) && terminalCardDead(cfg, approval.id);
+  }
+
+  // Each prompt still open in a terminal: closed when its process died, else one push while the operator is away, however
+  // old it is. Read on the tick, not per event: a reconnected stream replays a card before the end that closed it.
+  function tendTerminalPrompts(mode: string) {
+    const pushes = notifier && mode !== "off" && buzzes(readAlertLevel(env), "question");
+    for (const project of projects.values()) {
+      const { cfg, hub, topic } = project;
+      const events = [...hub.held(topic), ...hub.events(topic)];
+      const cards = events.map(entry).filter((item: Json) => item?.approval?.terminal && !endedTerminal.has(item.approval.id) && !(item.approval.expiresAt < Date.now()));
+      if (!cards.length) continue;
+      const { ends, replies } = outcomes(events);
+      const hidden = hiddenProjects().has(cfg.project);
+      for (const item of cards) {
+        const { sender, approval } = item;
+        const { id, harness, tool, summary, questions } = approval;
+        if (ends.has(id)) { endedTerminal.add(id); continue; }
+        if (promptDied(project, item)) {
+          if (closingTerminal.has(id)) continue;
+          closingTerminal.add(id);
+          closeDeadCard(senderConfig(project, sender), id, publish, hub.record).catch(() => {}).finally(() => closingTerminal.delete(id));
+          continue;
+        }
+        if (!pushes || hidden || replies.has(id) || pushedTerminal.has(id)) continue;
+        pushedTerminal.add(id);
+        const text = questions ? questions[0].question : summary;
+        const fields = inTerminal(approval, mode) ? { kind: "terminal", text: questions ? text : `${tool}: ${text}` } : { kind: questions ? "choice" : "approval", tool, text };
+        notifier.notify(cfg.project + ":" + id, notice({ project: cfg.project, id, sender, harness, important: true, ...fields })).catch(() => {});
       }
     }
   }
@@ -1383,7 +1429,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const state = ends.get(approval.id) || (decision ? "sent" : "pending");
     return {
       ...approval, state,
-      ...(approval.terminal ? { mode: projectMode() } : {}),
+      ...(approval.terminal ? { mode: projectMode(), terminal: inTerminal(approval, projectMode()) } : {}),
       ...(decision ? { decision: decision.behavior, ...(decision.answers ? { answers: decision.answers } : {}), ...(by ? { by } : {}) } : {}),
     };
   }
@@ -1391,17 +1437,19 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // The project's latest operator mode, read once per snapshot and shared by every card that needs it.
   function projectModeReader(project: Json) {
     let mode;
-    return () => (mode ??= latestMode(project.hub.events(project.topic)).mode);
+    return () => (mode ??= explainMode(modeRecord([project])).mode.mode);
   }
 
-  function findApproval(project: Json, id: Json) {
+  // skipping: a Skip answers nothing, so it may close a card only the terminal can answer.
+  function findApproval(project: Json, id: Json, { skipping = false } = {}) {
     if (typeof id !== "string" || !APPROVAL_ID.test(id)) reject(400, "Invalid approval");
     const events = channel(project);
     const item = events.map(entry).find((e: Json) => e?.kind === "Approval" && e.approval.id === id);
     if (!item) reject(404, "Unknown approval");
-    if (item.approval.terminal) reject(409, "Answer this in the terminal");
+    if (!skipping && inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
     const { ends } = outcomes(events);
     if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, "This request has closed");
+    if (!skipping && promptDied(project, item)) reject(409, "This request has closed");
     return item.approval;
   }
 
@@ -1527,7 +1575,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   /**
    * Skip: closes an open decision without answering it. An approval, choice, question or limit card gets an approval-end with reason
-   * "skipped" and no reply, so a waiting hook returns no decision and the harness's own prompt stays in charge. A task question is
+   * "skipped" and no reply, so a waiting hook returns no decision and the harness's own prompt stays in charge; a view-only
+   * terminal card is dismissed the same way. A task question is
    * cleared with a progress line. A runner-owned approval has no terminal prompt to fall back on, so it cannot be skipped.
    */
   async function skipDecision(project: Json, { id, taskId }: { id?: Json; taskId?: Json }, by: string | undefined) {
@@ -1557,7 +1606,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (!hasApproval && !items.some((e: Json) => e?.kind === "Question" && e.question === id)) return { status: "Skipped" };
     await resolveDecision(project, id, async (_events: Json, replies: Json) => {
       if (hasApproval) {
-        const approval = findApproval(project, id);
+        const approval = findApproval(project, id, { skipping: true });
         if (approval.owned) reject(409, "A runner session has no terminal prompt; answer this request");
         if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, "This request has closed");
         if (approval.tool === LIMIT_TOOL) {
@@ -1640,7 +1689,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
     const waiting = waitingIds(project, placed(list));
-    const { mode, scope: afkScope } = latestMode([...projects.values()].flatMap(item => item.hub.events(item.topic)));
+    const record = modeRecord([...projects.values()]);
+    const { mode: { mode, scope: afkScope }, why } = explainMode(record);
+    const { ts: _set, ...away } = record.away ?? DEFAULT_AWAY;
+    const afk = { why, away, ...(record.prompt ? { promptAt: record.prompt } : {}) };
     // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
     const own = sessionCards(project, list, mode);
     const cardsById = new Map<string, Json>(own.map((card: Json) => [card.id, card]));
@@ -1667,7 +1719,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     return {
-      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), alerts: readAlertLevel(env),
+      project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
@@ -2233,6 +2285,16 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           await project.threads.handle({ op: "attach-pr", thread: id, pr: { number, url: opened.url, head: thread.branch, base: "main", state: "open" } });
         }
         return json(201, { status: opened.created ? "PR opened" : "PR exists", detail: opened.url, url: opened.url });
+      }
+      if (action === "afk" && (input.clear === true || input.away !== undefined)) {
+        const { mode: awayMode, scope: awayScope, idle } = input.away ?? {};
+        if (input.away !== undefined && (!AWAY_MODES.includes(awayMode) || !isIdleMinutes(idle) || (awayScope !== undefined && (awayMode !== "auto" || !AUTO_SCOPES.includes(awayScope))))) reject(400, "Away needs a mode (on, quiet or auto with its scope) and idle minutes from 1 to 240");
+        // Saved first, so the publish carries what the loaded events say and not only what a session on this machine read.
+        const cfgs = [...projects.values()].map(item => item.cfg);
+        await saveProjectMode(cfgs[0], modeRecord([...projects.values()]));
+        const failed = (await publishAfk(cfgs, { clear: input.clear === true, ...(input.away !== undefined ? { away: { mode: awayMode, idle, ...(awayScope ? { scope: awayScope } : {}) } } : {}) }, by ? { by } : {})).filter(r => !r.ok);
+        if (failed.length) throw new Error(`Mode publish failed for ${failed.map(r => r.project).join(", ")}`);
+        return json(201, { status: input.clear === true ? "AFK follows the terminal" : "Away setting saved", detail: "Sent to " + projects.size + (projects.size === 1 ? " project" : " projects") });
       }
       if (action === "afk") {
         if (!MODES.includes(mode)) reject(400, "Mode must be on, off, quiet or auto");
@@ -3057,7 +3119,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  let shownMode = "";
   const refreshWork = () => {
+    // Going idle at every terminal changes the mode without an event, and must push with no browser open.
+    const { mode } = explainMode(modeRecord([...projects.values()]));
+    const nowMode = `${mode.mode} ${mode.scope}`;
+    if (shownMode && shownMode !== nowMode) broadcast();
+    shownMode = nowMode;
+    tendTerminalPrompts(mode.mode);
     if (!clients.size) return;
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }

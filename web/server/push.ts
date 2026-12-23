@@ -68,6 +68,7 @@ export function notice({ project, kind, id, sender, harness, tool, text, importa
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime notice kind
   const titles: Record<string, string> = {
     approval: `Approve ${tool || "tool"} · ${sender}`, choice: `Choose · ${sender}`,
+    terminal: `Waits in the terminal · ${sender}`,
     question: `${important ? "Important question" : "Question"} · ${sender}`, message: `Message · ${sender}`,
   };
   return {
