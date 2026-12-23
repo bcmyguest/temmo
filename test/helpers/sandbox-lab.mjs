@@ -9,6 +9,7 @@ import { openDurable } from "../../lib/durable.ts";
 import { createRunner } from "../../runner/runner.ts";
 import { createFakeAdapter } from "../../runner/adapters/fake.ts";
 import { createClaudeSandbox } from "../../runner/adapters/cli-sandbox.ts";
+import { scaled } from "./time.mjs";
 import { fileEnd, tempDir } from "./tmp.mjs";
 import { startFakeNtfy } from "./fake-ntfy.mjs";
 
@@ -17,8 +18,9 @@ chmodSync(OPENSHELL, 0o755);
 const ID = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
 export const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...ID, ...args], { encoding: "utf8" }).trim();
 
+/** Polls check until it is truthy; fails naming `what` after ms, stretched by npm test's load factor. */
 export async function until(check, what, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + scaled(ms);
   for (;;) {
     const value = await check();
     if (value) return value;
