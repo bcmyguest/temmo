@@ -166,6 +166,8 @@ const ACTIVITY_NAME_MAX = 128;
 const RECIPIENTS_MAX = 5000;
 // Notify only for items this recent that still wait on the operator; older history was seen or has closed.
 const NOTIFY_RECENT_MS = 15 * 60_000;
+// A failed topic read waits this long, then twice as long each time, up to NOTIFY_RETRY_MS.
+const NOTIFY_RETRY_MIN_MS = 1000;
 const NOTIFY_RETRY_MS = 30_000;
 const IMPORTANT_PREFIX = "IMPORTANT, the agent waits for this answer: ";
 const PUSH_ACTIONS = ["key", "subscribe", "test"];
@@ -709,8 +711,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     projects.set(item.project, project);
     named = project;
     // Archive incoming events even while every browser tab is closed.
-    const open = (name: Json) => project.hub.open(name, name === project.activity ? { tailBytes: ACTIVITY_TAIL_BYTES } : undefined).catch(() => {
-      if (!closed) setTimeout(() => open(name), NOTIFY_RETRY_MS).unref?.();
+    const open = (name: Json, wait = NOTIFY_RETRY_MIN_MS) => project.hub.open(name, name === project.activity ? { tailBytes: ACTIVITY_TAIL_BYTES } : undefined).catch(() => {
+      if (!closed) setTimeout(() => open(name, Math.min(wait * 2, NOTIFY_RETRY_MS)), wait).unref?.();
     });
     for (const name of [project.topic, project.status, project.activity, project.receipts, ...project.inboxes.values()]) open(name);
     broadcast();
