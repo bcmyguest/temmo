@@ -298,7 +298,7 @@ function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
               const agent = data.agents?.find(item => item.id === holder.address);
               return <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>
                 <span className="font-mono text-muted-foreground">{shortAddress(holder.address)}</span>
-                {holder.address && <span className={agent?.online ? "text-live" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
+                {holder.address && <span className={agent?.online ? "text-foreground dark:text-live" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
               </span>;
             })}
             {run.status === "running" && holders.map(holder => holder.address && <SwitchModel key={"switch-" + holder.index} run={run} role={role} index={holder.index} address={holder.address} models={models} go={go} act={act} busy={busy} disabled={disabled}/>)}

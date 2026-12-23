@@ -99,7 +99,7 @@ function SessionItem({ agent, name, selected, now, open, listen, stop, children 
           <span className={cn("min-w-0 flex-1 truncate", current || live ? "text-foreground" : "")}>{name || short(agent.id)}</span>
           {agent.gone ? <span className="shrink-0 text-xs">ended</span>
             : state === "waiting" || state === "afk" ? <span className="shrink-0 text-xs font-medium text-primary">waiting</span>
-            : state === "working" ? <span className="shrink-0 text-xs text-live">working</span>
+            : state === "working" ? <span className="shrink-0 text-xs text-foreground dark:text-live">working</span>
             : !live && agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
         </span>
         {detail && <span className="min-w-0 truncate text-xs text-muted-foreground" title={detail}>{detail}</span>}
