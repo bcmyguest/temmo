@@ -8,6 +8,7 @@ import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitc
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
 import { contextWindow } from "../../lib/model-windows.ts";
+import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
@@ -1728,6 +1729,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return project.startable.list;
   }
 
+  // Every harness Home can start or has a reading for, with its open windows; the page draws the bars and the warning.
+  function accountUsage(available: readonly string[]) {
+    const recorded = readAccountUsage(stateDir(env));
+    return { warnPercent: usageWarnPercent(env), harnesses: [...new Set([...available, ...Object.keys(recorded)])].map(harness => ({ harness, windows: recorded[harness] ?? [] })) };
+  }
+
   // Start places (folder, worktree, openshell) for the project, cached like startable().
   function startPlaces(project: Json) {
     if (hosted) return [];
@@ -1835,7 +1842,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       cleared: thread || scope === "home" ? 0 : project.hub.history.cleared(chatKey(project.cfg.project, session)),
       ...(page ? { sessions: page.sessions, ...(page.sessionsPending ? { sessionsPending: true } : {}) } : {}),
       ...(scope === "home" ? {
-        ...(!hosted ? { shipped: shown.flatMap(item => item.failed ? [] :
+        ...(!hosted ? { accountUsage: accountUsage(shown.flatMap(item => item.failed ? [] : startable(item))), shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
         unavailable: shown.filter(item => item.failed).map(item => item.cfg.project),
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.

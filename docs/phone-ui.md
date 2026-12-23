@@ -407,6 +407,22 @@ Where detection runs:
 
 A phone post as a plain reply does nothing. Answer the card in the web UI, where the pick starts the replacement.
 
+## Plan usage
+
+Home lists **Plan usage** under the sessions: one bar per harness account and window, with the percent used and the time to its reset. At `usageWarnPercent` (`defaults.json`, default 90) Home also opens with a warning that names the account, the window, the percent and the reset. A harness with no reading is named under **No usage reported** and gets no bar.
+
+| Bar | Harness field | Status |
+|---|---|---|
+| Claude, the window that currently limits the account | `rate_limit_event`: `rate_limit_info.utilization`, `rateLimitType`, `resetsAt` (`SDKRateLimitInfo`, `sdk.d.ts:6237`) | Typed. The units are UNVERIFIED in the type: temmo reads `utilization` as a fraction and `resetsAt` as Unix seconds. |
+| Claude, every window at once | `rate_limit_info.unifiedWindows.{five_hour, seven_day, seven_day_overage_included}`, each `utilization` and `resetsAt` | UNVERIFIED: `sdk.d.ts` omits the field. The Claude Code 2.1.353 binary marks it internal and documents both units. When it is absent, the row above applies. |
+| Codex, primary and secondary | `account/rateLimits/updated`: `rateLimits.primary` and `.secondary`, each `usedPercent`, `windowDurationMins`, `resetsAt` (Unix seconds) | UNVERIFIED: not in the repo's schema snapshot. Read from the types `codex app-server generate-ts` writes in codex-cli 0.171.0. |
+| Cursor, OpenCode, pi | none | No usage field is read. |
+
+- The runner records the latest reading per window in `<state dir>/account-usage.json` (`lib/account-usage.ts`). Nothing polls a harness: a bar moves only when a session the runner owns gets a report. Sessions outside the runner report nothing.
+- Codex names a window by its length (300 minutes is `5-hour`, 10080 is `weekly`). Its updates are sparse, so a field an update leaves out keeps its last value.
+- A reading older than 30 minutes is marked stale with its age: other devices may have used the plan since. A bar goes away once its reset time has passed.
+- An account is shown by its harness name. The account id, email and plan are never stored.
+
 ## History
 
 **History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness, model, the context against the window (`tokens of window · N to window`), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.

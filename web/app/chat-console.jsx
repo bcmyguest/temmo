@@ -65,6 +65,7 @@ import { HarnessLessons } from "./lessons";
 import { ConcurrencyLimits } from "./concurrency";
 import { OpenRepo } from "./open-repo";
 import { FallbacksSettings } from "./settings";
+import { PlanUsage, UsageWarning } from "./plan-usage";
 import { shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
 import { Composer, modelsOf, useModels } from "./chat-composer";
@@ -710,6 +711,7 @@ export function Console({ account }) {
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">Loading sessions…</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
+            {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {overview && data.projects.filter(item => item.paused).map(item =>
               <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
                 onClick={() => navigate({ project: item.id, level: "project" })}>
@@ -731,6 +733,7 @@ export function Console({ account }) {
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
               open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
               markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
+            {overview && <PlanUsage usage={data.accountUsage} now={now}/>}
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}

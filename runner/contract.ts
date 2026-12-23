@@ -23,6 +23,8 @@ export const ERROR = `${EVENT_PREFIX}error`;
 export const LIMIT = `${EVENT_PREFIX}limit`;
 // One harness usage report: value is {key, role, model, tok} (lib/turn-usage.ts). The runner accumulates it per turn, never publishes it.
 export const TURN_USAGE = `${EVENT_PREFIX}turn-usage`;
+// A harness's plan usage: value is a lib/account-usage.ts report. The runner records the latest per window, never publishes it.
+export const ACCOUNT_USAGE = `${EVENT_PREFIX}account-usage`;
 export const RESOLVE_REASONS = ["allowed", "denied", "answered", "cancelled"];
 export const STATE_PATHS = ["/contextTokens", "/contextWindow", "/model", "/permissionMode"];
 
@@ -150,6 +152,10 @@ function customProblem({ name, value }: Json): string | null {
     return isText(value?.key) && ["main", "subagent", "compaction", "title"].includes(value.role) &&
       ["input", "cw5", "cw1", "cacheRead", "output"].every((k) => Number.isSafeInteger(t?.[k]) && t[k] >= 0)
       ? null : "invalid turn usage";
+  }
+  if (isEvent(name, ACCOUNT_USAGE)) {
+    return isText(value?.harness) && Array.isArray(value.windows) && value.windows.length &&
+      value.windows.every((w: Json) => isText(w?.key) && Number.isFinite(w.percent)) ? null : "invalid account usage";
   }
   return "unknown custom event";
 }

@@ -47,7 +47,8 @@ import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, projectRo
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
 import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../lib/turn-usage.ts";
-import { TURN_USAGE } from "./contract.ts";
+import { ACCOUNT_USAGE, TURN_USAGE } from "./contract.ts";
+import { recordAccountUsage } from "../lib/account-usage.ts";
 import { parseCodeMode, resolveCodeMode } from "../lib/code-mode.ts";
 import { openTasks } from "../lib/tasks.ts";
 import { describeFinish, finishMemberBranch, landFinishRequest } from "../lib/land-member.ts";
@@ -467,6 +468,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // Token use is accumulated for the turn in progress and never published.
     if (e.type === EventType.CUSTOM && isEvent(e.name, TURN_USAGE)) {
       if (r.run || s.compacting) addSample(s.turnUsage ??= new Map(), e.value);
+      return;
+    }
+    // The account's plan usage is host-wide; a failed write never breaks the turn.
+    if (e.type === EventType.CUSTOM && isEvent(e.name, ACCOUNT_USAGE)) {
+      try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${r.harness}: account usage write failed: ${error.message}`); }
       return;
     }
     // The latest context token count rides here from adapters that report it (Codex); piece 5 reads it at turn end.
