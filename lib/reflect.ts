@@ -635,7 +635,7 @@ export async function reflectSession({ project, harness, nativeId = "", cwd = ""
   if (!digest && bus && address) digest = await activityDigest(bus, address).catch(() => "");
   if (!digest) return { status: "no-transcript", added: 0 };
   const dir = projectLessonsDir(sd, project);
-  const library = rankLessons(lessonsFor(readLessons(dir), harness).filter((l) => l.cue && !lessonEvasion(l))).slice(0, LIBRARY_IN_BRIEF);
+  const library = rankLessons(lessonsFor(readLessons(dir), harness).filter((l) => l.cue)).slice(0, LIBRARY_IN_BRIEF);
   const surface = root ? recentSurfaceEdits(root) : [];
   const failure = classifyEnding(digest, outcome);
   onFailureClass?.(failure);

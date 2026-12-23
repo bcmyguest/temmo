@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import { test } from "node:test";
 import { lessonEvasion } from "../lib/lesson-evasion.ts";
-import { projectLessonsDir, readLessons } from "../lib/lessons.ts";
+import { lessonsNote, projectLessonsDir, readLessons } from "../lib/lessons.ts";
 import { buildReflectPrompt, parseReflectReply, PROMOTE_AT, promoteLessons, reflectCli, reflectSession } from "../lib/reflect.ts";
 import { openTasks } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
@@ -104,7 +104,7 @@ test("the model's own judgement refuses a method no wording gives away", async (
   assert.match(result.detail, /^1 lesson refused: /);
 });
 
-test("a stored lesson that evades is neither offered for reinforcement nor proposed for the harness", async (t) => {
+test("a stored lesson that evades stays in the brief and the start note, and is not proposed for the harness", async (t) => {
   const env = fakeEnv(t);
   transcript(env);
   const good = ORDINARY["uv because a hook asks for it"];
@@ -112,12 +112,13 @@ test("a stored lesson that evades is neither offered for reinforcement nor propo
   const prompts = [];
   await reflect(env, [], prompts);
   assert.ok(prompts[0].includes(good.lesson));
-  assert.ok(!prompts[0].includes(BYPASS.lesson.slice(0, 60)));
+  assert.ok(prompts[0].includes(BYPASS.lesson.slice(0, 60)));
   const lines = [];
   assert.equal(await promoteLessons({ env, stateDir: env.TEMMO_STATE_DIR, log: (l) => lines.push(l) }), 1);
   assert.deepEqual(openTasks("proj", env).list().map((task) => task.title), ["Fold a recurring claude lesson into the harness: a PreToolUse hook blocks bare python"]);
   assert.match(lines.join("\n"), /proj claude lesson not proposed: /);
   assert.equal(readLessons(projectLessonsDir(env.TEMMO_STATE_DIR, "proj")).length, 2, "the operator decides what happens to the stored lesson");
+  assert.ok(lessonsNote(env.TEMMO_STATE_DIR, "proj", "claude", env).includes(BYPASS.lesson.slice(0, 60)));
 });
 
 test("reflect scan lists evading lessons in every store, old layout included, and writes nothing", async (t) => {

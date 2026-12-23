@@ -147,8 +147,8 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   (`lib/lesson-evasion.ts`) recognizes by its own reading of the method; the sweep logs `<n> lesson refused`.
   `lessonEvasion` runs without a model and favors ordinary lessons: naming a hook, uv or a subprocess, or warning
   against evading, passes, and so does an evasion told in plain words, which only the model's judgement catches.
-  A stored lesson it recognizes is left out of the brief's library list and never proposed as a task, but it stays
-  in the library and the start note until the operator removes it. `temmo reflect scan` lists such lessons in
+  A stored lesson it recognizes is never proposed as a task. Otherwise it is treated like any other: it stays in the
+  library, the start note and the brief until the operator removes it. `temmo reflect scan` lists such lessons in
   every store under the state dir and writes nothing.
 - **Library.** `storeLessons` dedupes case-and-whitespace-folded repeats (a repeat from another harness adds its tag), caps at 40 per project
   (least recently seen dropped), and rewrites `EXPERIENCE.md` from `lessons.json` on every write, in Harness²'s field
