@@ -70,7 +70,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
   return <li data-session={node.id} className="flex min-w-0 flex-col gap-2">
     <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-sm", node.state === "waiting" && "ring-1 ring-primary/55")}>
       {compact ? <div className="flex min-w-0 items-center gap-1">
-        <button type="button" onClick={() => open(node)} aria-label={"Open " + name}
+        <button type="button" onClick={() => open(node)} aria-label={"Open " + name + (node.model ? " · " + node.model : "")}
           className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md text-left hover:bg-accent">
           <span className="w-full truncate font-medium" title={name}>{name}</span>
           <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -78,6 +78,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             <StateChip state={node.state}/>
             {activity && <span className="shrink-0">{activity}</span>}
           </span>
+          {node.model && <span data-session-model className="w-full truncate font-mono text-xs text-muted-foreground" title={node.id + " · " + node.model}>{name === short(node.id) ? node.model : short(node.id) + " · " + node.model}</span>}
           <CheckoutLine checkout={node.checkout}/>
           <WorkLine work={node.work}/>
         </button>
@@ -85,7 +86,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
           <DropdownMenuItem onSelect={() => setDetailsOpen(value => !value)}>{detailsOpen ? "Hide session details" : "Show session details"}</DropdownMenuItem>
         }/>
       </div> : <div className="flex min-w-0 items-start gap-1">
-      <button type="button" onClick={() => open(node)} aria-label={"Open " + node.id + (node.name ? " · " + node.name : "")}
+      <button type="button" onClick={() => open(node)} aria-label={"Open " + node.id + (node.name ? " · " + node.name : "") + (node.model ? " · " + node.model : "")}
         className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
         <span className="relative shrink-0">
           <Avatar address={node.id} className="size-8 text-xs"/>
@@ -99,6 +100,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{short(node.id)}</span>
+            {node.model && <span data-session-model title="Model" className="min-w-0 break-all font-mono">· {node.model}</span>}
             {node.owner && <span title="Agent owner">· @{node.owner}</span>}
             {node.harness && <span title="Agent type">· {HARNESS_LABELS[node.harness] || node.harness}</span>}
             {node.team && <span title="Team and role">· {node.team} · {node.role}</span>}
@@ -118,7 +120,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
       {dispose && <SessionMenu node={node} disabled={disabled} dispose={dispose} raw={raw}/>}
       </div>}
       {compact && detailsOpen && <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <span className="break-all font-mono">{node.id}</span>
+        <span className="break-all font-mono">{node.id}{node.model && " · " + node.model}</span>
         {meter.text && <span data-context={meter.level} title="Context used"
           className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "font-medium text-foreground")}>Context {meter.text}</span>}
         {node.owner && <span title="Agent owner">@{node.owner}</span>}
