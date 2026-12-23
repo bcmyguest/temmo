@@ -298,7 +298,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
         if (closed) return;
         closed = true;
         await handle.close();
-        await releaseClaimFor(box.name, id, box.project, cwd, ctx.log, opts);
+        return releaseClaimFor(box.name, id, box.project, cwd, ctx.log, opts);
       },
     };
   }

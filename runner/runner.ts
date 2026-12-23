@@ -72,6 +72,7 @@ import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spaw
 import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
+import { createHandoff } from "./handoff.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
@@ -169,6 +170,8 @@ const MANAGED_COMMANDS = new Set(["config", "auto-mode-setup", "autocompact", "m
 const merge = (batch: Json) => ({ text: batch.map((i: Json) => i.text).join("\n\n"), messageIds: batch.flatMap((i: Json) => i.messageIds || []) });
 // Input a replaced session leaves behind: reported, and never a wake of the session that was replaced.
 const undelivered = (batch: Json[]) => batch.map(({ wake: _, ...input }: Json) => input);
+// The takeover note a session's first prompt carries when it replaced another one (runner/handoff.ts); "" otherwise.
+const handoffContext = (input: Json) => (input.continuation?.context ? `\n\n${input.continuation.context}` : "");
 // The code-mode setting a record and adapter options carry; omitted when unknown (records from before the setting).
 const codeModeField = (codeMode: Json) => (typeof codeMode === "boolean" ? { codeMode } : {});
 
@@ -326,16 +329,20 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const fresh = await padFreshness(pad, run).catch(() => "");
     return fresh ? `${fresh}\n\n${text}` : text;
   }
+  // The durable input of the workflow that started this session, or null when no start workflow briefed it.
+  async function startInput(s: Json): Promise<Json> {
+    const start = await durable.status(s.record.workflowId).catch(() => null);
+    return start?.name === "session" && typeof start.input?.prompt === "string" ? start.input : null;
+  }
   // A resume that lost its conversation re-sends the original brief with the notes its first prompt carried, from the
   // session workflow's durable input (the pad keeps only cut rule lines); "" for a session no start workflow briefed.
   async function originalBrief(s: Json): Promise<string> {
     const r = s.record;
-    const start = await durable.status(r.workflowId).catch(() => null);
-    const input = start?.name === "session" ? start.input : null;
-    if (typeof input?.prompt !== "string") return "";
+    const input = await startInput(s);
+    if (!input) return "";
     const self = r.spawn ? spawnSelfNote(r.address) : r.builder ? "" : ownedSelfNote(r.address);
     const boxed = r.place === "openshell";
-    return input.prompt + self + (boxed ? input.lessons ?? "" : "") + (boxed && !r.builder ? SANDBOX_GIT_NOTE : "");
+    return input.prompt + self + (boxed ? input.lessons ?? "" : "") + (boxed && !r.builder ? SANDBOX_GIT_NOTE : "") + handoffContext(input);
   }
   // The text a turn sends: after a lost conversation, the brief and the pad lead the turn's own text (once per conversation).
   async function freshBrief(s: Json, text: string, pad?: string): Promise<string> {
@@ -685,6 +692,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return Boolean(cfg?.enabled && listSessions(cfg).some((e) => e.id === record.address && e.managed === true));
   }
 
+  const moves = createHandoff({
+    env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, cutRun, sessionPad, startWake,
+    brief: async (s) => (await startInput(s))?.prompt ?? "",
+    notice: (s, text) => enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: NOTICE, value: text })),
+  });
+
   // The in-memory session for a claimed record; built fresh on every workflow execution, replay included.
   function runtime(wf: Json, record: Json, holder: Json) {
     if (managedFor(record)) record.managed = true;
@@ -727,6 +740,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   async function liveHandle(s: Json, staged?: Json) {
+    if (s.sealed) fail(409, `${s.record.address} is moving to another model`);
     if (s.live) return s.live;
     if (s.record.status === "ended") fail(409, "The owned session has ended");
     if (s.record.builder && !staged) fail(409, "The builder sandbox session requires its staged launcher");
@@ -1131,7 +1145,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           record.builder = builder.id;
         }
         writeOwned(cfg, record);
-        if (continuation) await openTasks(project, env).update(taskId, { owner: record.address, status: "building" });
+        // The move commits here: from this write on the old session only closes.
+        if (continuation?.from) moves.takeOver(continuation.from, record.address);
+        else if (continuation) await openTasks(project, env).update(taskId, { owner: record.address, status: "building" });
       } catch (error: Json) {
         if (continuation || spawn) writeOwned(cfg, { ...record, status: "ended" });
         if (spawn && wf.signal.aborted) traceSpawn("Check", parent, wf.id, { aborted: true });
@@ -1169,7 +1185,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const member = Boolean(s.record.managed || patternRun);
     // Every OpenShell session but a builder learns how its work leaves the sandbox: it has no remote (lib/sandbox-pr.ts).
     const gitNote = place === "openshell" && !builder ? SANDBOX_GIT_NOTE : "";
-    let next: Json = { text: input.prompt + (spawn || member ? selfNote() : "") + sandboxLessons + gitNote + setupNote(setup), messageIds: [], system: input.system ?? Boolean(builder || patternRun) };
+    let next: Json = { text: input.prompt + (spawn || member ? selfNote() : "") + sandboxLessons + gitNote + setupNote(setup) + handoffContext(input), messageIds: [], system: input.system ?? Boolean(builder || patternRun) };
     let unread: Json[] = [];
     // fyi input never starts a turn: an fyi-only batch waits here and runs ahead of the next other input but a command.
     let held: Json[] = [];
@@ -1178,9 +1194,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // The carried input behind the next turn. A close queued before it runs joins it to the undelivered input.
     let waited: Json[] = [];
     let overtaken: Json[] = [];
+    // The inputs the next turn was merged from, each as it was queued: a move forwards these.
+    let sources: Json[] = [];
     // A replay counts the same turns, so a restart before the send names this turn as it did the first time.
     let turns = 0;
     for (;;) {
+      s.turning = false;
       if (!next) {
         const late = carried.length > 0;
         const received = late ? carried : await wf.recv("input", { all: true });
@@ -1196,6 +1215,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         carried = received.slice(end);
         if (command === 0) {
           if (late) waited = batch;
+          sources = batch;
           next = batch[0];
           continue;
         }
@@ -1203,15 +1223,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           held.push(...batch);
           continue;
         }
-        if (late) waited = [...held, ...batch];
-        next = merge([...held, ...batch]);
+        sources = [...held, ...batch];
+        if (late) waited = sources;
+        next = merge(sources);
         held = [];
       }
       const turn = next;
       const parked = waited;
+      const queued = sources.length ? sources : [turn];
       const key = `${wf.id}:${turns++}`;
       next = null;
       waited = [];
+      sources = [];
       // A spawned child reports each run inside its steps, so the step sequence (the DBOS golden) is unchanged.
       const reports = Boolean(s.record.spawn && s.record.parent);
       const cut = async (runId: string | null, reason: Json) => {
@@ -1229,9 +1252,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       };
       // Outside the step, so the recorded step sequence is unchanged: input to an offline harness waits for its restart,
       // and input that arrives while a deploy drains waits for the restarted runner.
-      const late = () => parked.length > 0 && Boolean(s.closing || s.record.closing);
+      const late = () => Boolean(s.record.replacedBy) || (parked.length > 0 && Boolean(s.closing || s.record.closing));
       if (turnHold.state().holding && !late()) await turnHold.admit(s.signal);
       if (s.record.down && !late()) await restarted(s);
+      // One writer at a time: no turn starts while the thread moves, and nothing awaits between this check and the turn's mark.
+      while (s.handoff) await s.handoff;
+      s.turning = true;
       const sent = await wf.step("run.send", async () => {
         // Decided inside this step, so a replay answers from the recorded result.
         if (late()) return { overtaken: true };
@@ -1273,7 +1299,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         break;
       }
       if (sent.overtaken) {
-        overtaken.push(...parked);
+        overtaken.push(...queued);
         continue;
       }
       if (sent.resumeChild) {
@@ -1315,7 +1341,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (finished?.restart) {
         // The fresh conversation opens on the original task and the pad. It runs under a new native id, so the self note
         // names the address the runner and registry keep, not a label derived from that id.
-        const task = input.prompt + selfNote() + sandboxLessons + gitNote;
+        const task = input.prompt + selfNote() + sandboxLessons + gitNote + handoffContext(input);
         next = { text: [task, await sessionPad(s)].filter(Boolean).join("\n\n"), messageIds: [], system: true };
         continue;
       }
@@ -1343,7 +1369,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       }
     }
     if (builder) await finishBuilder();
-    const ended = await wf.step("close", () => endSession(s, s.replacedBy ? `replaced by ${s.replacedBy}` : "closed by the operator"));
+    const ended = await wf.step("close", async () => {
+      const heir = s.record.replacedBy;
+      const out = await endSession(s, s.replacedBy || heir ? `replaced by ${s.replacedBy ?? heir}` : "closed by the operator");
+      if (!heir) return out;
+      await moves.forwardInput(s, wf.id, unread);
+      return { ...out, forwarded: true };
+    });
+    if (ended.forwarded) return ended;
     // Input batched with the close: direct messages wake the ended session, unless it is a closed spawned child or
     // they are all fyi; the rest are reported undelivered.
     const wakes = !builder && !s.record.spawn && unread.some((i: Json) => i.wake && !i.fyi);
@@ -1760,7 +1793,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A non-Claude start maps claudePermission through runnerModeOfClaude when the adapter supports the mode.
     // Members (pattern, continuation, spawned, managed) default to auto; operator starts default to supervised.
     // An operator start that names no mode takes the project or global permissionDefault, or the next safer mode the harness has.
-    const member = Boolean(patternRun || continuation || spawned || managedInput === true);
+    // A takeover is the operator's own thread on another harness (runner/handoff.ts), not a member.
+    const takeover = Boolean(continuation?.from);
+    const member = Boolean(patternRun || (continuation && !takeover) || spawned || managedInput === true);
     const allowed = adapter.capabilities.permissionModes.filter((m: string) => !permissionSettings(harness, m, place, env).error);
     const configured = permissionMode === undefined && claudePermission === undefined ? startPermission({ project, allowed, member, place, env }) : null;
     if (configured && "error" in configured) fail(400, configured.error);
@@ -1803,8 +1838,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (capped) fail(409, capped);
     }
     // Spawns skip the gap; the per-parent child cap bounds their rate. A queued start passed the gap when it was queued.
-    if (!patternRun && !builder && !spawned && !queued && now() - lastStartAt < startGapMs) fail(429, "Wait 10 seconds between starts");
-    if (!patternRun && !builder && !spawned && !queued) lastStartAt = now();
+    if (!patternRun && !builder && !spawned && !queued && !takeover && now() - lastStartAt < startGapMs) fail(429, "Wait 10 seconds between starts");
+    if (!patternRun && !builder && !spawned && !queued && !takeover) lastStartAt = now();
     const workflowId = queued ? queuedSessionId(queued) : `session-${randomUUID()}`;
     // From the handoff to opening.set nothing awaits: the queue's reservation and the parent's queued child become this
     // start's opening entry and spawning entry in one step (spec/tla/SpawnCap.tla Dequeue).
@@ -1823,7 +1858,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       traceSpawn(queued ? "Dequeue" : "Admit", parent, workflowId);
     }
     opening.set(workflowId, { harness, ...(model ? { model } : {}) });
-    const managed = Boolean(builder || patternRun || continuation || spawned || managedInput === true);
+    const managed = Boolean(builder || member);
     // Harness² phase 3: the note rides in the workflow input so a replay sends the same first prompt; the workflow appends it only for an OpenShell sandbox.
     const lessons = lessonsNote(configs.get(project)?.stateDir, project, harness, env);
     const claimed = claims.take(workflowId);
@@ -1851,7 +1886,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (spawned) traceSpawn("Timeout", parent, workflowId);
         await durable.cancel(workflowId).catch((cancelError: Json) => log(`could not cancel ${workflowId}: ${cancelError.message}`));
         // A claim that passed its abort check just before the cancel leaves a live record; end it once the workflow stops.
-        run?.catch(() => {}).finally(() => releaseCancelled(project, workflowId));
+        error.stopped = run?.catch(() => {}).then(() => releaseCancelled(project, workflowId));
       }
       if (error.status) throw error;
       throw Object.assign(new Error(`${harness} failed to start: ${error.message}`), { status: 502 });
@@ -2307,7 +2342,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const starting = s.starting;
     const canSteer = wantsSteer && adapterOf(s.record.harness).capabilities.steer;
     // A turn still starting, or a landing that holds the session running, has nothing to steer: the message queues behind it.
-    if (wantsSteer && !s.record.down && (starting ? !canSteer : s.record.status === "running" && !s.landing)) {
+    if (wantsSteer && !s.record.down && !s.handoff && (starting ? !canSteer : s.record.status === "running" && !s.landing)) {
       if (canSteer || steer === "interrupt") {
         const handle = starting ? null : await liveHandle(s);
         if (canSteer && handle?.steer) {
@@ -2341,6 +2376,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function restart(address: string) {
     const s = find(address);
     if (s.record.status === "ended") fail(409, "The owned session has ended");
+    if (s.handoff) fail(409, `${address} is moving to another model`);
     if (!s.record.down) return { status: "online" };
     const live = s.live;
     s.live = null;
@@ -2413,6 +2449,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     const r = s.record;
     const name = r.harness;
+    if (s.handoff) fail(409, `${address} is moving to another model`);
     if (r.status !== "idle" || s.switchingModel) fail(409, `The ${name} session must be idle to switch models`);
     if (!modelShape(r.harness, model)) fail(400, `Select a valid ${name} model`);
     const fields = modelFields({ from: r.model || "default", to: model });
@@ -2523,6 +2560,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function close(address: string) {
     const s = find(address);
     await reconcileFailedBuilder(s.record);
+    while (s.handoff) await s.handoff;
     if (s.record.status === "ended") return { status: "ended" };
     const stopping = await stopStarting(s);
     if (!stopping && s.record.status === "running" && !s.landing) await s.live?.interrupt().catch(() => {});
@@ -2632,6 +2670,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     await Promise.race([Promise.all(waits), delay(START_TIMEOUT_MS, null, { signal: timer.signal }).catch(() => {})]);
     timer.abort();
     for (const id of sessionIds) claims.drop(id);
+    moves.closeReplaced();
     // A deploy restarts this process. Sandboxes kept from the previous run get the policy this build writes, idle or not.
     await reapplyPolicies();
     if (watch) await sweepSandboxes().catch((error: Json) => log(`sandbox sweep failed: ${error.message}`));
@@ -2888,6 +2927,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function deliver(cfg: Json, s: Json, message: Json, urgent: Json, from: Json, sender: Json, isDirect = false) {
     if (s.record.project !== cfg.project) return;
     if (from === s.record.harness && (!sender || sender === s.record.label)) return;
+    const heir = isDirect && s.record.replacedBy ? moves.successorOf(s.record.address) : null;
+    if (heir) return deliver(cfg, heir, message, urgent, from, sender, isDirect);
     // The operator's own words feed the pad's constraints; a peer's are untrusted and never copied (piece 4).
     if (!s.record.padOff && (from === "operator" || message.operatorBroadcast === true)) recordPadConstraints(s.cfg, s.record.address, "operator", message.body);
     const fyi = message.priority === "fyi";
@@ -2998,7 +3039,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, handoff: moves.handoff, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),

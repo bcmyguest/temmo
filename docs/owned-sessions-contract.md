@@ -108,6 +108,22 @@ The first prompt is the first input; the loop starts with it, not with `recv`.
 
 `runner.stop()` (SIGTERM) aborts workflows where they wait and leaves open steps `started`, so the rules above apply at the next boot. The cut row is published at that boot, not at stop, so it appears exactly once.
 
+### Handoff to another harness or model
+
+`POST /v1/sessions/:harness/:label/handoff {to: "harness[:model]"}` moves a solo thread (`runner/handoff.ts`). The old process stops, then a new session opens in the same folder with the original brief, the pad and up to 10,000 characters of transcript, at the same permission mode or a lower one the new harness offers. It answers `{status: "moved", session, from, cwd, permissionMode}`. Team roles switch on their run instead; spawned children and builders do not move.
+
+| At the move | Result |
+|---|---|
+| A healthy turn runs | 409: stop it or wait |
+| A stalled (offline) turn | Cut, as a restart cuts it; its open approvals end as `cancelled` |
+| Queued input | Goes to the new session once; the old one answers it if the move fails |
+| A message sent during the move | Queued, not steered |
+| A direct message to the old address after the move | Delivered to the new session |
+| Sandbox work that cannot reach the worktree | 409 before anything stops |
+| The new session fails to open | The old session stays usable and resumes on its next input |
+
+The new session's `claim` step commits the move by writing `replacedBy` on the old record. A runner stopped before that keeps the old session; one stopped after it closes the old session at the next boot. The old workflow starts no turn while a move is open, so the two never write at once. The move adds no workflow step.
+
 ### Scheduled workflows
 
 `scheduled(name, {everyMs}, fn)` in `lib/durable.ts` registers a DBOS-style scheduled workflow (DBOS `@DBOS.scheduled`). Each tick is a workflow named `scheduled:<name>` with id `<name>@<scheduledTime ISO>`, and `fn(scheduledTime, actualTime, wf)` runs in it. Ticks align to the Unix epoch: a 30-minute schedule fires at :00 and :30 UTC. Cron is not supported.
