@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { loadConfig, sessionLabel } from "../lib/config.ts";
 import { claimInbox, SEND_MAX_BYTES, sendMessage } from "../lib/messaging.ts";
+import { parseMode } from "../lib/mode-record.ts";
 import { operatorPrompt, WAKE_PROMPT } from "../lib/mode.ts";
 import { askQuestion, requestWait } from "../lib/questions.ts";
 import { lastOperatorPromptAt, recordSession } from "../lib/sessions/registry.ts";
@@ -146,12 +147,17 @@ test("AFK stays on until the operator turns it off: typed prompts in any harness
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "claude", TEMMO_POLL_INTERVAL_MS: "0" });
-  setMode(fake, "on");
+  const ts = Date.now();
+  const records = () => fake.state.publishes.filter((p) => p.topic === ALL).map((p) => parseMode(p.message)).filter(Boolean);
+  fake.inject(ALL, JSON.stringify({ v: 1, kind: "mode", from: "operator", mode: "on", ts }));
   await runHook(["--host", "claude"], { hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: "/tmp", prompt: "I'm on Remote Control" }, env);
   await runHook(["--host", "codex"], { hook_event_name: "UserPromptSubmit", session_id: "s2", cwd: "/tmp", prompt: "typed here" }, { ...env, TEMMO_PEER: "codex" });
+  // Under an agent's terminal these hooks share the prompt's time; each record must still carry the hold.
+  const typed = records();
+  for (const record of typed) assert.deepEqual([record.mode, record.ts, record.clear], ["on", ts, undefined], "the held mode and its time travel along");
   const cursor = await runHook(["--activity", "--host", "cursor"], { hook_event_name: "beforeSubmitPrompt", conversation_id: "c1", cwd: "/tmp", prompt: "hi" }, { ...env, TEMMO_PEER: "cursor" });
   assert.deepEqual(cursor, { continue: true });
-  assert.deepEqual(modes(fake), [], "no hook publishes a mode change");
+  assert.equal(records().length, typed.length, "Cursor publishes no mode record");
 });
 
 test("AFK on holds the Stop hook even right after the operator typed in that session", async (t) => {
