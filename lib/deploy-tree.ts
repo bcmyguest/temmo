@@ -8,6 +8,8 @@ import { runnerRequest, runnerSocket } from "./runner-request.ts";
 
 export const DROP_IN = "deploy-tree.conf";
 export const DBOS_VERSION = /export const DBOS_APP_VERSION = "([^"]+)"/;
+// Directories a reboot empties.
+const BOOT_CLEARED = ["/tmp", "/dev/shm", "/run"];
 export const BRANCH_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 /** A finished child process: exit status (null when killed) and its text output. */
@@ -51,6 +53,12 @@ export function pointLink(env: Env, tree: string): void {
   rmSync(tmp, { force: true });
   symlinkSync(tree, tmp);
   renameSync(tmp, link);
+}
+
+/** What a deploy says about a tree the next reboot deletes, which would leave the services nothing to start; "" for any other. */
+export function bootWarning(tree: string): string {
+  const root = BOOT_CLEARED.find((dir) => tree.startsWith(`${dir}/`));
+  return root ? `warning: a reboot empties ${root} and the services will not start; run temmo deploy --main before one` : "";
 }
 
 /** Cache holding one worktree per deployed branch. */
