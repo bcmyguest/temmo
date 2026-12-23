@@ -152,7 +152,7 @@ export const USAGE = `usage: temmo <command>
                               worktrees merged into origin go after the merged cutoff, at least 30m; --repo adds a repo (docs/builders.md)
   disk [--before <label>] [--json]
                               check free disk against defaults.json diskMinFreeGB; when low, alert once with ranked delete options; deletes nothing
-  reflect [run [--limit N] | show [harness]]
+  reflect [run [--limit N] | show [harness] | scan]
                               reflect ended sessions into the harness lesson library (docs/harness-improvement.md);
                               run does one sweep now (the runner does it on a schedule), show prints what is stored
   probe <harness> --file F (--cue C --lesson L | --from-lesson "text or key") [--task T...]

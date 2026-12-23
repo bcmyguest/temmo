@@ -143,8 +143,8 @@ export function projectLessonsDir(stateDir: string, project: string): string {
   return join(stateDir, project, "harness-lessons");
 }
 
-/** The lessons stored in one library file, oldest first; [] when it does not exist or holds junk. */
-function readLessonFile(dir: string): Lesson[] {
+/** The lessons stored in one library file, oldest first; [] when it does not exist or holds junk. Never writes. */
+export function readLessonFile(dir: string): Lesson[] {
   let text: string;
   try { text = readFileSync(join(dir, "lessons.json"), "utf8"); } catch { return []; }
   let list: unknown;
