@@ -153,6 +153,11 @@ export function workingTime(row: ThreadRow, now: number): string {
   return from ? elapsed(now - from) : "";
 }
 
+/** The session's name for its own chat; a made-up "folder: first prompt words" is no name, so the caller shows the address. */
+export function chatName(agent: Agent | undefined, threadTitle = ""): string {
+  return agent?.generatedName && !agent.identityName && agent.name?.includes(": ") ? "" : shortName(agent, threadTitle);
+}
+
 /** A few words for a session: its set_identity name, else its harness title or first prompt, else the thread's title. */
 export function shortName(agent: Agent | undefined, threadTitle = ""): string {
   const text = (agent?.identityName || agent?.name || threadTitle || "").trim();

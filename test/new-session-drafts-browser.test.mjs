@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 import { scaled } from "./helpers/time.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
@@ -27,14 +27,14 @@ test("chat and New session drafts survive a reload, and a second thread starts w
   await message.waitFor();
   assert.equal(await message.inputValue(), "half a thought");
 
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).click();
+  await fromChat(page, "Threads");
   const create = page.getByRole("button", { name: /^New (thread|session)/ }).first();
   await create.click();
   const prompt = page.getByRole("textbox", { name: "Prompt" });
   await prompt.fill("Fix the login test");
   await page.getByRole("button", { name: "Close new session" }).click();
   await page.reload();
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).click();
+  await fromChat(page, "Threads");
   await create.click();
   assert.equal(await prompt.inputValue(), "Fix the login test");
 

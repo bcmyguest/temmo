@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 import { selectionHash } from "../web/lib/selection.js";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
@@ -47,7 +47,7 @@ test("a late thread list leaves a phone draft and its focus alone, and the panel
   await expectChatUncovered(page);
   await page.keyboard.type(" more");
   assert.equal(await page.locator("#composer").inputValue(), DRAFT + " more");
-  await page.getByRole("button", { name: "Open panel" }).tap();
+  await fromChat(page, "Open panel");
   await page.getByRole("dialog", { name: "Thread panel" }).getByRole("tab", { name: "Diff", selected: true }).waitFor();
 });
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 
@@ -64,7 +64,7 @@ test("on a phone the header opens tasks and the session panel as a bottom sheet"
   const lead = fixture.threads[0].sessions[0];
   await page.goto(fixture.url + "/#project=" + fixture.project + "&level=session&harness=claude&session=" + encodeURIComponent(lead));
   await page.getByRole("button", { name: "Switch agent" }).waitFor();
-  await page.getByRole("button", { name: "Open panel", exact: true }).click();
+  await fromChat(page, "Open panel");
   await sheet.getByRole("tab", { name: "Activity" }).waitFor();
   await sheet.getByRole("tab", { name: "Tasks" }).click();
   await sheet.getByRole("button", { name: /^Backlog · 1/ }).click();
