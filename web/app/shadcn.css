@@ -642,19 +642,20 @@
   }
 }
 
-/* Home's view tabs (web/app/fleet-tabs.tsx). Styled from the wrapper the component owns, reaching the SDK's own
-   role and aria-selected attributes as descendants: the SDK decides its own root element, so a class on the Tabs
-   part is not something this stylesheet can rely on. Without this the bar rendered unstyled and nothing showed
-   which tab was active. */
-.fleet-tabs [role="tablist"] {
+/* Home's view tabs (web/app/fleet-tabs.tsx) and the task views' switch (web/app/tasks.jsx, buttons in a group).
+   Styled from the wrapper the component owns, reaching the SDK's own role and aria-selected attributes as
+   descendants: the SDK decides its own root element, so a class on the Tabs part is not something this stylesheet
+   can rely on. Without this the bar rendered unstyled and nothing showed which tab was active. */
+.fleet-tabs :is([role="tablist"], [role="group"]) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: 0.75rem;
   background: var(--muted);
 }
-.fleet-tabs [role="tab"] {
+.fleet-tabs :is([role="tab"], [aria-pressed]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -667,16 +668,16 @@
   cursor: pointer;
   transition: color 150ms, background-color 150ms;
 }
-.fleet-tabs [role="tab"]:hover { color: var(--foreground); }
-.fleet-tabs [role="tab"][aria-selected="true"] {
+.fleet-tabs :is([role="tab"], [aria-pressed]):hover { color: var(--foreground); }
+.fleet-tabs :is([aria-selected="true"], [aria-pressed="true"]) {
   background: var(--card);
   color: var(--foreground);
   box-shadow: var(--shadow-surface, 0 1px 2px rgb(0 0 0 / 0.06));
 }
-.fleet-tabs [role="tab"]:focus-visible {
+.fleet-tabs :is([role="tab"], [aria-pressed]):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 @media (max-width: 767px) {
-  .fleet-tabs [role="tab"] { min-height: 2.75rem; }
+  .fleet-tabs :is([role="tab"], [aria-pressed]) { min-height: 2.75rem; }
 }

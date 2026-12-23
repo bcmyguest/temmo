@@ -1,7 +1,7 @@
 "use client";
 // One chat message bubble and its header row (receipts, reply, badges), plus the project chat's
 // completion and live rows that ride the same thread.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { Check, CheckCheck, CircleCheck, Clock, LoaderCircle, Reply, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +50,10 @@ export function QueueRow({ message, disabled, change }) {
 }
 
 /** here is the open session, whose chat needs no avatars or address; continued joins the message to the turn above it. */
-export function ChatMessage({ here = "", continued = false, message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks }) {
+export function ChatMessage({ here = "", continued = false, message, operator, me, now, replyFrom, open, act, setMode, answer, skip, disabled, detail, name, taskLinks, found, stick }) {
+  const root = useRef(null);
+  // The message a search result opened brings itself into view when it is drawn.
+  useEffect(() => { found?.(stick.current, root.current); }, [found, stick]);
   const bubble = useMemo(() => ({ plugins: remarkPluginsFor(taskLinks) }), [taskLinks]);
   const sender = message.from || message.sender || "ntfy";
   const outgoing = sender === operator;
@@ -72,8 +75,9 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
   const card = message.kind === "Approval" || message.kind === "CreatePr" || (message.kind === "Question" && Boolean(message.question));
   // In the agent's own chat a permission card names the agent itself, so no line above repeats it.
   const headed = Boolean(here) && message.kind === "Approval" && !message.approval?.questions;
-  return <MessagePrimitive.Root data-message-id={message.id} data-reply-id={message.replyId} data-spine={continued ? peerOf(sender) : undefined}
-    className={cn("relative flex max-w-full gap-3", outgoing && "flex-row-reverse", continued && "-mt-3 pl-3.5")}
+  return <MessagePrimitive.Root ref={root} data-message-id={message.id} data-reply-id={message.replyId} data-spine={continued ? peerOf(sender) : undefined}
+    data-found={found ? "" : undefined} tabIndex={found ? -1 : undefined}
+    className={cn("relative flex max-w-full gap-3", outgoing && "flex-row-reverse", continued && "-mt-3 pl-3.5", found && "-mx-2 rounded-xl bg-accent p-2")}
     onClick={event => { const tag = event.target.closest?.("[data-mention]"); if (tag) open(tag.textContent.replace(/^@/, "").split(/[:/]/)[0]); }}>
     {continued && <SpineRail agent={sender} continued/>}
     {here || outgoing ? null : openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}

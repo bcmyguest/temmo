@@ -90,6 +90,8 @@ import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
+import { createSearch } from "./search.ts";
+import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
 import { sendToThread } from "../../lib/thread-channels.ts";
 import { readerCopy } from "../../lib/thread-listening.ts";
 import { createPush, notice, type Notice } from "./push.ts";
@@ -104,7 +106,7 @@ import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
-import { A2UI_ACTIVITY, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
+import { A2UI_ACTIVITY, CLOSED_REQUEST, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
 import { prAnswer, prSurfaceOf } from "../lib/a2ui-pr.js";
 import { runTerminalUi } from "./run-terminal.ts";
 import { previewsUi } from "./previews.ts";
@@ -143,9 +145,12 @@ const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 const HANDOFF_TIMEOUT_MS = 300_000;
 // Longer than the runner's one-minute model probe.
 const CHECK_TIMEOUT_MS = 90_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
+const THREAD_ARCHIVE_MS = 60_000;
+const SEARCH_ARCHIVE_MS = 5000;
+const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REFRESH_MS = 10_000;
 const PARENT = /^[a-z0-9-]{1,24}#[a-f0-9]{16}$/;
 const STARTABLE_CACHE_MS = 60_000;
@@ -433,11 +438,6 @@ const BUS_ERROR_CODES = new Map([
   ["EAI_AGAIN", "bus host not found"], ["ETIMEDOUT", "bus request timed out"], ["EHOSTUNREACH", "bus host unreachable"], ["UND_ERR_SOCKET", "bus connection closed"],
 ]);
 
-// Masks credentials that a URL, header or message may carry before it reaches the log.
-function redact(text: unknown) {
-  return String(text ?? "").replace(/\/\/[^/@\s]+@/g, "//***@").replace(/(bearer\s+|(?:token|auth|key|secret|password)=)[^&\s"';,]+/gi, "$1***");
-}
-
 // A short reason built only from error codes, statuses and names, never from free-form messages.
 function failureReason(err: Json) {
   const causes = [err, err?.cause, ...(Array.isArray(err?.cause?.errors) ? err.cause.errors : [])].filter(Boolean);
@@ -453,7 +453,7 @@ function failure(err: Json, route: string) {
   if (!err.status) {
     const cause = err?.cause ? [err.cause.name, err.cause.code, err.cause.message].filter(Boolean).join(" ") : "none";
     const frame = [err, err?.cause].flatMap((item: Json) => String(item?.stack ?? "").split("\n")).find(line => line.trim().startsWith("at "))?.trim() ?? "unknown";
-    console.error(redact(`temmo-ui: ${route} failed (${status}): ${err?.name}: ${err?.message}; cause: ${cause}; ${frame}`));
+    console.error(maskCredentials(`temmo-ui: ${route} failed (${status}): ${err?.name}: ${err?.message}; cause: ${cause}; ${frame}`));
   }
   const message = err.status ? err.message : status === 403 ? "The bus token cannot access that channel"
     : status === 429 ? "The messaging service is rate limiting requests; try again shortly" : `Messaging service unavailable: ${failureReason(err)}`;
@@ -639,6 +639,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
   const clients = new Set<Json>();
   const hubs = new Map();
+  // One message index per hub, over that hub's history.
+  const searches = new Map<Json, ReturnType<typeof createSearch>>();
+  // The newest post time each thread topic was archived at, and the pass doing it.
+  const archivedPosts = new Map<string, number>();
+  let archiving: Promise<void> | null = null;
+  let archivedAt = 0;
+  let archiveTimer: NodeJS.Timeout | null = null;
   const known = new Set();
   // Projects deleted in this process; they stay hidden until the next start.
   const removed = new Set();
@@ -687,6 +694,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const hub = createHub(item, { keep: name => known.has(name),
         hold: (name, candidates, later) => [...projects.values()].some(project => project.topic === name) ? holdOpenPrompts(candidates, later) : [] });
       hubs.set(key, hub);
+      searches.set(hub, createSearch(item, secretSeeds(env, [autoDefaults(env)?.tokenFile], [item.token, item.operatorToken])));
       hub.listen((name, events) => {
         for (const project of projects.values()) {
           if (project.hub !== hub) continue;
@@ -1202,7 +1210,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return [...decisions.values()];
   }
 
-  // Task questions waiting on the operator, as Decision inbox items; the task board links to them.
+  // Task questions waiting on the operator, as Decisions items; the task board links to them.
   function projectTaskQuestions(project: Json, runs: Json, list: Json) {
     if (!project.tasks) return [];
     const { tasks } = taskBoard(project.tasks, list, runs, listOwned(project.cfg));
@@ -1230,7 +1238,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }).reverse();
   }
 
-  // Builds whose packet waits for Accept or Return, as Decision inbox items; taskRow is the row ReviewTask draws.
+  // Builds whose packet waits for Accept or Return, as Decisions items; taskRow is the row ReviewTask draws.
   function projectReviews(project: Json) {
     if (hosted || !project.tasks) return [];
     return awaitingReviews(project.tasks, { project: project.cfg.project, root: taskRoot(project) }).map(task => ({
@@ -1532,8 +1540,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (!item) reject(404, "Unknown approval");
     if (!skipping && inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
     const { ends } = outcomes(events);
-    if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, "This request has closed");
-    if (!skipping && promptDied(project, item)) reject(409, "This request has closed");
+    if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, CLOSED_REQUEST);
+    if (!skipping && promptDied(project, item)) reject(409, CLOSED_REQUEST);
     return item.approval;
   }
 
@@ -1567,7 +1575,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const events = project.hub.events(project.topic);
     const item = events.map(entry).find((e: Json) => e?.kind === "CreatePr" && e.createPr.id === id);
     if (!item) reject(404, "Unknown PR request");
-    if (outcomes(events).ends.has(id)) reject(409, "This request has closed");
+    if (outcomes(events).ends.has(id)) reject(409, CLOSED_REQUEST);
     const close = (reason: string, extra: Json = {}) =>
       publish(project.cfg, project.topic, approvalEnd(project.operator, id, reason, extra), { title: "PR request", priority: 1, onPublished: project.hub.record });
     if (decision === "dismiss") {
@@ -1618,12 +1626,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const session = typeof raw.session === "string" ? raw.session : undefined;
     if (decision === "deny") {
       const denied = denySandboxChange({ ...where, why: "denied from the phone UI" });
-      if (denied.status !== "denied") reject(409, "This request has closed");
+      if (denied.status !== "denied") reject(409, CLOSED_REQUEST);
       await announceChangeDecision(project.operator, { id, session, reason: "denied", detail: `denied by ${by || "operator"}`, system: true, onPublished: project.hub.record });
       return { sent: true, status: "Deny sent" };
     }
     const applied = await applySandboxChange({ ...where, change: raw.change, env });
-    if (applied.status === "already") reject(409, "This request has closed");
+    if (applied.status === "already") reject(409, CLOSED_REQUEST);
     if (applied.status === "failed") {
       await announceChangeDecision(project.operator, { id, session, reason: "cancelled", detail: applied.why, system: true, onPublished: project.hub.record });
       return { status: "Refused", why: applied.why };
@@ -1714,13 +1722,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (hasApproval) {
         const approval = findApproval(project, id, { skipping: true });
         if (approval.owned) reject(409, "A runner session has no terminal prompt; answer this request");
-        if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, "This request has closed");
+        if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, CLOSED_REQUEST);
         if (approval.tool === LIMIT_TOOL) {
           if (hosted) reject(403, "Handle usage limits on the agent machine");
           const result = await skipLimit(project.cfg, id);
           if (result.status !== "skipped") reject(409, result.detail);
         }
-      } else if (replies.length) reject(409, "This question has closed");
+      } else if (replies.length) reject(409, CLOSED_REQUEST);
       const end = encodeEnvelope("approval-end", { from: "operator", id, reason: "skipped", ...(by ? { by } : {}), ts: new Date().toISOString() }, project.cfg.wire);
       await publish(project.cfg, project.topic, end, { title: "temmo approval skipped", priority: 1, onPublished: project.hub.record });
     });
@@ -1731,7 +1739,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const pending = project.publishingDecisions ??= new Set();
     const events = channel(project);
     const { ends, replies } = outcomes(events);
-    if (pending.has(id) || ends.has(id)) reject(409, "This request has closed");
+    if (pending.has(id) || ends.has(id)) reject(409, CLOSED_REQUEST);
     pending.add(id);
     try {
       await resolve(events, replies.get(id) ?? []);
@@ -1742,7 +1750,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   async function publishDecision(project: Json, id: Json, reply: Json, by: string | undefined, valid: (value: string) => Json = Boolean) {
     await resolveDecision(project, id, async (_events: Json, replies: Json) => {
-      if (replies.some(valid)) reject(409, "This request has closed");
+      if (replies.some(valid)) reject(409, CLOSED_REQUEST);
       await publish(project.cfg, project.topic, reply, { title: replyTitle(project.cfg, by), onPublished: project.hub.record });
     });
   }
@@ -2229,6 +2237,69 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     });
   }
 
+  // Thread topics are open only while someone reads the thread, so search fetches the posts of the others.
+  function archiveThreadPosts(): Promise<void> {
+    if (archiving || Date.now() - archivedAt < SEARCH_ARCHIVE_MS) return archiving ?? Promise.resolve();
+    const pass = async () => {
+      for (const project of projects.values()) {
+        for (const thread of project.threads?.list() ?? []) {
+          const newest = Math.max(thread.lastPostAt ?? 0, thread.ownPostAt ?? 0);
+          if (closed) return;
+          if ((archivedPosts.get(thread.id) ?? -1) >= newest) continue;
+          // An unreachable bus leaves the thread for the next pass.
+          await project.hub.archive(threadTopic(project.cfg.project, thread.id)).then(() => archivedPosts.set(thread.id, newest), () => {});
+        }
+      }
+    };
+    archiving = pass().catch(error => {
+      console.error(maskCredentials(`temmo-ui: fetching thread posts for search failed: ${(error as Error).message}`));
+    }).finally(() => { archiving = null; archivedAt = Date.now(); });
+    return archiving;
+  }
+
+  // The thread a session's messages belong to; the newest one when it moved between threads.
+  function threadsBySession(project: Json): Map<string, Json> {
+    const found = new Map<string, Json>();
+    for (const thread of [...project.threads?.list() ?? []].sort((a: Json, b: Json) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0))) {
+      for (const session of thread.sessions || []) found.set(session, thread);
+    }
+    return found;
+  }
+
+  /** Messages matching the typed words across every open project, newest first, each with the thread it opens. */
+  async function searchMessages(input: Json, signal: AbortSignal) {
+    if (typeof input.query !== "string" || input.query.length > 200) reject(400, "Invalid search query");
+    const hidden = hiddenProjects();
+    const shown = [...projects.values()].filter(project => !hidden.has(project.cfg.project));
+    // The bus can hang for seconds per thread, so the index answers now and the posts fetched here show in the next search.
+    void archiveThreadPosts();
+    const answers = await Promise.all([...searches].map(([hub, search]) => {
+      const names = shown.filter(project => project.hub === hub).map(project => project.cfg.project);
+      return names.length ? search.search(input.query, names, signal) : { hits: [], more: false, pending: 0 };
+    }));
+    const bySession = new Map(shown.map(project => [project.cfg.project, threadsBySession(project)]));
+    const hits = answers.flatMap(answer => answer.hits).sort((a, b) => b.time - a.time).map(({ thread, ...hit }) => {
+      const owner = thread ? projects.get(hit.project).threads?.list().find((item: Json) => item.id === thread) : bySession.get(hit.project)?.get(hit.session);
+      const id = thread || owner?.id;
+      return { ...hit, thread: id ? { id, title: owner?.title || "" } : null };
+    });
+    return json(200, { hits, more: answers.some(answer => answer.more), pending: answers.reduce((sum, answer) => sum + answer.pending, 0) });
+  }
+
+  /** The stored messages around one, whatever the live window holds or a clear hides. */
+  async function messagesAround(input: Json) {
+    const project = projectFor(input.project);
+    if (hiddenProjects().has(project.cfg.project)) reject(404, "Project is closed");
+    const { at, thread = "", session = "" } = input;
+    if (typeof at !== "string" || !EVENT_ID.test(at)) reject(400, "Invalid message");
+    if (thread !== "" && !(typeof thread === "string" && THREAD_ID.test(thread))) reject(400, "Invalid thread");
+    if (session !== "" && !(typeof session === "string" && PARENT.test(session))) reject(400, "Invalid session");
+    const sessions = thread ? project.threads?.list().find((item: Json) => item.id === thread)?.sessions || [] : session ? [session] : [];
+    const { messages: found } = await (searches.get(project.hub) as ReturnType<typeof createSearch>).around({ project: project.cfg.project, at, thread, sessions });
+    if (!found.some(item => item.id === at)) reject(404, "That message is no longer in the history");
+    return json(200, { messages: found });
+  }
+
   // The archive endpoint remains usable while transport is down.
   function history(request: Request, by: string | undefined, body: Json) {
     const { project, harness, session } = view(new URL(request.url));
@@ -2438,6 +2509,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const upload = action === "send" && contentType === "multipart/form-data";
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
+      if (action === "search") return await searchMessages(await payload(request), request.signal);
+      if (action === "around") return await messagesAround(await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
       const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
       // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
@@ -3483,6 +3556,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     prFlow: prFlowApi,
     prDiff: prDiffApi,
     push: pushApi,
+    /** Builds the message index before the first search and keeps it in step. */
+    warmSearch() {
+      if (hosted) return;
+      for (const search of searches.values()) search.start();
+      void archiveThreadPosts();
+      archiveTimer ??= setInterval(archiveThreadPosts, THREAD_ARCHIVE_MS);
+      archiveTimer.unref?.();
+    },
     /** Adds every enabled config not yet watched (auto-joined repos); returns how many were added. */
     refresh(list: Json) {
       return list.filter((item: Json) => item.enabled && addProject(item)).length;
@@ -3503,8 +3584,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         project.unwatchTasks();
         project.threads?.close();
       }
+      clearInterval(archiveTimer ?? undefined);
       for (const hub of hubs.values()) hub.close();
       runTerminal.close();
+      // A worker still open would write its index into a state directory the caller removes next.
+      return Promise.all([...searches.values()].map(search => search.close())).then(() => {});
       previews.stop();
     },
   };
@@ -3532,6 +3616,7 @@ export function ui() {
     // Repos that auto-join after start-up appear within one refresh interval.
     setInterval(() => instance.refresh(withOperatorToken(loadProjects(process.env, { host: "operator" }))), REFRESH_MS).unref();
     shared[INSTANCE] = instance;
+    instance.warmSearch();
     // Pushes direct messages into Codex, OpenCode and Claude sessions; it stands down while the runner delivers.
     // TEMMO_DISPATCH=off turns it off.
     if (process.env.TEMMO_DISPATCH !== "off") {

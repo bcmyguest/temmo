@@ -171,7 +171,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     async close() {
       server.closeAllConnections();
       server.close();
-      ui.close();
+      await ui.close();
       await app.close();
       await fake.close();
       rmSync(dir, { recursive: true, force: true });
@@ -276,13 +276,13 @@ async function checkDecisions(page, fixture) {
   await link.getByText("2 waiting on you", { exact: true }).waitFor();
   assert.equal(await link.evaluate(node => node.getBoundingClientRect().top < innerHeight && node.scrollWidth <= node.clientWidth), true);
   await link.click();
-  const inbox = page.getByRole("region", { name: "Decision inbox" });
+  const inbox = page.getByRole("region", { name: "Decisions", exact: true });
   await page.reload();
   await inbox.getByText("Waiting on you · 2", { exact: true }).waitFor();
   await inbox.getByRole("link", { name: "Mobile layout" }).waitFor();
   await inbox.getByRole("link", { name: "Publish draft" }).waitFor();
   await inbox.getByRole("textbox", { name: "Answer", exact: true }).fill("Yes");
-  await inbox.getByRole("button", { name: "Submit", exact: true }).click();
+  await inbox.getByRole("button", { name: "Answer", exact: true }).click();
   await inbox.getByText("Waiting on you · 1", { exact: true }).waitFor();
   await page.goto(fixture.url + "/#home");
   await link.getByText("1 waiting on you", { exact: true }).waitFor();
@@ -411,7 +411,7 @@ async function checkOperatorWorkflow(page) {
   const link = page.locator("[data-decisions-link]");
   if (await link.count()) await link.click();
   else await page.goto(new URL("/#level=inbox", page.url()).href);
-  const inbox = page.getByRole("region", { name: "Decision inbox" });
+  const inbox = page.getByRole("region", { name: "Decisions", exact: true });
   await inbox.getByRole("heading", { name: /^Waiting on you · \d+$/ }).or(inbox.getByText("No unresolved decisions.")).first().waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   // The row also shows "N waiting" or "paused"; its first span holds the project id alone.
@@ -527,7 +527,7 @@ async function checkKanban(page, fixture) {
   const card = open.getByRole("button", { name: /Mobile layout/ });
   await card.click();
   await page.getByRole("button", { name: "Message about Mobile layout" }).waitFor();
-  await page.getByRole("button", { name: "Back to board" }).click();
+  await page.getByRole("button", { name: "Back to tasks" }).click();
 
   const handle = open.locator("li", { hasText: "Mobile layout" }).locator("span", { hasText: "⠿" });
   const source = await handle.boundingBox();

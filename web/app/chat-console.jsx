@@ -21,6 +21,7 @@ import { DeployedBanner } from "./land-panel";
 import { UpdatesPaused } from "./updates-paused";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
+import { sentNotice } from "./cards";
 import { ReviewTask, TaskBoard, TaskQuestionCard } from "./tasks";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
 import { pendingSend, unconfirmed } from "@/lib/pending-sends";
@@ -58,6 +59,7 @@ import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { AfkToggle } from "./chat-sidebar";
+import { FoundBanner, showFound, useFound } from "./found-messages";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
@@ -183,6 +185,9 @@ export function Console({ account }) {
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
   const { data, activity, surfaces, ready, loadError, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
   const openFailures = useOpenFailures(failed, data.agents, dismiss);
+  // A search result's stored messages, shown instead of the live window.
+  const finding = selected.at || "";
+  const found = useFound(selected, selected.project || data.project || "");
   useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
   // Home and a Sessions list remember their scroll and Dead group.
   const memoryKey = home ? (selected.level === "home" ? "home" : "") : listing ? "sessions " + (selected.project || data.project || "") : "";
@@ -190,11 +195,13 @@ export function Console({ account }) {
   const feed = !home && !listing && !compactions;
   const [, remembered] = useState(0);
   useEffect(() => {
+    // The found message scrolls to itself once it is drawn.
+    if (finding) return;
     const list = stick.current?.scrollRef.current;
     if (!ready || !list) return;
     if (feed) { stick.current.scrollToBottom("instant"); return; }
     list.scrollTop = (memoryKey && views.get(memoryKey, {}).scrollTop) || 0;
-  }, [ready, requested, feed, selected.subagent]);
+  }, [ready, requested, feed, selected.subagent, finding]);
   useEffect(() => {
     const list = stick.current?.scrollRef.current;
     if (!ready || !memoryKey || !list) return;
@@ -338,7 +345,7 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = inbox ? "Decision inbox" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -456,6 +463,8 @@ export function Console({ account }) {
     : inline ? chatThread(scoped, rows, selected.session)
     : watching ? projectThread(chat, turns)
     : chat.map(message => ({ message }))), [chat, scoped, turns, rows, inline, watching, selected.session, selected.subagent, subagentRun]);
+  const entries = finding ? found.entries : thread;
+  const showLatest = () => navigate({ ...selected, project, at: "" });
   const newSession = (id, thread = "") => {
     setStartThread(thread); setCreating(id); setComposerDraft("");
     const away = id !== project || level !== "project";
@@ -501,7 +510,7 @@ export function Console({ account }) {
   const anyWaiting = counted.projects.some(project => project.waiting > 0);
   const panel = level === "session" && selected.session && PANEL.includes(selected.tab) ? selected.tab : "";
   const setPanel = tab => navigate({ ...selected, project, tab, run: "" });
-  // What the Decision inbox and the Agenda give each waiting item.
+  // What the Decisions page and the Agenda give each waiting item.
   const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
   const agentStates = useMemo(() => new Map((data.agents || []).filter(item => !item.gone).map(item => [item.id, sessionState(item, now)])), [data.agents, now]);
@@ -768,7 +777,8 @@ export function Console({ account }) {
           <span className="min-w-0 flex-1">One schedule run · {new Date(selected.window.from).toLocaleString()} to {new Date(selected.window.to).toLocaleString()}</span>
           <Button size="sm" variant="outline" onClick={() => navigate({ project, level: "session", harness: selected.harness, session: selected.session, tab: "activity" })}>Show all</Button>
         </div>}
-        {cleared > 0 && !composing && <div data-chat-cleared className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
+        {finding && !composing && <FoundBanner found={found} at={finding} latest={showLatest}/>}
+        {cleared > 0 && !finding && !composing && <div data-chat-cleared className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">Chat cleared · {new Date(cleared * 1000).toLocaleString()}</span>
           <Button size="sm" variant="outline" disabled={working} onClick={() => action("clear-history", { ...(level === "session" ? { session: selected.session } : {}), restore: true }, "Chat restored")}>Show earlier</Button>
         </div>}
@@ -782,9 +792,9 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
-        <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "")} entries={thread} operator={data.operator}>
-        <ChatContainerContent key={requested + ":" + (selected.subagent || "")} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
+      {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+        <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
+        <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
@@ -814,7 +824,7 @@ export function Console({ account }) {
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
-          {!home && !listing && !compactions && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
+          {!home && !listing && !finding && !compactions && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
             {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : loadError ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
           {ready && !home && !listing && <ThreadPrimitive.Messages>
               {({ message }) => {
@@ -826,13 +836,13 @@ export function Console({ account }) {
                 return <ChatMessage message={entry.message} operator={data.operator} me={account.user?.login} now={now} open={openAddress} disabled={!ready || working} taskLinks={taskLinks}
                   here={level === "session" ? selected.session : ""} continued={entry.continued}
                   detail={level === "session" ? "" : agentDetail(data.agents.find(agent => agent.id === entry.message.from))} name={entry.message.from === selected.session ? "" : shortName(data.agents.find(agent => agent.id === entry.message.from))}
-                  act={payload => action("approve", payload, "Sent")} answer={(id, body) => action("reply", { question: id, body }, "Reply sent")}
+                  act={payload => action("approve", payload, sentNotice(payload))} answer={(id, body) => action("reply", { question: id, body }, "Answer sent")}
                   skip={payload => action("skip", payload, "Skipped")} setMode={changeMode}
-                  replyFrom={target => setReplyTo(target)}/>;
+                  found={entry.message.id === finding ? showFound : undefined} stick={stick} replyFrom={finding ? undefined : target => setReplyTo(target)}/>;
               }}
             </ThreadPrimitive.Messages>}
-          {ready && watching && live.map(row => <LiveRow key={row.id} row={{ ...row, seat: seatOf(data.agents, row.agent) }} open={openAddress}/>)}
-          {ready && inline && !selected.subagent && <Working rows={rows} now={now} agents={data.agents}/>}
+          {ready && watching && !finding && live.map(row => <LiveRow key={row.id} row={{ ...row, seat: seatOf(data.agents, row.agent) }} open={openAddress}/>)}
+          {ready && inline && !finding && !selected.subagent && <Working rows={rows} now={now} agents={data.agents}/>}
           <ChatContainerScrollAnchor/>
         </ChatContainerContent>
         </ChatRuntimeProvider>
@@ -840,7 +850,7 @@ export function Console({ account }) {
           <span data-pull={pull >= PULL_THRESHOLD_PX ? "ready" : "pulling"} className={cn("grid size-9 place-items-center rounded-full bg-card text-muted-foreground shadow-raised", pull >= PULL_THRESHOLD_PX && "text-foreground")}>
             <RotateCw className="size-4" style={{ transform: `rotate(${pull * 4}deg)` }}/></span>
         </div>
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+        <div hidden={Boolean(finding)} className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
           <ScrollButton className="pointer-events-auto shadow-raised" aria-label="Scroll to newest"/>
         </div>
       </ChatContainerRoot>)}
@@ -870,6 +880,7 @@ export function Console({ account }) {
           if (sent === true) setTimeout(drop, PENDING_MS); else drop();
           if (sent === true && requested === route.current) {
             setReplyTo(null); stick.current?.scrollToBottom();
+            if (finding) showLatest();
             if (composeHash && location.hash === composeHash) navigate({ project, level: "project" });
           }
           return sent;

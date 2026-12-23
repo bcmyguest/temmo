@@ -42,7 +42,7 @@ test("finished runs fold into one line; the waiting run keeps Run and Reject in 
   const cards = page.locator("[data-run-requests]");
   await cards.getByText("matches the bytes shown").waitFor({ timeout: scaled(15_000) });
   assert.ok(await cards.getByRole("button", { name: "Run", exact: true }).isVisible(), "the waiting run shows Run without expanding");
-  assert.ok(await cards.getByRole("button", { name: "Reject", exact: true }).isVisible(), "the waiting run shows Reject without expanding");
+  assert.ok(await cards.getByRole("button", { name: "Deny", exact: true }).isVisible(), "the waiting run shows Deny without expanding");
   const summary = cards.locator("[data-run-summary] > button");
   await summary.getByText("2 done · 1 failed", { exact: true }).waitFor();
   const line = await summary.boundingBox();

@@ -41,6 +41,12 @@ test("a sent message whose session cannot be woken was still sent", () => {
   assert.deepEqual(readResult("send", { sent: true, quoted: true }, "Sent"), { ok: true, text: "Sent · as plain text quoting the original" });
 });
 
+test("Send now on a queued message holds even when its session cannot be woken", () => {
+  for (const status of ["offline", "unsupported", "failed"]) {
+    assert.deepEqual(readResult("queue", { status, detail: "It waits." }, "Queued"), { ok: true, text: status + " · It waits." });
+  }
+});
+
 test("a server error keeps its words; a lost connection is said in plain ones", () => {
   const refused = told(readError("interrupt", Object.assign(new Error("The session runner is unavailable"), { status: 503 })));
   assert.equal(refused.why, "The session runner is unavailable");

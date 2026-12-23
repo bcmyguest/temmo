@@ -35,6 +35,11 @@ const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
   [/\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|sk-|tk_|AIza)[\w-]{6,}/g, REDACTED],
 ];
 
+const CREDENTIAL = "(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key)";
+const QUOTED_CREDENTIAL = new RegExp(`(${CREDENTIAL}["']\\s*:\\s*["'])[^"']+`, "gi");
+// A bare value counts only at 8 characters with a digit, so "the token: a basic idea" stays readable.
+const NAMED_CREDENTIAL = new RegExp(`(${CREDENTIAL}\\s*:\\s*["']?|--${CREDENTIAL}\\s+["']?)(?=[^\\s"',;]*\\d)[^\\s"',;]{8,}`, "gi");
+const TOKEN_PREFIX = /\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|sk-)[\w-]{16,}/g;
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL/;
 // A variable naming a file, path or directory holds a location, not the secret: its value is not a seed.
 const LOCATION_NAME = /_(FILE|PATH|DIR)$/;
@@ -70,6 +75,16 @@ export function redactSecrets(text: string, seeds: readonly string[]): string {
 /** text with the seeds and anything shaped like a credential masked: for text that leaves the harness it was written in. */
 export function maskSecrets(text: string, seeds: readonly string[]): string {
   return SECRET_SHAPES.reduce((out, [shape, mask]) => out.replace(shape, mask), redactSecrets(text, seeds));
+}
+
+/** Text with the credentials a URL, header, query, flag, JSON or a known token prefix shows masked by shape, for values no seed names. */
+export function maskCredentials(text: unknown): string {
+  return String(text ?? "").replace(/\/\/[^/@\s]+@/g, "//***@")
+    .replace(/(bearer\s+|(?:token|auth|key|secret|password)=)[^&\s"';,]+/gi, "$1***")
+    .replace(/(authorization["']?\s*[:=]\s*["']?(?:basic|token)\s+)[^\s"',;]+/gi, "$1***")
+    .replace(QUOTED_CREDENTIAL, "$1***")
+    .replace(NAMED_CREDENTIAL, "$1***")
+    .replace(TOKEN_PREFIX, "***");
 }
 
 /** A line writer that masks each line with the seeds current at the time of the write. */

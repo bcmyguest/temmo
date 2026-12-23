@@ -21,6 +21,7 @@ import { SessionTree, missingSession, type ListenSession, type OpenSession } fro
 import { Dot, StateText, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
+import { MessageSearch } from "./message-search";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
 import { openSessionPick } from "@/lib/session-panel-route";
@@ -282,7 +283,7 @@ export function sidebarProject(data: Data, selected: Selected) {
   return ["home", "inbox", "progress"].includes(selected.level) || (selected.level === "pull-requests" && !selected.project) ? "" : selected.project || data.project || "";
 }
 
-/** Opens the Decision inbox; marked current while the inbox is open. */
+/** Opens the Decisions page; marked current while it is open. */
 function DecisionsButton({ count, current, navigate }: { count: number; current: boolean; navigate: Navigate }) {
   return <button type="button" onClick={() => navigate({ level: "inbox" })} aria-current={current ? "page" : undefined}
     className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "bg-sidebar-accent/60 font-medium")}>
@@ -322,7 +323,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
     </MenuTrigger>
     <MenuContent finalFocus={opener} side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
       <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
-        <span className="flex-1">Decision inbox</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
+        <span className="flex-1">Decisions</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
       </MenuItem>
       {[["progress", "Recent progress"], ["pull-requests", "Pull requests"]].map(([level, label]) =>
         <MenuItem key={level} className={ITEM} onSelect={() => navigate({ project: current, level })}><span className="flex-1">{label}</span></MenuItem>)}
@@ -428,6 +429,7 @@ export function ThreadSidebar(props: SidebarProps) {
         <MessagesSquare aria-hidden className="size-4 text-muted-foreground"/>Project chat
       </button>
     </div>}
+    {!data.hosted && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {

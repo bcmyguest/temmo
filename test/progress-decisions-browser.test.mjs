@@ -37,7 +37,7 @@ test("an open question stays in Decisions and Recent progress links each milesto
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
   const bar = page.getByRole("navigation", { name: "Sections" });
   await fromChat(page, /^Decisions/);
-  const inbox = page.getByRole("region", { name: "Decision inbox" });
+  const inbox = page.getByRole("region", { name: "Decisions", exact: true });
   const asked = inbox.getByText("Which leftovers should I clean up?").first();
   await asked.waitFor();
   await asked.scrollIntoViewIfNeeded();

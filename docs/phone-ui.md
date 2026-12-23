@@ -93,7 +93,7 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; where no project is picked, as on Home and in the inbox, it asks which project first), **PRs** and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`). All five tabs keep their places on every screen that shows the bar.
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decisions page with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (with its count), **Tasks** (the current project's board; where no project is picked, as on Home and in Decisions, it asks which project first), **PRs** and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`). All five tabs keep their places on every screen that shows the bar.
 
 A chat on a phone uses the whole height, so its composer takes the bar's place above the phone's safe area. Its header holds a back arrow with the count of things waiting on you, a title, one short subtitle and one **…** menu. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then the bar's sections (**Threads**, **Decisions** with its count, **Tasks**, **PRs**, **Menu**).
 
@@ -143,6 +143,14 @@ The project header's eraser button and a session's ⋯ menu **Clear chat** hide 
 The conversation shows the live thread. There is no History panel. Read positions are saved per conversation and GitHub account. When GitHub sign-in is disabled, browsers share the operator's read position.
 
 The UI service archives events under its state directory while it runs, including when browsers are closed. After a restart or a bus outage, the first run can recover only the events still available from the bus. Attachment downloads follow the existing attachment cache policy.
+
+### Search messages
+
+**Search messages** in the sidebar (the phone's thread list) finds operator and agent messages in every open project, ended sessions, archived threads and cleared chats included. Every word matches as a prefix and all must appear; words in double quotes match as a phrase. A search uses its first 12 words. A word written without spaces, as in Japanese or Chinese, is found only from the start of its run of characters. The newest 50 matches show their thread, sender, time and a snippet with the match marked. A result opens its thread, session or project chat with the 40 stored messages on each side, scrolled to the message (`&at=<message id>` in the hash); **Show latest** returns to the live chat. Tool calls, subagent rows, receipts, approvals and system messages are not indexed. A closed project's messages are not shown, and a hosted view has no search.
+
+The index is `ui-history/<name>.search.sqlite` in the state directory, an SQLite FTS5 copy of the messages in the UI event history. A worker thread per bus (`web/server/search-worker.ts`) builds it and answers queries. Secrets are masked before a message is indexed, so a masked secret cannot be searched for. The file is a cache: delete it with the UI stopped and the next start rebuilds it. A changed secret or `INDEX_VERSION` rebuilds it too. While it builds, results say that older messages are still being indexed. The build pauses 50 ms between batches of 200 events, so it takes minutes and the history's writer gets its turn. A failed write, as on a full disk, leaves the indexed messages searchable and is tried again after 2 s, then 4 times longer each time, up to 5 minutes. Only a damaged file is deleted and rebuilt.
+
+Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and after a search when the last fetch is over 5 seconds old (`archiveThreadPosts` in `web/server/ui.ts`). A search never waits for that fetch, so a post from an unopened thread can take a minute to be found.
 
 ### Subagents
 
@@ -336,11 +344,11 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Decisions
 
-**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The decision inbox (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names the inbox page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
+**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The Decisions page (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names that page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
 
 A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
 
-**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Decide** on a task question. In the Decision inbox and the Agenda it sits inside the card it dismisses. `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
+**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Answer** on a question. In Decisions and the Agenda it sits inside the card it dismisses. Each card there also says who asked and how long ago, with a link to the asking session. An answer to a request that has already ended is refused with "Already answered or expired. Nothing was sent. Open the session to see what the agent did." `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
 
 | Decision | What Skip does |
 |---|---|
@@ -350,7 +358,7 @@ A question or approval stops counting once its agent posts again (`latestPosts`,
 | Usage-limit card | The same `approval-end`, and the stored card is marked skipped, so no pick is accepted. The next report of that window opens a fresh card. |
 | Task question | Clears the question (as `task_update clear_question`) and adds the progress line `Skipped by operator`. Nothing goes to the channel. |
 | Suspended pattern run | Not offered: the run has no prompt to fall back on. Resume it, or leave it waiting. |
-| Build to review, run-in-terminal request | Not offered: accept or return the build; run or decline the script in the session. |
+| Build to review, run-in-terminal request | Not offered: accept or return the build; run or deny the script in the session. |
 
 A closed card shows **Skipped**. A second Skip, or an answer after a Skip, returns 409. A runner-owned approval offers no Skip and the route answers 409, because the runner session has no terminal prompt to take over.
 
@@ -421,7 +429,7 @@ Set `TEMMO_AUTO_DEPLOY=1`, or `"autoDeploy": true` in `defaults.json`, to add a 
 
 ## Run in terminal
 
-With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` request appears as a card at the top of the project's screens (a session chat shows only that session's requests) and sends a push like an approval. The card shows the reason, the session, the cwd, the numbered script, and its sha256 with the browser's own hash check. **Run** runs the shown bytes with bash on the host as the UI service's user; **Reject** closes the request. Each request runs at most once and expires after 15 minutes. Only a request waiting for Run or Reject shows as a full card. Running and finished requests fold into one summary line above it, such as `Running 1 · 3 done · 1 failed` (`runSummary` in `web/lib/run-row.ts`); tapping it lists one row per run, and tapping a row opens its card with the script, output tails and exit. Approval comes only from this card over `POST /api/a2ui`; a bus reply cannot run a script. See [Run in terminal](run-in-terminal.md).
+With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` request appears as a card at the top of the project's screens (a session chat shows only that session's requests) and sends a push like an approval. The card shows the reason, the session, the cwd, the numbered script, and its sha256 with the browser's own hash check. **Run** runs the shown bytes with bash on the host as the UI service's user; **Deny** closes the request. Each request runs at most once and expires after 15 minutes. Only a request waiting for Run or Deny shows as a full card. Running and finished requests fold into one summary line above it, such as `Running 1 · 3 done · 1 failed` (`runSummary` in `web/lib/run-row.ts`); tapping it lists one row per run, and tapping a row opens its card with the script, output tails and exit. Approval comes only from this card over `POST /api/a2ui`; a bus reply cannot run a script. See [Run in terminal](run-in-terminal.md).
 
 ## Dev server previews
 
@@ -501,7 +509,7 @@ The session header shows a model picker for runner-owned Claude sessions. While 
 **Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
-or its whole task count when nothing waits, and its board reads the project stream (`view=board`), so the
+or the number of tasks not done when nothing waits (the number the sidebar's strip shows), and its board reads the project stream (`view=board`), so the
 store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
@@ -510,6 +518,11 @@ review with their diff. Below it, **In progress** (building, review), **Blocked*
 moved, which need a fresh build), **Backlog** (open and Ready) and **Done** (latest first) hold the other tasks; Backlog and
 Done start folded. A task answered under Waiting on you is not listed again. Each heading shows the full count. A group shows
 its first rows (5 waiting, 8 in progress, 5 blocked, 10 backlog, 10 done) and **Show more** adds 20 at a time.
+A row names its status only in Backlog, where the group holds two. Work in progress or blocked without an owner reads "no
+owner", and a task in review with nothing to judge says why: no build was submitted, the build was already accepted or
+returned, or its branch moved. While the store loads, when it is empty and when it cannot be read, one card says so. An
+unreadable store keeps the last good tasks on the page, marked as such, until the file is fixed. Until then the page says that task questions and builds cannot be answered,
+disables their controls on a task's own page, and calls an empty **Waiting on you** group unknown.
 
 The board scrolls in its own container rather than growing the page, so it never makes the body jump as cards resize. A
 long list stays smooth on a phone because of three things: each card is `content-visibility: auto` (the browser skips
@@ -519,8 +532,10 @@ per-second tick rarely re-renders a column at all.
 
 A **review** column holds builds that landed and wait for the operator's verdict (see [Builders](builders.md#review)).
 Its card carries the packet as one line — short commit, `+n −m`, file count, and *waiting for you* or *branch moved* —
-and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): what the build was asked for, the host check,
-**Accept** or **Return** with a one-line note, and **View the diff**, which opens the [diff view](#diff-view) in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
+and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): the branch, who built it and when, what the
+build was asked for, the host check, and one row of controls: **Accept build**, **Return** and **View the diff**.
+**Return** opens a one-line note to send with it (Escape closes it); **View the diff** opens the [diff view](#diff-view)
+in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
 refuses the decision, so the UI does not pretend otherwise.
 
 ## Diff view
@@ -754,8 +769,8 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 
 | Group | Items |
 |---|---|
-| Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
+| Always | **Decisions**, with the count waiting on you; **Recent progress** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the number of tasks not done), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 
 **Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.

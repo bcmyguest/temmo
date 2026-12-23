@@ -49,7 +49,8 @@ export function readResult(path: string, result: Json, fallback: string): Read {
   if (wake && !["online", "queued"].includes(wake.status ?? "")) return { ok: true, text: ["Sent", wordsOf(wake)].filter(Boolean).join(" · ") };
   const outcome = (result.compact ?? result) as Outcome;
   const status = (outcome.status ?? "").toLowerCase();
-  const retry = FAILED.get(status);
+  // A queued message was changed before its session was woken, so a wake that failed is no failed change.
+  const retry = path === "queue" ? undefined : FAILED.get(status);
   if (retry === undefined) return { ok: true, text: [outcome.status, wordsOf(outcome)].filter(Boolean).join(" · ") || fallback };
   const next = status === "failed" ? "Retry, or open the session to see its state."
     : status === "refused" ? "That request is closed. Fix the cause, then ask the agent to send a new one."
