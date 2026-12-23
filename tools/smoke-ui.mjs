@@ -288,7 +288,7 @@ async function checkDecisions(page, fixture) {
   await count(1).waitFor();
   await link.click();
   await inbox.getByRole("button", { name: "Allow", exact: true }).click();
-  await inbox.getByText("No unresolved decisions.").waitFor();
+  await inbox.getByText("Nothing waits on you.").waitFor();
   assert.deepEqual(fixture.published(), fixture.expected);
   await page.goto(fixture.url + "/#project=decision-first");
   await page.getByText(/Answered: Yes/).first().waitFor();
@@ -412,7 +412,7 @@ async function checkOperatorWorkflow(page) {
   if (await link.count()) await link.click();
   else await page.goto(new URL("/#level=inbox", page.url()).href);
   const inbox = page.getByRole("region", { name: "Decision inbox" });
-  await inbox.getByRole("heading", { name: /^Waiting on you · \d+$/ }).or(inbox.getByText("No unresolved decisions.")).first().waitFor();
+  await inbox.getByRole("heading", { name: /^Waiting on you · \d+$/ }).or(inbox.getByText("Nothing waits on you.")).first().waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   // The row also shows "N waiting" or "paused"; its first span holds the project id alone.
   const project = (await page.getByRole("navigation", { name: "Threads" }).getByRole("button").first().locator("span").first().textContent()).trim();
