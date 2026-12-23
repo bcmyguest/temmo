@@ -1,4 +1,5 @@
 // The sidebar's thread groups, each row's harness marks, working time and short session names.
+import { ageOf } from "./age.js";
 import { isWorking, sessionState } from "./session-state.js";
 import { threadStatus } from "./threads.js";
 import { isCrashed, waitingItems } from "./attention.js";
@@ -135,11 +136,7 @@ export function threadSession(thread: Thread, agents: Agent[] = []): string {
 
 /** Compact elapsed time: 45s, 12m, 3h, 2d. */
 export function elapsed(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return seconds + "s";
-  if (seconds < 3600) return Math.floor(seconds / 60) + "m";
-  if (seconds < 86400) return Math.floor(seconds / 3600) + "h";
-  return Math.floor(seconds / 86400) + "d";
+  return ageOf(0, ms);
 }
 
 /**

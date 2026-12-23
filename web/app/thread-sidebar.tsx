@@ -14,7 +14,7 @@ import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
-import { COLLAPSED, GROUPS, SETTLED_OPEN, elapsed, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
@@ -219,7 +219,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
         {unread && <span role="img" aria-label="Unread" data-unread className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
         <span className={cn("min-w-0 flex-1 truncate", (open || waiting) && "font-medium", unread && "font-bold text-foreground")} title={row.title || row.branch || row.id}>{row.title || row.branch || row.id}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", working ? "text-foreground" : "text-muted-foreground")} title={working ? "Working for " + working : undefined}>
-          {working || (row.updatedAt ? elapsed(now - row.updatedAt) : "")}
+          {working || (row.updatedAt ? ago(row.updatedAt, now) : "")}
         </span>
       </span>
       {(row.harnesses.length > 0 || (row.prs?.length || 0) > 0 || row.branch || row.place) && <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
