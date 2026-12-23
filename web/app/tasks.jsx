@@ -25,6 +25,10 @@ const AGENDA = [
   ["backlog", "Backlog", "bg-muted-foreground", 10, true],
   ["done", "Done", "bg-muted-foreground/40", 10, true],
 ];
+// A card that waits on the operator, and its controls: a 44 px row on the phone.
+const WAITING_CARD = "flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-3 text-sm shadow-surface";
+const FIELD = "h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11";
+const CONTROL = "h-9 max-md:h-11";
 const WAITING_SHOWN = 5;
 const SHOW_MORE = 20;
 const LAZY = "[content-visibility:auto] [contain-intrinsic-size:auto_7rem]";
@@ -49,11 +53,11 @@ function ReviewLine({ review }) {
   </p>;
 }
 
-// The submitted build's diff, read when first opened. The diff view loads with it, so one failure path covers both.
+// The submitted build's diff, read once mounted. The diff view loads with it, so one failure path covers both.
 function ReviewDiff({ href }) {
-  const [state, setState] = useState({});
+  const [state, setState] = useState({ loading: true });
   const { View, files, error, loading } = state;
-  async function load() {
+  const load = useCallback(async () => {
     setState({ loading: true });
     try {
       const [view, response] = await Promise.all([import("./diff-review"), fetch(href, { cache: "no-store" })]);
@@ -62,58 +66,73 @@ function ReviewDiff({ href }) {
     } catch (err) {
       setState({ error: err.message });
     }
-  }
-  return <details className="min-w-0" onToggle={event => { if (event.currentTarget.open && !files && !loading) load(); }}>
-    <summary className="flex min-h-11 w-fit cursor-pointer items-center text-xs font-medium underline md:min-h-8">View the diff</summary>
+  }, [href]);
+  useEffect(() => { load(); }, [load]);
+  return <>
     {loading && <p role="status" className="text-xs text-muted-foreground">Loading the diff…</p>}
     {error && <div className="flex flex-col items-start gap-2 text-xs">
       <p role="alert" className="text-destructive break-words">{error}</p>
       <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={load}>Try again</Button>
     </div>}
     {files && (files.length ? <View files={files}/> : <p className="text-xs text-muted-foreground">This build changed no files.</p>)}
-  </details>;
+  </>;
 }
 
 /**
- * The verdict on a completed build, as one card: what it was asked to do, the packet line, the host check, the two
- * decisions and the diff. Return needs a one-line note so the next build knows what to change. It needs only the task,
- * its packet and `decide(id, decision, note, packet)`, so any list can hold it.
+ * The verdict on a completed build, as one card: what it was asked to do, the packet line, the host check, then one row
+ * with Accept, Return and the diff. Return opens a one-line note so the next build knows what to change. It needs only the
+ * task, its packet and `decide(id, decision, note, packet)`, so any list can hold it; age is how long it has waited.
  */
-export function ReviewTask({ task, review, decide }) {
+export function ReviewTask({ task, review, decide, age }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [returning, setReturning] = useState(false);
+  // null until the diff is first opened, so it loads on demand and stays loaded once closed.
+  const [diff, setDiff] = useState(null);
+  const returnButton = useRef(null);
   const decided = review.decision;
+  const open = !decided && !review.stale;
+  const builder = task.owner || task.builderUnit;
   const send = async (decision, text) => {
     if (busy) return;
     setBusy(true);
     try { if (await decide(task.id, decision, text, { commit: review.commit, submission: review.submission })) setNote(""); }
     finally { setBusy(false); }
   };
-  return <li className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-3 text-sm", decided ? "bg-card" : "border-primary/50 bg-primary/5")}>
+  return <li className={cn(WAITING_CARD, open && "border-primary/50")}>
     <TaskMetadata task={task} fullId/>
     <p className="font-medium leading-snug wrap-break-word">{task.title}</p>
     {review.criteria && <p className="text-xs text-muted-foreground break-words">Asked for: {review.criteria}</p>}
     <ReviewLine review={review}/>
     <p className="text-xs text-muted-foreground">
-      <span className="font-mono">{String(review.commit).slice(0, 12)}</span> on <span className="font-mono">{review.branch}</span>
+      on <span className="font-mono">{review.branch}</span>
+      {builder && <> · built by <span className="font-mono">{builder}</span></>}
+      {age && <> · {age} ago</>}
     </p>
     {review.check?.text && <p className="rounded border bg-background/60 p-2 font-mono text-xs break-words">{review.check.text}</p>}
     {decided ? <p className="text-xs">
       <span className="text-muted-foreground">{decided.action === "accept" ? "Accepted" : "Returned"} by </span>
       <span className="font-mono">{decided.by}</span>
       {decided.note && <span className="text-muted-foreground"> ({decided.note})</span>}
-    </p> : review.stale ? <p className="text-xs text-muted-foreground">
+    </p> : review.stale && <p className="text-xs text-muted-foreground">
       The branch moved past this commit, so this packet can no longer be decided. Queue the task for a fresh build.
-    </p> : <>
-      <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}>
-        <input value={note} onChange={event => setNote(event.target.value)} maxLength={500} aria-label={`Return note for ${task.title}`}
-          placeholder="What should change?" enterKeyHint="send" disabled={busy}
-          className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
-        <Button type="submit" size="sm" variant="outline" className="h-9" disabled={busy || !note.trim()}>Return</Button>
-      </form>
-      <Button type="button" size="sm" className="h-9 self-start" disabled={busy} onClick={() => send("accept")}>Accept build</Button>
-    </>}
-    <ReviewDiff key={review.diff} href={review.diff}/>
+    </p>}
+    <div className="flex flex-wrap items-center gap-2">
+      {open && <>
+        <Button type="button" size="sm" className={CONTROL} disabled={busy} onClick={() => send("accept")}>Accept build</Button>
+        <Button ref={returnButton} type="button" size="sm" variant="outline" className={CONTROL} disabled={busy} aria-expanded={returning}
+          onClick={() => setReturning(!returning)}>Return</Button>
+      </>}
+      <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} aria-expanded={diff === true}
+        onClick={() => setDiff(!diff)}>View the diff</Button>
+    </div>
+    {open && returning && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}
+      onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setReturning(false); returnButton.current?.focus(); } }}>
+      <input autoFocus value={note} onChange={event => setNote(event.target.value)} maxLength={500} aria-label={`Return note for ${task.title}`}
+        placeholder="What should change?" enterKeyHint="send" disabled={busy} className={FIELD}/>
+      <Button type="submit" size="sm" variant="outline" className={CONTROL} disabled={busy || !note.trim()}>Send</Button>
+    </form>}
+    {diff !== null && <div hidden={!diff} className="min-w-0"><ReviewDiff key={review.diff} href={review.diff}/></div>}
   </li>;
 }
 
@@ -222,8 +241,8 @@ function BuilderRecovery({ task, recover }) {
   </section>;
 }
 
-/** A task question with its choices and answer field, drawn by WaitingItem in the Decision inbox and the task page. */
-export function TaskQuestionCard({ task, decide, skip, compose, fullId }) {
+/** A task question with its choices and answer field, drawn by WaitingItem in Decisions and on the task page; asked says who asked and when. */
+export function TaskQuestionCard({ task, decide, skip, compose, fullId, asked }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async answer => {
@@ -235,11 +254,11 @@ export function TaskQuestionCard({ task, decide, skip, compose, fullId }) {
     if (ok) setText("");
   };
   const q = task.question;
-  return <li className="flex min-w-0 flex-col gap-2 rounded-xl border border-primary/50 bg-primary/5 p-3 text-sm">
+  return <li className={cn(WAITING_CARD, "border-primary/50")}>
     <TaskMetadata task={task} fullId={fullId}/>
     <button type="button" onClick={() => compose(task.id)} className="w-full text-left font-medium leading-snug wrap-break-word hover:underline">{task.title}</button>
     <p className="wrap-anywhere">{q.text}</p>
-    <p className="text-xs text-muted-foreground">asked by <span className="font-mono">{q.by}</span></p>
+    {asked}
     {q.options?.length > 0 && <div role="group" aria-label="Choices" className="grid gap-2">
       {q.options.map(option => <Button key={option} type="button" size="sm" variant="outline" disabled={busy}
         className="h-auto min-h-11 min-w-0 justify-start rounded-lg py-2 text-left text-sm whitespace-normal" onClick={() => send(option)}>
@@ -248,10 +267,9 @@ export function TaskQuestionCard({ task, decide, skip, compose, fullId }) {
     </div>}
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send(text); }}>
       <input value={text} onChange={event => setText(event.target.value)} maxLength={500} aria-label={`Answer for ${task.title}`}
-        placeholder={q.options?.length ? "Or type your own answer" : "Your decision"} enterKeyHint="send"
-        className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
-      <Button type="submit" size="sm" className="h-9" disabled={busy || !text.trim()}>Decide</Button>
-      {skip && <Button type="button" size="sm" variant="ghost" className="h-9 text-muted-foreground" disabled={busy}
+        placeholder={q.options?.length ? "Or type your own answer" : "Your answer"} enterKeyHint="send" className={FIELD}/>
+      <Button type="submit" size="sm" className={CONTROL} disabled={busy || !text.trim()}>Answer</Button>
+      {skip && <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} disabled={busy}
         onClick={async () => { setBusy(true); await skip(task.id); setBusy(false); }}>Skip</Button>}
     </form>
   </li>;
