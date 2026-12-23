@@ -45,6 +45,14 @@ test("an assertion leaves out the values it compared, a known secret is masked a
   assert.ok(long.length <= 320, String(long.length));
 });
 
+test("a path under the home folder starts with ~; a longer folder name is not cut", (t) => {
+  const home = tempDir(t, "deploy-verify-home-");
+  const failed = (file) => verifyFailure({ status: 1, stdout: "", stderr: `Error: ENOENT: no such file or directory, open '${file}'\n    at open (node:fs:1:1)\n` }, [], home);
+  assert.equal(failed(join(home, ".config", "x")), "UI verify exited 1: Error: ENOENT: no such file or directory, open '~/.config/x'");
+  assert.equal(failed(home), "UI verify exited 1: Error: ENOENT: no such file or directory, open '~'");
+  assert.equal(failed(`${home}2/x`), `UI verify exited 1: Error: ENOENT: no such file or directory, open '${home}2/x'`);
+});
+
 test("a verify that says nothing keeps the bare exit code", () => {
   assert.equal(verifyFailure({ status: 1, stdout: "no errors\ntext: private\n", stderr: "" }, []), "UI verify exited 1");
 });

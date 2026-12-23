@@ -401,7 +401,7 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   const restart = await run("systemctl", ["--user", "restart", `${installedServices(env, ["ui"])[0]}.service`], { encoding: "utf8" });
   if (restart.status !== 0) return { ...built, ...failed(`UI restart exited ${restart.status}`) };
   const verify = await run(nodePath, [join(built.tree, "deploy", "verify-ui.mjs")], { cwd: built.tree, env, encoding: "utf8" });
-  if (verify.status !== 0) return { ...built, ...failed(verifyFailure(verify, secretSeeds(env, []))) };
+  if (verify.status !== 0) return { ...built, ...failed(verifyFailure(verify, secretSeeds(env, []), env.HOME)) };
   // Without this, installed plugin copies keep the code from the last temmo setup.
   if (!env.HOME) return built;
   try {
