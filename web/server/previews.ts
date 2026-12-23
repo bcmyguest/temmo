@@ -1,7 +1,7 @@
 // Dev server previews on the UI server (docs/previews.md): opens a proposed port on the operator's tap, lists it, and closes it.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { PREVIEW_ID, checkHostPort, hostSockets, listeningIn, portProblem, previewsEnabled, reservedPorts, tailnetAddress } from "../../lib/previews.ts";
 import { isRunning, processStart } from "../../lib/process.ts";
 import { execArgv, forwardPort, harnessSandboxName, runTool, teamSandboxName } from "../../lib/sandbox.ts";
@@ -21,10 +21,13 @@ export type PreviewRecord = {
   by: string; expiresAt: number; openedAt?: number; closedAt?: number; why?: string;
   /** The UI server that holds the gateway; a record whose server is gone is closed. */
   server: { pid: number; start: string | null };
+  /** The sandbox forward's process, for the next UI server to end if this one is killed. */
+  forward?: Forward;
 };
+type Forward = { pid?: number; start: string | null; sandbox: string };
 type Upstream = { host: string; port: number; sockets?: string; forward?: ChildProcess };
 type Live = { cfg: Cfg; record: PreviewRecord; upstream: Upstream; gateway: Gateway; proc: { pid?: number; start?: string } };
-export type ShownPreview = Omit<PreviewRecord, "server">;
+export type ShownPreview = Omit<PreviewRecord, "server" | "forward">;
 export type PreviewAnswer = { opened: boolean; why?: string };
 export type PreviewSnapshot = { previews?: ShownPreview[] };
 type Request = { id: string; session: string; port: number; reason: string; by: string };
@@ -37,22 +40,26 @@ type Options = {
   address?: () => string | null;
 };
 
+const escaped = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const forwardArgs = (sandbox: string, port: number) => ["forward", "service", sandbox, "--target-port", String(port), "--local", "127.0.0.1:0"];
 const failure = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hidden, address = tailnetAddress }: Options) {
   const records = new Map<string, PreviewRecord>();
   const live = new Map<string, Live>();
   const server = { pid: process.pid, start: processStart(process.pid) };
+  const openshell = env.TEMMO_OPENSHELL_BIN || "openshell";
   let stopped = false;
 
   const dirOf = (cfg: Cfg) => join(cfg.stateDir, cfg.project, "previews");
   const reserved = (cfg: Cfg) => new Set([...reservedPorts(env, cfg.url), Number(env.PORT)]);
   const everySession = () => projects().flatMap((cfg) => listSessions(cfg));
-  const checkHost = (cfg: Cfg, record: { port: number; session: string }) => checkHostPort({ port: record.port, address: record.session, sessions: everySession(), reserved: reserved(cfg) });
+  const checkHost = (cfg: Cfg, record: { port: number; session: string }) => checkHostPort({ port: record.port, address: record.session, nativeId: readOwned(cfg, record.session.split("#")[1])?.nativeId, sessions: everySession(), reserved: reserved(cfg) });
 
+  const write = (cfg: Cfg, record: PreviewRecord) => writeFileAtomic(join(dirOf(cfg), `${record.id}.json`), `${JSON.stringify(record)}\n`);
   function save(cfg: Cfg, record: PreviewRecord) {
     records.set(record.id, record);
-    writeFileAtomic(join(dirOf(cfg), `${record.id}.json`), `${JSON.stringify(record)}\n`);
+    write(cfg, record);
     broadcast();
   }
 
@@ -95,18 +102,34 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
   const timer = setInterval(sweep, SWEEP_MS);
   timer.unref();
 
+  // Ends the forward a killed UI server left, only while its pid is still that start of that exact command.
+  function endOrphan({ forward, port, id }: PreviewRecord) {
+    if (!forward?.pid || !isRunning(forward)) return;
+    try {
+      const argv = readFileSync(`/proc/${forward.pid}/cmdline`, "utf8").split("\0").slice(0, -1);
+      const args = forwardArgs(forward.sandbox, port);
+      if (argv.slice(-args.length).join("\0") !== args.join("\0") || basename(argv.at(-args.length - 1) ?? "") !== basename(openshell)) return;
+      process.kill(forward.pid);
+    } catch (error) {
+      console.error(`preview ${id}: could not end its leftover forward: ${(error as Error).message}`);
+    }
+  }
+
   // The sandbox comes from the runner's own record of the session, so a card cannot name another one.
-  async function sandboxUpstream(cfg: Cfg, request: Request, lost: () => void): Promise<Upstream> {
+  async function sandboxUpstream(cfg: Cfg, request: Request, record: PreviewRecord, lost: () => void): Promise<Upstream> {
     const problem = portProblem(request.port, reserved(cfg));
     if (problem) throw new Error(problem);
     const [harness, label] = request.session.split("#");
     const owned = readOwned(cfg, label);
     if (owned?.address !== request.session || owned.place !== "openshell") throw new Error("the runner has no sandbox on record for this session");
     const sandbox = harness === "cursor" && owned.patternRun ? teamSandboxName(cfg.project, String(owned.patternRun)) : harnessSandboxName(harness, cfg.project);
-    const openshell = env.TEMMO_OPENSHELL_BIN || "openshell";
     const table = await runTool(openshell, execArgv({ openshell, sandbox, command: ["cat", "/proc/net/tcp", "/proc/net/tcp6"] }).slice(1), { env, timeoutMs: FORWARD_TIMEOUT_MS });
     if (!listeningIn(table.stdout, request.port)) throw new Error(`Nothing listens on loopback port ${request.port} in the session's sandbox`);
-    const forward = spawn(openshell, ["forward", "service", sandbox, "--target-port", String(request.port), "--local", "127.0.0.1:0"], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const forward = spawn(openshell, forwardArgs(sandbox, request.port), { env, stdio: ["ignore", "pipe", "pipe"] });
+    if (forward.pid) {
+      record.forward = { pid: forward.pid, start: processStart(forward.pid), sandbox };
+      write(cfg, { ...record, status: "closed" });
+    }
     try {
       const port = await new Promise<number>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error("openshell opened no forward")), FORWARD_TIMEOUT_MS);
@@ -135,7 +158,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
     const session = listSessions(cfg).find((item) => item.id === request.session);
     if (!session?.online) throw new Error("the session is offline");
     let upstream: Upstream;
-    if (record.place === "sandbox") upstream = await sandboxUpstream(cfg, request, () => close(request.id, "The sandbox connection ended"));
+    if (record.place === "sandbox") upstream = await sandboxUpstream(cfg, request, record, () => close(request.id, "The sandbox connection ended"));
     else {
       const check = checkHost(cfg, request);
       if (check.error !== undefined) throw new Error(check.error);
@@ -152,6 +175,8 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
       throw error;
     });
     const gone = stopped || !previewsEnabled(env) || (upstream.forward && upstream.forward.exitCode !== null);
+    // Cookies ignore ports, so two open previews could send requests as each other's holder.
+    if (!gone) for (const id of [...live.keys()]) close(id, "You opened another preview");
     live.set(request.id, { cfg, record, upstream, gateway, proc: { pid: session.pid, start: session.pidStart } });
     save(cfg, record);
     if (gone) {
@@ -161,7 +186,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
   }
 
   function page(title: string, detail: string, status: number) {
-    return new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>${title}</title><style>:root{color-scheme:light dark}body{font:1rem/1.5 system-ui;margin:15vh auto;max-width:28rem;padding:0 1rem}a{color:inherit;display:inline-block;padding:.65rem 0}</style><h1>${title}</h1><p>${detail}</p><a href="/">Back to Temmo</a></html>`, { status, headers: PAGE });
+    return new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>${title}</title><style>:root{color-scheme:light dark}body{font:1rem/1.5 system-ui;margin:15vh auto;max-width:28rem;padding:0 1rem}a{color:inherit;display:inline-block;padding:.65rem 0}</style><h1>${title}</h1><p>${escaped(detail)}</p><a href="/">Back to Temmo</a></html>`, { status, headers: PAGE });
   }
 
   return {
@@ -172,6 +197,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
       try { files = readdirSync(dirOf(cfg)); } catch { return; }
       for (const file of files.filter((name) => PREVIEW_ID.test(name.replace(/\.json$/, "")))) {
         const record = readJson(join(dirOf(cfg), file)) as PreviewRecord | null;
+        if (record && !isRunning(record.server)) endOrphan(record);
         if (!record || record.expiresAt + KEEP_MS < now()) rmSync(join(dirOf(cfg), file), { force: true });
         else if (record.status === "open" && !isRunning(record.server)) save(cfg, { ...record, status: "closed", closedAt: now(), why: "Temmo restarted" });
         else records.set(record.id, record);
@@ -204,7 +230,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
     snapshot(cfg: Cfg, addresses: string[]): PreviewSnapshot {
       const list = [...records.values()].filter((item) => item.project === cfg.project && item.openedAt && addresses.includes(item.session));
       if (!list.length) return {};
-      return { previews: list.sort((a, b) => Number(b.openedAt) - Number(a.openedAt)).map(({ server: _server, ...shown }) => shown) };
+      return { previews: list.sort((a, b) => Number(b.openedAt) - Number(a.openedAt)).map(({ server: _server, forward: _forward, ...shown }) => shown) };
     },
     /** GET: into an open preview through a one-use ticket, or a page saying why it closed. */
     link(id: string): Response {

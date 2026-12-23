@@ -8,6 +8,8 @@ import { inTailnet } from "../../lib/previews.ts";
 
 const ENTER = "/__temmo_preview";
 const COOKIE = "temmo-preview-";
+// A browser stores the nameless `=temmo-preview-x=y` as a cookie it sends back as `temmo-preview-x=y`.
+const CLAIMS_COOKIE = new RegExp(`^[\\s=]*${COOKIE}`);
 const TICKET_TTL_MS = 60_000;
 const HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "proxy-connection"]);
 const PLAIN = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" };
@@ -25,6 +27,9 @@ const secret = () => randomBytes(32).toString("base64url");
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const pairs = (header = "") => header.split(";").map((pair) => pair.trim()).filter(Boolean);
 
+/** Whether a peer may use a gateway on `address`: Linux accepts packets for the tailnet address on any interface. */
+export const peerAllowed = (address: string, peer = ""): boolean => address.startsWith("127.") ? peer === address : inTailnet(peer);
+
 /** Listens on a random port of `address`; rejects when the address cannot be bound. */
 export async function openGateway({ id, address, upstream, port, maxAgeMs, allowed }: Options): Promise<Gateway> {
   const name = COOKIE + id;
@@ -34,10 +39,8 @@ export async function openGateway({ id, address, upstream, port, maxAgeMs, allow
   const server = http.createServer({ requestTimeout: 0 });
   let origin = "";
 
-  // Linux accepts packets for the tailnet address on any interface, so the peer's address is checked too.
-  const peerAllowed = (peer = "") => address.startsWith("127.") ? peer === address : inTailnet(peer);
   function refusal(request: IncomingMessage): string | null {
-    if (!peerAllowed(request.socket.remoteAddress)) return "This preview is reachable only over the tailnet.";
+    if (!peerAllowed(address, request.socket.remoteAddress)) return "This preview is reachable only over the tailnet.";
     if (`http://${request.headers.host}` !== origin) return "Unknown host.";
     if (request.headers.origin !== undefined && request.headers.origin !== origin) return "Unknown origin.";
     return null;
@@ -66,7 +69,7 @@ export async function openGateway({ id, address, upstream, port, maxAgeMs, allow
 
   function returned(headers: IncomingHttpHeaders): http.OutgoingHttpHeaders {
     const out: http.OutgoingHttpHeaders = Object.fromEntries(Object.entries(headers).filter(([key]) => !HOP.has(key)));
-    const cookies = headers["set-cookie"]?.filter((cookie) => !cookie.trim().startsWith(COOKIE));
+    const cookies = headers["set-cookie"]?.filter((cookie) => !CLAIMS_COOKIE.test(cookie));
     if (cookies) out["set-cookie"] = cookies;
     if (headers.location) out.location = headers.location.replace(new RegExp(`^https?://(localhost|127\\.0\\.0\\.1|\\[::1\\]):${port}(?=/|$)`), "") || "/";
     return out;
