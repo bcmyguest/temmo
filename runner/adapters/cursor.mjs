@@ -691,8 +691,9 @@ export default function cursorAdapter(config = {}) {
 
   // Counts a session's claim on its project's sandbox; the sandbox is deleted when the last claim goes.
   function claim(name, cwd) {
-    const known = sandboxes.get(name) ?? { cwd, refs: 0 };
+    const known = sandboxes.get(name) ?? { cwd, refs: 0, open: [] };
     known.refs += 1;
+    known.open.push(cwd);
     sandboxes.set(name, known);
   }
 
@@ -729,14 +730,19 @@ export default function cursorAdapter(config = {}) {
     if (!name) return true;
     const own = ownCopy(session.cwd);
     const landed = !session.cwd || await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
-    if (landed && own) landedCopies.add(`${SANDBOX_ROOT}/work/${own.name}`);
     const known = sandboxes.get(name);
+    const at = known ? known.open.indexOf(session.cwd) : -1;
+    if (at >= 0) known.open.splice(at, 1);
+    // A copy that did not land, or that another open session still writes to, holds loose work of its own.
+    if (own) landedCopies[landed && !known?.open.includes(session.cwd) ? "add" : "delete"](`${SANDBOX_ROOT}/work/${own.name}`);
     if (known) {
       known.refs = Math.max(0, (known.refs ?? 1) - 1);
       if (known.refs > 0) return true;
       sandboxes.delete(name);
     }
-    if (await keepAfterClose({ env: session.env, exec: makeExec(openshellBin, session.env), sandbox: name, project: session.project, cwd: session.cwd || "", own, landed, log, label: "cursor", tell })) return landed;
+    // A team's next member reuses its worktree without a new upload.
+    const mayRemove = () => session.owned.kind !== "team" && !sandboxes.has(name);
+    if (await keepAfterClose({ env: session.env, exec: makeExec(openshellBin, session.env), sandbox: name, project: session.project, cwd: session.cwd || "", own, landed, mayRemove, log, label: "cursor", tell })) return landed;
     const out = await destroyOwnedSandboxes({ openshell: openshellBin, env: session.env, project: session.project, ...session.owned, legacyNames: [name], log });
     stagedTrees.delete(name);
     if (!out.ok) log(`cursor: could not delete sandbox ${name}: ${out.detail}`);

@@ -349,9 +349,10 @@ const heldNote = (sandbox: string, name: string, why: string) => `Kept ${WORK}/$
 /**
  * Whether the sandbox must stay after its last session closed, per unlandedWork; logs why, and tells the operator when the
  * session's own folder is a reason. A landing copies only HEAD and loose work, so a landed folder's other commits are checked too.
+ * When only other folders keep the sandbox, the session's landed one goes, unless mayRemove, asked last, says it is still in use.
  */
 export async function keepAfterClose(a: {
-  env: Env; exec: Exec; sandbox: string; project: string; cwd: string; own: LandedCopy | null; landed: boolean; log: Log; label: string; tell?: Tell;
+  env: Env; exec: Exec; sandbox: string; project: string; cwd: string; own: LandedCopy | null; landed: boolean; mayRemove: () => boolean; log: Log; label: string; tell?: Tell;
 }): Promise<boolean> {
   const copied = a.landed && !a.own && a.cwd ? new Set([basename(a.cwd)]) : undefined;
   const query = { env: a.env, exec: a.exec, sandbox: a.sandbox, owned: copied, hostRepo: projectRoot(a.env, a.project), ...(a.landed && a.own ? { landed: a.own } : {}) };
@@ -362,6 +363,9 @@ export async function keepAfterClose(a: {
   a.log(`${a.label}: kept sandbox ${a.sandbox}: ${a.landed ? "" : "this session's work did not land; "}${why}`);
   const mine = held.find((copy) => copy.name === basename(a.cwd));
   if (mine) await a.tell?.(heldNote(a.sandbox, mine.name, mine.keep));
+  const work = a.landed && a.own ? workdirName(a.own.cwd) : "";
+  const done = work && !("error" in copies) && copies.work.some((copy) => copy.name === work && !copy.keep && !copy.linked);
+  if (done && a.mayRemove()) await removeWork({ exec: a.exec, sandbox: a.sandbox, name: work, log: a.log, label: a.label });
   return true;
 }
 
@@ -624,7 +628,7 @@ export async function releaseClaim(a: {
     return ok;
   }
   if (a.stopBox) await a.stopBox();
-  if (await keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok })) return ok;
+  if (await keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) })) return ok;
   const out = await destroyOwnedSandboxes({ openshell: a.openshell, env: a.env, project: a.project, kind: "session", owner: a.owner, log: a.log });
   if (!out.ok) a.log(`${label}: could not delete sandbox ${a.name}: ${out.detail}`);
   return ok && out.ok;
