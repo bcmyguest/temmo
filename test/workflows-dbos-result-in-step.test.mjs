@@ -8,7 +8,7 @@ import { pgUrl } from "../lib/postgres.ts";
 import { dbosTestDb } from "./helpers/dbos-env.mjs";
 
 const pgUp = await dbosTestDb();
-const opts = { engine: "dbos", pgUrl: pgUp ? pgUrl() : "", applicationVersion: `aic-result-in-step-${Date.now()}` };
+const opts = { engine: "dbos", pgUrl: pgUp ? pgUrl() : "", applicationVersion: `aic-result-in-step-${Date.now()}`, closeWaitMs: 100, resultPollMs: 20 };
 
 test("result() of another workflow works from inside a step", { skip: pgUp ? false : "no Postgres on 127.0.0.1:5432" }, async () => {
   const wf = await openWorkflows(opts);

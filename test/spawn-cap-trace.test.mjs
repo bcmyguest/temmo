@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FAKE_OPENSHELL, gitRepo } from "./helpers/runner-ctx.mjs";
+import { FAKE_OPENSHELL, gitRepo, startClock } from "./helpers/runner-ctx.mjs";
 import { loadConfig } from "../lib/config.ts";
 import { openDurable } from "../lib/durable.ts";
 import { SPAWN_MAX_CHILDREN } from "../lib/spawn.ts";
@@ -71,12 +71,13 @@ async function scenario(t, where) {
   const durable = gatedEngine(ctx.db, async (at, input) => { if (at === where && input.prompt.includes("late child")) { reached(); await held; } });
   const events = [];
   const adapter = createFakeAdapter({ harness: "codex", capabilities: { places: ["folder", "worktree", "openshell"], openshellStarts: true } });
-  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([[adapter.harness, adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 1000, spawnTrace: (e) => events.push(e) });
+  const clock = startClock();
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([[adapter.harness, adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 5000, startTimer: clock.startTimer, spawnTrace: (e) => events.push(e) });
   await runner.boot();
   t.after(() => { release(); return runner.stop(); });
   const parent = (await runner.start({ project: "demo", harness: "codex", prompt: "parent", place: "folder" })).session;
   const spawn = (prompt) => runner.start({ project: "demo", harness: "codex", prompt, place: "folder", managed: true, parent, spawn: true, system: false });
-  return { ctx, runner, events, release, atHold, spawn, status: (prompt) => spawn(prompt).then((r) => r.status, (e) => e.status), parent };
+  return { ctx, clock, runner, events, release, atHold, spawn, status: (prompt) => spawn(prompt).then((r) => r.status, (e) => e.status), parent };
 }
 
 // Runs TLC on the log; null when neither Java nor Docker can run it.
@@ -96,8 +97,10 @@ function accept(t, ctx, events) {
 
 test("a timed-out spawn whose claim passed, the cap filling behind it, and the late session's release form a SpawnCap behaviour", async (t) => {
   const run = await scenario(t, "after");
+  const expire = run.clock.hold();
   const late = run.spawn("late child");
   await run.atHold;
+  expire();
   await assert.rejects(late, { status: 504 });
   const outcomes = [];
   for (let i = 0; i < SPAWN_MAX_CHILDREN; i++) outcomes.push(await run.status(`child ${i}`));
@@ -112,8 +115,10 @@ test("a timed-out spawn whose claim passed, the cap filling behind it, and the l
 
 test("a spawn cancelled before its claim check ends without a session and frees its slot when its workflow stops", async (t) => {
   const run = await scenario(t, "before");
+  const expire = run.clock.hold();
   const late = run.spawn("late child");
   await run.atHold;
+  expire();
   await assert.rejects(late, { status: 504 });
   run.release();
   await until(() => run.events.some((e) => e.action === "Settle"), "the cancelled workflow to stop");

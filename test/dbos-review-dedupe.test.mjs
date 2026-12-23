@@ -10,7 +10,7 @@ import { dbosTestDb } from "./helpers/dbos-env.mjs";
 const pgUp = await dbosTestDb();
 
 test("send dedupe is global across destinations, like the sqlite engine", { skip: pgUp ? false : "no Postgres on 127.0.0.1:5432", timeout: 60_000 }, async () => {
-  const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: `aic-dedupe-${Date.now()}` });
+  const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: `aic-dedupe-${Date.now()}`, closeWaitMs: 100, resultPollMs: 20 });
   wf.register("d.wait", async (ctx) => await ctx.recv("inbox"));
   const stamp = Date.now();
   const a = `dedupe-a-${stamp}`;

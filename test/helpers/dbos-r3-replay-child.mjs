@@ -9,10 +9,11 @@ if (!["start", "relaunch"].includes(phase)) process.exit(0);
 const SRC = process.env.SRC;
 const { openWorkflows } = await import(`${SRC}/lib/workflows.ts`);
 const { pgUrl } = await import(`${SRC}/lib/postgres.ts`);
-const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: process.env.AIC_DBOS_APP_VERSION });
+const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: process.env.AIC_DBOS_APP_VERSION, closeWaitMs: 100, resultPollMs: 20 });
 const mark = (s) => fs.appendFileSync(markFile, `${phase}: ${s}\n`);
 const swallow = (p) => p.catch(() => {}); // keeps a top-level promise chain off the lint rule
-const cutStep = (ctx, flow) => ctx.step("c", async () => { mark(`${flow} c ran`); await new Promise((r) => setTimeout(r, phase === "start" ? 30_000 : 10)); return 3; },
+const entered = { recv: Promise.withResolvers(), sleep0: Promise.withResolvers() }; // the kill waits for both cut steps
+const cutStep = (ctx, flow) => ctx.step("c", async () => { mark(`${flow} c ran`); entered[flow].resolve(); if (phase === "start") await new Promise(() => {}); return 3; },
   { onCut: () => { mark(`${flow} c onCut replaying=${ctx.replaying}`); return "cut"; } });
 wf.register("r3c.child", async (_ctx, input) => input.late ?? null);
 wf.register("r3c.recv", async (ctx) => {
@@ -37,18 +38,26 @@ wf.register("r3c.sleep0", async (ctx) => {
 });
 const recvId = `r3c-recv-${stamp}`;
 const sleepId = `r3c-sleep0-${stamp}`;
+// A blocking recv records its deadline as a DBOS.sleep row; the nth row means the nth recv is waiting.
+const blocked = async (n) => {
+  for (const end = Date.now() + 20_000; Date.now() < end;) {
+    if ((await wf.steps(recvId)).filter((s) => s.name === "DBOS.sleep").length >= n) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`recv ${n} never blocked`);
+};
 if (phase === "start") {
   swallow(wf.startWorkflow("r3c.recv", recvId, {}));
   swallow(wf.startWorkflow("r3c.sleep0", sleepId, {}));
-  await new Promise((r) => setTimeout(r, 1500));
+  await blocked(1);
   await wf.send(recvId, "t", "hello");
-  await new Promise((r) => setTimeout(r, 1000));
+  await blocked(2);
   await wf.send(recvId, "t", "two");
-  await new Promise((r) => setTimeout(r, 2500));
+  await Promise.all([entered.recv.promise, entered.sleep0.promise]);
   process.kill(process.pid, "SIGKILL");
 } else {
   await wf.pending();
   const out = { recv: await wf.result(recvId).catch((e) => `error ${e.message}`), sleep0: await wf.result(sleepId).catch((e) => `error ${e.message}`) };
+  await wf.close(); // first: it logs, and the report must be the last line
   console.log(JSON.stringify(out));
-  await wf.close();
 }

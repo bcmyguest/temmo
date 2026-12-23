@@ -1,6 +1,7 @@
 // Model-based test of the bus cursor: publish, poll, subscribe, reconnect, restart and prune against lib/bus.ts.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, after } from "node:test";
@@ -10,12 +11,17 @@ import { pollCached, streamEvents } from "../lib/messaging.ts";
 import { openPostgresBusStore } from "../lib/bus-postgres.ts";
 import { pgUrl } from "../lib/postgres.ts";
 import { dbosTestDb } from "./helpers/dbos-env.mjs";
+import { assertInLanes } from "./helpers/fc-lanes.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
 
 // BUS_IMPL points the model at another bus.mjs, e.g. a scratch copy with a planted bug.
 const BUS_IMPL = process.env.BUS_IMPL ? path.resolve(process.env.BUS_IMPL) : fileURLToPath(new URL("../lib/bus.ts", import.meta.url));
 const { createBusServer, openMemoryStore } = await import(pathToFileURL(BUS_IMPL).href);
 const pgUp = await dbosTestDb();
+
+const { default: pg } = await import("pg");
+const admin = new pg.Pool({ connectionString: pgUp ? pgUrl(process.env) : "", max: 2 });
+after(() => admin.end());
 
 const TOKEN = "tk_bus_cursor_model";
 const TOPICS = ["a", "b"];
@@ -30,6 +36,7 @@ const POLL_SINCE = { all: "all", duration: "1d", unknown: "999999" };
 const PNG = Buffer.from("89504e470d0a1a0a", "hex");
 const SETTLE_MS = 2000;
 const NUM_RUNS = Number(process.env.FC_RUNS ?? 500);
+const LANES = 5;
 // Client sockets fetch opened; RestartBus waits until the client has seen each one close.
 const clientSockets = new Set();
 diagnostics.subscribe("undici:client:connected", ({ socket }) => {
@@ -45,11 +52,22 @@ function initialModel(kind) {
 }
 
 /** Real side: the store, the bus server on a fixed port, and each subscriber's streams and received ids. */
-async function openReal(kind, dir) {
-  const schema = `bus_m_${Math.random().toString(36).slice(2, 10)}`;
-  const real = { kind, dir, schema, store: null, server: null, url: "", subs: SUBSCRIBERS.map(() => null) };
+async function openReal(kind, dir, { schema, port }) {
+  const real = { kind, dir, schema, port, store: null, server: null, url: "", subs: SUBSCRIBERS.map(() => null) };
   await startBus(real);
   return real;
+}
+
+/** A free port under the ephemeral range, so no client socket or port-0 server is given it while RestartBus is down. */
+async function freePort() {
+  for (;;) {
+    const port = 10_000 + Math.floor(Math.random() * 22_000);
+    const probe = net.createServer();
+    const free = await new Promise((resolve) => { probe.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true)); });
+    if (!free) continue;
+    await new Promise((resolve) => probe.close(resolve));
+    return port;
+  }
 }
 
 async function openStore(r) {
@@ -57,10 +75,10 @@ async function openStore(r) {
   return openMemoryStore();
 }
 
-async function startBus(r, port = 0) {
+async function startBus(r) {
   r.store = await openStore(r);
   r.server = createBusServer({ store: r.store, token: TOKEN });
-  r.url = await r.server.listen(port);
+  r.url = await r.server.listen(r.port);
 }
 
 function cfgOf(r) {
@@ -184,29 +202,31 @@ function openStream(r, s, topics, since) {
   return opened;
 }
 
+/** A pooled keep-alive socket to the old server must be gone before the next request to its port reuses it. */
+async function socketsGone(port) {
+  const stale = [...clientSockets].filter((socket) => socket.remotePort === port).map((socket) => new Promise((resolve) => socket.once("close", resolve)));
+  await Promise.race([Promise.all(stale), sleep(SOCKET_CLOSE_MS)]);
+}
+
 async function closeReal(r) {
   for (const rs of r.subs) rs?.ctrl?.abort();
   await Promise.all(r.subs.filter(Boolean).map((rs) => rs.done));
   // Each step runs even when an earlier one throws, so a failed run still releases its connections and schema.
   try {
     await r.server.close();
+    await socketsGone(r.port);
   } finally {
     try {
       await r.store.close();
     } finally {
-      if (r.kind === "postgres") await dropSchema(r.schema);
+      if (r.kind === "postgres") await emptySchema(r.schema);
     }
   }
 }
 
-async function dropSchema(schema) {
-  const { default: pg } = await import("pg");
-  const pool = new pg.Pool({ connectionString: pgUrl(process.env), max: 1 });
-  try {
-    await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-  } finally {
-    await pool.end();
-  }
+/** Leaves the schema as a new one: no rows, ids from 1. Creating one per run took half of the run. */
+async function emptySchema(schema) {
+  await admin.query(`DELETE FROM ${schema}.events; DELETE FROM ${schema}.files; ALTER SEQUENCE ${schema}.events_id_seq RESTART`);
 }
 
 class Publish {
@@ -350,14 +370,11 @@ class RestartBus {
   }
 
   async run(m, r) {
-    const port = Number(new URL(r.url).port);
     await r.server.close();
     for (const rs of r.subs) if (rs) await rs.done;
     await r.store.close();
-    await startBus(r, port);
-    // A pooled keep-alive socket to the old server must be gone before the next request reuses it.
-    const stale = [...clientSockets].map((socket) => new Promise((resolve) => socket.once("close", resolve)));
-    await Promise.race([Promise.all(stale), sleep(SOCKET_CLOSE_MS)]);
+    await startBus(r);
+    await socketsGone(r.port);
     for (const sub of m.subs) if (sub) sub.connected = false;
     await checkInvariants(m, r);
   }
@@ -410,16 +427,22 @@ function commandArb(kind) {
 
 for (const kind of ["memory", "postgres"]) {
   const skip = kind === "postgres" && !pgUp && "Postgres not reachable";
-  test(`bus cursor matches the model on the ${kind} store`, { skip }, async () => {
-    await fc.assert(fc.asyncProperty(fc.commands([commandArb(kind)], { maxCommands: 14 }), async (cmds) => {
+  test(`bus cursor matches the model on the ${kind} store`, { skip }, async (t) => {
+    const lanes = [];
+    while (lanes.length < LANES) {
+      const port = await freePort();
+      if (!lanes.some((lane) => lane.port === port)) lanes.push({ port, schema: `bus_m_${Math.random().toString(36).slice(2, 10)}` });
+    }
+    if (kind === "postgres") t.after(() => admin.query(lanes.map(({ schema }) => `DROP SCHEMA IF EXISTS ${schema} CASCADE`).join("; ")));
+    await assertInLanes((lane) => fc.asyncProperty(fc.commands([commandArb(kind)], { maxCommands: 14 }), async (cmds) => {
       const dir = tempDir({ after }, "bus-cursor-model-");
-      const real = await openReal(kind, dir);
+      const real = await openReal(kind, dir, lanes[lane]);
       try {
         await fc.asyncModelRun(() => ({ model: initialModel(kind), real }), cmds);
       } finally {
         await closeReal(real);
         fs.rmSync(dir, { recursive: true, force: true });
       }
-    }), { numRuns: NUM_RUNS, ...SEED });
+    }), { numRuns: NUM_RUNS, lanes: LANES, ...SEED });
   });
 }

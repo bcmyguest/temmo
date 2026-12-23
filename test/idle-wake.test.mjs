@@ -22,10 +22,10 @@ const SESSION_ID = "99999999-2222-3333-4444-555555555555";
 const LABEL = sessionLabel(SESSION_ID);
 const ALL = "temmo-demo--to--all";
 
-async function setup(t) {
+async function setup(t, extra = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
-  const env = peerEnv(fake, { peer: "claude", TEMMO_PEERS: "claude,bob", TEMMO_ACTIVITY: "off", TEMMO_AFK_WAIT_S: "8" });
+  const env = peerEnv(fake, { peer: "claude", TEMMO_PEERS: "claude,bob", TEMMO_ACTIVITY: "off", TEMMO_AFK_WAIT_S: "8", ...extra });
   const cfg = loadConfig(env, { session: LABEL });
   const operator = loadConfig(peerEnv(fake, { peer: "operator", TEMMO_PEERS: "claude,bob", TEMMO_STATE_DIR: env.TEMMO_STATE_DIR }));
   fake.inject(ALL, JSON.stringify({ v: 1, kind: "mode", from: "operator", mode: "on", ts: Date.now() }));
@@ -58,6 +58,12 @@ function startRewake(t, env, input) {
   t.after(() => child.kill());
   child.stdin.end(JSON.stringify(input));
   return w;
+}
+
+// Resolves once a waiter streams the inbox.
+async function streaming(fake) {
+  for (let i = 0; i < 1000 && !fake.state.subscribes.length; i++) await delay(10);
+  assert.ok(fake.state.subscribes.length, "a waiter streams the inbox");
 }
 
 function readJsonFile(file) {
@@ -98,8 +104,9 @@ test("an untagged message in the session's own chat during a Stop hold reaches t
   // The Stop hook's wake-up comes later than the waiter's, as it did in the live session.
   const slowWait = async (ms) => { await delay(Math.min(ms, 1500)); return "event"; };
   const stopping = decideStop(cfg, { host: "claude", input: { stop_hook_active: false }, wait: slowWait, sliceMaxS: 4, queued: null });
-  const waiting = runWaiter(cfg, { maxMs: 5000 });
-  await delay(300);
+  const waiting = runWaiter(cfg, { maxMs: 3000 });
+  for (const end = Date.now() + scaled(4000); !stopHookRunning(cfg) && Date.now() < end;) await delay(10);
+  assert.ok(stopHookRunning(cfg), "the hold has started");
   await sendMessage(operator, `claude#${LABEL}`, "check the deploy", { operatorThread: true });
   const [stop, wake] = await Promise.all([stopping, waiting]);
   assert.equal(stop.why, "messages", "the hold delivers the message itself");
@@ -224,11 +231,10 @@ test("a marker whose pid now belongs to another process (wrong start tick) does 
 });
 
 test("a message that lands as the Stop hook starts reaches the hold, not the waiter armed at the prompt", { timeout: scaled(40000) }, async (t) => {
-  const { env, cfg, operator } = await setup(t);
+  const { env, cfg, operator, fake } = await setup(t);
   await requestWait(cfg);
   const waiter = startRewake(t, { ...env, TEMMO_WAITER_MAX_S: "30" }, { hook_event_name: "UserPromptSubmit", session_id: SESSION_ID, cwd: "/tmp" });
-  // The waiter streams the inbox by now.
-  await delay(1500);
+  await streaming(fake);
   const hook = runHook(env, ["--host", "claude"], { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp", stop_hook_active: false });
   await sendMessage(operator, `claude#${LABEL}`, "landed at stop", { operatorThread: true });
   const r = await hook;
@@ -240,11 +246,11 @@ test("a message that lands as the Stop hook starts reaches the hold, not the wai
 
 for (const offset of [0, 100, 200]) {
   test(`a message ${offset} ms after Stop reaches the hold while the waiter started at Stop replaces the prompt's waiter`, { timeout: scaled(40000) }, async (t) => {
-    const { env, cfg, operator } = await setup(t);
+    const { env, cfg, operator, fake } = await setup(t);
     await requestWait(cfg);
     const waiterEnv = { ...env, TEMMO_WAITER_MAX_S: "30" };
     const old = startRewake(t, waiterEnv, { hook_event_name: "UserPromptSubmit", session_id: SESSION_ID, cwd: "/tmp" });
-    await delay(1500);
+    await streaming(fake);
     const hook = runHook(env, ["--host", "claude"], { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp", stop_hook_active: false });
     const fresh = startRewake(t, waiterEnv, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
     await delay(offset);
@@ -260,7 +266,7 @@ for (const offset of [0, 100, 200]) {
 }
 
 test("the Stop hook is marked as running before it records the session",{ timeout: scaled(30000) }, async (t) => {
-  const { env, cfg } = await setup(t);
+  const { env, cfg } = await setup(t, { TEMMO_AFK_WAIT_S: "1" });
   await requestWait(cfg);
   const record = join(cfg.stateDir, cfg.project, "registry", `claude#${LABEL}.json`);
   const hook = runHook(env, ["--host", "claude"], { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp", stop_hook_active: false });
@@ -278,13 +284,17 @@ test("the Stop hook is marked as running before it records the session",{ timeou
 test("a waiter started at Stop leaves a waiting message alone until the Stop hook has marked itself", { timeout: scaled(30000) }, async (t) => {
   const { env, cfg, operator } = await setup(t);
   await sendMessage(operator, `claude#${LABEL}`, "waiting at stop", { operatorThread: true });
-  const waiter = startRewake(t, { ...env, TEMMO_WAITER_MAX_S: "20" }, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
+  const waiter = startRewake(t, { ...env, TEMMO_WAITER_MAX_S: "20", TEMMO_WAITER_SETTLE_MS: "500" }, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
   // The Stop hook marks itself inside the waiter's grace window.
-  await delay(1000);
+  const slot = statePath(cfg).replace(/\.json$/, ".waiter.json");
+  for (const end = Date.now() + scaled(10000); !existsSync(slot) && Date.now() < end;) await delay(10);
+  assert.ok(existsSync(slot), "the waiter has started");
   const own = writeMarker(cfg, process.pid);
-  await delay(2500);
-  assert.equal(waiter.exited, null, "the waiter has not woken the session");
-  assert.equal(readJsonFile(handoffFile(cfg)), null, "the waiter claimed nothing: the message is still in the inbox for the hold");
+  for (const end = Date.now() + 1700; Date.now() < end;) {
+    assert.equal(waiter.exited, null, "the waiter has not woken the session");
+    assert.equal(readJsonFile(handoffFile(cfg)), null, "the waiter claimed nothing: the message is still in the inbox for the hold");
+    await delay(20);
+  }
   rmSync(own, { force: true });
   const r = await waiter.done;
   assert.equal(r.code, 2);
@@ -296,7 +306,7 @@ test("a waiter that claims just as a Stop hook marks itself hands the messages t
   await requestWait(cfg);
   await sendMessage(operator, `claude#${LABEL}`, "handed over", { operatorThread: true });
   let holding = false;
-  const waiting = runWaiter(cfg, { maxMs: 4000, settleMs: 600, held: () => holding });
+  const waiting = runWaiter(cfg, { maxMs: 1500, settleMs: 600, held: () => holding });
   await delay(300);
   holding = true;
   const stop = await decideStop(cfg, { host: "claude", input: { stop_hook_active: false }, sliceMaxS: 6, queued: null });

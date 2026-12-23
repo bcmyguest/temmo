@@ -6,8 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { tempDir } from "./tmp.mjs";
+import { scaled } from "./time.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const logged = (log) => fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
 
 /** Returns the most holders seen at once, whether each caller locked, and leftover files. */
 export async function runStuck(impl) {
@@ -37,8 +40,9 @@ export async function runStuck(impl) {
   const jobs = [];
   jobs.push(run("B", 0, 0, 2000));
   await sleep(200);
-  jobs.push(run("C", 500, 3000, 2000));
-  await sleep(1000);
+  jobs.push(run("C", 500, 1500, 2000));
+  // E starts once C has released the lock and lingers.
+  for (const end = Date.now() + scaled(4000); !logged(`${file}.log`).includes("C out") && Date.now() < end;) await sleep(20);
   jobs.push(run("E", 100, 0, 2000));
   const results = await Promise.all(jobs);
   const events = fs.readFileSync(`${file}.log`, "utf8").trim().split("\n").map((l) => l.split(" "));

@@ -48,7 +48,7 @@ test("a persistent bus rejection logs the first failure of each outage once, not
     projects: [ctx.cfg],
     adapters: new Map([["codex", createFakeAdapter({ harness: "codex" })]]),
     durable: openDurable(ctx.db),
-    env: ctx.env, startGapMs: 0, watch: true, pumpMs: 0,
+    env: ctx.env, startGapMs: 0, watch: true, pumpMs: 0, streamRetryMs: 50,
     log: (message) => lines.push(message),
   });
   fake.state.failNext = 100;
@@ -57,8 +57,9 @@ test("a persistent bus rejection logs the first failure of each outage once, not
     const outage = () => lines.filter((l) => l.startsWith("bus stream for demo failed:"));
     await until(() => outage().length === 1, "the first outage log");
     assert.match(outage()[0], /subscribe failed: HTTP 500/);
-    // The retry after the 1 s backoff fails again: the outage is already logged, so it stays quiet.
-    await new Promise((r) => setTimeout(r, 1400));
+    // Later retries fail too: the outage is already logged, so they stay quiet.
+    const left = fake.state.failNext;
+    await until(() => fake.state.failNext <= left - 2, "two more failed retries");
     assert.equal(outage().length, 1, "only the first failure of an outage is logged");
     // The bus recovers and the stream opens again, which ends the outage.
     fake.state.failNext = 0;

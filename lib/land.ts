@@ -126,14 +126,14 @@ const describeDeadline = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60
  * The child runs in its own process group (detached) and the deadline signals that group, the way runStep
  * (lib/worktree-setup.ts) and schedules do: execFile's own timeout signals only the direct child, which leaves the
  * tools it started (prek's npm test, git's ssh and index-pack) running, and a child that traps SIGTERM is not stopped
- * at all. A group SIGTERM is followed by SIGKILL after LAND_RUN_KILL_GRACE_MS, so the deadline is a bound whatever the
+ * at all. A group SIGTERM is followed by SIGKILL after killGraceMs, so the deadline is a bound whatever the
  * child does with the first signal.
  *
  * close waits for stdio to close, and a process that left the group (a daemon that called setsid) keeps the inherited
  * pipes open after everything we signalled is gone, so the promise is also settled from `exit` and from a give-up
  * after the SIGKILL, as runner/schedules.ts does. A promise left unsettled is the hang this deadline exists to stop.
  */
-export function landRun(file: string, argv: string[], options: RunOptions = {}, timeoutMs: number = LAND_RUN_TIMEOUT_MS): Promise<RunResult> {
+export function landRun(file: string, argv: string[], options: RunOptions = {}, timeoutMs: number = LAND_RUN_TIMEOUT_MS, killGraceMs: number = LAND_RUN_KILL_GRACE_MS): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, argv, { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -163,15 +163,15 @@ export function landRun(file: string, argv: string[], options: RunOptions = {}, 
     child.stdout?.on("data", keep("stdout"));
     child.stderr?.on("data", keep("stderr"));
     child.on("error", (error) => { spawnError = error; finish(null); });
-    child.on("exit", (code) => { closeFallback = setTimeout(() => finish(code), LAND_RUN_KILL_GRACE_MS); });
+    child.on("exit", (code) => { closeFallback = setTimeout(() => finish(code), killGraceMs); });
     child.on("close", (code) => finish(code));
     deadline = setTimeout(() => {
       timedOut = true;
       if (child.pid !== undefined) signalGroup(child.pid, "SIGTERM");
       grace = setTimeout(() => {
         if (child.pid !== undefined) signalGroup(child.pid, "SIGKILL");
-        giveUp = setTimeout(() => finish(null), LAND_RUN_KILL_GRACE_MS);
-      }, LAND_RUN_KILL_GRACE_MS);
+        giveUp = setTimeout(() => finish(null), killGraceMs);
+      }, killGraceMs);
     }, timeoutMs);
   });
 }

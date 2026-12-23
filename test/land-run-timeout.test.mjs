@@ -47,7 +47,7 @@ test("a stopped command takes the tools it started with it", async (t) => {
 // the work still runs.
 test("a child that ignores SIGTERM is still stopped by the deadline", async () => {
   const started = Date.now();
-  await assert.rejects(landRun("sh", ["-c", "trap '' TERM; sleep 30"], { cwd: "/tmp" }, scaled(300)), /was stopped/);
+  await assert.rejects(landRun("sh", ["-c", "trap '' TERM; sleep 30"], { cwd: "/tmp" }, scaled(300), 300), /was stopped/);
   const took = Date.now() - started;
   assert.ok(took < scaled(20_000), `returned after ${took}ms, past the deadline and its grace`);
 });
@@ -113,7 +113,7 @@ test("a deadline never resolves a status, so a killed push cannot look like it w
 test("a process that left the group and holds the pipes does not keep the call unsettled", async () => {
   const started = Date.now();
   // setsid puts the child in a new session, so no group signal reaches it, and it inherits our stdout.
-  await assert.rejects(landRun("sh", ["-c", "setsid sleep 30 & echo STARTED; wait"], { cwd: "/tmp" }, scaled(300)), /was stopped/);
+  await assert.rejects(landRun("sh", ["-c", "setsid sleep 30 & echo STARTED; wait"], { cwd: "/tmp" }, scaled(300), 300), /was stopped/);
   const took = Date.now() - started;
   assert.ok(took < scaled(30_000), `settled after ${took}ms, past the deadline and its two grace periods`);
 });

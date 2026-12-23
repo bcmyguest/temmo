@@ -109,6 +109,7 @@ Each variable is read as `TEMMO_<name>` first, then as the pre-rename `AI_COLLAB
 | `TEMMO_POLL_INTERVAL_MS` | `10000` | Minimum gap between inbox reads for the throttled events. |
 | `TEMMO_DISPATCH` | on | `off` stops the UI server's dispatcher, which pushes messages into idle Codex and OpenCode sessions ([Waking idle sessions](messaging.md#waking-idle-sessions)). |
 | `TEMMO_WAITER_MAX_S` | `3300` | Seconds a Claude asyncRewake waiter streams before it exits quietly; the next hook event re-arms it. |
+| `TEMMO_WAITER_SETTLE_MS` | `1500` | Milliseconds a waiter started at `Stop` waits before its first check, and a waiter holds claimed messages before it wakes the session. |
 | `TEMMO_STATE_DIR` | `$XDG_STATE_HOME/temmo` or `~/.local/state/temmo` | Cursors, dedup ids, and the lock directory. |
 | `TEMMO_AFK_WAIT_S` | `600` (or `afkWaitSeconds` in `projects.json`) | How long the Stop hook waits for operator messages in AFK mode `on`, after the agent asks with `ask_question` or `wait_for_operator` (0-86400). |
 | `TEMMO_STOP_CAP` | `5` | Consecutive Stop continuations for messages before the agent is let stop (0-50). |

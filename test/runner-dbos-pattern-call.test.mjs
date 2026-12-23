@@ -49,7 +49,7 @@ test("dbos: a session's hand-off into a call node starts the child run and the c
       context.emit(event);
     },
   });
-  const durable = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: `temmo-call-${Date.now()}` });
+  const durable = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: `temmo-call-${Date.now()}`, closeWaitMs: 100, resultPollMs: 20 });
   const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["claude", claude]]), durable, env: ctx.env, startGapMs: 0, watch: true, pumpMs: 0 });
   await runner.boot();
   const control = await listenControl(runner, runnerSocket(ctx.env));

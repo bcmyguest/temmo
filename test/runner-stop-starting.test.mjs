@@ -6,7 +6,9 @@ import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { gitRepo, makeRunner, setup, until as poll } from "./helpers/runner-ctx.mjs";
 
-// Past the runner's own 5 s wait, with room for a loaded machine.
+// The gated send or resume always outlasts this wait.
+const START_WAIT_MS = 100;
+// Room for a loaded machine.
 const until = (check, what) => poll(check, what, 20_000);
 
 // The gate holds a resume, or a send before or after the harness takes the turn. Like the real harnesses, one with no run ignores an interrupt.
@@ -50,7 +52,7 @@ async function started(t, options, watch = false) {
   const ctx = setup(fake);
   gitRepo(ctx.root);
   const first = gatedAdapter(options);
-  const { runner } = makeRunner(ctx, [first.adapter], { watch });
+  const { runner } = makeRunner(ctx, [first.adapter], { watch, startWaitMs: START_WAIT_MS });
   t.after(() => first.gate.release?.());
   t.after(() => runner.stop());
   await runner.boot();
@@ -71,7 +73,7 @@ async function restarted(t) {
   const { ctx, runner, session } = await started(t);
   await runner.stop();
   const next = gatedAdapter();
-  const { runner: again } = makeRunner(ctx, [next.adapter]);
+  const { runner: again } = makeRunner(ctx, [next.adapter], { startWaitMs: START_WAIT_MS });
   t.after(() => next.gate.release?.());
   t.after(() => again.stop());
   await again.boot();

@@ -7,11 +7,12 @@ import { dbosTestDb } from "./helpers/dbos-env.mjs";
 
 const pgUp = await dbosTestDb();
 // A per-run application version: parallel dbos test files must not recover each other's stragglers.
-const opts = { engine: "dbos", pgUrl: pgUp ? pgUrl() : "", applicationVersion: `aic-parity-${Date.now()}` };
+const opts = { engine: "dbos", pgUrl: pgUp ? pgUrl() : "", applicationVersion: `aic-parity-${Date.now()}`, closeWaitMs: 100, resultPollMs: 20 };
 const t = test("dbos engine", { skip: pgUp ? false : "no Postgres on 127.0.0.1:5432" }, async () => {
   const wf = await openWorkflows(opts);
   const stamp = Date.now();
   let ticks = 0;
+  const every = `t.every-${stamp}-${process.pid}`; // per run: a run of another copy would skip this one
   // DBOS registers workflows at launch (the first async call), so register everything up front.
   wf.register("t.add", async (ctx, input) => {
     const doubled = await ctx.step("double", async () => Number(input.x) * 2);
@@ -26,7 +27,7 @@ const t = test("dbos engine", { skip: pgUp ? false : "no Postgres on 127.0.0.1:5
   wf.register("t.sig", async (ctx) => await new Promise((resolve) => {
     ctx.signal.addEventListener("abort", () => { sigAborted = true; resolve("aborted"); }, { once: true });
   }));
-  wf.scheduled("t.every", { everyMs: 60_000 }, async () => { ticks += 1; });
+  wf.scheduled(every, { everyMs: 60_000 }, async () => { ticks += 1; });
   try {
     // start + step + result
     const out = await wf.startWorkflow("t.add", `add-${stamp}`, { x: 20 });
@@ -104,12 +105,12 @@ const t = test("dbos engine", { skip: pgUp ? false : "no Postgres on 127.0.0.1:5
     assert.throws(() => wf.register("t.late", async () => 1), /after launch/);
 
     // schedules: manual run and listing
-    const fired = await wf.runScheduled("t.every");
+    const fired = await wf.runScheduled(every);
     assert.equal(fired.status, "started");
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(ticks, 1);
     const scheds = await wf.schedules();
-    assert.ok(scheds.some((s) => s.name === "t.every" && s.last));
+    assert.ok(scheds.some((s) => s.name === every && s.last));
   } finally {
     await wf.close();
   }

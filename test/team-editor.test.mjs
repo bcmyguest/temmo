@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
+import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, after } from "node:test";
 import { loadConfig } from "../lib/config.ts";
@@ -13,7 +13,6 @@ import { tempDir } from "./helpers/tmp.mjs";
 import { scaled } from "./helpers/time.mjs";
 
 const MODELS = { claude: ["claude-haiku-5-5"], codex: ["gpt-5"], cursor: ["deepseek-v41-flash-1017-high"] };
-const execFileAsync = promisify(execFile);
 
 function setup() {
   const home = tempDir({ after }, "temmo-team-editor-");
@@ -121,22 +120,37 @@ test("a team save whose team file stays locked fails busy within a second and re
   rmSync(`${file}.lock`, { recursive: true, force: true });
 });
 
-test("two concurrent creates of one team name: one saves, the other says it exists", async () => {
+test("two concurrent creates of one team name: one saves, the other says it exists", async (t) => {
   const { env } = setup();
   const base = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "lib")).href;
-  const child = (name, startAt) => execFileAsync(process.execPath, ["--input-type=module", "-e", `
+  // Two processes run every trial: each says it is ready for one, then both start it at the same moment.
+  const racer = () => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    const { createInterface } = await import("node:readline");
     const { loadConfig } = await import(${JSON.stringify(`${base}/config.ts`)});
     const { saveTeamText } = await import(${JSON.stringify(`${base}/catalog/patterns.ts`)});
     const env = ${JSON.stringify(env)};
-    const text = ${JSON.stringify(TEXT.replaceAll("pipe", name))};
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, ${startAt} - Date.now())));
-    try { await saveTeamText(loadConfig(env), ${JSON.stringify(name)}, text, env, ${JSON.stringify(MODELS)}, { create: true }); console.log("saved"); }
-    catch (error) { console.log(error.message); }
-  `]).then((out) => out.stdout.trim());
+    const cfg = loadConfig(env);
+    console.log("ready");
+    for await (const line of createInterface({ input: process.stdin })) {
+      const { name, startAt } = JSON.parse(line);
+      const text = ${JSON.stringify(TEXT)}.replaceAll("pipe", name);
+      while (Date.now() < startAt);
+      try { await saveTeamText(cfg, name, text, env, ${JSON.stringify(MODELS)}, { create: true }); console.log("saved"); }
+      catch (error) { console.log(error.message.replaceAll("\\n", " ")); }
+    }
+  `], { stdio: ["pipe", "pipe", "inherit"] });
+    t.after(() => child.kill());
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    return { next: async () => (await lines.next()).value, save: (trial) => child.stdin.write(`${JSON.stringify(trial)}\n`) };
+  };
+  const racers = [racer(), racer()];
+  for (const r of racers) assert.equal(await r.next(), "ready");
   for (let trial = 0; trial < 12; trial += 1) {
     const name = `race${trial}`;
-    const startAt = Date.now() + 300;
-    const [a, b] = await Promise.all([child(name, startAt), child(name, startAt)]);
+    const startAt = Date.now() + 20;
+    for (const r of racers) r.save({ name, startAt });
+    const [a, b] = await Promise.all(racers.map((r) => r.next()));
     assert.equal([a, b].filter((line) => line === "saved").length, 1, `trial ${trial}: ${a} | ${b}`);
     assert.match([a, b].find((line) => line !== "saved"), /already exists/);
   }

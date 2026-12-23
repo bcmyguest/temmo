@@ -7,6 +7,7 @@ import readline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, after } from "node:test";
 import fc from "fast-check";
+import { assertInLanes } from "./helpers/fc-lanes.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
 
 // STORE_IMPL points the model at another store.ts, e.g. a scratch copy of an older commit.
@@ -18,6 +19,7 @@ const STALE_MS = 2000;
 const CEILING_MS = 10 * STALE_MS;
 const WAIT_MS = 30;
 const NUM_RUNS = Number(process.env.FC_RUNS ?? 200);
+const LANES = 4;
 const LINE_TIMEOUT_MS = 10000;
 const SEED = process.env.FC_SEED ? { seed: Number(process.env.FC_SEED) } : {};
 
@@ -270,7 +272,7 @@ const commandArb = fc.oneof(
 );
 
 test("store lock matches the model under random command sequences", async () => {
-  await fc.assert(fc.asyncProperty(fc.commands([commandArb], { maxCommands: 12 }), async (cmds) => {
+  await assertInLanes(() => fc.asyncProperty(fc.commands([commandArb], { maxCommands: 12 }), async (cmds) => {
     const dir = tempDir({ after }, "store-lock-model-");
     const real = makeReal(dir);
     try {
@@ -279,5 +281,5 @@ test("store lock matches the model under random command sequences", async () => 
       await killAll(real);
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }), { numRuns: NUM_RUNS, ...SEED });
+  }), { numRuns: NUM_RUNS, lanes: LANES, ...SEED });
 });
