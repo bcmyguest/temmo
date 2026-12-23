@@ -5,7 +5,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 import { scaled } from "./helpers/time.mjs";
 
 // Set TEMMO_SCREENSHOTS to a directory to keep the banner at both widths, light and dark.
@@ -64,7 +64,7 @@ for (const [name, options, hashes] of [
       }
     }
     if (!options.hasTouch) return;
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads" }).click();
+    await fromChat(page, "Threads");
     await page.getByRole("complementary", { name: "Projects and threads" }).waitFor();
     assert.ok(await page.getByRole("region", { name: "Updates paused" }).isVisible(), "the list screen keeps the banner");
   });
