@@ -2,7 +2,7 @@
 // The console shell: hash routing, the header for each level, the streamed screen (via useStream),
 // pull-to-refresh, scroll memory, and the wiring from every action to its /api call.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, CircleStop, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
+import { ChevronLeft, CircleStop, Coffee, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
 import { ThreadPrimitive, getExternalStoreMessages } from "@assistant-ui/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,9 +35,9 @@ import { RunRequests } from "./run-requests";
 import { PreviewLinks, PreviewsSettings } from "./previews";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
-import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
+import { lastActivityOf } from "@/lib/thread-unread";
+import { readFleet } from "@/lib/fleet-threads";
 import { DecisionQueue, WaitingItem } from "./decisions";
-import { DecisionsLink } from "./decisions-link";
 import { ProgressFeed } from "./progress-feed";
 import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
 import { FleetTabs } from "./fleet-tabs";
@@ -52,14 +52,16 @@ import { readError, readResult } from "@/lib/action-result";
 import { diffRevision } from "@/lib/diff-revision";
 import { goPhone, isChat, openOnPhone, pushThreadList } from "@/lib/phone-history";
 import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
+import { keepScroll } from "@/lib/keep-scroll";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { Dot, StateText, ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
-import { AfkToggle } from "./chat-sidebar";
+import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
+import { RecentThreads } from "./fleet-threads";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
@@ -91,20 +93,25 @@ const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
-function ContextChip({ context, rows }) {
+function ContextChip({ context, rows, open, setOpen }) {
   const meter = contextMeter(context);
   const loaded = context.files || [];
   const read = filesRead(rows);
   const tone = meter.level === "full" ? "border-destructive text-destructive" : meter.level === "warn" ? "text-foreground" : "text-muted-foreground";
   const warning = meter.level === "full" ? " · full" : meter.level === "warn" ? " · near full" : "";
-  const [open, setOpen] = useState(false);
+  const chip = useRef(null);
+  // The chip can be hidden when the menu opened the sheet, so focus goes back to the menu button then.
+  const refocus = event => {
+    event.preventDefault();
+    (chip.current?.offsetParent ? chip.current : chip.current?.closest("header")?.querySelector("[aria-label^='Session actions']"))?.focus();
+  };
   // A sheet fits any phone width; a popover anchored to the chip ran off the left edge at 390px.
   return <>
-    <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
-      className={cn("flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs", tone)}>
+    <button ref={chip} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
+      className={cn("flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs", tone)}>
       Context{meter.text && " " + meter.text}{warning}</button>
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto break-words p-0">
+      <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto break-words p-0" onCloseAutoFocus={refocus}>
         <div className="flex flex-col gap-3 px-4 pb-6 pt-4 text-xs">
           <SheetTitle className="text-base">Context</SheetTitle>
           <SheetDescription className="text-xs">{meter.text ? "Tokens in context: " + meter.text : "No usage reported yet."}</SheetDescription>
@@ -144,6 +151,10 @@ export function Console({ account }) {
   const [pull, setPull] = useState(0);
   // Threads this browser opened, id to the time it opened them: they read at once, before the server's next list.
   const [opened, setOpened] = useState({});
+  // The thread list that holds only its unread ones: a project, "" for every project, or null. The count that turns it on sits in the list and on Home.
+  const [unreadIn, setUnreadIn] = useState(null);
+  const listProject = selected.project || "";
+  const unreadOnly = unreadIn === listProject, setUnreadOnly = on => setUnreadIn(on ? listProject : null);
   const pullFrom = useRef(null);
   const pullRef = useRef(0);
   const [pullSide, setPullSide] = useState("top");
@@ -158,6 +169,7 @@ export function Console({ account }) {
   const [factoryOpen, setFactoryOpen] = useState("");
   const [openRepoOpen, setOpenRepoOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState("");
+  const [contextOpen, setContextOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
   const { notice, setNotice, failed, settle, dismiss } = useActionNotices();
@@ -189,8 +201,8 @@ export function Console({ account }) {
   const finding = selected.at || "";
   const found = useFound(selected, selected.project || data.project || "");
   useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
-  // Home and a Sessions list remember their scroll and Dead group.
-  const memoryKey = home ? (selected.level === "home" ? "home" : "") : listing ? "sessions " + (selected.project || data.project || "") : "";
+  // Every view but a chat remembers its scroll; Home and a Sessions list also their Dead group.
+  const memoryKey = home ? selected.level : compactions ? "history " + (selected.project || data.project || "") : listing ? "sessions " + (selected.project || data.project || "") : "";
   // A chat opens at its newest message and follows it; every other view opens at its top and stays where it is.
   const feed = !home && !listing && !compactions;
   const [, remembered] = useState(0);
@@ -201,7 +213,7 @@ export function Console({ account }) {
     if (!ready || !list) return;
     if (feed) { stick.current.scrollToBottom("instant"); return; }
     list.scrollTop = (memoryKey && views.get(memoryKey, {}).scrollTop) || 0;
-  }, [ready, requested, feed, selected.subagent, finding]);
+  }, [ready, requested, feed, memoryKey, selected.subagent, finding]);
   useEffect(() => {
     const list = stick.current?.scrollRef.current;
     if (!ready || !memoryKey || !list) return;
@@ -317,6 +329,7 @@ export function Console({ account }) {
     api("thread", { project, op: "seen", thread: openedId }).catch(() => {});
   }, [project, openedId, openedActivity, ready]);
   const shownThreads = useMemo(() => (data.threads || []).map(item => opened[item.id] > (item.seenAt || 0) ? { ...item, seenAt: opened[item.id] } : item), [data.threads, opened]);
+  const fleet = useMemo(() => readFleet(data.fleetThreads, opened), [data.fleetThreads, opened]);
   const tasksView = level === "tasks";
   const composeTask = selected.composeTask || "";
   const taskLinks = useMemo(() => ({ project, ids: new Set(data.tasks?.tasks.map(task => task.id)) }), [project, data.tasks]);
@@ -411,7 +424,7 @@ export function Console({ account }) {
   function closeMove() {
     const from = moving;
     setMoving("");
-    (document.querySelector(`[data-switch="${from}"]`) || document.querySelector(`[aria-label="Session actions for ${from}"]`))?.focus();
+    (document.querySelector(`[data-switch="${from}"]`) || document.querySelector(`[aria-label^="Session actions for ${from}"]`))?.focus();
   }
   // A tapped sender or @tag: a session address opens its thread, a bare harness name the session list.
   function openAddress(address) {
@@ -533,8 +546,19 @@ export function Console({ account }) {
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
+  // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
+  const listScreen = !wide && navOpen;
+  const phoneChat = !wide && !listScreen && isChat({ ...selected, project });
+  // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
+  const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
+  const headerRef = useRef(null);
+  const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
+  const [awayOpen, setAwayOpen] = useState(false);
+  const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
+  const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
+  const awayMark = awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
   const threadProps = {
-    data: { ...counted, threads: shownThreads }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
+    data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, away: listScreen ? awayControl : null, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
@@ -543,10 +567,9 @@ export function Console({ account }) {
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
     controls: <>
-      <AfkToggle mode={data.mode || "off"} scope={data.afkScope} afk={data.afk} now={now} disabled={!ready || working} set={(change, done) => action("afk", change, done)}/>
       {/* Before the first state frame the bell shows this browser's last choice. */}
       <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
-        decisions={allDecisions} unread={unreadCount(shownThreads, data.agents)} now={now} openInbox={() => navigate({ level: "inbox" })}/>
+        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>
     </>,
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.
@@ -560,22 +583,21 @@ export function Console({ account }) {
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "pull-requests" })}><GitPullRequest/>PRs</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(() => appMenuRef.current?.querySelector("button")?.click())}><Settings2/>Menu</DropdownMenuItem>
   </>;
-  // A phone's chat header has room for one icon, so its menu holds what the wide header shows as buttons.
+  // A phone or a narrow column has no room for the wide header's buttons, so the menu holds them.
   const phoneItems = <>
+    <DropdownMenuItem disabled={awayProps.disabled} onSelect={() => requestAnimationFrame(() => setAwayOpen(true))}><Coffee/>Away <span className="ml-auto text-xs text-muted-foreground">{awayState}</span></DropdownMenuItem>
+    {level !== "project" && <DropdownMenuSeparator/>}
     {project && level !== "project" && <DropdownMenuItem className="md:hidden" disabled={working || paused} onSelect={() => newSession(project)}><Plus/>New thread</DropdownMenuItem>}
-    {currentThread && !paused && <DropdownMenuItem className="md:hidden" disabled={working} onSelect={() => newSession(project, currentThread.id)}><UserPlus/>Add agent to this thread</DropdownMenuItem>}
-    {level === "session" && <DropdownMenuItem className="md:hidden" onSelect={() => setPanel(panel === "diff" ? "activity" : "diff")}><PanelRight/>{panel ? "Close panel" : "Open panel"}</DropdownMenuItem>}
+    {currentThread && !paused && <DropdownMenuItem className={cn(level !== "session" && "md:hidden")} disabled={working} onSelect={() => newSession(project, currentThread.id)}><UserPlus/>Add agent to this thread</DropdownMenuItem>}
+    {level === "session" && <DropdownMenuItem onSelect={() => setPanel(panel ? "activity" : "diff")}><PanelRight/>{panel ? "Close panel" : "Open panel"}</DropdownMenuItem>}
     <DropdownMenuSeparator className="md:hidden"/>
     {sections}
     <DropdownMenuSeparator className="md:hidden"/>
   </>;
   const switcher = <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
     open={session => session && openSession({ harness: session.split("#")[0], session })}/>;
-  const listScreen = !wide && navOpen;
-  const phoneChat = !wide && !listScreen && isChat({ ...selected, project });
   const appMenuRef = useRef(null);
   const asideRef = useRef(null);
-  const headerRef = useRef(null);
   const barRef = useRef(null);
   const shownList = useRef(listScreen);
   // Swapping screens hides the focused control, so focus moves to the first control of the screen now shown.
@@ -658,7 +680,7 @@ export function Console({ account }) {
       }}/>
     <main className={cn("min-w-0 flex-1 flex-col", listScreen ? "hidden" : "flex")}>
       {!data.updatesPaused && <DeployedBanner deployed={data.deployed}/>}
-      <header ref={headerRef} className="relative z-10 flex min-h-12 shrink-0 items-center gap-2 bg-background px-3 py-1.5 shadow-surface">
+      <header ref={headerRef} className="@container relative z-10 flex min-h-12 shrink-0 items-center gap-2 bg-background px-3 py-1.5 shadow-surface">
         {isChat({ ...selected, project }) && <Button variant="ghost" size="icon" className={cn("relative -ml-1.5 justify-start md:hidden", allDecisions.length > 0 && "w-11")} title="Back"
           aria-label={"Back" + (allDecisions.length ? `, ${allDecisions.length} waiting on you` : "")} onClick={() => history.back()}><ChevronLeft/>
           {allDecisions.length > 0 && <span aria-hidden className="absolute right-0 top-1/2 min-w-4 -translate-y-1/2 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-medium leading-4 tabular-nums text-primary-foreground">{allDecisions.length}</span>}
@@ -671,16 +693,16 @@ export function Console({ account }) {
                 {selected.session ? <AgentName address={selected.session} name={sessionName}/> : title}
               </h1>
               {switcher}
-              {agent && <span className="shrink-0 max-md:hidden"><StateChip state={sessionState(agent, now)}/></span>}
-              {agent && <span className="shrink-0 max-md:hidden"><RunningCount runs={agent.subagents} now={now}/></span>}
+              {agent && <span className="shrink-0 max-md:hidden @max-[35rem]:hidden"><StateChip state={sessionState(agent, now)}/></span>}
+              {agent && <span className="shrink-0 max-md:hidden @max-[48rem]:hidden"><RunningCount runs={agent.subagents} now={now}/></span>}
             </div>
             <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
               <span className={cn("max-w-[50%] shrink-0 truncate", agent?.parent && "max-md:hidden")}>{project}</span>
               {currentThread && <button type="button" data-tap onClick={() => navigate({ project, level: "thread", thread: currentThread.id })}
                 aria-label={"Open the thread chat: " + (currentThread.title || currentThread.id)} title={"Open the thread chat: " + (currentThread.title || currentThread.id)}
                 className="min-w-0 shrink truncate rounded-md underline-offset-2 hover:text-foreground hover:underline"><span className={cn(agent?.parent && "max-md:hidden")}>· </span>{currentThread.title || "Untitled"}</button>}
-              {currentThread && <ThreadPlace place={currentThread.place} branch={currentThread.branch} className="shrink max-md:hidden"/>}
-              {level === "session" && (agent?.modelControl?.current || agent?.model) && <span className="shrink-0 truncate max-md:hidden" title="Model">{agent.modelControl?.current || agent.model}</span>}
+              {currentThread && <ThreadPlace place={currentThread.place} branch={currentThread.branch} className="shrink max-md:hidden @max-[35rem]:hidden"/>}
+              {level === "session" && (agent?.modelControl?.current || agent?.model) && <span className="shrink-0 truncate max-md:hidden @max-[35rem]:hidden" title="Model">{agent.modelControl?.current || agent.model}</span>}
               {level === "session" && agent?.parent && <button type="button" data-tap onClick={() => openAddress(agent.parent)} title={"Started by " + agent.parent}
                 aria-label={"Back to parent " + agent.parent} className="flex min-w-0 items-center gap-1 underline-offset-2 hover:underline">
                 <CornerLeftUp className="size-3.5 shrink-0"/><span className="truncate">parent {short(agent.parent)}</span></button>}
@@ -699,26 +721,31 @@ export function Console({ account }) {
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
-        {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. */}
-        {project && !home && !inbox && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="md:hidden" aria-label={"New thread in " + project}
+        {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. With no project picked, its form names the project and picks another. */}
+        {project && !selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="order-2 md:hidden" aria-label="New thread" title="New thread"
+          disabled={!ready || working} onClick={() => newSession(project)}><Plus/></Button>}
+        {selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className={cn("transition-colors md:hidden", level !== "project" && "order-2")} aria-label={"New thread in " + project}
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
-        {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Add agent to " + (currentThread.title || "this thread")}
+        {/* On a phone, only the screen's menu or its + stands right of the Away control. */}
+        {!listScreen && !phoneChat && awayControl}
+        {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" className={cn("max-md:hidden", level === "session" && "@max-[35rem]:hidden")} aria-label={"Add agent to " + (currentThread.title || "this thread")}
           title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
-        {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1">
+        {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1 max-md:order-2 @max-[16rem]:-mr-2 @max-[16rem]:gap-0">
           {agent.modelControl && modelsOf(models, "claude").length > 0 && <select
-            aria-label="Claude model" className="h-8 w-28 truncate rounded-md border bg-background px-2 text-sm max-md:hidden"
+            aria-label="Claude model" className="h-8 w-28 truncate rounded-md border bg-background px-2 text-sm max-md:hidden @max-[40rem]:hidden"
             value={agent.modelControl.current} disabled={!ready || working || agent.modelControl.busy}
             onChange={event => action("model", { target: selected.session, model: event.target.value }, "Model switched")}>
             <option value="" disabled>Default model</option>
             {Array.from(new Set([agent.modelControl.current, ...modelsOf(models, "claude")])).filter(Boolean)
               .map(model => <option key={model} value={model}>{model}</option>)}
           </select>}
-          <span className="max-sm:hidden"><ContextChip context={agent.context || {}} rows={rows.filter(row => row.agent === agent.id)}/></span>
+          <span className="max-sm:hidden @max-[35rem]:hidden"><ContextChip context={agent.context || {}} rows={rows.filter(row => row.agent === agent.id)} open={contextOpen} setOpen={setContextOpen}/></span>
           {canStop(agent, now) && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Stop " + selected.session} title="Stop this agent's turn" disabled={!ready}
             onClick={() => action("interrupt", { target: selected.session }, "Interrupt requested")}><CircleStop/></Button>}
           <SessionMenu node={{ ...agent, project }} disabled={working} map={() => navigate({ project, level: "compactions" })} dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
-            raw={openRaw} focusAfter={() => document.querySelector("[data-move-model] select")} label={"Session actions for " + selected.session} detailsAction={<>
+            raw={openRaw} focusAfter={() => document.querySelector("[data-move-model] select")} label={"Session actions for " + selected.session + awayName} mark={awayMark} detailsAction={<>
               {phoneItems}
+              <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setContextOpen(true))}>Context</DropdownMenuItem>
               <DropdownMenuItem disabled={!ready || working || Boolean(compactBlocked(agent))} onSelect={() => action("compact", { target: selected.session }, "Compaction requested")}>
                 <span className="flex max-w-64 flex-col">Compact{compactBlocked(agent) && <span className="text-xs">{compactBlocked(agent)}</span>}</span>
               </DropdownMenuItem>
@@ -732,14 +759,14 @@ export function Console({ account }) {
                 onSelect={() => window.confirm("End " + selected.session + "? Its run stops and it takes no more messages.") && action("end", { target: selected.session }, "Agent ended")}>End agent</DropdownMenuItem>}
             </>}/>
         </div>}
-        {level === "session" && selected.session && !agent?.session && <span className="md:hidden"><SessionMenu node={{ id: selected.session }} label={"Session actions for " + selected.session} detailsAction={phoneItems}/></span>}
-        {level === "session" && selected.session && <Button variant={panel ? "secondary" : "ghost"} size="icon" className="max-md:hidden" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
+        {level === "session" && selected.session && !agent?.session && <span className="order-2 md:@min-[35rem]:hidden"><SessionMenu node={{ id: selected.session }} label={"Session actions for " + selected.session + awayName} mark={awayMark} detailsAction={phoneItems}/></span>}
+        {level === "session" && selected.session && <Button variant={panel ? "secondary" : "ghost"} size="icon" className="max-md:hidden @max-[16rem]:hidden" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
           title="Diff, PR, activity, tasks and raw" onClick={() => setPanel(panel === "diff" ? "activity" : "diff")}><PanelRight/></Button>}
-        {level === "project" && project && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Clear the " + project + " chat"} title="Clear chat"
+        {level === "project" && project && <Button variant="ghost" size="icon" className="max-md:hidden @max-[16rem]:hidden" aria-label={"Clear the " + project + " chat"} title="Clear chat"
           disabled={!ready || working} onClick={() => clearChat("")}><Eraser/></Button>}
-        {level === "project" && project && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
+        {level === "project" && project && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" className="@max-[16rem]:hidden" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
           title="Tasks and the plan" onClick={() => setProjectPanel(!projectPanel)}><ListTodo/></Button>}
-        {(level === "project" || level === "thread") && project && <span className="md:hidden"><SessionMenu node={{}} label="Chat actions" detailsAction={<>
+        {(level === "project" || level === "thread") && project && <span className="order-2 md:@min-[16rem]:hidden"><SessionMenu node={{}} label={"Chat actions" + awayName} mark={awayMark} detailsAction={<>
           {phoneItems}
           {level === "project" && <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat("")}>Clear chat</DropdownMenuItem>}
         </>}/></span>}
@@ -788,23 +815,17 @@ export function Console({ account }) {
         {!composing && <RunRequests requests={data.runRequests} now={now}/>}
         {!composing && <PreviewLinks previews={data.previews} now={now}/>}
       </div>
-      {patterns && <div className="min-h-0 flex-1 overflow-y-auto">
+      {patterns && <div ref={keepScroll} data-keep-scroll={["teams", project, selected.pattern, selected.run, selected.edit].filter(Boolean).join(" ")} className="min-h-0 flex-1 overflow-y-auto">
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <TaskBoard key={project} {...boardProps} taskId={selected.task}/> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} taskId={selected.task}/></div> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
-            {overview && data.projects.filter(item => item.paused).map(item =>
-              <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
-                onClick={() => navigate({ project: item.id, level: "project" })}>
-                <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
-              </button>)}
-            {overview && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
             {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
@@ -812,11 +833,19 @@ export function Console({ account }) {
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
               empty={home ? "No sessions in any project yet." : "No sessions in " + project + " yet."}
               dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
-              openInbox={() => navigate({ level: "inbox" })}/>}
-            {/* One list: PrFlow shows all the old Land panel did, plus the task, approval, diff and Merge now. */}
+              openInbox={() => navigate({ level: "inbox" })}>
+              {overview && <RecentThreads fleet={fleet} now={now} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}
+                filter={{ on: unreadOnly, set: on => { setUnreadOnly(on); if (on && !wide) openList(); } }}/>}
+            </SessionList>}
+            {/* One list: on Home PrFlow is a line with the open count and the PRs that can land now; the PRs page has them all. */}
             {overview && <PrFlow/>}
+            {overview && data.projects.filter(item => item.paused).map(item =>
+              <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
+                onClick={() => navigate({ project: item.id, level: "project" })}>
+                <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
+              </button>)}
+            {overview && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
             {inbox && <DecisionQueue decisions={allDecisions} {...itemProps} seen={seenDecisions} markSeen={markDecisionSeen}/>}
-            {overview && <DecisionsLink count={allDecisions.length} open={() => navigate({ level: "inbox" })}/>}
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
               open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
               markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}
@@ -854,7 +883,7 @@ export function Console({ account }) {
           <ScrollButton className="pointer-events-auto shadow-raised" aria-label="Scroll to newest"/>
         </div>
       </ChatContainerRoot>)}
-      {prsView && !patterns && !composing && <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
+      {prsView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"prs " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
       {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>
@@ -897,7 +926,7 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={() => headerRef.current?.querySelector('[aria-label="Chat actions"], [aria-label^="Session actions for "]')}/></div>
+    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div>
       : <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} threadsOpen={listScreen} openThreads={openList} waiting={anyWaiting}/></div>}
   </div></SurfaceContext.Provider>;
 }

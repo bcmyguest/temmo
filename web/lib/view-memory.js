@@ -1,8 +1,10 @@
-// View state that outlives a remount: composer drafts per conversation, Home's scroll and expanded groups.
-// Drafts also live in localStorage, because a phone drops a background tab and its memory with it.
+// View state that outlives a remount: composer drafts per conversation, each page's scroll, view and expanded groups.
+// Drafts also live in localStorage and views in sessionStorage, because a phone drops a background tab and its memory with it.
 export const MEMORY_MAX = 200;
 export const DRAFT_PREFIX = "temmo:draft:";
 export const DRAFT_SAVE_MS = 300;
+export const VIEWS_KEY = "temmo:views";
+export const VIEWS_SAVE_MS = 300;
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 
 /** One conversation's draft key: project chat and activity share project + "", a session's views share its address. */
@@ -23,13 +25,14 @@ export function createMemory(max = MEMORY_MAX) {
     },
     delete: key => map.delete(key),
     clear: () => map.clear(),
+    entries: () => [...map],
     get size() { return map.size; },
   };
 }
 
 // The browser's own storage; a private window can refuse even the property read.
-function browserStorage() {
-  try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; }
+function browserStorage(name = "localStorage") {
+  try { return typeof window === "undefined" ? undefined : window[name]; } catch { return undefined; }
 }
 
 /**
@@ -80,7 +83,33 @@ export function createDrafts({ storage = browserStorage(), max = MEMORY_MAX, now
   };
 }
 
+/** A memory of where the operator was, which a reload of the same tab keeps. */
+export function createViews({ storage = browserStorage("sessionStorage"), max = MEMORY_MAX } = {}) {
+  const memory = createMemory(max);
+  let timer;
+  try { for (const [key, value] of JSON.parse(storage?.getItem(VIEWS_KEY) || "[]")) memory.set(key, value); } catch {}
+  function flush() {
+    clearTimeout(timer);
+    try { storage?.setItem(VIEWS_KEY, JSON.stringify(memory.entries())); } catch {}
+  }
+  return {
+    get: memory.get,
+    set(key, value) {
+      memory.set(key, value);
+      clearTimeout(timer);
+      timer = setTimeout(flush, VIEWS_SAVE_MS);
+    },
+    flush,
+    /** Sign-out: project names must not stay for the next person on this device. */
+    clear() {
+      clearTimeout(timer);
+      memory.clear();
+      try { storage?.removeItem(VIEWS_KEY); } catch {}
+    },
+  };
+}
+
 export const drafts = createDrafts();
+export const views = createViews();
 // pagehide is the last event a phone reliably fires before it drops the page.
-if (typeof window !== "undefined") window.addEventListener?.("pagehide", drafts.flush);
-export const views = createMemory();
+if (typeof window !== "undefined") window.addEventListener?.("pagehide", () => { drafts.flush(); views.flush(); });

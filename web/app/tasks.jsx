@@ -293,7 +293,7 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
         {heading}<span aria-hidden className="ml-auto">{collapsed ? "+" : "−"}</span>
       </button> : heading}
     </h2>
-    {!collapsed && (list.length ? <ul className={cn("flex flex-col gap-2", !fullId && "min-h-0 overflow-y-auto overscroll-y-contain")}>{list.map(task => {
+    {!collapsed && (list.length ? <ul data-keep-scroll={fullId ? undefined : status} className={cn("flex flex-col gap-2", !fullId && "min-h-0 overflow-y-auto overscroll-y-contain")}>{list.map(task => {
       const age = task.last ? ageOf(task.last.at, now) : "";
       return fullId
         ? <Card key={task.id} task={task} age={age} compose={compose} open={open} fullId continuation={continuation} recover={recover}/>
@@ -387,7 +387,7 @@ function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect }) {
     rows.get("done")?.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     return rows;
   }, [tasks, asked]);
-  return <div data-agenda className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
+  return <div data-agenda data-keep-scroll="agenda" className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
     <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
     {!tasks.length && <StateCard title="No tasks yet">File one with <span className="font-mono">temmo task add</span>, or let a factory run scout one. New tasks show here as soon as the store changes.</StateCard>}
@@ -421,7 +421,7 @@ function ShippedRow({ item, now }) {
 function ShippedList({ board, now, markSeen }) {
   const [busy, setBusy] = useState(false);
   const shipped = board?.shipped ?? [];
-  return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto pb-2">
+  return <div data-keep-scroll="shipped" className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto pb-2">
     <div className="flex min-w-0 items-center gap-2">
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{shipped.length ? `${plural(shipped.length, "build")} accepted since you last looked` : "Nothing has landed since you last looked."}</p>
       {shipped.length > 0 && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 max-md:h-11" disabled={busy}
@@ -520,7 +520,7 @@ export function TaskBoard({ project, board, ownerDot = () => null, now, open, co
   const message = useCallback(id => composeRef.current(id), []);
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
   const task = taskId && tasks.find(item => item.id === taskId);
-  return <OwnerDots.Provider value={ownerDot}><section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
+  return <OwnerDots.Provider value={ownerDot}><section key={taskId || "board"} aria-label="Task board" data-keep-scroll={taskId ? "task " + taskId : undefined} className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
     {board?.error && <StateCard error title="Task store is invalid">{board.error}. {kept && "The tasks below are the last good copy. "}Fix the file or restore it; this page reloads on its own. Task questions and builds cannot be answered until then.</StateCard>}
     {taskId ? <>

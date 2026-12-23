@@ -1,12 +1,15 @@
 "use client";
-// The AFK control in the thread sidebar's footer: the mode agents follow now, why, and the operator's override.
+// The AFK control in the header of the screen shown: the mode agents follow now, why, and the operator's override.
 // The sidebar itself is thread-sidebar.tsx.
+import { useId, useRef } from "react";
 import { Coffee, Hand, Monitor, Sparkles, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AUTO_SCOPE_VALUES } from "@/lib/composer-actions";
 import { AWAY_CHOICES, IDLE_CHOICES, SOURCES, afkLabel, afkReason, afkSource, awayChoice } from "@/lib/afk-state";
 
+export const AWAY_STATES = { off: "Off", on: "On", quiet: "Quiet", auto: "Auto" };
 const ICONS = { off: Monitor, on: Coffee, quiet: VolumeX, auto: Sparkles };
 
 const Choice = ({ value, label, detail }) =>
@@ -14,7 +17,8 @@ const Choice = ({ value, label, detail }) =>
     <span className="flex min-w-0 flex-col"><span>{label}</span><span className="text-xs text-muted-foreground">{detail}</span></span>
   </DropdownMenuRadioItem>;
 
-export function AfkToggle({ mode, scope, afk, now, disabled, set }) {
+// A phone's chat conceals the trigger and a narrow column hides it; the chat's own menu, `opener`, then opens this one and gets focus back.
+export function AfkToggle({ mode, scope, afk, now, disabled, set, open, onOpenChange, opener, concealed, compact }) {
   const Icon = ICONS[mode] ?? Monitor;
   const label = afkLabel(mode, scope, afk);
   const held = afk?.why === "manual";
@@ -32,13 +36,22 @@ export function AfkToggle({ mode, scope, afk, now, disabled, set }) {
     if (source === "away") set(picked, "Held away");
     else set({ away: { ...picked, idle } }, "Away setting saved");
   };
-  return <DropdownMenu>
+  // The reason shows beside the chip where the header has room (a session's has none); a phone reads it first in the menu.
+  const reason = afk && !compact ? afkReason(afk, now) : "", reasonId = useId(), trigger = useRef(null);
+  const refocus = event => {
+    if (!concealed && trigger.current?.checkVisibility({ visibilityProperty: true })) return;
+    event.preventDefault();
+    opener()?.focus();
+  };
+  return <DropdownMenu open={open} onOpenChange={onOpenChange}>
+    {reason && <span id={reasonId} data-away-reason className="min-w-0 truncate text-xs text-muted-foreground max-lg:hidden @max-[44rem]:hidden">{reason}</span>}
     <DropdownMenuTrigger asChild>
-      <Button variant={mode === "off" ? "ghost" : "secondary"} size="sm" className="max-md:min-h-11" aria-label={`${label}${held ? ", held" : ""}. AFK settings`} title={`${label}: ${afkReason(afk, now)}`} disabled={disabled}>
-        <Icon/><span className="text-xs">{label}</span>{held && <Hand aria-hidden="true" className="size-3 text-muted-foreground"/>}
+      <Button ref={trigger} data-away-control {...(concealed && { "aria-hidden": true, tabIndex: -1 })} aria-describedby={reason ? reasonId : undefined} variant="outline" size="sm" className={cn("h-8 max-w-30 shrink-0 transition-colors max-md:order-1 gap-1 px-2 md:@max-[16rem]:invisible md:@max-[16rem]:absolute md:@max-[16rem]:right-3",
+        compact && mode === "off" && "md:@max-[35rem]:invisible md:@max-[35rem]:absolute md:@max-[35rem]:right-3")} aria-label={`${label}${held ? ", held" : ""}. AFK settings`} disabled={disabled}>
+        <Icon/><span className={cn("min-w-0 truncate text-xs", compact && "@max-[35rem]:hidden")}>{label}</span>{held && <Hand aria-hidden="true" className={cn("size-3 text-muted-foreground", compact && "@max-[35rem]:hidden")}/>}
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">
+    <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]" onCloseAutoFocus={opener && refocus}>
       <DropdownMenuLabel className="flex flex-col gap-0.5">
         <span>{label} · all projects</span>
         <span className="text-xs font-normal text-muted-foreground">{afkReason(afk, now)}</span>

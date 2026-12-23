@@ -41,6 +41,7 @@ for (const [name, options] of [
     assert.equal(await sheet.getByRole("textbox", { name: "Display name" }).inputValue(), NAME);
     const save = sheet.getByRole("button", { name: "Save", exact: true });
     assert.equal(await save.isDisabled(), true, "nothing to save");
+    await sheet.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
     if (options.isMobile) assert.ok((await save.boundingBox()).height >= 44);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
     for (const theme of SHOTS ? ["light", "dark"] : []) {

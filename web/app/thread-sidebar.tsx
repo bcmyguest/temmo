@@ -14,7 +14,7 @@ import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
-import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
@@ -24,7 +24,9 @@ import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { MessageSearch } from "./message-search";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
+import { FleetThreadList, UnreadCount, type UnreadFilter } from "./fleet-threads";
 import { openSessionPick } from "@/lib/session-panel-route";
+import type { FleetThreads } from "@/lib/fleet-threads";
 type Project = { id: string; waiting?: number; paused?: boolean };
 type Selected = { level: string; project?: string; session?: string; tab?: string; thread?: string };
 type Navigate = (next: Record<string, unknown>) => void;
@@ -41,12 +43,16 @@ type Data = {
   projectAttention?: number;
   // The items behind attention (web/lib/attention.js waitingItems).
   waitingItems?: { project: string; from?: string; owner?: string }[];
+  // Every project's threads, capped (web/lib/fleet-threads.ts).
+  fleet?: FleetThreads;
 };
 export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
   openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openInfo?: (project: string) => void; openSettings?: () => void; signOut?: () => void; account?: string;
+  // The Away control, only while this list is the phone's whole screen; the main header holds it otherwise.
+  away?: ReactNode; unreadFilter?: UnreadFilter;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   openFactory?: (project: string) => void;
@@ -393,8 +399,9 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
 
 export function ThreadSidebar(props: SidebarProps) {
   const { data, selected, now, navigate, newThread, disabled, controls } = props;
-  const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
   const current = sidebarProject(data, selected);
+  // Every view of no project lists the projects, All projects > Pull requests included.
+  const home = selected.level === "home" || !current;
   const all = home ? [] : data.agents || [];
   const agents = all.filter(agent => !agent.gone);
   const threads = home ? [] : data.threads || [];
@@ -405,11 +412,15 @@ export function ThreadSidebar(props: SidebarProps) {
   const idle = loose.filter(agent => !(isLive(agent, now) || agent.online));
   const paused = data.projects.some(item => item.id === current && item.paused);
   const [renaming, setRenaming] = useState<ThreadRow | null>(null);
+  const filter = props.unreadFilter;
+  const unread = Object.values(threadGroups(threads, all, now, data.tasks?.tasks || [])).flat().filter(row => row.unread && row.status !== "archived");
+  const threadRow = (row: ThreadRow) => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
+    act={props.threadAction} rename={setRenaming} stop={props.stop}/>;
   const sessionRow = (agent: Agent) => <SessionItem key={agent.id} agent={agent} name={shortName(agent)} selected={selected} now={now}
     onOpen={() => navigate(openSessionPick({ project: current, threads, harness: agent.peer || agent.id.split("#")[0], session: agent.id }))}/>;
-  return <div className="flex h-full min-h-0 flex-col">
-    <header className="flex flex-col gap-1 px-2 pb-2 pt-3">
-      <div className="flex min-h-9 items-center gap-2 px-1">
+  return <div className="relative flex h-full min-h-0 flex-col">
+    <header className={cn("flex flex-col gap-1 px-2 pb-2", props.away ? "pt-1.5" : "pt-3")}>
+      <div className={cn("flex min-h-9 items-center gap-2 px-1", props.away && "pr-48")}>
         <Wordmark current={selected.level === "home"} navigate={navigate}/>
         {/* The deploy banner ("deployed: <branch>") renders into this slot. */}
         <div data-slot="deploy-banner" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground empty:hidden"/>
@@ -430,8 +441,10 @@ export function ThreadSidebar(props: SidebarProps) {
       </button>
     </div>}
     {!data.hosted && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
-    <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
-      {home ? <ul className="flex flex-col">
+    <div data-sidebar-list className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">
+    {home && data.fleet && filter && <FleetThreadList fleet={data.fleet} now={now} filter={filter} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}/>}
+    <nav aria-label="Threads" className="flex flex-col gap-2">
+      {home ? <><h2 className="px-2 text-xs font-medium text-foreground">Projects</h2><ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {
           const factory = data.factories?.[row.id];
           const summary = projectSummary(row);
@@ -455,28 +468,35 @@ export function ThreadSidebar(props: SidebarProps) {
           className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
           <Plus aria-hidden className="size-4 text-muted-foreground"/>Open a repo
         </button></li>}
-      </ul> : <>
+      </ul></> : <>
         <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
-        <h2 id="sidebar-mine" className="px-2 pt-1 text-xs font-medium text-foreground">My threads</h2>
+        <div className="flex min-h-7 items-center gap-2 px-2">
+          <h2 id="sidebar-mine" className="flex-1 text-xs font-medium text-foreground">{filter?.on ? "Unread threads" : "My threads"}</h2>
+          {filter && <UnreadCount count={unread.length} filter={filter}/>}
+        </div>
+        {filter?.on ? unread.length > 0 ? <ul className="flex flex-col">{unread.map(threadRow)}</ul> : <p className="px-2 text-sm text-muted-foreground">No unread threads.</p> : <>
         {GROUPS.map(([id, label]) => <Group key={id} id={id} label={label} rows={groups[id].length} {...(id === "waiting" && {
           count: data.projectAttention ?? 0, elsewhere: waitingElsewhere(here, groups.waiting.flatMap(row => row.sessions || [])), openElsewhere: () => navigate({ level: "inbox" }) })}>
-          {groups[id].map(row => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
-            act={props.threadAction} rename={setRenaming} stop={props.stop}/>)}
+          {groups[id].map(threadRow)}
         </Group>)}
         <Group id="sessions" label={threads.length ? "Sessions outside threads" : "Sessions"} rows={live.length}>{live.map(sessionRow)}</Group>
         <Group id="inactive" label="Inactive sessions" rows={idle.length}>{idle.map(sessionRow)}</Group>
         {threads.length + loose.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No threads yet. Start one with New thread.</p>}
+        </>}
         </section>
-        <AutomationRuns runs={automation} all={all} selected={selected} now={now} stop={props.stop}
-          open={(session, run) => navigate(openSessionPick({ project: current, threads, harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) }))}/>
+        {!filter?.on && <AutomationRuns runs={automation} all={all} selected={selected} now={now} stop={props.stop}
+          open={(session, run) => navigate(openSessionPick({ project: current, threads, harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) }))}/>}
       </>}
     </nav>
-    <footer className="flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]">
+    </div>
+    <footer className={cn("flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]", props.away && "hidden")}>
       {/* Below md the bottom bar carries Menu. */}
       <div className="max-md:hidden"><SidebarMenu {...props}/></div>
       <span className="flex-1"/>
-      {controls}
+      {!props.away && controls}
     </footer>
+    {/* On a phone these sit in the top row, last in tab order so the project comes first. */}
+    {props.away && <div className="absolute right-3 top-1.5 flex min-h-9 items-center gap-2">{props.away}<div className="order-2 flex">{controls}</div></div>}
     <RenameDialog thread={renaming} close={() => setRenaming(null)} act={props.threadAction}/>
   </div>;
 }
