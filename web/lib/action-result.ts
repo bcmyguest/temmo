@@ -17,8 +17,11 @@ const WHAT = new Map(Object.entries({
   "approve-outcome": "Plan not approved", "accept-outcome": "Outcome not closed", afk: "Away mode not changed", alerts: "Alerts not changed",
 }));
 const DRAFT = "Your text is kept in its message box. Send it again from there.";
-// Text waits in its own box, and an ending asks first: these start again from their own control, not from Retry.
-const AGAIN = new Map([["send", DRAFT], ["command", "Run it again once that is fixed."], ["reply", "Answer it again on its card."],
+// Text waits in its own box, an ending asks first, and a start or an answer may have gone through: none of these gets a Retry.
+const ON_CARD = "Answer it again on its card, if the card is still open.";
+const STARTING = "It may still be starting. Open the task and check that no session is working on it before you start another.";
+const AGAIN = new Map([["send", DRAFT], ["a2ui", ON_CARD], ["approve", ON_CARD], ["continue-builder", STARTING], ["recover-builder", STARTING],
+  ["land-reviews", "Some may already have a pull request. Check the project's pull requests, then open the rest from the same button."], ["command", "Run it again once that is fixed."], ["reply", "Answer it again on its card."],
   ["mode", "Choose the mode again on its card."], ["close", "Close it again from the project's menu."], ["delete", "Delete it again from the project's menu."], ["end", "End it again from the session's menu."], ["dispose", "Dispose it again from the session's menu."]]);
 const NO_ANSWER = "Temmo did not answer, so this may or may not have gone through.";
 

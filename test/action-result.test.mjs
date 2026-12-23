@@ -65,3 +65,13 @@ test("the same action on the same thing shares a key, and another thing does not
   assert.notEqual(failureKey("approve", { id: "1" }), failureKey("approve", { id: "2" }));
   assert.notEqual(failureKey("a2ui", { forwardedProps: { a: 1 } }), failureKey("a2ui", { forwardedProps: { a: 2 } }));
 });
+
+test("a start, a landing or a card answer that may have gone through names what to check and offers no retry", () => {
+  for (const path of ["continue-builder", "recover-builder", "land-reviews", "a2ui", "approve"]) {
+    for (const error of [new TypeError("Failed to fetch"), Object.assign(new Error("The session runner is unavailable"), { status: 503 })]) {
+      const read = told(readError(path, error));
+      assert.equal(read.retry, false, path);
+      assert.doesNotMatch(read.next, /retry/i, path);
+    }
+  }
+});
