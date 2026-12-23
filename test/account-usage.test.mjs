@@ -180,7 +180,8 @@ test("a duration rounds up to the minute and shows two units", () => {
 
 const soon = at(Date.now() + HOUR);
 
-test("the Claude adapter reports usage from an allowed rate_limit_event", async () => {
+test("the Claude adapter reports usage from an allowed rate_limit_event", async (t) => {
+  const home = tempDir(t, "claude-usage-");
   const { events, ctx } = context();
   const query = () => ({
     async *[Symbol.asyncIterator]() {
@@ -189,7 +190,7 @@ test("the Claude adapter reports usage from an allowed rate_limit_event", async 
     },
     async initializationResult() { return { models: [], commands: [] }; }, async interrupt() {}, async setPermissionMode() {}, close() {},
   });
-  await createClaudeAdapter({ query }).open({ project: "demo", cwd: "/tmp/demo", permissionMode: "auto", permission: { permissionMode: "auto" }, place: "folder", env: { PATH: "/usr/bin" } }, ctx);
+  await createClaudeAdapter({ query }).open({ project: "demo", cwd: "/tmp/demo", permissionMode: "auto", permission: { permissionMode: "auto" }, place: "folder", env: { PATH: "/usr/bin", HOME: home, XDG_CONFIG_HOME: join(home, ".config") } }, ctx);
   await until(() => reports(events).length, "Claude usage");
   assert.equal(reports(events).length, 1);
   assert.equal(eventProblem(reports(events)[0]), null);
@@ -201,7 +202,8 @@ test("the Codex adapter reports the account notification once, though it names n
   const params = { rateLimits: { limitId: "codex", limitName: null, primary: { usedPercent: 91, windowDurationMins: 300, resetsAt: soon }, secondary: null, planType: "pro" } };
   const adapter = codexAdapter({ command: { file: process.execPath, args: [FAKE_CODEX, ...APP_SERVER_ARGS], version: [FAKE_CODEX, "--version"] } });
   t.after(() => adapter.shutdown());
-  const env = { PATH: process.env.PATH, FAKE_CODEX_LOG: join(tempDir(t, "codex-limits-"), "fake.log"), FAKE_CODEX_RATE_LIMITS: JSON.stringify([params, { rateLimits: { limitId: "codex", primary: null, secondary: null } }]) };
+  const home = tempDir(t, "codex-limits-");
+  const env = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, ".config"), FAKE_CODEX_LOG: join(home, "fake.log"), FAKE_CODEX_RATE_LIMITS: JSON.stringify([params, { rateLimits: { limitId: "codex", primary: null, secondary: null } }]) };
   const options = { project: "p", cwd: "/tmp", place: "folder", permissionMode: "auto", permission: permissionSettings("codex", "auto", "folder").settings, env };
   const first = await adapter.open(options, ctx);
   await adapter.open(options, ctx);
