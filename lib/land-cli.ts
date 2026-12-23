@@ -1,11 +1,11 @@
 // `temmo land request|finish <branch>` on any agent checkout; `temmo deploy` on the host: main, or any tree with --from.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
-import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, holdTurns, inFlight, installUnits, pointLink, readLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
+import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
 import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
 import { operatorConfigs } from "./mode.ts";
 import { publishProofArtifact, reportArtifact } from "./pr-artifact.ts";
@@ -14,6 +14,7 @@ import { pluginUpdateCommands, refreshPluginCopies } from "./plugin-copy.ts";
 import { refreshCursorPlugin } from "./install-cursor.ts";
 import { publish } from "./messaging.ts";
 import { withLock } from "./state.ts";
+import { writeJson } from "./store.ts";
 import { openTasks } from "./tasks.ts";
 import { passJs } from "./surfaces/types.ts";
 import type { Cfg } from "./messaging.ts";
@@ -80,8 +81,27 @@ const failed = (reason: string): DeployResult => ({ status: "failed", line: `fai
 async function publishToOperators(line: string, env: NodeJS.ProcessEnv): Promise<void> {
   // operatorConfigs keeps only enabled configs.
   const configs: Cfg[] = passJs(operatorConfigs(env));
-  await Promise.all(configs.map((cfg) =>
+  const sent = await Promise.allSettled(configs.map((cfg) =>
     publish(cfg, broadcastTopic(cfg.project), line, { title: "temmo: deploy" })));
+  const refused = sent.filter((result) => result.status === "rejected");
+  if (refused.length) throw Object.assign(new Error((refused[0].reason as Error).message), { delivered: sent.length - refused.length });
+}
+
+const holdMarker = (env: NodeJS.ProcessEnv): string => join(stateDir(env), "deploy-hold.json");
+
+/** Tells the operator once that updates are paused. The marker file outlives a restart; deploy() removes it on main. */
+async function announceHold(tree: string, { env, send, err, now }: { env: NodeJS.ProcessEnv; send: Publish; err: Writer; now: () => number }): Promise<void> {
+  if (existsSync(holdMarker(env))) return;
+  const last = readLastDeploy(env);
+  const ref = last?.tree === tree && last.ref ? last.ref : tree;
+  try {
+    await send(`updates paused: ${ref} is deployed, so merged changes are not live; run temmo deploy --main to return`, env);
+  } catch (error) {
+    err.write(`temmo: deploy: publish failed: ${(error as Error).message}\n`);
+    // Refused everywhere: the next tick retries. Delivered somewhere: a retry would repeat it there.
+    if (!(error as { delivered?: number }).delivered) return;
+  }
+  writeJson(holdMarker(env), { tree, at: new Date(now()).toISOString() });
 }
 
 // Reads `land` flags (--proof, --title, --description plus any extra allowed flags); null on an unknown flag or a missing value.
@@ -235,6 +255,9 @@ export async function deploy(args: string[], {
   // A hold stays on only while a drain is still waiting, or for the restart that ends it; anything else lifts it.
   const keepHold = result.status === "deployed" || (result.status === "deferred" && Boolean(result.drainingSince));
   if (drained.holding && !keepHold) await drain.release(env);
+  const held = heldTree(env, hostCheckout);
+  if (!held) rmSync(holdMarker(env), { force: true });
+  else if (flags["if-moved"]) await announceHold(held, { env, send, err, now });
   if (result.status === "unchanged") {
     if (result.line) out.write(`${result.line}\n`);
     return 0;
@@ -277,15 +300,14 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   env: NodeJS.ProcessEnv; run: Run; hostCheckout: string; npm?: string[]; nodePath: string; cwd: string; inflight: InFlight;
   drain: Drain; drained: DrainState; now: () => number; wait: (ms: number) => Promise<void>;
 }): Promise<DeployResult> {
-  const linked = readLink(env);
-  const held = linked !== null && linked !== hostCheckout;
+  const held = heldTree(env, hostCheckout);
   const last = readLastDeploy(env);
   if (held && flags.from === undefined && !flags.main) {
     if (flags["if-moved"]) return { status: "unchanged" };
-    return skipped(`${last?.ref ?? linked} is deployed; run temmo deploy --main to return`);
+    return skipped(`${last?.ref ?? held} is deployed; run temmo deploy --main to return`);
   }
   // Read before any checkout: the version the running services use.
-  const runningDbos = dbosVersion(held ? linked : hostCheckout);
+  const runningDbos = dbosVersion(held ?? hostCheckout);
   // Auto-deploy defers, then drains (docs/deploy-drain.md); a manual deploy still refuses in-flight turns.
   const auto = Boolean(flags["if-moved"]);
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -336,7 +358,7 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   if (flags.from === undefined) {
     const result: DeployResult = await deployHost(passJs({
       run, hostCheckout, env, ifMoved: Boolean(flags["if-moved"]), nodePath, npm, deployed: last?.deployed,
-      build: ["run", "build"], returning: Boolean(flags.main) && held, check: () => preflight(hostCheckout),
+      build: ["run", "build"], returning: Boolean(flags.main) && held !== null, check: () => preflight(hostCheckout),
     }));
     if (result.status === "skipped" && deferred) return deferred;
     if (result.status !== "deployed") return result;

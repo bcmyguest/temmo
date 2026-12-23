@@ -186,7 +186,7 @@ The pi handle has `setModel` and `setPermissionMode`. `SUPPORT.pi.model` is `uns
 
 ## Try a branch on the phone UI
 
-`temmo deploy --from <branch|path>` builds a branch or worktree and restarts the services on it; `temmo deploy --main` returns to main. Run `temmo deploy --install-units` once first. Auto deploy holds while a branch is deployed. See [Deploy a branch or worktree](phone-ui.md#deploy-a-branch-or-worktree).
+`temmo deploy --from <branch|path>` builds a branch or worktree and restarts the services on it; `temmo deploy --main` returns to main. Run `temmo deploy --install-units` once first. Auto deploy holds while a branch is deployed, and the UI shows `Updates paused, N behind`. See [Deploy a branch or worktree](phone-ui.md#deploy-a-branch-or-worktree).
 
 ## Session registry
 

@@ -45,6 +45,12 @@ export function readLink(env: Env): string | null {
   }
 }
 
+/** The tree that holds updates back: the link's target when it is not the host checkout, else null. */
+export function heldTree(env: Env, hostCheckout: string): string | null {
+  const linked = readLink(env);
+  return linked === hostCheckout ? null : linked;
+}
+
 /** Atomically point the deploy link at absolute tree. */
 export function pointLink(env: Env, tree: string): void {
   mkdirSync(stateDir(env), { recursive: true });
