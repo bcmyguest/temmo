@@ -18,12 +18,12 @@ function placeOf(post: ProgressPost) {
 export function ProgressFeed({ posts, agents = [], now }: { posts: ProgressPost[]; agents?: Agent[]; now: number }) {
   const names = new Map(agents.map(agent => [agent.id, agent.name]));
   return <section aria-label="Recent progress" className="flex min-w-0 flex-col gap-3">
-    <h2 className="text-sm font-semibold">Newest first · {posts.length}</h2>
+    <h2 className="text-sm font-medium text-muted-foreground">Newest first · {posts.length}</h2>
     {!posts.length && <p className="text-sm text-muted-foreground">No progress posts yet. Agents post milestones in AFK mode.</p>}
     {posts.length > 0 && <ol className="flex min-w-0 flex-col divide-y rounded-2xl bg-card shadow-surface px-3 [overflow-wrap:anywhere]">
       {posts.map(post => <li key={post.project + ":" + post.id} className="flex min-w-0 flex-col gap-1 py-2.5">
         <p className="text-xs text-muted-foreground">
-          {post.project}{" · "}<a className="underline" href={"#" + placeOf(post)}>{post.thread?.title || names.get(post.from) || post.from}</a>
+          {post.project}{" · "}<a data-tap className="relative underline" href={"#" + placeOf(post)}>{post.thread?.title || names.get(post.from) || post.from}</a>
           {post.thread && <> · {names.get(post.from) || post.from}</>}
           {" · "}<time dateTime={new Date(post.time * 1000).toISOString()} title={new Date(post.time * 1000).toLocaleString()}>{ageOf(post.time * 1000, now)} ago</time>
         </p>

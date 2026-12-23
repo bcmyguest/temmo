@@ -67,10 +67,11 @@ for (const [size, options] of Object.entries({
   }
 
   for (const [name, hash] of Object.entries(VIEWS)) {
-    // Every inactive card shown fills the Sessions list; Home stays as the operator sees it, folded.
-    const open = name === "sessions";
+    // Every inactive card shown fills Home and the Sessions list.
+    const open = name === "home" || name === "sessions";
     const page = await load(hash + (["home", "decisions", "progress"].includes(name) ? "" : "&project=" + fixture.project), open);
-    if (name === "home" || name === "prs") await page.getByText("#11 Old change 11").waitFor();
+    if (name === "home") await page.getByText("Pull requests · 11 open").waitFor();
+    if (name === "prs") await page.getByText("#11 Old change 11").waitFor();
     const seen = await settled(page);
     await page.context().close();
     t.diagnostic([size, name, JSON.stringify(seen)].join(" "));
