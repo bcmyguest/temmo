@@ -164,6 +164,8 @@ The composer's **Attach image**, **Mention** and **Actions** are icons; **Send n
 
 In a session chat, **Actions** opens the slash commands this session's harness supports (a bottom sheet on a phone, 44 px rows). A command that takes arguments opens a submenu of its values, so `/mode` lists the modes the approval card's mode menu lists (`web/lib/approval-mode.js` `cardModes`: the harness's runner modes, full-access only in OpenShell, from the snapshot's `runnerMode`) and `/team-permission` lists teams, then modes; tapping a value sends the whole command. **/afk** lists on, quiet, off and auto and sends `/afk <mode>`, which sets AFK mode for every project; **auto** opens a submenu of its scopes (risky, all, choices) and sends `/afk auto <scope>`. Commands the harness lacks are listed, disabled, under **Not available for <harness>** with the reason from `web/lib/slash-commands.js`. A session outside the runner also lists its runner-only commands there (`/mode`; `/permission` on Codex, OpenCode and pi; `/model` on Claude, pi and Cursor), because the server refuses them. In OpenShell `/mode` and `/permission` list only the values that set full-access. Below 640 px the **Mention** button shows only its icon so the row fits at 360 px. The `/mode` row shows a badge with the routed session's live mode, and its submenu checks that mode; the `/mode` and `/permission` typeahead marks the same value **now** (`markCurrent` in `web/lib/slash-commands.js`). Each agent's menu follows the agent the composer routes to. A terminal session's live mode is unknown to the UI, so nothing is marked there. Source: `web/app/composer-actions.tsx`, `web/lib/composer-actions.js`.
 
+The list that typing `/` opens says **Not available for <harness>** beside each such command too. Both menus name the harness by its product name (`HARNESS_LABELS` in `web/lib/new-session.js`), so `cursor` reads **Grok**.
+
 A tag that starts nothing says so in the chat, not only in the small note on the post. When a start is refused (the project is paused, the model is unknown, the harness is not available here, a second start inside 10 seconds, a failed spawn), temmo posts a system message from the operator address in the chat you wrote in, for example `@cursor:grok-4.7-medium did not start: New work is paused for this project. Resume new work to start it.` In the project chat it carries `startOnly`, so no running agent reads it. When a tag-started session ends with a usage-limit or plan-limit error and no reply, the same kind of message names the harness and the reset time if the error gives one (`@codex:gpt-6.2-sol ended without a reply: Limit reached · codex:gpt-6.2-sol · resets 13:14.`). It reads the session's log with the shared classifier in `lib/limits.ts` (`lib/start-limit.ts`); it starts no fallback, and the limit fallback chain is unchanged. The watcher lives in the UI process, so a UI restart while the session runs drops that notice.
 The picker also lists each open subagent run as `@session/run`; the post goes to its session with `for_subagent`, and the session relays it to the run.
 
@@ -252,6 +254,22 @@ The server validates the place against that list; a failed `git worktree add` st
 | OpenCode | no: falls back to the folder | no sandbox launcher in its adapter; OpenCode free hits `provider.free-limit` inside builders |
 
 **Unverified.** Only fake executables were run (`test/start-places.test.mjs`, and the 390 px browser check). Whether `claude --bg --worktree` works together, whether the sandbox has the project at the same path, and whether hooks inside the sandbox reach `projects.json` and the bus were not checked. Whether `claude --bg` prints the session ID that its hooks report, and whether `cursor-agent -p` runs in a workspace it has not trusted, were not checked.
+
+## Move a thread to another model
+
+A session's ⋯ menu has **Move to another model** for a runner-owned session you started. It opens a form above the composer with every other harness:model the project offers; **Move thread** posts `/api/handoff` (`{target, switchTo}`) and the view follows the thread to its new session, which joins the same thread and becomes its lead if the old one led. The item is disabled while a healthy turn runs. A refused move shows the reason and leaves the thread as it was. Moving off Codex in accept-edits or auto, the form says that the new harness does not keep commands inside the folder. A move that outlasts the 5-minute request goes on: the thread follows it when the new session opens, and the old session's log records a failure. [Handoff](owned-sessions-contract.md#handoff-to-another-harness-or-model) lists what happens to a stalled turn, queued messages and approvals. A team role switches model on its run ([Patterns](#patterns)).
+
+## Recover a stalled turn
+
+A session the runner marked offline shows why above its messages, with three actions. The project chat shows the same notice for each thread you started whose turn stalled; an agent's child or a team role is left to its parent or run.
+
+| Action | What it does |
+|---|---|
+| **Restart** | `/api/wake`: cuts the turn and starts the harness again; queued messages go to it |
+| **Switch model** | Opens the [move form](#move-a-thread-to-another-model); shown for a thread you started |
+| **Check again** | `/api/check`: probes a loopback model again and puts the session back to work if a failed probe had marked it. Otherwise it reports how long the turn has been silent. Shown while a turn is open |
+
+`TEMMO_STALL_MS` and the 3-minute first probe of a loopback model are in [configuration](configuration.md).
 
 ## Wake, compact, and context alerts
 
@@ -466,7 +484,7 @@ A bar is the latest report from any session on this host. Two accounts on one ha
 
 ## History
 
-**History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness, model, the context against the window (`tokens of window · N to window`), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
+**History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness (its product name), model, the context against the window (`tokens of window · N to window`), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
 
 Headroom is `window - tokens` and shows only when both are known: Codex reports its window, and Claude, Cursor and OpenCode take theirs from the [model window table](#model-windows). No harness reports its auto-compact point, so the map shows no auto-compact headroom. The history is the activity kept in memory (500 events per project).
 

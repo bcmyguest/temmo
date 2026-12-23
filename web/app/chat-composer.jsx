@@ -20,7 +20,8 @@ import { drafts } from "@/lib/view-memory";
 import { api } from "./chat-api";
 import { AttachImageButton, ImageDraft, ImagePicker } from "./chat-image";
 import { ComposerActions } from "./composer-actions";
-import { Avatar, Dot, HARNESS_NAMES, SessionName, seen, short } from "./chat-shared";
+import { Avatar, Dot, SessionName, seen, short } from "./chat-shared";
+import { HARNESS_LABELS } from "@/lib/new-session";
 
 // Touch pointers insert a newline on Enter; the send button sends.
 const COARSE_POINTER = "(pointer: coarse)";
@@ -101,7 +102,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
       label: short(agent.id) + " › " + [run.kind || "agent", run.description].filter(Boolean).join(": ") })))];
   // "@codex g5" narrows to codex's models; "@gpt" ranks every option.
   const matches = fuzzyRank(mention ? mention[1] + (mention[2] ?? "") : "", mention?.[2] !== undefined ? options.filter(option => option.model && option.harness === mention[1]) : options,
-    option => [option.id, option.name, option.label, HARNESS_NAMES[option.harness === true ? option.id : option.harness], option.model, ...(option.team ? option.members || [] : [])]);
+    option => [option.id, option.name, option.label, HARNESS_LABELS[option.harness === true ? option.id : option.harness], option.model, ...(option.team ? option.members || [] : [])]);
   const picking = showPicker && matches.length > 0;
   const chosen = Math.min(activeIndex, matches.length - 1);
   // "/comp" while typing a command for the selected session: its names with support from web/lib/slash-commands.js.
@@ -241,9 +242,9 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
         className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === commandChosen && "bg-accent text-accent-foreground", command.status === "unsupported" && "cursor-not-allowed")}>
         <span className="flex min-w-0 flex-1 flex-col"><span className="font-mono text-xs">/{command.name}{command.args ? " " + command.args : ""}</span>
           <span className={cn("text-xs text-muted-foreground", command.status !== "unsupported" && "truncate")}>{command.status === "unsupported" ? command.reason : command.summary}</span></span>
-        {command.status === "partial" && <span className="shrink-0 rounded-md border px-1.5 text-xs text-primary">partial</span>}
-        {command.status === "unverified" && <span className="shrink-0 rounded-md border px-1.5 text-xs text-primary">unverified</span>}
-        {command.status === "unsupported" && <span className="shrink-0 text-xs text-muted-foreground">unsupported</span>}
+        {command.status === "partial" && <span className="shrink-0 rounded-md border px-1.5 text-xs text-muted-foreground">partial</span>}
+        {command.status === "unverified" && <span className="shrink-0 rounded-md border px-1.5 text-xs text-muted-foreground">unverified</span>}
+        {command.status === "unsupported" && <span className="shrink-0 text-xs text-muted-foreground">Not available for {HARNESS_LABELS[harness] || harness}</span>}
       </button>)}
     </div>}
     {picking && <div role="listbox" aria-label="Mention an agent"
@@ -253,7 +254,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
         className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === chosen && "bg-accent text-accent-foreground")}>
         <Avatar address={option.run ? option.owner : option.model ? option.harness : option.team ? "operator" : option.id} className="size-6 text-xs"/>
         <span className="flex min-w-0 flex-1 flex-col">{option.run ? <span className="truncate text-xs text-muted-foreground">{option.label}</span> : <span className="truncate font-mono text-xs">@{option.id}</span>}
-          {option.run ? null : option.model ? <span className="truncate text-xs text-muted-foreground">{(HARNESS_NAMES[option.harness] || option.harness) + " · " + option.model}</span> : option.team ? <span className="truncate text-xs text-muted-foreground">{(option.members || []).join(", ")}</span> : <SessionName agent={option}/>}</span>
+          {option.run ? null : option.model ? <span className="truncate text-xs text-muted-foreground">{(HARNESS_LABELS[option.harness] || option.harness) + " · " + option.model}</span> : option.team ? <span className="truncate text-xs text-muted-foreground">{(option.members || []).join(", ")}</span> : <SessionName agent={option}/>}</span>
         {!option.harness && !option.run && !option.team && <Dot state={option.state}/>}
         <span className="shrink-0 text-xs text-muted-foreground">{option.run ? "subagent" : option.pattern ? "pattern" : option.team ? "team" : option.model ? "new session" : (option.harness ? "harness · " : "") + seen(option, now)}</span>
       </button>)}

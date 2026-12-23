@@ -3,6 +3,8 @@ import { hostOpencodeConfig } from "./adapters/opencode-sandbox.ts";
 
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 export const MODEL_PROBE_MS = 60_000;
+/** How long a turn on a loopback model is silent before its server is probed. */
+export const MODEL_FIRST_PROBE_MS = 180_000;
 
 /** The chat endpoint of a provider/model an OpenCode session runs on this host; null for a hosted or unknown one, which is never called. */
 export function localModel(env: NodeJS.ProcessEnv, harness: string, model?: string): { url: string; model: string; key?: string } | null {
@@ -19,6 +21,9 @@ export function localModel(env: NodeJS.ProcessEnv, harness: string, model?: stri
   }
 }
 
+/** Starts the problem of a model that ran out of time: a server with one slot is silent while it works on the turn itself. */
+export const NO_ANSWER = "did not answer a test prompt within";
+
 /** Why the model did not answer a one-token prompt, or null when it did. */
 export async function modelProblem({ url, model, key }: { url: string; model: string; key?: string }, timeoutMs = MODEL_PROBE_MS): Promise<string | null> {
   try {
@@ -31,6 +36,6 @@ export async function modelProblem({ url, model, key }: { url: string; model: st
     return response.ok ? null : `returned HTTP ${response.status} to a test prompt`;
   } catch (error) {
     return (error as Error).name === "TimeoutError"
-      ? `did not answer a test prompt within ${Math.round(timeoutMs / 1000)} s` : "refused the connection";
+      ? `${NO_ANSWER} ${Math.round(timeoutMs / 1000)} s` : "refused the connection";
   }
 }

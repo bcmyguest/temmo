@@ -131,7 +131,8 @@ export interface SessionHandle {
   setPermissionMode?(mode: PermissionMode): Promise<void>;
   resumeData?(): Record<string, unknown>;
   // Ends the session's process; the native session stays resumable. keepWork: the session goes on, so its sandbox copy stays.
-  close(opts?: CloseOptions): Promise<void>;
+  // Resolves false when a sandbox could not hand its work to the host worktree.
+  close(opts?: CloseOptions): Promise<boolean | void>;
 }
 
 export interface Capabilities {
