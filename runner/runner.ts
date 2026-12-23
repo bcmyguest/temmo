@@ -373,22 +373,39 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const cancel = new AbortController();
     s.starting = { cancel, ...Promise.withResolvers<void>() };
     s.lastActivityAt = now();
+    s.onRunStarted = null;
     const cut = AbortSignal.any([cancel.signal, s.signal]);
     const ended = new Promise<void>(resolve => { cut.addEventListener("abort", () => resolve(), { once: true }); });
     // Not only the snapshot's own cancel: it may still queue behind the last turn's end.
     await Promise.race([markTurn(s, prompt, key, cut), ended]);
   }
 
-  // The turn reached the harness, or never will.
+  // The turn reached the harness, or never will. True when a Stop came first: the caller owes the turn its interrupt.
   function settleStart(s: Json) {
+    const stopped = s.starting?.cancel.signal.aborted === true;
     s.starting?.resolve();
     s.starting = null;
+    return stopped;
   }
 
-  async function startSettled(s: Json, { cancel = false } = {}) {
-    if (!s.starting) return;
-    if (cancel) s.starting.cancel.abort();
-    await Promise.race([s.starting.promise, delay(START_WAIT_MS, undefined, { ref: false })]);
+  // Codex reports the run after its send returns, and an interrupt before that report does nothing.
+  function turnSent(s: Json, handle: Json, runId: string) {
+    if (!settleStart(s) || s.finished.has(runId)) return;
+    const stop = () => { handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`)); };
+    if (s.record.run) stop();
+    else s.onRunStarted = stop;
+  }
+
+  async function startSettled(s: Json) {
+    if (s.starting) await Promise.race([s.starting.promise, delay(START_WAIT_MS, undefined, { ref: false })]);
+  }
+
+  // Stops the turn that is starting, however long its send takes. False when the caller must interrupt the harness itself.
+  async function stopStarting(s: Json) {
+    if (!s.starting) return false;
+    s.starting.cancel.abort();
+    await startSettled(s);
+    return !(s.starting && s.record.run);
   }
 
   // Started at once, before anything else touches the worktree; the stop row waits for it, so a viewer finds it recorded.
@@ -590,6 +607,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const system = e.type === EventType.RUN_STARTED && s.systemPrompt === true;
     if (e.type === EventType.RUN_STARTED) delete s.systemPrompt;
     enqueuePublish(s, () => publishEvent(s.cfg, r.harness, e, { system }));
+    if (e.type === EventType.RUN_STARTED && s.onRunStarted) {
+      s.onRunStarted();
+      s.onRunStarted = null;
+    }
   }
 
   // Settles a card AFK auto mode declined before it was published, so no approval-end goes out either.
@@ -1180,12 +1201,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           const { system, command, ...message } = turn;
           s.systemPrompt = system;
           const { runId } = await handle.send({ ...message, text: command ? message.text : await freshBrief(s, message.text) });
-          settleStart(s);
+          turnSent(s, handle, runId);
           if (!command) delete s.lostConversation;
           publishReceipts(s.cfg, turn.messageIds);
           return { runId };
         } catch (error: Json) {
-          settleStart(s);
+          const stopped = settleStart(s);
           delete s.systemPrompt;
           if (s.signal.aborted) throw error;
           s.record.status = "idle";
@@ -1193,7 +1214,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `input not delivered: ${error.message}` }));
           if (reports) await reportToParent(s, { outcome: "error", message: `input not delivered: ${error.message}` });
           // A pattern role whose harness refuses input fails over inside this step, so the recorded step sequence is unchanged.
-          if (patternRun && await failoverMember(s, `input not delivered: ${error.message}`)) return { error: error.message, replaced: true };
+          if (patternRun && !stopped && await failoverMember(s, `input not delivered: ${error.message}`)) return { error: error.message, replaced: true };
           return { error: error.message };
         }
       }, { onCut: async () => reportCut(await cut(null, "runner restarted before the harness accepted the input")) });
@@ -1373,17 +1394,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               save(s);
               // A lost conversation takes the brief and the pad ahead of the inbox, in place of the pad-led text.
               const { runId } = await handle.send({ text: s.lostConversation ? await freshBrief(s, inbox, pad) : text, messageIds });
-              settleStart(s);
+              turnSent(s, handle, runId);
               delete s.lostConversation;
               await markDelivered(scfg, batch.flatMap((m: Json) => typeof m.mentionOf === "string" && m.mentionOf ? [m.id, m.mentionOf] : [m.id]));
               publishReceipts(cfg, messageIds);
               return { runId, ...(attempt > 1 ? { attempts: attempt } : {}) };
             } catch (error: Json) {
-              settleStart(s);
+              const stopped = settleStart(s);
               if (s.signal.aborted) throw error;
               s.record.status = "ended";
               save(s);
-              const retry = !error.mayHaveStarted && error.retryable === true && attempt < WAKE_SEND_ATTEMPTS;
+              const retry = !stopped && !error.mayHaveStarted && error.retryable === true && attempt < WAKE_SEND_ATTEMPTS;
               if (retry) {
                 // A refused handle is bound to the thread that refused: drop it and let the next attempt resume afresh.
                 s.live = null;
@@ -2223,11 +2244,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (s.closing) fail(409, "The owned session is closing");
     const wantsSteer = steer === true || steer === "steer" || steer === "interrupt";
     if (wantsSteer) await startSettled(s);
-    if (wantsSteer && !s.record.down && s.record.status === "running") {
-      const canSteer = adapterOf(s.record.harness).capabilities.steer;
+    const starting = s.starting;
+    const canSteer = wantsSteer && adapterOf(s.record.harness).capabilities.steer;
+    // A turn still starting has nothing to steer: the message queues behind it.
+    if (wantsSteer && !s.record.down && (starting ? !canSteer : s.record.status === "running")) {
       if (canSteer || steer === "interrupt") {
-        const handle = await liveHandle(s);
-        if (canSteer && handle.steer) {
+        const handle = starting ? null : await liveHandle(s);
+        if (canSteer && handle?.steer) {
           // Steer does not write the input queue, so the bus dedupe key is kept here and a repeat stays one steer.
           const key = dedupe ? `steer:${address}:${dedupe}` : null;
           if (key && await durable.getKv(key)) return { status: "duplicate" };
@@ -2239,7 +2262,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Queue first, so the turn cannot end into an empty loop between the cut and the input.
         const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}) }, { dedupe });
         if (!fresh) return { status: "duplicate" };
-        if (handle.interrupt) await handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
+        if (starting && s.starting === starting) starting.cancel.abort();
+        else await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
         publishReceipts(s.cfg, messageIds);
         return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
@@ -2276,9 +2300,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function interrupt(address: string) {
     const s = find(address);
-    await startSettled(s, { cancel: true });
-    if (s.record.status !== "running") return { status: "idle" };
-    await (await liveHandle(s)).interrupt();
+    const stopping = await stopStarting(s);
+    if (!s.starting && s.record.status !== "running") return { status: "idle" };
+    if (!stopping) await (await liveHandle(s)).interrupt();
     return { status: "interrupting" };
   }
 
@@ -2439,8 +2463,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     await reconcileFailedBuilder(s.record);
     if (s.record.status === "ended") return { status: "ended" };
-    await startSettled(s, { cancel: true });
-    if (s.record.status === "running") await s.live?.interrupt().catch(() => {});
+    const stopping = await stopStarting(s);
+    if (!stopping && s.record.status === "running") await s.live?.interrupt().catch(() => {});
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so
     // the turn's wait ends now instead of holding the close until CLOSE_WAIT_MS, forever on every retry.
     if (s.record.status === "running" && !s.record.run) {
