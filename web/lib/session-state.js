@@ -9,6 +9,8 @@ export const DEAD_MS = 24 * 60 * 60_000;
 export const STATES = ["waiting", "afk", "working", "idle", "offline"];
 export const STATE_LABELS = { waiting: "Waiting on you", afk: "AFK hold", working: "Working", idle: "Idle", offline: "Offline" };
 const FIRST_WORDS = 6;
+// Levels of spawned sessions a thread counts below its own.
+const THREAD_DEPTH = 3;
 
 /** The card's online dot. A stopped OpenCode session is offline while the shared server process stays up. */
 export function shownOnline(s) {
@@ -67,6 +69,23 @@ export function listedGroups(tree) {
 export function sessionCounts(agents, now = Date.now()) {
   const running = agents.filter((agent) => isLive(agent, now)).length;
   return { running, inactive: agents.length - running };
+}
+
+/**
+ * How many agents are working under these sessions and the children they spawned: each with a live turn, by the rule
+ * sessionCounts uses, plus each running subagent run. An idle process and a run gone quiet count for nothing.
+ */
+export function workingCount(sessions, all, now) {
+  const seen = new Set();
+  const visit = (agent, depth) => {
+    if (seen.has(agent.id) || depth > THREAD_DEPTH) return 0;
+    seen.add(agent.id);
+    const kids = all.filter(kid => kid.parent === agent.id && kid.id !== agent.id);
+    // A child run is a session of its own, counted when its parent's children are visited.
+    const runs = (agent.subagents || []).filter(run => !run.child && runState(run, now) === "running");
+    return (!agent.gone && isLive(agent, now) ? 1 : 0) + runs.length + kids.reduce((sum, kid) => sum + visit(kid, depth + 1), 0);
+  };
+  return sessions.reduce((sum, agent) => sum + visit(agent, 0), 0);
 }
 
 export function visibleWake(wake, agent) {
