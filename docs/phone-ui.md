@@ -74,7 +74,7 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`).
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; where no project is picked, as on Home and in the inbox, it asks which project first), **PRs** and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`). All five tabs keep their places on every screen that shows the bar.
 
 A chat on a phone uses the whole height, so its composer takes the bar's place above the phone's safe area. Its header holds a back arrow with the count of things waiting on you, a title, one short subtitle and one **…** menu. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then the bar's sections (**Threads**, **Decisions** with its count, **Tasks**, **PRs**, **Menu**).
 
