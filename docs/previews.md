@@ -15,6 +15,7 @@ sequenceDiagram
   U->>P: card: session, port, reason
   P->>U: Open preview (POST /api/a2ui, the path every card uses)
   U->>U: check setting, session online, port owner
+  U->>U: close any other open preview
   U->>G: listen on the tailnet address, one port per preview
   P->>U: GET /api/preview/<id>
   U-->>P: 303 to the gateway with a one-use ticket, or "This preview closed"
@@ -27,18 +28,30 @@ sequenceDiagram
 
 **Origin.** The link is `http://100.x.y.z:<random port>`. The UI's origin is a `ts.net` name, so scheme, host and port all differ, and a preview shares neither storage, API access nor cookies with it. WireGuard encrypts the traffic; the browser still treats the page as plain HTTP, so features that need a secure context (service workers, camera, clipboard) do not work.
 
-**Lifetime.** The gateway lives only in the UI server's memory. A preview closes on the first of: the operator's **Close**, one hour, the session going offline, the process its session was recorded with ending, the port changing owner, the project closing, the setting turning off, or a UI restart. The record of a closed preview keeps the reason, and both the thread row and the old link show it for a day. A sandbox preview also closes when its `openshell` forward exits.
+**Lifetime.** The gateway lives only in the UI server's memory. One preview is open at a time across the whole UI. It closes on the first of: the operator's **Close**, another preview opening, one hour, the session going offline, the process its session was recorded with ending, the port changing owner, the project closing, the setting turning off, or a UI restart. The record of a closed preview keeps the reason, and both the thread row and the old link show it for a day. A sandbox preview also closes when its `openshell` forward exits. If the UI server is killed, the next one ends the forward it left, after checking that the recorded pid still has the recorded start time and exact command.
 
-**Runner restart.** A preview pins the process its session was recorded with. In a sandbox a runner-owned session records the runner's process, so a runner restart closes its preview.
+**Runner restart.** A preview pins the process its session was recorded with. A runner-owned session records the runner's process, so its preview survives a new turn and a runner restart closes it.
 
 ## Port ownership
 
 | Place | Rule |
 |---|---|
-| Host | Every listener on the port must belong to a child process whose nearest registered session ancestor is the proposing session. The harness process itself is refused. `/proc` gives the socket, its process and its parents. |
+| Host | Every process holding the listening socket must carry this session's id and no other session's in its environment. With no id, its nearest registered ancestor must be this session's own harness process. The harness process itself is refused. |
 | OpenShell sandbox | The port must listen inside the sandbox computed from the session's own record. `openshell forward service` carries it to a loopback port. Checked when the preview opens. |
 
-Refused: ports below 1024, temmo's UI and bus, Postgres, the sandboxed OpenCode server (4096), a listener on an address other than loopback or the wildcard, and any port whose owner cannot be read or is shared by several sessions. A host session the runner owns is refused until its harness records its own process. A dev server that detached from its session (`setsid`, `nohup … &` in a shell that exits) has no session ancestor and is refused.
+Each harness puts its session's id in the shells it runs, and temmo's session label is the hash of that id:
+
+| Harness | Variable |
+|---|---|
+| Claude | `CLAUDE_CODE_SESSION_ID` |
+| Codex | `CODEX_THREAD_ID` |
+| Cursor | `CURSOR_CONVERSATION_ID`; Grok Build also sets `GROK_SESSION_ID` |
+| OpenCode | `OPENCODE_SESSION_ID` |
+| Pi | `PI_SESSION_ID` |
+
+The id survives `setsid`, `nohup` and a new harness process per turn, and it separates sessions that share one Codex or OpenCode server. The runner sets nothing. `TEMMO_PARENT` is not used, because a child of another harness inherits its parent's address there. A child agent started from a session's shell adds its own id beside the inherited one; a server it starts then carries two sessions' ids and is refused for both. A detached server with no id is refused.
+
+Also refused: ports below 1024, temmo's UI and bus, Postgres, the OpenCode service and the sandboxed OpenCode server (4096), a listener on an address other than loopback or the wildcard, and any port whose owner cannot be read.
 
 ## Threat model
 
@@ -51,14 +64,21 @@ Refused: ports below 1024, temmo's UI and bus, Postgres, the sandboxed OpenCode 
 | Exposure on a public or LAN interface | The bind address must be in `100.64.0.0/10` on an interface named `tailscale*`. The gateway also drops peers outside that range, because Linux accepts packets for any local address on any interface. |
 | Another tailnet device finds the port | Each tap on the link mints a 256-bit ticket that works once within a minute and buys a separate `HttpOnly` cookie. Without that cookie the gateway answers 403 and never contacts the dev server. |
 | A previewed page attacks temmo | It has another origin; temmo's cookies are `__Host-` cookies on another host; every temmo `POST` requires temmo's own origin; temmo sends `frame-ancestors 'none'`. |
-| Another site or preview drives this one | The gateway requires its exact `Host` (DNS rebinding) and refuses a foreign `Origin`. It strips every preview's cookie before proxying. |
+| Another site drives this one | The gateway requires its exact `Host` (DNS rebinding) and refuses a foreign `Origin`. It strips every preview's cookie before proxying and drops any the dev server tries to set. |
+| Another preview drives this one | Cookies ignore ports, and a `no-cors` GET carries the cookie with no `Origin`, so the gateway cannot tell it from the operator's own. Opening a preview therefore closes the other one. |
 | A preview left open | Memory-only gateways, the lifetime rules above, and a check every 3 seconds. On start the UI server closes records whose server is gone. |
 
 ## Limits
 
-- Without [GitHub sign-in](github-sign-in.md), any client that reaches the UI can press **Open preview** or follow a link, as with [Run in terminal](run-in-terminal.md#limits).
+- With [GitHub sign-in](github-sign-in.md) off, any local process can turn previews on and tap **Open preview**, so in that mode the setting is no barrier. [Run in terminal](run-in-terminal.md#limits) has the same limit.
 - An unsandboxed agent runs as the operator's user: it can already bind the tailnet address itself, or edit `defaults.json`. These controls bind agents that use temmo's tools and sandboxed agents.
-- Browsers share cookies across ports of one host, so two previews open at once can read each other's non-`HttpOnly` application cookies, and their dev servers receive them.
+- The gateway's cookie is sent to every other HTTP service on this machine's tailnet address, because cookies ignore ports. A service there could replay it while the preview is open.
+- A tab left on a closed preview keeps running its script. It can send blind `no-cors` GETs to the preview opened next if it finds the port, and the browser hides the replies except for scripts, styles and images it can embed.
+- The peer check accepts all of `100.64.0.0/10`, so it admits every device the tailnet policy lets through, and a carrier-grade NAT peer in that range.
+- The listening check inside a sandbox trusts the sandbox, which answers with its own `/proc/net/tcp`. A sandbox port is not checked again after opening.
+- A process can put any id in its own environment. That lets a session disown its server or offer it to another session, but not claim a server it did not start.
+- An OpenCode service started from another agent's shell passes that agent's id to every session it serves, so their ports are refused until it restarts.
+- Anyone who can post to the bus can block one open by posting a second card with the same id.
 - Sender names on the bus are claimed. A sandboxed agent can propose a port of another session, but the card names that session and the port must be that session's own.
 - Sessions of one project share a sandbox per harness, so any of them can propose a port another one opened there.
 - A preview shows whatever the dev server serves, including a page dressed as temmo. Check the address before typing a secret.
@@ -66,5 +86,7 @@ Refused: ports below 1024, temmo's UI and bus, Postgres, the sandboxed OpenCode 
 ## Code and tests
 
 `lib/previews.ts` holds the ownership rules and the proposal, `lib/surfaces/preview-ops.ts` the `propose_preview` tool, `web/server/previews.ts` the lifetime, `web/server/preview-gateway.ts` the proxy and `web/app/previews.tsx` the UI. `test/previews.test.mjs` and `test/preview-ui.test.mjs` cover them on loopback with a fake `openshell`; `test/previews-browser.test.mjs` runs the whole flow in Chromium.
+
+The ids above were checked against live Claude, OpenCode and Cursor (Grok Build) shells and a local Codex 0.171.0 app-server. Pi's comes from its documentation, and the Cursor CLI's from its source.
 
 The tests stand in for these, which only a live check proves: a phone reaching a random port on this machine's tailnet address (tailnet policy and the host firewall both apply), a real `openshell` forward, and the installed app opening the plain-HTTP link in the browser.
