@@ -42,7 +42,7 @@ test("at 360px the bar sits under the composer with 44px tabs, and Decisions and
 
   const decisions = bar.getByRole("button", { name: /^Decisions/ });
   await decisions.tap();
-  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  await page.getByRole("region", { name: "Decisions", exact: true }).waitFor();
   assert.equal(await decisions.getAttribute("aria-current"), "page");
   assert.equal(await bar.getByRole("button", { name: "Tasks", exact: true }).count(), 0, "no Tasks without a project");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "phone-nav-360-inbox.png") });
@@ -64,7 +64,7 @@ test("the bar's Tasks opens the board and Menu opens the app menu", browserTest,
   await bar.getByRole("button", { name: "Menu", exact: true }).tap();
   const menu = page.getByRole("menu");
   await menu.waitFor();
-  assert.ok(await menu.getByRole("menuitem", { name: /^Decision inbox/ }).isVisible());
+  assert.ok(await menu.getByRole("menuitem", { name: /^Decisions/ }).isVisible());
 });
 
 test("at desktop width the bar is absent and the sidebar's Decisions button opens the inbox", browserTest, async (t) => {
@@ -76,7 +76,7 @@ test("at desktop width the bar is absent and the sidebar's Decisions button open
   assert.equal(await button.getAttribute("aria-current"), null);
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "decisions-sidebar-desktop.png") });
   await button.click();
-  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  await page.getByRole("region", { name: "Decisions", exact: true }).waitFor();
   assert.equal(await button.getAttribute("aria-current"), "page");
   assert.ok(await sidebar.getByRole("button", { name: "Menu", exact: true }).isVisible(), "the footer Menu stays on desktop");
 });

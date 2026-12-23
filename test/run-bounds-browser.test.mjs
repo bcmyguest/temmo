@@ -58,7 +58,7 @@ test("a 200-line pending script and a 2000-line output keep the run strip under 
   await shot(page, "pending");
   await bounded(page, "pending");
   const strip = await cards.boundingBox();
-  for (const name of ["Run", "Reject"]) {
+  for (const name of ["Run", "Deny"]) {
     const button = await cards.getByRole("button", { name, exact: true }).boundingBox();
     assert.ok(button && button.y >= strip.y && button.y + button.height <= strip.y + strip.height + 1, `${name} sits inside the strip without scrolling it`);
   }
@@ -97,8 +97,8 @@ test("a 200-line pending script and a 2000-line output keep the run strip under 
 
   await cards.locator(`[data-run-decided="${long.id}"] > button`).click();
   await summary.click();
-  await cards.getByRole("button", { name: "Reject", exact: true }).click();
-  await summary.getByText("1 done · 1 failed · 1 rejected", { exact: true }).waitFor({ timeout: scaled(5000) });
+  await cards.getByRole("button", { name: "Deny", exact: true }).click();
+  await summary.getByText("1 done · 1 failed · 1 denied", { exact: true }).waitFor({ timeout: scaled(5000) });
   await cards.locator("[data-run-decided]").first().waitFor({ state: "hidden" });
   await cards.locator("[data-surface]").first().waitFor({ state: "hidden" });
   await shot(page, "summary");

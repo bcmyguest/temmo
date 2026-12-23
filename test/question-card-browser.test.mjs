@@ -53,7 +53,7 @@ for (const width of [390, 1280]) {
     await page.keyboard.press("Space");
     for (const name of ["Unit", "Browser"]) assert.equal(await checks.getByRole("checkbox", { name }).getAttribute("aria-checked"), "true", name);
 
-    await card.getByRole("button", { name: "Submit", exact: true }).click();
+    await card.getByRole("button", { name: "Answer", exact: true }).click();
     let sent;
     for (const end = Date.now() + 5000; !sent && Date.now() < end; await new Promise(done => setTimeout(done, 50))) {
       sent = fixture.published().find(([, message]) => message.startsWith(`reply ${ID} `));

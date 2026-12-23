@@ -60,9 +60,9 @@ test("the task view offers accept and return, and return carries the packet and 
   const html = render({ review: () => {}, taskId: "smoke-task" });
   assert.match(html, /Asked for: Add one line to notes\.md\./);
   assert.match(html, /View the diff/);
-  assert.match(html, /739a5300e46b<\/span> on <span class="font-mono">builder\/smoke-task<\/span>/);
+  assert.match(html, /on <span class="font-mono">builder\/smoke-task<\/span>/);
   assert.match(html, /Accept build/);
-  assert.match(html, /What should change\?/);
+  assert.match(html, />Return</);
   assert.doesNotMatch(html, /Returned by/);
 });
 
