@@ -698,6 +698,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   const moves = createHandoff({
     env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, startWake,
+    deliver: (s, message) => {
+      const [from, sender = ""] = String(message.from).split("#");
+      return deliver(s.cfg, s, message, message.urgent === true, from, sender, true);
+    },
     seeds: () => secretSeeds(env, [autoDefaults(env)?.tokenFile], projects.map((p) => (p as { token?: unknown }).token)),
     brief: async (s) => (await startInput(s))?.prompt ?? "",
     notice: (s, text) => enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: NOTICE, value: text })),
@@ -2655,7 +2659,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const dead = !own && ["idle", "running"].includes(record.status) && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
         if (!dead && (record.status !== "running" || record.run)) continue;
         // A recovered turn that is resuming its harness or already sent holds a handle; its own run events settle it.
-        if (own && (own.live || own.resuming || own.starting)) continue;
+        // A replaced session is closing (closeReplaced): a cut here would set it back to idle.
+        if (own && (own.live || own.resuming || own.starting || record.replacedBy)) continue;
         const reason = dead ? "stopped after too many runner restarts; send it a message to reopen it" : "runner restarted with no run in flight";
         try {
           const gone = dead || !(await workflowOpen(record.workflowId));
