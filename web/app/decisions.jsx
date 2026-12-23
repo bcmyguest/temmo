@@ -17,8 +17,8 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
   const session = item.from?.includes("#") ? "#" + selectionHash(openSessionPick({ project, harness: item.from.split("#")[0], session: item.from })) : "";
   const sender = item.agentName || item.from;
   // Skip closes a prompt unanswered; a suspended run, a build and a run request have no prompt to fall back on, and one
-  // answered in the terminal or on the agent machine closes there.
-  const skippable = (item.kind === "Approval" || item.kind === "Question") && !item.approval?.owned && !item.approval?.terminal && !item.onMachine;
+  // answered on the agent machine closes there.
+  const skippable = (item.kind === "Approval" || item.kind === "Question") && !item.approval?.owned && !item.onMachine;
   return <div className="flex min-w-0 flex-col gap-1.5">
     {seen && !seen.has(seenKey) && <button type="button" aria-label="Mark new decision as seen"
       className="w-fit rounded-md border border-primary/60 bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/25"
