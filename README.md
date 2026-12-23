@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Safely steer your coding agents from your phone. Agents run sandboxed in NVIDIA OpenShell on your machine.**
+**Steer your coding agents from your phone. Add NVIDIA OpenShell to run them in a sandbox on your machine.**
 
 [![npm](https://img.shields.io/npm/v/@temmo/cli)](https://www.npmjs.com/package/@temmo/cli) [![License](https://img.shields.io/github/license/bcmyguest/temmo)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/bcmyguest/temmo)](https://github.com/bcmyguest/temmo)
 
@@ -15,7 +15,8 @@ Your coding agents keep working while you're away from the keyboard. Temmo runs 
 
 - Watch each tool call as it happens.
 - Answer questions and approve commands from anywhere.
-- Agents run on the subscriptions you already pay for, and sessions you start from the phone run in a sandbox. Messages stay on your machine and your tailnet.
+- Agents run on the subscriptions you already pay for. Messages stay on your machine and your tailnet.
+- Add the runner and OpenShell, and sessions you start from the phone run in a [sandbox](#runner-and-sandbox).
 
 **Docs:** <https://bcmyguest.github.io/temmo/> · Formerly ai-collab: [what changed](docs/rename.md)
 
@@ -30,6 +31,15 @@ npx @temmo/cli setup
 
 Setup installs Temmo for each agent it finds, then prints the steps to open the app on your phone. Start an agent in any git repo and it shows up in the phone app. You can run setup again safely; it skips any step that has already finished.
 
+### Runner and sandbox
+
+The quick start installs the message bus, the phone app and the agent plugins, so you can watch, answer and steer the agents you start in a terminal. It installs no sandbox. Those agents run as you, limited only by their own permission settings.
+
+Two parts are [separate installs](docs/quick-start.md#add-the-runner-and-a-sandbox):
+
+- **The runner** starts sessions from the phone. By itself it runs them in your project folder, as you.
+- **OpenShell**, added to the runner, puts the sessions you start from the phone in a sandbox.
+
 [What setup installs](docs/quick-start.md#what-setup-does) · [Flags](docs/quick-start.md) · [Phone access](docs/quick-start.md#phone-access)
 
 ## What a session looks like
@@ -38,7 +48,7 @@ Setup installs Temmo for each agent it finds, then prints the steps to open the 
 sequenceDiagram
   actor You as You (phone)
   participant T as Temmo (your machine)
-  participant A as Agent (sandbox)
+  participant A as Agent
 
   You->>T: "fix the flaky login test"
   T->>A: deliver, waking it if idle
@@ -51,7 +61,7 @@ sequenceDiagram
   You->>T: Merge
 ```
 
-![Where agents run: you steer from your phone, Temmo runs on your machine, and the agent team works in an OpenShell sandbox](docs/where-agents-run.svg)
+![Where agents run once you add the runner and OpenShell: you steer from your phone, Temmo runs on your machine, and the agent team works in an OpenShell sandbox](docs/where-agents-run.svg)
 
 [Architecture](docs/architecture-diagrams.md) · [Security model](docs/security.md)
 
@@ -66,7 +76,7 @@ sequenceDiagram
 | [Approvals and questions](https://bcmyguest.github.io/temmo/approvals/) | Permission prompts answered from the phone |
 | [Landing from the phone](docs/phone-ui.md#landing-from-the-phone) | `temmo land finish` opens a draft PR with proof, or a review packet without GitHub; the Land panel merges green PRs; `temmo deploy` updates the host; `deploy --from <branch>` serves a branch on the phone before landing |
 | [Landing policy](docs/teams.md#landing-policy) | A team's `landing` attribute picks PR, packet or branch; agents never push `main` |
-| [Builders](docs/builders.md) | One agent per task in OpenShell, with `oncebitten` checks when installed on the host |
+| [Builders](docs/builders.md) | One agent per task in OpenShell, which you must install first, with `oncebitten` checks when installed on the host |
 | [Teams and patterns](docs/teams.md) | Define roles and handoffs in DOT and verify their transitions with local traces |
 | [Factory](docs/teams.md#factory) | The software factory: a PM, three Haiku feature lanes with Opus review, a cleanup blitz every 5 merges, a release check, and docs, UX and scout passes, as DOT patterns; a host merge sweep under a checked-in policy and a release per merge |
 | [Tasks](docs/tasks.md) | The project task store outside git, the phone board, operator decisions on tasks, and `task_list` search (`status`, `query`, `limit`, `ids`, `include_done`) |

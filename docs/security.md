@@ -117,6 +117,7 @@ Per Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks), a ho
 
 ### Limits
 
+- [`setup`](quick-start.md) installs no sandbox. Until you [add the runner and OpenShell](quick-start.md#add-the-runner-and-a-sandbox), every agent runs as your user, limited only by its own permission settings.
 - The deny guards are not a security boundary against a session that wants out: a crash, a slow disk or a cut-off payload lets the call through. The boundary is the OpenShell sandbox.
 - The host agent guard is a denylist of each harness's known approval-off flags plus any `--dangerously-*` flag. A new approval-off flag under another name passes until it is added to `UNSAFE_FLAGS`.
 - A managed session whose `TEMMO_MANAGED` is unset and whose owned record cannot be read is treated as an operator session, so its subagent and shell-start calls go ahead.

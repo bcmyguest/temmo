@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 380" width="880" height="380" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Where agents run: you steer from your phone; Temmo's bus, runner and UI run on your machine; the agent team works inside an OpenShell sandbox">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 380" width="880" height="380" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Where agents run once you add the runner and OpenShell: you steer from your phone; Temmo's bus, runner and UI run on your machine; the agent team works inside an OpenShell sandbox">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9babfd"/></marker>
     <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9fd65a"/></marker>
   </defs>
   <rect width="880" height="380" rx="18" fill="#101117"/>
-  <text x="32" y="44" fill="#e6e8f5" font-size="20" font-weight="600">Where agents run</text>
+  <text x="32" y="44" fill="#e6e8f5" font-size="20" font-weight="600">Where agents run <tspan fill="#a9b0d6" font-size="14" font-weight="400">once you add the runner and OpenShell to the quick start</tspan></text>
 
   <!-- phone -->
   <rect x="40" y="110" width="104" height="184" rx="18" fill="#1a1c26" stroke="#3a3f5c" stroke-width="2"/>
