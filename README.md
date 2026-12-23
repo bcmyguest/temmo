@@ -16,7 +16,7 @@ Your coding agents keep working while you're away from the keyboard. Temmo runs 
 - Watch each tool call as it happens.
 - Answer questions and approve commands from anywhere.
 - Agents run on the subscriptions you already pay for. Messages stay on your machine and your tailnet.
-- With the runner and OpenShell added, sessions you start from the phone run in a [sandbox](#sandbox).
+- Add the runner and OpenShell, and sessions you start from the phone run in a [sandbox](#runner-and-sandbox).
 
 **Docs:** <https://bcmyguest.github.io/temmo/> · Formerly ai-collab: [what changed](docs/rename.md)
 
@@ -31,11 +31,14 @@ npx @temmo/cli setup
 
 Setup installs Temmo for each agent it finds, then prints the steps to open the app on your phone. Start an agent in any git repo and it shows up in the phone app. You can run setup again safely; it skips any step that has already finished.
 
-### Sandbox
+### Runner and sandbox
 
-The quick start installs the message bus, the phone app and the agent plugins. It does not install a sandbox: agents run as you, and can read and change anything your account can.
+The quick start installs the message bus, the phone app and the agent plugins, so you can watch, answer and steer the agents you start in a terminal. It installs no sandbox. Those agents run as you, limited only by their own permission settings.
 
-To run the sessions you start from the phone in a sandbox, [add the runner and OpenShell](docs/quick-start.md#add-a-sandbox). Until both are there, those sessions run in the project folder. Agents you start in a terminal always run there.
+Two parts are [separate installs](docs/quick-start.md#add-the-runner-and-a-sandbox):
+
+- **The runner** starts sessions from the phone. By itself it runs them in your project folder, as you.
+- **OpenShell**, added to the runner, puts the sessions you start from the phone in a sandbox.
 
 [What setup installs](docs/quick-start.md#what-setup-does) · [Flags](docs/quick-start.md) · [Phone access](docs/quick-start.md#phone-access)
 

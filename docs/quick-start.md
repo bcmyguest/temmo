@@ -25,7 +25,7 @@ Pick the agents with `--agent`, for example `npx -p @temmo/cli temmo setup --age
 4. **Installs the UI** as the systemd user service `temmo-ui` on `http://127.0.0.1:8795`. It builds `web/` first when no build exists. An existing `~/.config/systemd/user/temmo-ui.service` is kept. Without systemd, setup tells you to run `npm run ui`.
 5. **Prints the phone steps.** Setup changes nothing on your network.
 
-Setup does not install the runner (`temmo-runner`) or OpenShell, so it gives you no sandbox. Agents run as you, and a session you start from the phone runs in the project folder, or in a new git worktree if you pick one.
+Setup does not install the runner (`temmo-runner`) or OpenShell, so it gives you no sandbox. Agents you start in a terminal run as you, limited only by their own permission settings, and most sessions cannot be started from the phone yet. [Add the runner and a sandbox](#add-the-runner-and-a-sandbox) for both.
 
 Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFile` skips the bus step.
 
@@ -35,12 +35,15 @@ Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFil
 | `--port N` | Publish the bus on `127.0.0.1:N` instead of 8794 |
 | `--no-ui` | Skip the UI service |
 
-## Add a sandbox
+## Add the runner and a sandbox
 
-A session you start from the phone runs in an [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation) sandbox when the project is a git repo and both parts below are present. While either is missing, a start that asks for no other place uses the project folder.
+| You have | A session you start from the phone |
+|---|---|
+| The quick start alone | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, any Ask or Plan start, and a tag such as `@claude` in a chat do start, in the project folder, as you |
+| The runner | Runs in the project folder or a new git worktree, as you |
+| The runner and [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), in a git repo | Runs in an OpenShell sandbox unless you pick another place |
 
-1. **Install OpenShell** with [NVIDIA's instructions](https://docs.nvidia.com/openshell/latest/about/installation). `openshell sandbox list` must answer without an error. Temmo is tested with OpenShell 0.1.9.
-2. **Install the runner**, the service that starts sessions in the sandbox. Setup from npm puts Temmo in `~/.local/share/temmo/app`; from a clone, set `app` to the clone's path.
+1. **Install the runner**, the service that starts and holds sessions. Setup from npm puts Temmo in `~/.local/share/temmo/app`; from a clone, set `app` to the clone's path.
 
    ```sh
    app="$HOME/.local/share/temmo/app"
@@ -51,11 +54,12 @@ A session you start from the phone runs in an [OpenShell](https://docs.nvidia.co
    systemctl --user enable --now temmo-runner
    ```
 
-3. **Check it.** `systemctl --user status temmo-runner` says `active`, and the environment list of **New session** offers **OpenShell** within a minute. OpenShell is then the default place for a new session.
+2. **Install OpenShell** with [NVIDIA's instructions](https://docs.nvidia.com/openshell/latest/about/installation). `openshell sandbox list` must answer without an error. Temmo is tested with OpenShell 0.1.9.
+3. **Check it.** `systemctl --user status temmo-runner` says `active`, and within a minute the environment list of **New session** offers **OpenShell** and preselects it.
 
-Each agent uses the login it has on this machine; see [what each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox). Agents you start in a terminal still run in your folder, outside the sandbox.
+Each agent uses the login it has on this machine; see [what each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox). Agents you start in a terminal still run as you, outside the sandbox.
 
-The runner also carries what the quick start leaves out: agents starting agents, team and pattern runs, schedules, [pi](pi.md) sessions and mode changes on a running session. Agents started by agents and [builders](builders.md) need OpenShell too.
+Schedules, [pi](pi.md) sessions and agents starting agents also need the runner. Agents started by agents, and [builders](builders.md), run only in OpenShell.
 
 ## Your own ntfy server
 
