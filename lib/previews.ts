@@ -4,6 +4,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { fitApprovalEnvelope } from "./approval-card.ts";
 import { autoDefaults, broadcastTopic, sessionLabel } from "./config.ts";
@@ -42,7 +43,7 @@ export function previewsEnabled(env: Env = process.env): boolean {
 /** Whether an address is in 100.64.0.0/10, the range Tailscale assigns. */
 export function inTailnet(address: string): boolean {
   const [a, b] = address.split(".").map(Number);
-  return a === 100 && b >= 64 && b < 128;
+  return isIPv4(address) && a === 100 && b >= 64 && b < 128;
 }
 
 /** This machine's tailnet IPv4, read from the tailscale interface; null without one, so nothing is opened. */

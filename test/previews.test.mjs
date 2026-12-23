@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { parseWireEnvelope } from "../lib/agui.ts";
 import { loadConfig, sessionLabel } from "../lib/config.ts";
-import { checkHostPort, listeningIn, previewsEnabled, previewRequest, proposePreview, reservedPorts, tailnetAddress } from "../lib/previews.ts";
+import { checkHostPort, inTailnet, listeningIn, previewsEnabled, previewRequest, proposePreview, reservedPorts, tailnetAddress } from "../lib/previews.ts";
 import { processStart } from "../lib/process.ts";
 import { listSessions, recordSession } from "../lib/sessions/registry.ts";
 import { peerEnv } from "./helpers/env.mjs";
@@ -136,6 +136,11 @@ test("the tailnet address comes only from a tailscale interface in 100.64.0.0/10
   assert.equal(tailnetAddress({ eth0: v4("100.101.102.103") }), null, "a carrier-grade NAT address on another interface");
   assert.equal(tailnetAddress({ tailscale0: v4("203.0.113.9") }), null);
   assert.equal(tailnetAddress({ tailscale0: v4("100.128.0.1") }), null);
+});
+
+test("only a complete IPv4 address counts as a tailnet address", () => {
+  for (const address of ["100.64.0.0", "100.127.255.255"]) assert.equal(inTailnet(address), true, address);
+  for (const address of ["100.100", "100.64.0.1.evil", "100.64.0", "100.64.0.256", " 100.64.0.1", "::ffff:100.64.0.1", ""]) assert.equal(inTailnet(address), false, address);
 });
 
 test("previews are off without the setting", () => {
