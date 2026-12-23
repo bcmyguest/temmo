@@ -338,7 +338,8 @@ Runs in the host checkout (`/home/b/ai-collab`):
 | `git fetch origin main` or `git merge --ff-only origin/main` fails | `skipped: git fetch origin main: <git message>` or `skipped: git merge --ff-only origin/main: <git message>` |
 | HEAD unchanged after the pull | `skipped: HEAD unchanged at <sha>` |
 | Runner turns in flight, or the DBOS app version changes | `skipped: <reasons>; --force restarts anyway` (`--if-moved` defers, then drains turns instead: [Auto-deploy on a busy runner](deploy-drain.md)) |
-| `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
+| `npm ci --include=dev`, the build or the UI restart fails | `failed: <step>` |
+| The UI verify fails | `failed: UI verify exited 1: <the check that failed and its line, or the errors the page raised>`, without page text or query strings |
 | Pull moved HEAD and the deploy succeeds | `deployed "<newest commit message>" and N more (<old>..<new>)` |
 | `--from` succeeds | `deployed "<commit message>" (<branch> <sha>)`; a detached checkout shows only the sha |
 
