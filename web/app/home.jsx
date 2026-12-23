@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
-import { STATE_LABELS, isOpenGroup, listedGroups, sessionTree } from "@/lib/session-state";
+import { STATE_CHIP, STATE_LABELS, isOpenGroup, listedGroups, sessionState, sessionTree, stillWorking } from "@/lib/session-state";
 import { deadSplit } from "@/lib/session-dead";
 import { runState, subagentLabel } from "@/lib/activity-rows";
 import { SUBAGENT_LABELS, subagentState } from "@/lib/subagent-state";
@@ -18,19 +18,12 @@ import { CheckoutLine, WorkLine } from "./checkout-line";
 import { Avatar, Dot, ago } from "./chat-shared";
 
 const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", stale: "bg-muted-foreground" };
-const CHIP = {
-  waiting: "border-primary/50 bg-primary/10 text-primary",
-  afk: "border-border bg-secondary text-secondary-foreground",
-  working: "border-live/45 bg-live/10 text-foreground dark:text-live",
-  idle: "border-border bg-muted text-muted-foreground",
-  offline: "border-dashed border-border bg-transparent text-muted-foreground",
-};
-const GROUPS = [["waiting", "Waiting on you"], ["afk", "AFK hold"], ["working", "Working"]];
+const GROUPS = [["waiting", "Waiting on you"], ["failed", "Failed"], ["afk", "AFK hold"], ["working", "Working"]];
 const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
 
 
 export function StateChip({ state }) {
-  return <span data-chip={state} className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium", CHIP[state])}>
+  return <span data-chip={state} className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium", STATE_CHIP[state])}>
     {state === "working" && <LoaderCircle className="size-3 animate-spin text-live"/>}{STATE_LABELS[state]}
   </span>;
 }
@@ -76,6 +69,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
           <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <span className="min-w-0 truncate" title={[node.project, folder, node.team && node.team + " · " + node.role].filter(Boolean).join(" · ")}>{node.project}{folder && " · " + folder}{node.team && " · " + node.team + " · " + node.role}</span>
             <StateChip state={node.state}/>
+            {stillWorking(node, now) && <span className="shrink-0">still working</span>}
             {activity && <span className="shrink-0">{activity}</span>}
           </span>
           {node.model && <span data-session-model className="w-full truncate font-mono text-xs text-muted-foreground" title={node.id + " · " + node.model}>{name === short(node.id) ? node.model : short(node.id) + " · " + node.model}</span>}
@@ -90,8 +84,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
         className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
         <span className="relative shrink-0">
           <Avatar address={node.id} className="size-8 text-xs"/>
-          <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full ring-2 ring-card"><Dot online={Boolean(node.online)}/></span>
-          <span className="sr-only">{node.online ? "online" : "offline"}</span>
+          <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full ring-2 ring-card"><Dot state={node.state} silent/></span>
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-start gap-2">
@@ -105,8 +98,8 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             {node.harness && <span title="Agent type">· {HARNESS_LABELS[node.harness] || node.harness}</span>}
             {node.team && <span title="Team and role">· {node.team} · {node.role}</span>}
             {node.where && <span title="Where it runs">· {node.where}</span>}
-            {!node.online && node.offlineReason && <span data-offline-reason title="Why it is offline">· offline: {node.offlineReason}</span>}
             {showProject && <span>· {node.project}</span>}
+            {stillWorking(node, now) && <span>· still working</span>}
             {activity && <span>· active {activity}</span>}
             {meter.text && <span data-context={meter.level} title="Context used"
               className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "font-medium text-foreground")}>· context {meter.text}</span>}
@@ -132,6 +125,8 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
         <span className="min-w-0 truncate">started by {short(node.parent)}</span>
         <GoToAgent label={"Go to parent " + node.parent} onClick={() => openAddress(node.parent, node.project)} className="size-6"/>
       </p>}
+      {node.state === "failed" && <p data-offline-reason className="text-xs text-muted-foreground wrap-anywhere">{node.offlineReason}</p>}
+      {node.state === "failed" && node.pending.length > 0 && <p data-stopped className="text-xs text-foreground">The agent has stopped, so an answer may not wake it.</p>}
       <Action action={node.lastAction}/>
       {running.length > 0 && <ul aria-label="Running subagents" className="ml-2 flex flex-col gap-1 border-l pl-3">
         {running.map(run => <li key={run.id} className="flex min-w-0 flex-col text-xs">
@@ -147,7 +142,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
       </ul>}
       {node.pending.length > 0 && <button type="button" data-pending-count={node.pending.length} onClick={() => openInbox ? openInbox() : open(node)}
         aria-label={pendingLabel(node.pending) + ", answer in Decisions"}
-        className={cn("flex h-7 w-fit max-w-full items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium", CHIP.waiting)}>
+        className={cn("flex h-7 w-fit max-w-full items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium", STATE_CHIP.waiting)}>
         <CircleHelp className="size-3.5 shrink-0"/><span className="min-w-0 truncate">{pendingLabel(node.pending)}</span>
       </button>}
     </div>
@@ -157,12 +152,12 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
   </li>;
 }
 
-export function InactiveSessions({ count, open, onToggle, children }) {
+export function InactiveSessions({ count, failed = 0, open, onToggle, children }) {
   return <section data-group="offline" aria-label="Inactive sessions">
     <button type="button" aria-expanded={open} onClick={() => onToggle(!open)}
       className="flex min-h-10 w-full items-center gap-1.5 text-left text-sm font-medium text-muted-foreground">
       <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")}/>
-      {open ? "Hide" : "Show"} {count} inactive
+      {open ? "Hide" : "Show"} {count} inactive{failed > 0 && " · " + failed + " failed"}
     </button>
     {open && children}
   </section>;
@@ -171,17 +166,18 @@ export function InactiveSessions({ count, open, onToggle, children }) {
 /** The address of each card and of the cards nested under it. */
 const addresses = nodes => nodes.flatMap(node => [node.id, ...addresses(node.children)]);
 
-/** Session cards grouped Waiting on you, AFK hold, and Working. Idle joins Offline in the collapsed inactive section; Offline splits a Dead section (silent a day) behind one tap. */
+/** Session cards grouped Waiting on you, Failed in the last day, AFK hold, and Working. Older failures and Idle join Offline in the collapsed inactive section; Offline splits a Dead section (silent a day) behind one tap. */
 export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, waiting = [], pending }) {
   const tree = sessionTree(sessions || [], now, { separateOffline: true });
   if (!tree.length && !waiting.length) return <p role={pending ? "status" : undefined} className="py-16 text-center text-sm text-muted-foreground">{pending ? "Loading more sessions…" : empty}</p>;
   const card = node => <SessionCard key={node.project + node.id} node={node} now={now} open={open} openAddress={openAddress} openInbox={openInbox} dispose={dispose} raw={raw} disabled={disabled} showProject={showProject} compact={compact}/>;
-  const { open: openGroups, idle } = listedGroups(tree);
+  const { open: openGroups, idle, failed } = listedGroups(tree, now);
   const [offline, dead] = deadSplit(tree, now);
   const countNodes = nodes => nodes.reduce((total, node) => total + 1 + countNodes(node.children), 0);
-  const inactiveCount = countNodes(idle) + countNodes(offline) + countNodes(dead);
+  const failedCount = countNodes(failed);
+  const inactiveCount = failedCount + countNodes(idle) + countNodes(offline) + countNodes(dead);
   return <div className="flex min-w-0 flex-col gap-5">
-    {GROUPS.filter(([group]) => isOpenGroup(group)).map(([group, title]) => {
+    {GROUPS.map(([group, title]) => {
       const list = openGroups.get(group) || [];
       const elsewhere = group === "waiting" ? waitingElsewhere(waiting, addresses(list)) : 0;
       if (!list.length && !elsewhere) return null;
@@ -192,7 +188,8 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
           className="flex min-h-9 items-center text-xs font-medium text-primary underline-offset-2 hover:underline max-md:min-h-11">{elsewhereLabel(elsewhere, list.length)}</button>}
       </section>;
     })}
-    {inactiveCount > 0 && <InactiveSessions count={inactiveCount} open={inactiveOpen} onToggle={onInactiveToggle}>
+    {inactiveCount > 0 && <InactiveSessions count={inactiveCount} failed={failedCount} open={inactiveOpen} onToggle={onInactiveToggle}>
+      {failed.length > 0 && <ul className="flex flex-col gap-2 pb-2">{failed.map(card)}</ul>}
       {idle.length > 0 && <ul className="flex flex-col gap-2">{idle.map(card)}</ul>}
       {offline.length > 0 && <ul className="flex flex-col gap-2">{offline.map(card)}</ul>}
       {dead.length > 0 && <section data-group="dead" aria-label="Dead sessions">
@@ -209,7 +206,7 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
 }
 
 /** A session's subagent runs; picking one shows only that run's rows. */
-export function SubagentList({ rows, session, run, pick, when, now, back, childRuns = [], openChild }) {
+export function SubagentList({ rows, session, run, pick, when, now, back, childRuns = [], agents = [], openChild }) {
   const runs = rows.filter(row => row.type === "subagent" && row.agent === session);
   const chosen = run && runs.find(row => row.run === run);
   if (chosen) return <div className="flex min-w-0 flex-col gap-3" data-run={chosen.run}>
@@ -224,12 +221,16 @@ export function SubagentList({ rows, session, run, pick, when, now, back, childR
     <p className="text-sm text-muted-foreground">{run ? "That subagent run is not in the recent activity." : "This session has not started any subagents."}</p>
     {!run && <p className="max-w-64 text-xs text-muted-foreground">Its own steps are in the chat. This tab lists the runs it delegated to.</p>}
   </div>;
+  const childState = child => {
+    const agent = agents.find(item => item.id === child.id);
+    return STATE_LABELS[agent ? sessionState(agent, now) : "offline"];
+  };
   const children = <ul aria-label="Child sessions" className="flex min-w-0 flex-col gap-2">
     {childRuns.map(child => <li key={child.id}>
       <button type="button" onClick={() => openChild(child)} className="flex w-full min-w-0 items-start gap-2.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-left text-sm">
         <CircleDot aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="min-w-0 font-medium">{child.kind} · {short(child.id)} · {child.online ? "online" : "offline"}</span>
+          <span className="min-w-0 font-medium">{child.kind} · {short(child.id)} · {childState(child)}</span>
           {child.description && <span className="min-w-0 truncate text-xs text-muted-foreground">{child.description}</span>}
         </span>
         <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
