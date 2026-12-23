@@ -105,7 +105,8 @@ test("a failed stop leaves with its turn, so its Retry never reaches the next on
 
 test("a phone's thread list shows the failure of its own action, inside the screen and with 44 px buttons", browserTest, async (t) => {
   const { fixture, page } = await open(t, 360, "PROJECT&level=project");
-  await page.getByRole("button", { name: /^Threads/ }).first().click();
+  await page.getByRole("button", { name: "Chat actions" }).click();
+  await page.getByRole("menuitem", { name: "Threads", exact: true }).click();
   await page.route("**/api/thread", route => route.request().postDataJSON().op === "pin" ? route.abort() : route.continue());
   await threadAction(page, fixture, "Pin");
   await failures(page).waitFor();

@@ -2,13 +2,13 @@
 // before a sandbox's cleanup runs (docs/memory-exhaustion-2026-11-24.md). Only sandboxes carrying temmo's labels are
 // considered; run, team and code sandboxes keep their own cleanup and are never removed here.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { builderExited, builderSandbox } from "./builder/state.ts";
+import { basename, join } from "node:path";
+import { builderExited, builderPaths, builderSandbox, readState } from "./builder/state.ts";
 import { stateDir } from "./config.ts";
 import { destroySandbox, labelsOf, listAllSandboxes } from "./sandbox.ts";
 import type { Env } from "./sandbox.ts";
 import { labelValue } from "./wire-names.ts";
-import { makeExec, projectRoot, unclaimedWork, type Exec } from "./sandbox-claims.ts";
+import { makeExec, projectRoot, unlandedWork, type Exec } from "./sandbox-claims.ts";
 
 /** Whether an owner of a sandbox still runs: a builder id, or a project with an unended session. */
 export type SweepLive = { builder(id: string): boolean; project(project: string): boolean };
@@ -49,18 +49,6 @@ function isLive(labels: Record<string, string>, live: SweepLive): boolean {
   return true;
 }
 
-/**
- * Why a project sandbox with no live session must stay, or "" when it may go: every copy under /sandbox/work must be
- * clean and its HEAD on the host (lib/sandbox-claims.ts unclaimedWork, the check sweepWork uses). A sandbox whose
- * copies cannot be listed stays, since its work cannot be told.
- */
-async function unlandedWork(a: { exec: Exec; env: Env; sandbox: string; hostRepo: string }): Promise<string> {
-  const copies = await unclaimedWork({ ...a, owned: new Set() }).catch((error: Error) => ({ error: error.message }));
-  if ("error" in copies) return `could not list its work copies: ${copies.error}`;
-  const held = copies.work.filter((copy) => copy.keep);
-  return held.map((copy) => `${copy.name} (${copy.keep})`).join(", ");
-}
-
 // A builder sandbox from before labels: b-<first 8 of the id>-<6 hex>. Its owner is the builder whose name it is.
 const UNLABELLED_BUILDER = /^b-[A-Za-z0-9-]{0,8}-[0-9a-f]{6}$/;
 
@@ -69,8 +57,19 @@ function unlabelledLive(name: string, env: Env, live: SweepLive): boolean {
   return owners.some((id) => live.builder(id));
 }
 
+/** The repo a builder's work lands in, and whether its sandbox holds nothing the host lacks: never uploaded to, or collected with the result landed or in back. */
+function builderWork(env: Env, id: string | undefined): { root: string; empty: boolean } | null {
+  if (!id || !BUILDER_ID.test(id)) return null;
+  const paths = builderPaths(id, env);
+  try {
+    const state = readState(paths);
+    const onHost = Boolean(state.collected) && (Boolean(state.landed) || existsSync(join(paths.back, basename(state.worktree), ".git")));
+    return { root: state.root ?? "", empty: onHost || state.workspaceUploaded === false };
+  } catch { return null; }
+}
+
 /**
- * Deletes each temmo-managed sandbox that no live owner claims. A failed list deletes nothing. Run twice in a row,
+ * Deletes each temmo-managed sandbox that no live owner claims and that holds no work the host lacks (unlandedWork). A failed list deletes nothing. Run twice in a row,
  * the second sweep finds nothing new: the removed sandboxes are gone from the list.
  */
 export async function sweepOrphanSandboxes({ openshell, env, live, log = () => {}, exec, hostRepo }: {
@@ -90,26 +89,25 @@ export async function sweepOrphanSandboxes({ openshell, env, live, log = () => {
     const labels = labelsOf(sandbox) as Record<string, string>;
     if (!name) continue;
     const unlabelled = Object.keys(labels).length === 0;
-    if (unlabelled) {
-      if (!UNLABELLED_BUILDER.test(name)) continue;
-      if (unlabelledLive(name, env ?? {}, live)) { result.kept.push(name); continue; }
-    } else {
-      if (labelValue(labels, "managed") !== "true") continue;
-      if (isLive(labels, live)) { result.kept.push(name); continue; }
-      if (labelValue(labels, "kind") === "session") {
-        const project = labelValue(labels, "project") ?? "";
-        const why = await unlandedWork({ exec: exec ?? makeExec(openshell, env ?? {}), env: env ?? {}, sandbox: name, hostRepo: (hostRepo ?? ((p) => projectRoot(env ?? {}, p)))(project) });
-        if (why) {
-          result.kept.push(name);
-          log(`sandbox ${name} kept: ${why}`);
-          continue;
-        }
+    if (unlabelled && !UNLABELLED_BUILDER.test(name)) continue;
+    if (!unlabelled && labelValue(labels, "managed") !== "true") continue;
+    if (unlabelled ? unlabelledLive(name, env ?? {}, live) : isLive(labels, live)) { result.kept.push(name); continue; }
+    const kind = unlabelled ? "builder" : labelValue(labels, "kind");
+    const project = labelValue(labels, "project") ?? "";
+    const builder = kind === "builder" ? builderWork(env ?? {}, unlabelled ? builderIds(env ?? {}).find((id) => builderSandbox(id) === name) : labelValue(labels, "owner")) : null;
+    if (kind === "session" || (kind === "builder" && !builder?.empty)) {
+      const root = builder?.root || (hostRepo ?? ((p: string) => projectRoot(env ?? {}, p)))(project);
+      const why = await unlandedWork({ exec: exec ?? makeExec(openshell, env ?? {}), env: env ?? {}, sandbox: name, hostRepo: root });
+      if (why) {
+        result.kept.push(name);
+        log(`sandbox ${name} kept: ${why}`);
+        continue;
       }
     }
     const out = await destroySandbox({ openshell, env, name });
     if (out.ok) {
       result.destroyed.push(name);
-      log(`sandbox ${name} deleted: no live ${unlabelled ? "builder" : labelValue(labels, "kind")} owns it`);
+      log(`sandbox ${name} deleted: no live ${kind} owns it`);
     } else {
       result.failed.push(`${name}: ${out.detail}`);
       log(`sandbox ${name} sweep delete failed: ${out.detail}`);

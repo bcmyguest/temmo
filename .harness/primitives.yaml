@@ -20,6 +20,11 @@
   roots: [lib/sessions/**]
   adrs: []
 
+- name: turn-snapshots
+  summary: Git trees of a worktree as each turn of a session begins and ends, what the Diff tab compares for one turn; the runner and the hooks write them outside the repository.
+  roots: [lib/turn-snapshots.ts, lib/turn-rows.ts]
+  adrs: []
+
 - name: spawn
   summary: spawn_agent, a session starts a child agent of any harness through the runner and gets its address at once.
   roots: [lib/spawn.ts, lib/spawn-cli.ts]

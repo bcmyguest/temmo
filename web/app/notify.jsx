@@ -4,6 +4,7 @@ import { Bell, BellOff, BellRing, MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { openOnPhone } from "@/lib/phone-history";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ALERT_LEVELS, AlertLevelItems } from "./alert-level";
 import { bellBadge } from "@/lib/thread-unread";
@@ -61,7 +62,8 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
     // A tapped notification asks an open tab to show the item's thread.
     const onMessage = event => {
       const hash = event.data?.type === "temmo-open" && event.data.hash;
-      if (typeof hash === "string" && hash.startsWith("#")) location.hash = hash;
+      if (typeof hash !== "string" || !hash.startsWith("#")) return;
+      if (window.matchMedia("(min-width: 768px)").matches) location.hash = hash; else openOnPhone(hash.slice(1));
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     navigator.serviceWorker.register("/sw.js", { scope: "/" })

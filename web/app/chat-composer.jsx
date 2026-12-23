@@ -14,7 +14,7 @@ import { composerDestination, composerRecipients } from "@/lib/message-routing";
 import { quotedReply, usableReplyId } from "@/lib/reply-quote";
 import { patternMentionTargets } from "@/lib/mentions";
 import { quoteText } from "@/lib/quote";
-import { sendNowEffect } from "@/lib/harness-caps";
+import { sendNowCuts, sendNowEffect } from "@/lib/harness-caps";
 import { isLive } from "@/lib/session-state";
 import { drafts } from "@/lib/view-memory";
 import { api } from "./chat-api";
@@ -128,6 +128,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const canSend = Boolean(text || image);
   const command = !image && routing.session && commandFor(text, picked.current, own) !== null;
   const sendNowShown = Boolean(sendNowNote && urgentable && !command && (session.runnerStatus ? session.runnerStatus === "running" : isLive(session, now)));
+  const cuts = sendNowShown && sendNowCuts(session);
   const route = { ...routing, agents, teams, startable, models, quoted, text: quoted ? quotedReply(text, replying) : text };
   const destination = command ? "Command for " + short(routing.target) : composerDestination(route);
   const recipients = command ? [routing.target] : composerRecipients(route);
@@ -214,7 +215,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
       void finish("").finally(() => { pending.current = false; });
     }
   }
-  return <div className="relative mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 max-md:pb-2">
+  return <div className="relative mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
     {held?.text === draft.trim() && held.replying === replying && <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm">
       <span role="status">The terminal has an unsent draft.</span>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => send(true, held.sendNow)}>Send anyway</Button>
@@ -283,8 +284,12 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
           className={cn("cursor-text rounded-2xl bg-card p-2 shadow-raised focus-within:ring-2 focus-within:ring-ring", busy && "cursor-not-allowed opacity-60")}>
           {image && <ImageDraft file={image} disabled={busy} remove={() => { selectImages([]); focus(); }}/>}
           {imageError && <p role="alert" className="px-3 text-sm text-destructive">{imageError}</p>}
-          <div id="composer-destination" aria-live="polite" title={recipients.join(", ") || undefined} className="max-h-[20dvh] overflow-y-auto break-words px-3 pt-1 text-xs font-medium text-muted-foreground">
-            {destination}
+          {/* The warning shares the destination's line, held to one line beforehand, so typing does not move the composer. */}
+          <div className="flex items-baseline gap-2 px-3 pt-1 text-xs">
+            <div id="composer-destination" aria-live="polite" title={recipients.join(", ") || undefined} className={cn("line-clamp-2 min-w-0 break-words font-medium text-muted-foreground", cuts && "max-md:line-clamp-1 max-md:break-all")}>
+              {destination}
+            </div>
+            {cuts && canSend && <span aria-hidden className="ml-auto shrink-0 text-foreground md:hidden">Send now stops the current turn</span>}
           </div>
           <ComposerPrimitive.Input ref={textarea} id="composer" aria-label="Message" aria-describedby="composer-destination" placeholder={placeholder}
             // readOnly, not disabled, while busy: a disabled textarea drops focus and closes the phone keyboard.
@@ -292,15 +297,15 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
             submitMode={coarse ? "none" : "enter"} cancelOnEscape={false}
             unstable_focusOnRunStart={false} unstable_focusOnScrollToBottom={false} unstable_focusOnThreadSwitched={false}
             onChange={event => change(event.target.value)}
-            className="max-h-60 min-h-[44px] w-full resize-none border-none bg-transparent px-3 text-base text-foreground shadow-none outline-none focus-visible:ring-0 focus-visible:ring-offset-0"/>
+            className="max-h-60 max-md:block min-h-[44px] w-full resize-none border-none bg-transparent px-3 text-base text-foreground shadow-none outline-none focus-visible:ring-0 focus-visible:ring-offset-0"/>
           <TooltipProvider>
-            <div className="flex items-center justify-between px-1 max-sm:flex-wrap pt-1">
+            <div className="flex items-center justify-between px-1 md:pt-1">
               <div className="flex items-center gap-1">
                 <AttachImageButton replacing={Boolean(image)}/>
                 <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
-                    <Button type="button" variant="ghost" size="sm" className="rounded-md" aria-expanded={picking} disabled={busy}
-                      onClick={() => { setShowPicker(!showPicker); setActiveIndex(0); focus(); }}><AtSign/><span className="max-sm:sr-only">Mention</span></Button>
+                    <Button type="button" variant="ghost" size="icon" className="size-11 rounded-md text-muted-foreground sm:size-8" aria-label="Mention" aria-expanded={picking} disabled={busy}
+                      onClick={() => { setShowPicker(!showPicker); setActiveIndex(0); focus(); }}><AtSign/></Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">Mention an agent</TooltipContent>
                 </Tooltip>
@@ -309,8 +314,8 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
               <div className="ml-auto flex items-center gap-1">
                 {urgentable && !command && <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
-                    <Button type="button" variant={urgent ? "secondary" : "ghost"} size="sm" className={cn("rounded-md", urgent && "text-primary")} aria-pressed={routing.session ? undefined : urgent} aria-describedby={sendNowShown ? "send-now-effect" : undefined} disabled={busy || (routing.session && !canSend)}
-                      onClick={() => routing.session ? send(false, true) : setUrgent(!urgent)}><Zap/>Send now</Button>
+                    <Button type="button" variant={urgent ? "secondary" : "ghost"} size={sendNowShown ? "sm" : "icon"} className={cn("rounded-md max-sm:h-11", !sendNowShown && "max-sm:w-11", urgent ? "text-primary" : "text-muted-foreground")} aria-label="Send now" aria-pressed={routing.session ? undefined : urgent} aria-describedby={sendNowShown ? "send-now-effect" : undefined} disabled={busy || (routing.session && !canSend)}
+                      onClick={() => routing.session ? send(false, true) : setUrgent(!urgent)}><Zap/>{sendNowShown && "Send now"}</Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">{routing.session
                     ? sendNowNote
@@ -318,18 +323,15 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
                 </Tooltip>}
                 <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
-                    {/* A phone shows no tooltip, so the primary send names its action; on a desktop the arrow alone is
-                        clear and the tooltip carries the rest. The two buttons differed only by an icon until this. */}
-                    <Button type="submit" className="rounded-md" aria-label={sendName} disabled={busy || !canSend}>
-                      <ArrowUp/><span className="hidden max-sm:inline">Send</span>
-                    </Button>
+                    {/* The filled round button is the primary send; Send now stays a quiet bolt until the agent works. */}
+                    <Button type="submit" size="icon" className="size-11 rounded-full sm:size-9" aria-label={sendName} disabled={busy || !canSend}><ArrowUp/></Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">{sendName}</TooltipContent>
                 </Tooltip>
               </div>
             </div>
-            {/* A phone shows no tooltip, so the running turn's fate is spelled out. */}
-            {sendNowShown && <p id="send-now-effect" className="px-3 pt-1 text-right text-xs text-muted-foreground">{sendNowNote}</p>}
+            {/* Below 768 px this stays the button's description only; the line above warns when a turn would be cut. */}
+            {sendNowShown && <p id="send-now-effect" className="px-2 pt-1 text-right text-xs text-muted-foreground max-md:sr-only">{sendNowNote}</p>}
           </TooltipProvider>
         </ComposerPrimitive.Root>
       </ImagePicker>

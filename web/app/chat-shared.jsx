@@ -37,6 +37,11 @@ export function Avatar({ address, className, by }) {
   return <BaseAvatar title={address} className={cn("size-8 shrink-0 rounded-md text-xs font-medium [&_[data-slot=avatar-fallback]]:rounded-md [&_[data-slot=avatar-fallback]]:bg-muted", !tint && "[&_[data-slot=avatar-fallback]]:text-muted-foreground", className)}><AvatarFallback data-harness={tint ? peer : undefined} className={tint}>{fallback}</AvatarFallback></BaseAvatar>;
 }
 
+/** The harness rail beside a row; a continued row joins the one above it into one turn. */
+export function SpineRail({ agent, continued }) {
+  return <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-current", continued && "-top-2", harnessTint(peerOf(agent)) || "text-agent")}/>;
+}
+
 export function Dot({ online }) {
   return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", online ? "bg-live" : "bg-muted-foreground/40")}/>;
 }

@@ -9,6 +9,8 @@ import type { Cfg } from "./messaging.ts";
 type RunRecord = { pattern?: string; parent?: unknown; status?: string; startedAt?: number };
 export type FactoryStatus = FactoryState & {
   runs: { inFlight: number; cap: number };
+  /** Feature lanes the next factory run starts with. */
+  lanes: number;
   /** ceiling is null when unset; resetsAt is when the count starts again. */
   today: { runs: number; ceiling: number | null; resetsAt: number };
   plan: FactoryPlan | null;
@@ -40,9 +42,11 @@ export function factoryStatus(cfg: Cfg & PlanConfig, { env = process.env, now = 
   let problem = state.problem;
   try { plan = readFactoryPlan(cfg); } catch (error) { problem ??= (error as Error).message; }
   const timeZone = plan?.timeZone ?? hostTimeZone();
+  const { factoryRuns: cap, lanes } = concurrencyLimits(env);
   return {
     ...state, ...(problem ? { problem } : {}),
-    runs: { inFlight: factoryRuns(runs).filter(({ status }) => status === "running" || status === "suspended").length, cap: concurrencyLimits(env).factoryRuns },
+    runs: { inFlight: factoryRuns(runs).filter(({ status }) => status === "running" || status === "suspended").length, cap },
+    lanes,
     today: { runs: runsToday(runs, timeZone, now), ceiling: plan?.runsPerDay ?? null, resetsAt: dayOf(now, timeZone).end },
     plan, timeZone,
     ...(state.state === "scheduled" && plan?.window ? { changesAt: windowAt(plan.window, plan.timeZone, now).until } : {}),

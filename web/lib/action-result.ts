@@ -16,7 +16,7 @@ const WHAT = new Map(Object.entries({
   "move-task": "Task not moved", "shipped-seen": "Builds not marked seen", review: "Review not saved", pattern: "Run not resumed",
   "approve-outcome": "Plan not approved", "accept-outcome": "Outcome not closed", afk: "Away mode not changed", alerts: "Alerts not changed",
 }));
-const DRAFT = "Your text is kept in its message box. Send it again from there.";
+const DRAFT = "Your text is kept where you wrote it. Send it again from there.";
 // Text waits in its own box, an ending asks first, and a start or an answer may have gone through: none of these gets a Retry.
 const ON_CARD = "Answer it again on its card, if the card is still open.";
 const STARTING = "It may still be starting. Open the task and check that no session is working on it before you start another.";

@@ -34,13 +34,14 @@ export function streamOf(selected) {
   const raw = session && selected.tab === "raw";
   // Sessions with none picked lists the project's sessions under the selector.
   const listing = selected.level === "session" && !selected.session;
-  // The task board: its own sidebar level, read from the same project stream as the chat.
+  // The task board: its own sidebar level, read from the project stream without the Teams page's logs.
   const tasks = selected.level === "tasks";
   // The compaction map reads each agent's compactions and context from the sessions view.
   const compactions = selected.level === "compactions";
   if (watching || inline || subagents || raw) stream.set("view", "activity");
   else if (home) stream.set("view", "home");
   else if (listing || compactions) stream.set("view", "sessions");
+  else if (tasks || selected.level === "pull-requests") stream.set("view", "board");
   if (compactions) stream.set("history", "1");
   if (selected.level === "progress") stream.set("progress", "1");
   return { home, watching, subagents, inline, raw, listing, tasks, compactions, threadView, requested: stream.toString() };
