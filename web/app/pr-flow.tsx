@@ -145,6 +145,7 @@ function Actions({ pr, shared, sharedId, busy, autoMerge, land }: { pr: PrRow; s
     <div id={own} className="text-xs break-words">
       {direct.length > 0 && <p>Cannot merge: {direct.join("; ")}</p>}
       {autoOnly.length > 0 && <p className="text-muted-foreground">Cannot auto-merge: {autoOnly.join("; ")}</p>}
+      {autoMerge && !pr.gate.merge && pr.approved && pr.checks === "success" && <p className="text-muted-foreground">To land it anyway, merge it on GitHub or turn auto-merge off.</p>}
     </div>
   </>;
 }
