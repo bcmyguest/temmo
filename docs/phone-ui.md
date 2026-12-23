@@ -311,13 +311,15 @@ An agent finishes a branch with `temmo land finish <branch> --proof <file>`. Wit
 
 **Create PR** in a thread's Diff tab does the same for the thread's branch (`POST /api/land` with `{action: "create-pr", project, thread}`, optional `proof`). It opens a ready PR into `main` or reuses the open one, attaches it to the thread, and is hidden while the thread has an open PR. It takes the same sign-in and same-origin checks as the merge, and refuses hosted mode. GitHub only for now: it uses `gh`.
 
-**Land green reviews** on Home (`POST /api/land-reviews`) opens the PR for each review answered "merge when green" whose branch tip still equals the submitted commit. It never pushes `main` and leaves each task in review; the receipt reads **PR opened**.
+**Open PRs for approved reviews (N)** on Home and Tasks (`POST /api/land-reviews`) opens the PR for each review answered "merge when green" whose branch tip still equals the submitted commit. It never pushes `main` and leaves each task in review; the receipt reads **PR opened**. N counts the reviews it would open a PR for: a green check, no unfinished blocker, and no PR opened for that commit since the server started. With none, the button is hidden.
 
 The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/ai-collab`, and a systemd user manager for the deploy unit. `temmo deploy` needs the same checkout on `main`, Node with npm (`mergeNode` resolves mise's Node when the running one lacks npm) and the deploy lock in the state directory.
 
 **Pull requests** covers every project, not Temmo's alone (`GET /api/pr-flow?project=<p>`). A project's page lists the open PRs into its repository's default branch. Home (`all=1`) lists every repository this GitHub account can merge into, names the repository on each row, and leaves out folders with no GitHub repository. A repository that could not be read is named with its error. The collision matrix shows on the page of a project whose default branch is `main`.
 
 **Approve and land** sends `POST /api/pr-land {project, number, headSha}` and runs in that project's checkout. Each repository keeps the same rules: a build review accepted at that exact commit, green checks, and a merge pinned to the commit shown. Only that project's own task reviews count, except in Temmo's own checkout, where every project's do. A repository with no checks cannot land from here.
+
+**Merge now** shows when auto-merge is off or refuses the PR. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click.
 
 `GET /api/land` lists the open PRs into Temmo's `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
 

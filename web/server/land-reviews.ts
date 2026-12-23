@@ -21,6 +21,21 @@ function authorized(task: Json): boolean {
     /^operator(?::.+)?$/.test(answer?.by) && /^merge(?:[ -])when(?:[ -])green$/i.test(answer.text.trim());
 }
 
+/** Why the batch would open no PR for an authorized review; "" when it would. */
+function refusal(tasks: Json, task: Json): string {
+  if (task.review.check.code !== 0) return "The submitted check is red";
+  return task.blockers.some((blocker: string) => tasks.get(blocker)?.status !== "done") ? "The task has unfinished blockers" : "";
+}
+
+/** Names one submitted commit, so a new submission on the same branch counts as new. */
+export const reviewKey = (review: Json): string => review.branch + "@" + review.commit;
+
+/** How many reviews the batch would open a PR for now, leaving out the ones in `opened`. */
+export function openableReviews(projects: ReviewProject[], opened: Set<string>): number {
+  return projects.reduce((total, { tasks }) => total + tasks.list().filter((task: Json) =>
+    authorized(task) && !refusal(tasks, task) && !opened.has(reviewKey(task.review))).length, 0);
+}
+
 // Opens the review branch's PR into main; never pushes main.
 export async function mergeReview(review: Json, env: unknown, { run = execRun, cwd = HOST_CHECKOUT }: { run?: LandRun; cwd?: string } = {}): Promise<MergeResult> {
   try {
@@ -53,10 +68,9 @@ export async function landReviews(projects: ReviewProject[], { merge, by, onRece
           current.review.commit !== review.commit || current.review.branch !== review.branch) {
         throw new Error("The review or its authorization changed");
       }
-      if (review.check.code !== 0 || current.review.check.code !== 0) throw new Error("The submitted check is red");
-      if (current.blockers.some((blocker: string) => project.tasks.get(blocker).status !== "done")) {
-        throw new Error("The task has unfinished blockers");
-      }
+      if (review.check.code !== 0) throw new Error("The submitted check is red");
+      const refused = refusal(project.tasks, current);
+      if (refused) throw new Error(refused);
       Object.assign(result, await merge(review));
       if (result.landed) {
         await project.tasks.decideReview(id, { ...review, action: "accept", by, landedAnswer: current.question.answer });
