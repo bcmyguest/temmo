@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { openOnPhone } from "@/lib/phone-history";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ALERT_LEVELS, AlertLevelItems } from "./alert-level";
+import { summaryDetail, toolName } from "@/lib/a2ui";
 import { bellBadge } from "@/lib/thread-unread";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel, subscriptionUsesKey } from "@/lib/alert-level";
 
@@ -20,7 +21,7 @@ const HINTS = {
   install: "On iPhone or iPad, add Temmo to the Home Screen and open it from there.",
 };
 
-// Decisions the bell lists before pointing at the inbox.
+// Decisions the bell lists before pointing at their page.
 const BELL_ITEMS = 5;
 
 const supported = () => typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -42,10 +43,11 @@ async function call(method, path, body) {
 
 // Header bell: one Notifications menu with the browser push state, its actions, and the phone alert level.
 // level is the server's stored level; undefined before the first state frame, so the last choice shows instead.
-/** One line for a pending decision: the approval's summary, the suspension's title, or the question itself. */
+/** One line for a pending decision: the approval's title and detail, the suspension's title, or the question itself. */
 function decisionText(item) {
   if (item.kind === "Review") return "Build to review: " + item.task.title;
-  if (item.approval) return item.approval.summary || item.approval.tool || "Approval";
+  if (item.approval?.questions) return item.approval.questions[0]?.question || "Question";
+  if (item.approval) return ["Permission · " + toolName(item.approval.tool), summaryDetail(item.approval)].filter(Boolean).join(" · ");
   if (item.suspension) return item.suspension.title || item.suspension.prompt || "Run waits to resume";
   const lines = String(item.body || "").split("\n").map(line => line.trim()).filter(line => line && !/^(Question from|Reply in this topic)/.test(line));
   return (lines[0] || "Question").replace(/^IMPORTANT, the agent waits for this answer:\s*/, "");
@@ -170,7 +172,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
         <span className="text-xs text-muted-foreground">{[item.project, item.agentName || item.from].filter(Boolean).join(" · ")}</span>
       </DropdownMenuItem>)}
       {openInbox && <DropdownMenuItem onSelect={openInbox} className="font-medium text-primary">
-        {count > BELL_ITEMS ? "All " + count + " in the decision inbox" : "Open decision inbox"}
+        {count > BELL_ITEMS ? "All " + count + " in Decisions" : "Open Decisions"}
       </DropdownMenuItem>}
       <DropdownMenuSeparator/>
       <DropdownMenuLabel>Browser push · {label}</DropdownMenuLabel>

@@ -60,7 +60,7 @@ test("the inbox renders a task question with its answer card beside an agent que
         task: { id: "alpha", title: "Alpha", priority: "P2" } },
     ],
   }));
-  assert.match(html, /aria-label="Decision inbox"/);
+  assert.match(html, /aria-label="Decisions"/);
   assert.match(html, /Waiting on you · 2/);
   assert.match(html, /data-task-card="alpha"[^>]*>Ship it\?/);
   assert.match(html, /Merge now\?/);
@@ -76,7 +76,7 @@ test("each task question renders exactly one answer card on the task page and in
     open: () => {}, compose: () => {}, inspect: () => {}, move: () => {}, ...props }));
   const cards = html => ({
     answerFields: [...html.matchAll(/aria-label="Answer for (\w+)"/g)].map(match => match[1]),
-    decide: (html.match(/>Decide</g) || []).length,
+    decide: (html.match(/>Answer</g) || []).length,
     skip: (html.match(/>Skip</g) || []).length,
     choices: (html.match(/aria-label="Choices"/g) || []).length,
   });

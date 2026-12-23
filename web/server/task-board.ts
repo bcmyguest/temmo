@@ -34,6 +34,7 @@ export function awaitingReviews(backend: Json, context: ReviewContext): Json[] {
   try { list = backend.list(); } catch { return []; }
   return list.filter(task => task.status === "review" && task.review && !task.review.decision)
     .map(task => ({ id: task.id, title: task.title, status: task.status, blockers: task.blockers, updated: task.updated,
+      ...(task.owner ? { owner: task.owner } : {}),
       ...(task.priority ? { priority: task.priority } : {}), review: reviewOf(task, context) }))
     .filter(task => !task.review.stale);
 }

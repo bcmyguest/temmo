@@ -39,13 +39,13 @@ export function selectionHash(next = {}) {
 }
 
 /**
- * The badge counts a project's views show: every task and how many of them wait on the operator's decision, and the
- * number of patterns and teams.
+ * The badge counts a project's views show: the tasks not done, the number the sidebar's strip shows too, how many tasks
+ * wait on the operator's decision, and the number of patterns and teams.
  */
 export function projectViewCounts(data = {}) {
   const tasks = data.tasks?.tasks || [];
   const waiting = tasks.filter(task => task.question && !task.question.answer).length;
-  return { tasks: tasks.length, waiting, patterns: (data.patterns || []).length };
+  return { tasks: tasks.filter(task => task.status !== "done").length, waiting, patterns: (data.patterns || []).length };
 }
 
 /** The selection named by a hash without its "#"; an empty hash, home, or level=home is the Home overview. */

@@ -104,7 +104,7 @@ import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
-import { A2UI_ACTIVITY, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
+import { A2UI_ACTIVITY, CLOSED_REQUEST, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
 import { prAnswer, prSurfaceOf } from "../lib/a2ui-pr.js";
 import { runTerminalUi } from "./run-terminal.ts";
 import { previewsUi } from "./previews.ts";
@@ -1181,7 +1181,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return [...decisions.values()];
   }
 
-  // Task questions waiting on the operator, as Decision inbox items; the task board links to them.
+  // Task questions waiting on the operator, as Decisions items; the task board links to them.
   function projectTaskQuestions(project: Json, runs: Json, list: Json) {
     if (!project.tasks) return [];
     const { tasks } = taskBoard(project.tasks, list, runs, listOwned(project.cfg));
@@ -1209,7 +1209,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }).reverse();
   }
 
-  // Builds whose packet waits for Accept or Return, as Decision inbox items; taskRow is the row ReviewTask draws.
+  // Builds whose packet waits for Accept or Return, as Decisions items; taskRow is the row ReviewTask draws.
   function projectReviews(project: Json) {
     if (hosted || !project.tasks) return [];
     return awaitingReviews(project.tasks, { project: project.cfg.project, root: taskRoot(project) }).map(task => ({
@@ -1507,8 +1507,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (!item) reject(404, "Unknown approval");
     if (!skipping && inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
     const { ends } = outcomes(events);
-    if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, "This request has closed");
-    if (!skipping && promptDied(project, item)) reject(409, "This request has closed");
+    if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, CLOSED_REQUEST);
+    if (!skipping && promptDied(project, item)) reject(409, CLOSED_REQUEST);
     return item.approval;
   }
 
@@ -1542,7 +1542,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const events = project.hub.events(project.topic);
     const item = events.map(entry).find((e: Json) => e?.kind === "CreatePr" && e.createPr.id === id);
     if (!item) reject(404, "Unknown PR request");
-    if (outcomes(events).ends.has(id)) reject(409, "This request has closed");
+    if (outcomes(events).ends.has(id)) reject(409, CLOSED_REQUEST);
     const close = (reason: string, extra: Json = {}) =>
       publish(project.cfg, project.topic, approvalEnd(project.operator, id, reason, extra), { title: "PR request", priority: 1, onPublished: project.hub.record });
     if (decision === "dismiss") {
@@ -1593,12 +1593,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const session = typeof raw.session === "string" ? raw.session : undefined;
     if (decision === "deny") {
       const denied = denySandboxChange({ ...where, why: "denied from the phone UI" });
-      if (denied.status !== "denied") reject(409, "This request has closed");
+      if (denied.status !== "denied") reject(409, CLOSED_REQUEST);
       await announceChangeDecision(project.operator, { id, session, reason: "denied", detail: `denied by ${by || "operator"}`, system: true, onPublished: project.hub.record });
       return { sent: true, status: "Deny sent" };
     }
     const applied = await applySandboxChange({ ...where, change: raw.change, env });
-    if (applied.status === "already") reject(409, "This request has closed");
+    if (applied.status === "already") reject(409, CLOSED_REQUEST);
     if (applied.status === "failed") {
       await announceChangeDecision(project.operator, { id, session, reason: "cancelled", detail: applied.why, system: true, onPublished: project.hub.record });
       return { status: "Refused", why: applied.why };
@@ -1689,13 +1689,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (hasApproval) {
         const approval = findApproval(project, id, { skipping: true });
         if (approval.owned) reject(409, "A runner session has no terminal prompt; answer this request");
-        if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, "This request has closed");
+        if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, CLOSED_REQUEST);
         if (approval.tool === LIMIT_TOOL) {
           if (hosted) reject(403, "Handle usage limits on the agent machine");
           const result = await skipLimit(project.cfg, id);
           if (result.status !== "skipped") reject(409, result.detail);
         }
-      } else if (replies.length) reject(409, "This question has closed");
+      } else if (replies.length) reject(409, CLOSED_REQUEST);
       const end = encodeEnvelope("approval-end", { from: "operator", id, reason: "skipped", ...(by ? { by } : {}), ts: new Date().toISOString() }, project.cfg.wire);
       await publish(project.cfg, project.topic, end, { title: "temmo approval skipped", priority: 1, onPublished: project.hub.record });
     });
@@ -1706,7 +1706,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const pending = project.publishingDecisions ??= new Set();
     const events = channel(project);
     const { ends, replies } = outcomes(events);
-    if (pending.has(id) || ends.has(id)) reject(409, "This request has closed");
+    if (pending.has(id) || ends.has(id)) reject(409, CLOSED_REQUEST);
     pending.add(id);
     try {
       await resolve(events, replies.get(id) ?? []);
@@ -1717,7 +1717,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   async function publishDecision(project: Json, id: Json, reply: Json, by: string | undefined, valid: (value: string) => Json = Boolean) {
     await resolveDecision(project, id, async (_events: Json, replies: Json) => {
-      if (replies.some(valid)) reject(409, "This request has closed");
+      if (replies.some(valid)) reject(409, CLOSED_REQUEST);
       await publish(project.cfg, project.topic, reply, { title: replyTitle(project.cfg, by), onPublished: project.hub.record });
     });
   }

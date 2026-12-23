@@ -17,15 +17,15 @@ const CAP = "max-h-[max(35dvh,min(40dvh,16.5rem))]";
 const ROW = cn(CARD, "flex min-h-11 items-center gap-2 py-2 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring");
 // Each step shows less, in this order, until every card fits the strip whole: the script preview; the waiting card
 // joins the open list; an open row hides its siblings; output previews shrink, then go with the reason's second line;
-// Run and Reject move into the heading; then rows past the newest go behind an "earlier runs" row.
+// Run and Deny move into the heading; then rows past the newest go behind an "earlier runs" row.
 const STEPS: Partial<Density>[] = [{}, { preview: 0 }, {}, {}, { output: 3 }, { reasonLines: 1, output: 0 }, { actionsInHeader: true, cwd: false }];
 const density = (level: number): Density => Object.assign({ ...FULL }, ...STEPS.slice(0, level + 1));
 
 /**
- * Run-in-terminal requests above the chat. The newest waiting run shows as a card with Run and Reject; everything else
+ * Run-in-terminal requests above the chat. The newest waiting run shows as a card with Run and Deny; everything else
  * folds into one summary line ("1 more waiting · Running 1 · 3 done") that opens to a row per run, each row opening to
  * its card. Every card renders whole: the strip steps down to a more compact layout instead of clipping or scrolling.
- * A Run or Reject click shows its outcome at once and reverts when the server refuses it. Nothing renders while the feature is off.
+ * A Run or Deny click shows its outcome at once and reverts when the server refuses it. Nothing renders while the feature is off.
  */
 export function RunRequests({ requests, now }: { requests?: RunRequest[]; now: number }) {
   const context = useContext(SurfaceContext) as Surfaces;

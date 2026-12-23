@@ -22,8 +22,8 @@ test("the bell counts both projects' decisions in project scope and lists them",
   await page.locator('[data-decisions="2"]').waitFor();
   await bell.click();
   await page.getByText("Waiting on you · 2", { exact: true }).waitFor();
-  await page.getByRole("menuitem", { name: "Open decision inbox" }).click();
-  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  await page.getByRole("menuitem", { name: "Open Decisions" }).click();
+  await page.getByRole("region", { name: "Decisions", exact: true }).waitFor();
 });
 
 test("a gone session stays in its thread, dimmed, and opens its history", browserTest, async (t) => {
@@ -44,8 +44,8 @@ test("a gone session stays in its thread, dimmed, and opens its history", browse
 
 test("the tasks strip lists the open task with its count and opens it", browserTest, async (t) => {
   const { page } = await open(t, 1440, "level=project");
-  const strip = page.getByRole("region", { name: "Open tasks" });
-  await strip.getByLabel("1 open task", { exact: true }).waitFor();
+  const strip = page.getByRole("region", { name: "Tasks not done" });
+  await strip.getByLabel("1 task not done", { exact: true }).waitFor();
   await strip.getByRole("button", { name: /Mobile layout/ }).click();
   await page.waitForFunction(() => location.hash.includes("level=tasks") && location.hash.includes("task="));
 });

@@ -83,7 +83,7 @@ for (const height of [844, 667]) {
     await summary.getByText("2 more waiting · 1 done · 1 failed", { exact: true }).waitFor();
     assert.equal(await cards.locator("[data-run-card]").count(), 1, "one waiting card; the other two wait behind the summary line");
     assert.ok(await cards.getByRole("button", { name: "Run", exact: true }).isVisible());
-    assert.ok(await cards.getByRole("button", { name: "Reject", exact: true }).isVisible());
+    assert.ok(await cards.getByRole("button", { name: "Deny", exact: true }).isVisible());
     assert.ok(await cards.getByText("Script · 200 lines").isVisible(), "the script row shows the line count");
     await shot("pending");
     await fits(page, height, "waiting card");

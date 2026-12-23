@@ -9,7 +9,7 @@ const available = (env: NodeJS.ProcessEnv) => onHost(env) && runInTerminalEnable
 export const RUN_TERMINAL_OPS: Op[] = [
   {
     name: "run_in_terminal",
-    description: "Propose a bash script for the operator to run on the host. The operator reads the exact script, its cwd, your reason and its sha256 in the UI and clicks Run or Reject; nothing runs without that click. Returns a request id at once; call run_in_terminal_result with it for the exit code and output. A request runs at most once and expires after 15 minutes.",
+    description: "Propose a bash script for the operator to run on the host. The operator reads the exact script, its cwd, your reason and its sha256 in the UI and clicks Run or Deny; nothing runs without that click. Returns a request id at once; call run_in_terminal_result with it for the exit code and output. A request runs at most once and expires after 15 minutes.",
     inputSchema: {
       type: "object", required: ["script", "cwd", "reason", "session"], additionalProperties: false,
       properties: {

@@ -18,7 +18,7 @@ export function selection() {
 /** The /api/events query for a selection, and which view it shows. */
 export function streamOf(selected) {
   const stream = new URLSearchParams();
-  // Home, the decision inbox and Recent progress read the cross-project home stream.
+  // Home, the Decisions page and Recent progress read the cross-project home stream.
   const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
   const session = selected.level === "session" && Boolean(selected.session);
   // The thread view streams its thread topic as the feed; the project's threads and agents ride along.

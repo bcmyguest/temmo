@@ -78,9 +78,9 @@ test("a remembered view opens again, and a task link opens the task with its que
 });
 
 test("the Agenda says when tasks are loading, missing or unreadable", () => {
-  assert.match(render([], { board: null }), /Loading tasks…/);
+  assert.match(render([], { board: null }), /Reading the task store for/);
   assert.match(render([]), /No tasks yet/);
   const broken = render([], { board: { tasks: [], error: "Unexpected token" } });
-  assert.match(broken, /Task store is invalid: Unexpected token/);
+  assert.match(broken, /Task store is invalid<\/p>Unexpected token\./);
   assert.doesNotMatch(broken, /No tasks yet/);
 });

@@ -1,0 +1,96 @@
+// The Tasks page in a browser at phone and desktop width: one column, one switch, one count, and the last good tasks when the store breaks.
+// TEMMO_SHOT_DIR=<dir> also writes every view in both themes.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { taskStoreFile } from "../lib/tasks.ts";
+import { longAgenda } from "./helpers/long-agenda.mjs";
+import { scaled } from "./helpers/time.mjs";
+
+const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 180_000 };
+const shots = process.env.TEMMO_SHOT_DIR;
+const WAIT = { timeout: scaled(15_000) };
+
+async function open(browser, url, width, colorScheme) {
+  const phone = width < 768;
+  const page = await browser.newPage({ viewport: { width, height: phone ? 800 : 900 }, colorScheme, ...(phone ? { isMobile: true, hasTouch: true } : {}) });
+  await page.addInitScript(theme => localStorage.setItem("theme", theme), colorScheme);
+  await page.goto(url);
+  await page.getByRole("heading", { name: /^Waiting on you · \d+/ }).waitFor(WAIT);
+  return page;
+}
+
+test("the Tasks page keeps one column, one switch and the last good tasks", browserTest, async t => {
+  const fixture = await longAgenda(t);
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  t.after(() => browser.close());
+  const url = `${fixture.url}/#project=${fixture.project}&level=tasks`;
+  const home = dirname(fixture.stateDir), store = taskStoreFile(fixture.project, { HOME: home, XDG_DATA_HOME: join(home, "data") });
+  const good = readFileSync(store, "utf8"), left = JSON.parse(good).tasks.filter(task => task.status !== "done").length;
+
+  if (shots) {
+    mkdirSync(shots, { recursive: true });
+    for (const colorScheme of ["light", "dark"]) for (const width of [360, 1024]) {
+      const page = await open(browser, url, width, colorScheme);
+      const shot = name => page.screenshot({ path: join(shots, `${name}-${width}-${colorScheme}.png`), animations: "disabled" });
+      await shot("tasks-agenda");
+      await page.getByRole("heading", { name: /^In progress · \d+/ }).scrollIntoViewIfNeeded();
+      await shot("tasks-progress");
+      for (const name of ["Board", "Graph", "Shipped"]) {
+        await page.getByRole("button", { name, exact: true }).click();
+        await shot("tasks-" + name.toLowerCase());
+      }
+      await page.close();
+    }
+  }
+
+  for (const width of [360, 1024]) {
+    const page = await open(browser, url, width, "dark");
+    const views = page.getByRole("group", { name: "View" });
+    const [bar, column] = await Promise.all([views, page.locator("[data-agenda]")].map(part => part.boundingBox()));
+    assert.ok(Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1, `the switch and the list line up at ${width}px: ${JSON.stringify([bar, column])}`);
+    if (width === 1024) await page.getByLabel(`${left} tasks not done`).waitFor(WAIT);
+    const board = views.getByRole("button", { name: "Board", exact: true });
+    if (width === 360) assert.ok((await board.boundingBox()).height >= 44, "a view button is 44 px tall");
+    await board.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await board.getAttribute("aria-pressed"), "true");
+    if (width === 360) assert.ok((await page.getByRole("combobox", { name: /^Move / }).first().boundingBox()).height >= 44, "a Move list is 44 px tall");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
+    await page.close();
+  }
+
+  const page = await open(browser, url, 360, "light");
+  const asked = await browser.newPage(), built = await browser.newPage();
+  await asked.goto(url + "&task=diff-cache");
+  await built.goto(url + "&task=sidebar-width");
+  const controls = [asked.getByRole("button", { name: "By commit", exact: true }), asked.getByRole("textbox", { name: /^Answer for / }),
+    built.getByRole("button", { name: "Accept build" }), built.getByRole("button", { name: "Return", exact: true })];
+  for (const control of controls) {
+    await control.waitFor(WAIT);
+    assert.ok(await control.isEnabled(), "a readable store takes the answer");
+  }
+  writeFileSync(store, "{ broken");
+  const alert = page.getByRole("alert").filter({ hasText: "Task store is invalid" });
+  await alert.waitFor(WAIT);
+  assert.match(await alert.textContent(), /The tasks below are the last good copy\..*Task questions and builds cannot be answered until then\./);
+  const waiting = page.getByRole("region", { name: "Waiting on you" });
+  // Prompts from agents still wait; the group is empty once they are skipped.
+  const skips = waiting.getByRole("button", { name: "Skip", exact: true });
+  for (let left = await skips.count(); left > 0; left--) {
+    await skips.first().click();
+    await skips.nth(left - 1).waitFor({ state: "detached", ...WAIT });
+  }
+  await waiting.getByText("Unknown while the task store is invalid.").waitFor(WAIT);
+  assert.equal(await waiting.getByText("Nothing waits on you.").count(), 0);
+  for (const tab of [asked, built]) await tab.getByRole("alert").filter({ hasText: "Task store is invalid" }).waitFor(WAIT);
+  for (const control of controls) assert.ok(await control.isDisabled(), "an unreadable store takes no answer");
+  assert.ok(await page.getByRole("heading", { name: /^In progress · \d+/ }).isVisible(), "the last good tasks stay on the page");
+  if (shots) await page.screenshot({ path: join(shots, "tasks-invalid-360-light.png"), animations: "disabled" });
+  writeFileSync(store, good);
+  await alert.waitFor({ state: "detached", ...WAIT });
+  await built.getByRole("alert").filter({ hasText: "Task store is invalid" }).waitFor({ state: "detached", ...WAIT });
+  assert.ok(await controls[2].isEnabled(), "a repaired store takes the answer again");
+});

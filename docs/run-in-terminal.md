@@ -1,6 +1,6 @@
 # Run in terminal
 
-An agent proposes an exact bash script. The operator reads it in the phone UI and clicks **Run** or **Reject**. On Run, the UI server runs the script on the host, as its own user, and stores the result for the agent. Worktree-isolated agents use it for commands they cannot run themselves, such as landing a branch in the main checkout, without the operator copying commands by hand.
+An agent proposes an exact bash script. The operator reads it in the phone UI and clicks **Run** or **Deny**. On Run, the UI server runs the script on the host, as its own user, and stores the result for the agent. Worktree-isolated agents use it for commands they cannot run themselves, such as landing a branch in the main checkout, without the operator copying commands by hand.
 
 The feature is off by default. Turn it on in `~/.config/temmo/defaults.json`:
 
@@ -82,7 +82,7 @@ The card is an [A2UI](https://a2ui.org/specification/v0.9.1-a2ui/) v0.9.1 surfac
 | Server to browser | One `ACTIVITY_SNAPSHOT` per card, `activityType: "a2ui-surface"`, `messageId: "run-<id>"`, `replace: true`, `content.a2ui_operations` | [ActivitySnapshot](https://docs.ag-ui.com/concepts/events#activitysnapshot) |
 | Surface | `createSurface` (catalog `urn:temmo:a2ui:catalog:1`), `updateComponents`, `updateDataModel` with `script`, `shown`, `stdout`, `stderr` | [createSurface](https://a2ui.org/specification/v0.9.1-a2ui/#createsurface), [updateComponents](https://a2ui.org/specification/v0.9.1-a2ui/#updatecomponents), [updateDataModel](https://a2ui.org/specification/v0.9.1-a2ui/#updatedatamodel) |
 | Components | Basic `Column`, `Row`, `Text`, `Button`, plus the app's `Chip` and a new `Script` component (`text`, `label`, `sha256`, `shown`) | [The component catalog](https://a2ui.org/specification/v0.9.1-a2ui/#the-component-catalog): a `catalogId` "is not required to be a resolvable network resource" |
-| Run and Reject | `Button.action.event` `{name: "run", context: {id, sha256: {path: "/shown"}}}`; `Script` writes the browser's digest to `/shown` through two-way binding | [Defining actions](https://a2ui.org/specification/v0.9.1-a2ui/#defining-actions), [two-way binding](https://a2ui.org/specification/v0.9.1-a2ui/#two-way-binding--input-components) |
+| Run and Deny | `Button.action.event` `{name: "run", context: {id, sha256: {path: "/shown"}}}`; `Script` writes the browser's digest to `/shown` through two-way binding | [Defining actions](https://a2ui.org/specification/v0.9.1-a2ui/#defining-actions), [two-way binding](https://a2ui.org/specification/v0.9.1-a2ui/#two-way-binding--input-components) |
 | Browser to server | `POST /api/a2ui` with `{project, forwardedProps: {a2uiAction: {userAction}}}`, where `userAction` holds `name`, `surfaceId`, `sourceComponentId`, `timestamp`, `context` | [RunAgentInput.forwardedProps](https://docs.ag-ui.com/sdk/js/core/types#runagentinput); A2UI [action](https://a2ui.org/specification/v0.9.1-a2ui/#action) |
 
 ### Gap to full AG-UI
@@ -99,7 +99,7 @@ The card is an [A2UI](https://a2ui.org/specification/v0.9.1-a2ui/) v0.9.1 surfac
 |---|---|
 | `lib/run-terminal.ts` | Flag, validation, request store, expiry, single claim, execution, audit log |
 | `lib/surfaces/run-terminal-ops.ts` | The two MCP tools |
-| `web/server/run-terminal.ts` | UI server hooks: watch, snapshot, surfaces, Run and Reject |
+| `web/server/run-terminal.ts` | UI server hooks: watch, snapshot, surfaces, Run and Deny |
 | `web/lib/a2ui-run.js` | A2UI operations for the card and action parsing |
 | `web/lib/a2ui-run-catalog.js` | `Script` component schema |
 | `web/components/a2ui/script.tsx` | `Script` component |

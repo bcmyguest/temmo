@@ -280,7 +280,7 @@ export function sidebarProject(data: Data, selected: Selected) {
   return ["home", "inbox", "progress"].includes(selected.level) || (selected.level === "pull-requests" && !selected.project) ? "" : selected.project || data.project || "";
 }
 
-/** Opens the Decision inbox; marked current while the inbox is open. */
+/** Opens the Decisions page; marked current while it is open. */
 function DecisionsButton({ count, current, navigate }: { count: number; current: boolean; navigate: Navigate }) {
   return <button type="button" onClick={() => navigate({ level: "inbox" })} aria-current={current ? "page" : undefined}
     className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "bg-sidebar-accent/60 font-medium")}>
@@ -320,7 +320,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
     </MenuTrigger>
     <MenuContent finalFocus={opener} side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
       <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
-        <span className="flex-1">Decision inbox</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
+        <span className="flex-1">Decisions</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
       </MenuItem>
       {[["progress", "Recent progress"], ["pull-requests", "Pull requests"]].map(([level, label]) =>
         <MenuItem key={level} className={ITEM} onSelect={() => navigate({ project: current, level })}><span className="flex-1">{label}</span></MenuItem>)}
