@@ -28,7 +28,7 @@ test("the attention count is 3 on the switcher, Needs you, the tab badge and Hom
     // The project switcher's number.
     await sidebar.locator('[aria-label="3 waiting on you"]').waitFor();
     // The Needs you header in the thread list.
-    await sidebar.getByRole("button", { name: /Needs you\s*3/ }).waitFor();
+    await sidebar.getByRole("button", { name: /Waiting on you\s*3/ }).waitFor();
     // Exactly one Failed row, with the crash reason in it.
     const failed = sidebar.locator("[data-failed]");
     await failed.first().waitFor();
@@ -38,10 +38,10 @@ test("the attention count is 3 on the switcher, Needs you, the tab badge and Hom
       mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: SHOTS + "/attention-project-" + name + ".png", animations: "disabled" });
     }
-    // The tab badge: the app menu's Tasks row reads "3 to decide".
+    // The tab badge: the app menu's Tasks row reads "3 waiting on you".
     const menu = phone ? bar.getByRole("button", { name: "Menu", exact: true }) : sidebar.getByRole("button", { name: "Menu", exact: true });
     await menu.click();
-    await page.getByRole("menuitem", { name: /Tasks/ }).getByText("3 to decide", { exact: true }).waitFor();
+    await page.getByRole("menuitem", { name: /Tasks/ }).getByText("3 waiting on you", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
     // Home: the Waiting on you header reads the same number.
     await page.goto(fixture.url + "/#level=home");

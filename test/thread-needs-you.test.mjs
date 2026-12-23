@@ -13,7 +13,7 @@ const grouped = (threads, agents, tasks) =>
   Object.fromEntries(Object.entries(threadGroups(threads, agents, NOW, tasks)).filter(([, rows]) => rows.length).map(([id, rows]) => [id, rows.map(row => row.id)]));
 
 test("Needs you is the first group", () => {
-  assert.deepEqual(GROUPS[0], ["waiting", "Needs you"]);
+  assert.deepEqual(GROUPS[0], ["waiting", "Waiting on you"]);
 });
 
 test("needsYou covers an open question, an approval or limit card, and an unanswered task question", () => {

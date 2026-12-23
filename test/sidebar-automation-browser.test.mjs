@@ -33,8 +33,8 @@ test("run threads leave My threads for one collapsed Automation row each, and a 
   await runB.waitFor();
   assert.equal(await automation.locator("[data-run]").count(), 2);
   // The run whose reviewer waits on an approval carries the mark and sorts first; the other does not.
-  await runA.getByRole("img", { name: "Needs you" }).waitFor();
-  assert.equal(await runB.getByRole("img", { name: "Needs you" }).count(), 0);
+  await runA.getByRole("img", { name: "Waiting on you" }).waitFor();
+  assert.equal(await runB.getByRole("img", { name: "Waiting on you" }).count(), 0);
   assert.equal(await automation.locator("[data-run]").first().getAttribute("data-run"), "mxrunaaaaaaaaa");
   assert.match(await runA.getByRole("button").first().textContent() || "", /Split the sidebar/);
 

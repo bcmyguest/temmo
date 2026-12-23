@@ -55,6 +55,7 @@ test("on a phone the header opens tasks and the session panel as a bottom sheet"
   await page.getByRole("button", { name: "Open tasks", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Thread panel" });
   await sheet.getByRole("tab", { name: "Tasks" }).waitFor();
+  await sheet.getByRole("button", { name: /^Backlog · 1/ }).click();
   await sheet.getByText("Mobile layout").first().waitFor();
   const box = await sheet.boundingBox();
   assert.ok(box && box.y > 0 && box.y + box.height <= 844 + 1, "the sheet rises from the bottom edge");
@@ -66,6 +67,7 @@ test("on a phone the header opens tasks and the session panel as a bottom sheet"
   await page.getByRole("button", { name: "Open panel", exact: true }).click();
   await sheet.getByRole("tab", { name: "Activity" }).waitFor();
   await sheet.getByRole("tab", { name: "Tasks" }).click();
+  await sheet.getByRole("button", { name: /^Backlog · 1/ }).click();
   await sheet.getByText("Mobile layout").first().waitFor();
 });
 

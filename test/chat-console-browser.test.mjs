@@ -18,6 +18,7 @@ async function open(t) {
 test("a task action's result and error show on the Tasks view", browserTest, async (t) => {
   const { fixture, page } = await open(t);
   await page.goto(fixture.url + "/#project=" + fixture.project + "&level=tasks");
+  await page.getByRole("button", { name: "Board", exact: true }).click();
   const move = page.getByRole("combobox", { name: "Move Mobile layout" }).first();
   await move.waitFor();
   await page.route("**/api/move-task", route => route.fulfill({ status: 409, json: { error: "Move refused in fixture" } }), { times: 1 });

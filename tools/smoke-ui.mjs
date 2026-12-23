@@ -263,9 +263,9 @@ async function threadFixture({ cfg, root, address, label, inject, settled = 0, a
 // Home points to the Decision inbox with a count; the inbox is the one place that answers.
 async function checkDecisions(page, fixture) {
   const link = page.locator("[data-decisions-link]");
-  await link.getByText("2 decisions wait on you", { exact: true }).waitFor();
+  await link.getByText("2 waiting on you", { exact: true }).waitFor();
   await page.reload();
-  await link.getByText("2 decisions wait on you", { exact: true }).waitFor();
+  await link.getByText("2 waiting on you", { exact: true }).waitFor();
   assert.equal(await link.evaluate(node => node.getBoundingClientRect().top < innerHeight && node.scrollWidth <= node.clientWidth), true);
   await link.click();
   const inbox = page.getByRole("region", { name: "Decision inbox" });
@@ -277,7 +277,7 @@ async function checkDecisions(page, fixture) {
   await inbox.getByRole("button", { name: "Submit", exact: true }).click();
   await inbox.getByText("Waiting on you · 1", { exact: true }).waitFor();
   await page.goto(fixture.url + "/#home");
-  await link.getByText("1 decision waits on you", { exact: true }).waitFor();
+  await link.getByText("1 waiting on you", { exact: true }).waitFor();
   await link.click();
   await inbox.getByRole("button", { name: "Allow", exact: true }).click();
   await inbox.getByText("No unresolved decisions.").waitFor();
@@ -500,7 +500,9 @@ async function checkUiSdk(page, fixture) {
 }
 
 async function checkKanban(page, fixture) {
-  // main loads the board's route as the first page, so the hash is already set when the board renders.
+  // main loads the board's route as the first page, so the hash is already set when the board renders. A reload opens the Agenda.
+  const openBoard = () => page.getByRole("button", { name: "Board", exact: true }).click();
+  await openBoard();
   const rail = page.getByLabel("Status columns");
   const column = status => rail.locator(`[data-task-column="${status}"]`);
   const open = column("open");
@@ -519,6 +521,7 @@ async function checkKanban(page, fixture) {
   await page.mouse.up();
   await ready.getByRole("button", { name: /Mobile layout/ }).waitFor();
   await page.reload();
+  await openBoard();
   await ready.getByRole("button", { name: /Mobile layout/ }).waitFor();
 
   const bounds = await rail.boundingBox();
