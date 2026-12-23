@@ -2369,8 +2369,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function reconcileFailedBuilder(record: Json) {
     if (!record.builder || record.status === "ended") return;
     const workflow = await durable.status(record.workflowId);
-    if (workflow?.status !== "ERROR") return;
-    const reason = workflow.error || "Builder workflow failed";
+    const dead = workflow?.status === RECOVERY_LIMIT_STATUS;
+    if (!dead && workflow?.status !== "ERROR") return;
+    const reason = dead ? "stopped after too many runner restarts" : workflow.error || "Builder workflow failed";
     try {
       markOwnedBuilderFailed(record.project, record.builder, record.address, reason, env);
       const session = sessions.get(record.address);
