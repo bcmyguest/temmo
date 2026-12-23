@@ -2431,7 +2431,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * After recovery: a record still running with no run has no turn to finish it (a restart cut the send before
    * RUN_STARTED, or the run events were dropped). It goes idle while its workflow is pending, else it ends; without this
    * the UI shows it working, close waits on it and the spawn stall alarm keeps paging its parent.
-   * An idle record whose workflow passed the restart limit ends too: nothing reads its queue, and an ended one can be reopened.
+   * A record whose workflow passed the restart limit ends too, mid-run or idle: nothing reads its queue, and an ended one can be
+   * reopened. Its sandbox stays: no claim survives a restart, and the hourly sweep removes copies only once they landed.
    */
   async function reconcileGhostRuns() {
     for (const cfg of configs.values()) {
@@ -2440,7 +2441,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const own = s && s.workflowId === stored.workflowId ? s : null;
         const record: Json = own ? own.record : stored;
         if (record.builder) continue;
-        const dead = !own && record.status === "idle" && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
+        const dead = !own && ["idle", "running"].includes(record.status) && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
         if (!dead && (record.status !== "running" || record.run)) continue;
         // A recovered turn that is resuming its harness or already sent holds a handle; its own run events settle it.
         if (own && (own.live || own.resuming)) continue;
@@ -2455,6 +2456,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               await recordSession(scfg, { id: record.nativeId, cwd: record.cwd, harness: record.harness, event: "ended" })
                 .catch((error: Json) => log(`could not record ${record.address} ended: ${error.message}`));
               await publishEnded(scfg, record.harness, reason).catch(() => {});
+              // The run died with its workflow, so nothing else tells the parent. An idle child already reported its last run.
+              if (record.status === "running" && record.spawn && record.parent) {
+                traceSpawn("End", record.parent, record.workflowId);
+                await reportToParent({ cfg: scfg, record }, { outcome: "interrupted", message: reason });
+              }
             }
           }
           log(dead ? `${record.address}: ended: ${reason}` : `${record.address}: running with no run after a restart; now ${gone ? "ended" : "idle"}`);
