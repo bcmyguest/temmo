@@ -60,7 +60,7 @@ export async function api(path, payload, image) {
   if (response.status === 401) window.dispatchEvent(new Event(AUTH_CHECK));
   if (response.ok && response.headers.get("content-type")?.split(";")[0] === SEND_CONFIRMATION) return readSendConfirmation(response);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Request failed");
+  if (!response.ok) throw Object.assign(new Error(result.error || "Request failed"), { status: response.status });
   return result;
 }
 

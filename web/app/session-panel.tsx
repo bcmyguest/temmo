@@ -32,10 +32,10 @@ function PrView({ thread }: { thread?: Thread }) {
 
 type PanelProps = {
   tab: PanelTab; setTab: (tab: PanelTab) => void; close: () => void; project: string; thread?: Thread; activity?: ReactNode; raw?: ReactNode;
-  tasks: ReactNode; tabs?: PanelTab[]; diffRevision?: string;
+  tasks: ReactNode; tabs?: PanelTab[]; diffRevision?: string; notice?: ReactNode;
 };
 
-function PanelBody({ tab, setTab, close, project, thread, activity, raw, tasks, tabs, diffRevision }: PanelProps) {
+function PanelBody({ tab, setTab, close, project, thread, activity, raw, tasks, tabs, diffRevision, notice }: PanelProps) {
   return <Tabs value={tab} onValueChange={(next: unknown) => setTab(next as PanelTab)} className="flex h-full min-h-0 flex-col">
     <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
       <TabsList aria-label="Panel" className="flex flex-1 items-center gap-0.5">
@@ -44,6 +44,7 @@ function PanelBody({ tab, setTab, close, project, thread, activity, raw, tasks, 
       <button type="button" aria-label="Close panel" onClick={close}
         className="grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-11"><X aria-hidden className="size-4"/></button>
     </div>
+    {notice}
     <TabsPanel value="diff" className="min-h-0 flex-1 overflow-y-auto">{tab === "diff" && <DiffView project={project} thread={thread} revision={diffRevision}/>}</TabsPanel>
     <TabsPanel value="pr" className="min-h-0 flex-1 overflow-y-auto"><PrView thread={thread}/></TabsPanel>
     <TabsPanel value="subagents" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{tab === "subagents" && activity}</TabsPanel>

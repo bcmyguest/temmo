@@ -1,0 +1,61 @@
+// Reads what an action's answer means to the operator: done, or failed with what failed, why, and what to do next.
+type Json = Record<string, unknown>;
+type Outcome = { status?: string; detail?: string; message?: string; reason?: string; why?: string };
+export type Failure = { what: string; why: string; next: string; retry: boolean };
+export type Read = { ok: true; text: string } | ({ ok: false } & Failure);
+
+// Outcomes the server answers with an HTTP success although nothing was done; true where the same try can still work.
+const FAILED = new Map([["failed", true], ["refused", false], ["unsupported", false], ["offline", false]]);
+const WHAT = new Map(Object.entries({
+  send: "Message not sent", reply: "Answer not sent", approve: "Answer not sent", a2ui: "Answer not sent", decide: "Decision not saved",
+  skip: "Question not skipped", queue: "Queued message not changed", thread: "Thread not changed", command: "Command not run", mode: "Permission mode not changed",
+  interrupt: "Turn not stopped", end: "Agent not ended", dispose: "Session not disposed", wake: "Session not restarted",
+  compact: "Session not compacted", model: "Model not switched", "clear-history": "Chat not changed",
+  close: "Project not closed", reopen: "Project not reopened", delete: "Project not deleted",
+  "land-reviews": "Reviews not landed", "continue-builder": "Replacement not started", "recover-builder": "Builder not started",
+  "move-task": "Task not moved", "shipped-seen": "Builds not marked seen", review: "Review not saved", pattern: "Run not resumed",
+  "approve-outcome": "Plan not approved", "accept-outcome": "Outcome not closed", afk: "Away mode not changed", alerts: "Alerts not changed",
+}));
+const DRAFT = "Your text is kept in its message box. Send it again from there.";
+// Text waits in its own box, and an ending asks first: these start again from their own control, not from Retry.
+const AGAIN = new Map([["send", DRAFT], ["command", "Run it again once that is fixed."], ["reply", "Answer it again on its card."],
+  ["mode", "Choose the mode again on its card."], ["close", "Close it again from the project's menu."], ["delete", "Delete it again from the project's menu."], ["end", "End it again from the session's menu."], ["dispose", "Dispose it again from the session's menu."]]);
+const NO_ANSWER = "Temmo did not answer, so this may or may not have gone through.";
+
+function failure(path: string, why: string, { retry, next }: { retry: boolean; next: string }): Failure {
+  const again = AGAIN.get(path);
+  return { what: WHAT.get(path) ?? "That did not work", why, next: again && retry ? again : next, retry: retry && !again };
+}
+
+/** A thrown api() error; one without a status never got a readable answer. */
+export function readError(path: string, error: Error & { status?: number }): Failure {
+  const { status } = error;
+  if (!status) return failure(path, NO_ANSWER, { retry: true, next: "Check your connection, then retry." });
+  if (status >= 500 || status === 429) return failure(path, error.message, { retry: true, next: status === 429 ? "Wait a moment, then retry." : "Retry. If it fails again, check that Temmo's services are running." });
+  if (path === "send") return failure(path, error.message, { retry: false, next: DRAFT });
+  return failure(path, error.message, { retry: false, next: "Check what this screen shows now before you try something else." });
+}
+
+const wordsOf = (outcome: Outcome) => outcome.detail || outcome.message || outcome.reason || outcome.why || "";
+
+/** An answer that arrived. A message the server took is sent, even when its session cannot be woken to read it. */
+export function readResult(path: string, result: Json, fallback: string): Read {
+  const wake = result.wake as Outcome | undefined;
+  if (result.quoted) return { ok: true, text: "Sent · as plain text quoting the original" };
+  if (wake && !["online", "queued"].includes(wake.status ?? "")) return { ok: true, text: ["Sent", wordsOf(wake)].filter(Boolean).join(" · ") };
+  const outcome = (result.compact ?? result) as Outcome;
+  const status = (outcome.status ?? "").toLowerCase();
+  const retry = FAILED.get(status);
+  if (retry === undefined) return { ok: true, text: [outcome.status, wordsOf(outcome)].filter(Boolean).join(" · ") || fallback };
+  const next = status === "failed" ? "Retry, or open the session to see its state."
+    : status === "refused" ? "That request is closed. Fix the cause, then ask the agent to send a new one."
+    : status === "offline" ? "Restart the session first." : "Retrying will not help. Do it in the session's own terminal.";
+  const read = failure(path, wordsOf(outcome) || "Temmo gave no reason.", { retry, next });
+  return { ok: false, ...read, ...(status === "refused" ? { what: "Request refused" } : {}) };
+}
+
+/** The same action on the same thing; a newer try replaces its older failure. */
+export function failureKey(path: string, payload: Json) {
+  const { project, target, thread, id, taskId, question, op, forwardedProps } = payload;
+  return JSON.stringify([path, project, target, thread, id, taskId, question, op, forwardedProps]);
+}
