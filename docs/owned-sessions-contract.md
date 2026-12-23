@@ -219,14 +219,14 @@ One run takes every message in the batch, so a burst costs one paid turn. Messag
 |---|---|---|
 | *(adapter check)* | No loaded adapter for the harness: output `{status: "no-adapter", error: "no <harness> adapter yet"}`; the hooks take the messages | not checkpointed |
 | `adopt.check` | Adoption only: a registry entry online in another process (the user resumed the session) ends the wake `skipped-online`; the hooks and live delivery take the messages | re-executes |
-| `adopt` | Adoption only: writes an owned record (`status: "ended"`, `workflowId` = the wake id) when none exists | re-executes (idempotent) |
+| `adopt` | Adoption only: writes an owned record (`status: "ended"`, `workflowId` = the wake id) when none exists, then reads the direct messages that arrived after the pump's read, returned as `missed` and taken in the first run | re-executes (idempotent) |
 | `wake.reserve` | `reserveOwned` for the batch under this wake's id (busy: retried after 1 s, up to 5 tries); messages another owner holds drop out of the batch | re-executes (the owner re-acquires) |
 | `wake.send` | Resumes the native session through `adapter.resume`, `handle.send` of the batch; on success the batch is marked seen and receipts go out. A send error with `retryable: true` and no `mayHaveStarted` is retried on a fresh resume, at most `WAKE_SEND_ATTEMPTS` (3) tries with `WAKE_SEND_BACKOFF_MS` doubling from 500 ms; the case is a codex thread still closing after its session ended. On error the batch is released, except an error with `mayHaveStarted` (a codex `turn/start` timeout): the batch is marked delivered and an error notice says it was not resent | `onCut`: `cutRun` marks the run interrupted, the session ends again, the batch is released (never resent) |
 | `wake.wait` | Waits for `RUN_FINISHED` or `RUN_ERROR` | `onCut` marks the run interrupted |
 | `wake.more` | Whether the `wake` queue holds messages that arrived during the run | re-executes |
 | `wake.close` | `endSession`: the session is `ended` again | re-executes |
 
-Wakes of one address run in sequence (a gate per address). A woken session is owned by the runner: its events, approvals and receipts go through the same publish path as an owned session. When the wake finishes, messages that reached its queue after its last check start a new wake (`drain`), so none wait without a run.
+Wakes of one address run in sequence (a gate per address). A woken session is owned by the runner: its events, approvals and receipts go through the same publish path as an owned session. When the wake finishes, messages that reached its queue after its last check start a new wake (`drain`), so none wait without a run; it first waits for messages still being written to that queue. The stream queues a message for a thread whose first wake has not loaded it yet (`test/wake-lost-messages.test.mjs`).
 
 A woken runtime reads only its `wake` topic and closes after its run, so `send()` to it answers 409 (send a direct message instead), and `close()` interrupts its run and waits for the wake to end without queuing a close input.
 
