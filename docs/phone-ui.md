@@ -52,7 +52,7 @@ After a deploy, an open page shows an "Update available" toast when it reconnect
 
 **Thread chat** (`#project=<p>&level=thread&thread=<id>`, a sidebar thread row) shows the thread's channel posts, oldest first, and posts to its listeners; see [Threads](threads.md#thread-view). Its header's Add agent button starts an agent inside the thread; the new-session composer's `Start in <project> →` picker chooses New thread or an existing thread. The sidebar's Project chat row opens the project chat.
 
-**Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, human name, `harness#label`, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed:
+**Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, human name, `harness#label` with the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed:
 
 | State | Rule (`web/lib/session-state.js`) |
 |---|---|
@@ -407,7 +407,7 @@ A phone post as a plain reply does nothing. Answer the card in the web UI, where
 
 **History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness, model, the context against the window (`tokens of window · N to window`), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
 
-Headroom is `window - tokens` and shows only when the harness reported both (Codex does; Claude, Cursor and OpenCode report no window). No harness reports its auto-compact point, so the map shows no auto-compact headroom. The history is the activity kept in memory (500 events per project).
+Headroom is `window - tokens` and shows only when both are known: Codex reports its window, and Claude, Cursor and OpenCode take theirs from the [model window table](#model-windows). No harness reports its auto-compact point, so the map shows no auto-compact headroom. The history is the activity kept in memory (500 events per project).
 
 Timeline rows: `Compacted · auto · 182k → 31k · 4 files dropped`, `Cleared · 140k → 0`, `Model claude-haiku-5-5 → claude-opus-5-5`. A compaction's before count and dropped files come from its started row; the after count comes from the runner (Claude's `post_tokens`), so a hook-observed compaction shows no after count.
 
@@ -477,7 +477,23 @@ The draft clears only when the session ran the command (`succeeded`) or the comp
 
 The table is the source in `web/lib/slash-commands.js`. Sources: the Claude binary (`claude`, resolved with `readlink -f`), `codex app-server generate-json-schema`, the OpenCode 2.2.5 binary's operation list (`session.command`, `session.compact`, `session.switchModel`), and `cursor-agent --help`.
 
-The session header shows **Context** with the tokens in the session's last usage report (sources as in the table above). A window appears, with a percentage, only where the harness reports one: Codex, from `info.model_context_window` in the rollout's `token_count` event (also `ThreadTokenUsage.modelContextWindow` in the app-server schema). At 80% the meter turns amber ("near full"); at 95% red ("full"). Claude, Cursor and OpenCode show tokens without a percentage. Home session cards show the same meter on their metadata line once a token count is recorded.
+The session header shows **Context** with the tokens in the session's last usage report (sources as in the table above). A percentage appears only where the window is known. Codex reports its own, from `info.model_context_window` in the rollout's `token_count` event (also `ThreadTokenUsage.modelContextWindow` in the app-server schema). At 80% the meter turns amber ("near full"); at 95% red ("full"). Claude, Cursor and OpenCode report no window, so theirs comes from the [model window table](#model-windows); a model missing from it shows tokens only. Home session cards show the same meter once a token count is recorded: on the metadata line, or under **Show session details** on a compact card.
+
+<a id="model-windows"></a>**Model windows** live in `lib/model-windows.ts`, checked on 2026-12-23. A model with no published window stays out of the table.
+
+| Harness | Window by model | Source |
+| --- | --- | --- |
+| Claude | 1,000,000: Fable 5, 5.1, 5.2; Opus 4.7, 4.8, 5, 5.5, 5.6; Sonnet 5, 5.5, 5.6; Haiku 5.5. 200,000: Opus 4.1, 4.5, 4.6; Sonnet 4.5, 4.6; Haiku 4.5. A `[1m]` suffix raises Opus 4.6 and Sonnet 4.6 to 1,000,000 | [Claude Code: extended context](https://code.claude.com/docs/en/model-config#extended-context), [Claude models overview](https://platform.claude.com/docs/en/models/overview) |
+| Cursor | 200,000: Composer 2.5; Sonnet 5, 5.5; Gemini 4 Carbon. 256,000: Grok 4.5, 4.6, 4.7. 272,000: GPT-6 Sol, 6.1 Sol, 6.2 Sol, 6.3 Astra. 300,000: Fable 5, 5.1, 5.2; Opus 4.8, 5, 5.5, 5.6; Sonnet 5.6; Haiku 5.5; Muse Ember 1.1 | "Context window" on each model's page under `https://docs.grok.com/build/agents-window/models/`, for example [Grok 4.7](https://docs.grok.com/build/agents-window/models/grok-4-7) |
+| OpenCode | the `opencode/` free models and the `github-copilot/` models, each listed in the file | `limit.context` in OpenCode's catalog, [models.dev/api.json](https://models.dev/api.json) |
+
+The table holds each model's default window, and three settings change the real one without telling temmo:
+
+- Cursor's Max Mode raises it. Once a session holds more tokens than its listed window, the meter drops the percentage and shows tokens only; below that point the percentage reads high.
+- `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` lowers Claude's 1,000,000 models to 200,000, so the percentage reads low.
+- Claude Code can compact well before the window fills, so a compaction may come at a low percentage.
+
+A bare alias (`opus`, `auto`) names no fixed model and shows tokens only.
 
 The same panel lists:
 

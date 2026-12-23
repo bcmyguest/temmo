@@ -77,7 +77,7 @@ const PENDING_MS = 30_000;
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
-// The session's context: tokens used (with the window and a warning when the harness reported one) and its files.
+// The session's context: tokens used (with the window and a warning when one is known) and its files.
 // The runner stops a turn of any harness it holds; outside it only a live Codex or OpenCode session takes one.
 function stoppable(agent) {
   return agent.runnerStatus === "running" || (agent.online && ["codex", "opencode"].includes(agent.peer));

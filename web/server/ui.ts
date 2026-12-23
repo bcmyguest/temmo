@@ -7,6 +7,7 @@ import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/pro
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
+import { contextWindow } from "../../lib/model-windows.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
@@ -475,10 +476,23 @@ async function imagePayload(request: Request) {
   catch (error: Json) { reject(400, error.message); }
 }
 
-// A Home card's context meter: the harness's last token count and window, only when a token count is recorded.
-function cardContext(cfg: Json, agent: Json) {
-  const { tokens, window } = readContext({ stateDir: cfg.stateDir, project: cfg.project, peer: agent.peer, session: agent.session } as Cfg);
-  return tokens === null ? {} : { context: { tokens, window } };
+// The runner's model for a session it holds, else the one its hooks last recorded.
+function modelOf(agent: Json, held: Json) {
+  const model = held?.address === agent.id && typeof held.model === "string" && held.model ? held.model : agent.model;
+  return cleanText(model, ACTIVITY_NAME_MAX) || "";
+}
+
+// A session's recorded context, its window from the harness or else from the model's row in lib/model-windows.ts.
+function sessionContext(cfg: Json, agent: Json, model: string) {
+  const context = readContext({ stateDir: cfg.stateDir, project: cfg.project, peer: agent.peer, session: agent.session } as Cfg);
+  return { ...context, window: contextWindow(context, peerOf(agent.id), model) };
+}
+
+// A Home card's model and context meter; the meter only when a token count is recorded.
+function cardFacts(cfg: Json, agent: Json) {
+  const model = modelOf(agent, readOwned(cfg, agent.session));
+  const { tokens, window } = sessionContext(cfg, agent, model);
+  return { ...(model ? { model } : {}), ...(tokens === null ? {} : { context: { tokens, window } }) };
 }
 
 // The clear marker's key: the project chat has no session.
@@ -1244,7 +1258,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         afkHold: mode !== "off" && statuses.get(agent.id)?.event === "hold" && row?.type === "stop",
         ...(lastAction.has(agent.id) ? { lastAction: lastAction.get(agent.id) } : {}), subagents, pending: pending.get(agent.id) || [],
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
-        ...cardContext(cfg, agent),
+        ...cardFacts(cfg, agent),
       };
     }));
   }
@@ -1778,7 +1792,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
-        const context = readContext({ stateDir: project.cfg.stateDir, project: project.cfg.project, peer: agent.peer, session: agent.session } as Cfg);
+        const context = sessionContext(project.cfg, agent, modelOf(agent, held));
         const withContext = context.tokens !== null || context.files.length ? { ...base, context } : base;
         const withHistory = history.has(agent.id) ? { ...withContext, history: history.get(agent.id) } : withContext;
         return waiting.has(agent.id) ? { ...withHistory, waiting: true } : withHistory;

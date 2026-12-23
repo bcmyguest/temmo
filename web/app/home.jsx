@@ -78,6 +78,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             <StateChip state={node.state}/>
             {activity && <span className="shrink-0">{activity}</span>}
           </span>
+          {node.model && <span data-session-model className="w-full truncate font-mono text-xs text-muted-foreground" title={node.id + " · " + node.model}>{name === short(node.id) ? node.model : short(node.id) + " · " + node.model}</span>}
           <CheckoutLine checkout={node.checkout}/>
           <WorkLine work={node.work}/>
         </button>
@@ -99,6 +100,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{short(node.id)}</span>
+            {node.model && <span data-session-model title="Model" className="min-w-0 break-all font-mono">· {node.model}</span>}
             {node.owner && <span title="Agent owner">· @{node.owner}</span>}
             {node.harness && <span title="Agent type">· {HARNESS_LABELS[node.harness] || node.harness}</span>}
             {node.team && <span title="Team and role">· {node.team} · {node.role}</span>}
@@ -118,7 +120,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
       {dispose && <SessionMenu node={node} disabled={disabled} dispose={dispose} raw={raw}/>}
       </div>}
       {compact && detailsOpen && <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <span className="break-all font-mono">{node.id}</span>
+        <span className="break-all font-mono">{node.id}{node.model && " · " + node.model}</span>
         {meter.text && <span data-context={meter.level} title="Context used"
           className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "font-medium text-foreground")}>Context {meter.text}</span>}
         {node.owner && <span title="Agent owner">@{node.owner}</span>}

@@ -28,7 +28,7 @@ export function foldCompactionRestarts(rows) {
   return rows.filter(row => !(row.type === "start" && row.input === RESTART_AFTER_COMPACT));
 }
 
-/** Tokens left under the window, or null unless the harness reported both counts; the auto-compact point is never guessed. */
+/** Tokens left under the window, or null unless both counts are known; the auto-compact point is never guessed. */
 export function headroom({ tokens, window } = {}) {
   if (!Number.isSafeInteger(tokens) || !Number.isSafeInteger(window) || window <= 0) return null;
   return { left: Math.max(0, window - tokens), window };

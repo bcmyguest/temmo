@@ -13,7 +13,7 @@ export function formatTokens(n) {
 }
 
 /**
- * {text, percent, level} for {tokens, window}. percent and the level are set only when the harness reported a window;
+ * {text, percent, level} for {tokens, window}. percent and the level are set only when the window is known;
  * level is "ok", "warn" (80% or more) or "full" (95% or more).
  */
 export function contextMeter({ tokens, window } = {}) {

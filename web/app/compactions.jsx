@@ -11,7 +11,7 @@ const markOf = entry => entry.kind === "compaction" ? (entry.phase === "failed" 
 const RECENT = 3;
 const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
 
-// Context against the window the harness reported; a harness that reports none shows the tokens only.
+// Context against the known window, reported or from lib/model-windows.ts; without one, the tokens only.
 function contextLine({ context }) {
   if (!Number.isSafeInteger(context?.tokens)) return "No context reading yet";
   const left = headroom(context);
