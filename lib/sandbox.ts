@@ -61,6 +61,8 @@ export const PROJECT_LABEL = `${LABEL_PREFIX}project`;
 export const KIND_LABEL = `${LABEL_PREFIX}kind`;
 export const OWNER_LABEL = `${LABEL_PREFIX}owner`;
 const VERSION_LABEL = `${LABEL_PREFIX}version`;
+// openshell 0.1.9 prints `✓ Forwarding 127.0.0.1:41593 -> 127.0.0.1:4096 in sandbox <name> via gRPC` (measured 2026-11-28).
+const FORWARD_LINE = /Forwarding\s+(\S+):(\d+)\s+->/;
 // The names temmo generated before labels: sandboxName, teamSandboxName, builderSandbox (b-<8>-<6hex>), runSandboxName (s-<8>-<6hex>).
 const LEGACY_NAME = /^(ai-collab-[a-z0-9-]{1,10}|team-[0-9a-f]{14}|b-[A-Za-z0-9-]{0,8}-[0-9a-f]{6}|s-[A-Za-z0-9-]{0,8}-[0-9a-f]{6})$/;
 const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -98,6 +100,12 @@ function prefixedName(prefix: string, project: string): string {
 /** The sandbox a team run's OpenShell members share: team-<14 hex of project/run>. */
 export function teamSandboxName(project: string, run: string): string {
   return "team-" + createHash("sha256").update(project + "/" + run).digest("hex").slice(0, 14);
+}
+
+/** The local port in the line `openshell forward service` prints once it listens, or 0. */
+export function forwardPort(text: string): number {
+  const m = FORWARD_LINE.exec(text);
+  return m ? Number(m[2]) : 0;
 }
 
 /** The phase a sandbox JSON record reports; 0.1.9 writes "Ready" on `sandbox get` and `sandbox list`. */

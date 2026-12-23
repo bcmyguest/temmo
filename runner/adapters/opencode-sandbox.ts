@@ -12,7 +12,7 @@ import { NODE_IN, opencodeSandboxMcpEntry, uploadApp } from "../../lib/sandbox-a
 import { opencodeRequest } from "../../lib/opencode-api.ts";
 import type { OpencodeEndpoint } from "../../lib/opencode-api.ts";
 import {
-  ensureSandbox, execArgv, fileHash, HOME_IN, opencodeSandboxName, refreshSandboxPolicies, SANDBOX, sandboxFileHash, sandboxLabels, uploadSecret, uploadTree, uploadVerifiedSecret, WORK,
+  ensureSandbox, execArgv, fileHash, forwardPort, HOME_IN, opencodeSandboxName, refreshSandboxPolicies, SANDBOX, sandboxFileHash, sandboxLabels, uploadSecret, uploadTree, uploadVerifiedSecret, WORK,
 } from "../../lib/sandbox.ts";
 import {
   claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, sweepWork, syncBackWork, uploadClone, workdirName,
@@ -33,6 +33,7 @@ type Box = {
   login: string;
 };
 
+export { forwardPort };
 // The port `opencode serve` listens on inside the sandbox; only the forward reaches it.
 export const SERVE_PORT = 4096;
 export const OPENCODE_IN = `${OPENCODE_DIR}/opencode`;
@@ -41,8 +42,6 @@ const PASSWORD_IN = `${SERVE_DIR}/password`;
 const PID_IN = `${SERVE_DIR}/pid`;
 // Host addresses a provider baseURL may name; inside the sandbox they become host.openshell.internal.
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)$/;
-// openshell 0.1.9 prints `✓ Forwarding 127.0.0.1:41593 -> 127.0.0.1:4096 in sandbox <name> via gRPC` (measured 2026-11-28).
-const FORWARD_LINE = /Forwarding\s+(\S+):(\d+)\s+->/;
 // Host config keys the sandbox server gets; the rest names host paths (plugins, MCP commands, skills) the sandbox lacks.
 const CONFIG_KEYS = ["provider", "permission", "permissions", "model", "small_model", "disabled_providers", "enabled_providers"];
 const READY_TIMEOUT_MS = 60_000;
@@ -126,12 +125,6 @@ export function opencodePolicy(ports: number[]): Json {
     };
   }
   return policy;
-}
-
-/** The local port in the line `openshell forward service` prints once it listens, or 0. */
-export function forwardPort(text: string): number {
-  const m = FORWARD_LINE.exec(text);
-  return m ? Number(m[2]) : 0;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
