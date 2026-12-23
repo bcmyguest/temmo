@@ -11,16 +11,27 @@ export type SearchHit = { id: string; project: string; time: number; thread: str
 export type FoundMessage = { id: string; time: number; kind: "Message"; sender: string; from: string; to: string; body: string };
 /** pending: events of the history not indexed yet, so a caller can say that older messages are still missing. */
 type Answer<T> = T & { pending: number };
-type Waiting = { resolve: (value: never) => void; reject: (error: Error) => void };
+type Job = { request: SearchRequest; signal?: AbortSignal; resolve: (value: never) => void; reject: (error: Error) => void };
 
-const WORD = /[\p{L}\p{N}]/u;
+// The characters the index's tokenizer keeps in a word; all others separate words.
+const WORDS = /[\p{L}\p{N}\p{M}\p{Co}]+/gu;
+// Each word costs a pass over the index: 100 one-letter words took 5 s.
+const WORDS_MAX = 12;
+// What a search that a newer one replaced resolves to; nobody reads it.
+const REPLACED = { hits: [], messages: [], more: false, pending: 0 };
 
-/** The index query for typed text: every word must match, as a prefix; words in double quotes must match in that order. */
+/** The index query for typed text: every word must match, as a prefix; words in double quotes must match in that order. Words past WORDS_MAX are dropped. */
 export function ftsQuery(text: string): string {
-  return [...text.matchAll(/"([^"]*)"?|([^\s"]+)/g)]
-    .filter(([, phrase, word]) => WORD.test(phrase ?? word))
-    .map(([, phrase, word]) => phrase === undefined ? `"${word}"*` : `"${phrase}"`)
-    .join(" ");
+  const terms = new Set<string>();
+  let left = WORDS_MAX;
+  for (const [, phrase, word] of text.matchAll(/"([^"]*)"?|([^\s"]+)/g)) {
+    const words = ((phrase ?? word).match(WORDS) ?? []).slice(0, left);
+    const term = `"${words.join(" ")}"${phrase === undefined ? "*" : ""}`;
+    if (!words.length || terms.has(term)) continue;
+    terms.add(term);
+    left -= words.length;
+  }
+  return [...terms].join(" ");
 }
 
 /** A snippet whose matches sit between \u0001 and \u0002, as parts. */
@@ -32,13 +43,16 @@ export function snippetParts(snippet: string): SnippetPart[] {
 export function createSearch(cfg: { stateDir: string; url: string; token?: string }, seeds: string[]) {
   let worker: Worker | null = null;
   let closed = false;
-  let next = 0;
-  const waiting = new Map<number, Waiting>();
+  // The worker holds one question at a time; the rest wait here, where a replaced one can still be dropped.
+  let running: Job | null = null;
+  let queue: Job[] = [];
 
   function fail(error: Error): void {
     worker = null;
-    for (const { reject } of waiting.values()) reject(error);
-    waiting.clear();
+    const failed = [...running ? [running] : [], ...queue];
+    running = null;
+    queue = [];
+    for (const { reject } of failed) reject(error);
   }
 
   function start(): Worker {
@@ -51,11 +65,11 @@ export function createSearch(cfg: { stateDir: string; url: string; token?: strin
     const started = new Worker(new URL("search-worker" + extname(import.meta.url), import.meta.url), {
       workerData: { source, file: source.replace(/\.sqlite$/, ".search.sqlite"), seeds, stamp },
     });
-    started.on("message", ({ id, result, error }) => {
-      const call = waiting.get(id);
-      waiting.delete(id);
-      if (!waiting.size) started.unref();
-      if (error) call?.reject(new Error(error)); else call?.resolve(result as never);
+    started.on("message", ({ result, error }) => {
+      const job = running;
+      running = null;
+      if (error) job?.reject(new Error(error)); else job?.resolve(result as never);
+      ask();
     });
     started.on("error", error => { if (worker === started) fail(error); });
     started.on("exit", () => { if (worker === started) fail(new Error("search stopped")); });
@@ -63,19 +77,33 @@ export function createSearch(cfg: { stateDir: string; url: string; token?: strin
     return worker = started;
   }
 
-  function call<T>(request: SearchRequest): Promise<Answer<T>> {
+  /** Gives the worker the next question still wanted. An idle worker never holds the process open; one with a question does. */
+  function ask(): void {
+    if (running) return;
+    let job = queue.shift();
+    while (job?.signal?.aborted) {
+      job.resolve(REPLACED as never);
+      job = queue.shift();
+    }
+    if (!job) { worker?.unref(); return; }
+    const target = start();
+    running = job;
+    target.ref();
+    target.postMessage(job.request);
+  }
+
+  function call<T>(request: SearchRequest, signal?: AbortSignal): Promise<Answer<T>> {
     return new Promise((resolve, reject) => {
-      const target = start();
-      waiting.set(++next, { resolve, reject });
-      // An idle worker never holds the process open; one with a question does.
-      target.ref();
-      target.postMessage({ id: next, ...request });
+      if (closed) throw new Error("search is closed");
+      queue.push({ request, signal, resolve, reject });
+      ask();
     });
   }
 
   return {
     start,
-    search: (query: string, projects: string[]) => call<{ hits: SearchHit[]; more: boolean }>({ type: "search", query, projects }),
+    /** signal: aborted once a newer search replaces this one, which then does not run. */
+    search: (query: string, projects: string[], signal?: AbortSignal) => call<{ hits: SearchHit[]; more: boolean }>({ type: "search", query, projects }, signal),
     around: (request: Omit<Extract<SearchRequest, { type: "around" }>, "type">) => call<{ messages: FoundMessage[] }>({ type: "around", ...request }),
     async close() {
       closed = true;

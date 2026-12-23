@@ -17,7 +17,14 @@ import { ftsQuery, snippetParts, type SearchRequest } from "./search.ts";
 const INDEX_VERSION = "1";
 // Rows per read: the history's writer waits while a read holds its lock, so each read stays short.
 const BATCH = 200;
+// Between batches the history's writer gets the lock and the disk to itself: without the pause its writes took up to 2 s.
+const PAUSE_MS = 50;
 const IDLE_MS = 2000;
+// A write that fails, as on a full disk, waits four times longer after each failure, up to this.
+const RETRY_MAX_MS = 5 * 60_000;
+// Another server on the same state directory holds the index's lock only for one batch.
+const LOCK_MS = 500;
+const SQLITE_CORRUPT = 11, SQLITE_NOTADB = 26;
 const HITS = 50;
 // Messages shown on each side of an opened one.
 const AROUND = 40;
@@ -35,14 +42,9 @@ const { source, file, seeds, stamp } = workerData as { source: string; file: str
 const history = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
 const readEvents = history.prepare("SELECT rowid AS seq, topic, time, payload FROM events WHERE rowid > ? ORDER BY rowid LIMIT ?");
 const lastEvent = history.prepare("SELECT COALESCE(MAX(rowid), 0) AS seq FROM events");
-const index = openIndex();
-const statements = {
-  cursor: index.prepare("SELECT value FROM meta WHERE key = 'cursor'"),
-  advance: index.prepare("INSERT INTO meta VALUES ('cursor', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value"),
-  insert: index.prepare("INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
-  words: index.prepare("INSERT INTO words (rowid, body) VALUES (?, ?)"),
-  asker: index.prepare("SELECT session FROM messages WHERE project = ? AND question = ?"),
-};
+let opened: ReturnType<typeof prepareIndex> | null = null;
+let retryAt = 0;
+let retryMs = IDLE_MS;
 // A prompt or final text already sent over the bus with the same words shows once, as in the chat.
 const NOT_ECHO = `NOT (m.bus = 0 AND EXISTS (SELECT 1 FROM messages s WHERE s.bus = 1 AND s.project = m.project
   AND s.time BETWEEN m.time - ${ECHO_WINDOW_S} AND m.time + ${ECHO_WINDOW_S}
@@ -53,18 +55,28 @@ const addressOf = (name: string, session: unknown) => session ? `${name}#${sessi
 const sessionOf = (address: string) => address.includes("#") ? address : "";
 const mask = (text: string) => maskCredentials(redactSecrets(stripControl(text), seeds)).trim();
 
-function openIndex(): DatabaseSync {
-  try { return prepareIndex(); }
-  catch {
-    // A damaged index holds nothing the history does not.
+/** Runs work on the index. A damaged file is deleted and rebuilt, since the history holds all of it; any other error leaves it alone. */
+function withIndex<T>(work: () => T): T {
+  try {
+    opened ??= prepareIndex();
+    return work();
+  } catch (error) {
+    if (![SQLITE_CORRUPT, SQLITE_NOTADB].includes(Number((error as Json).errcode) & 0xff)) throw error;
+    opened?.db.close();
     for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
-    return prepareIndex();
+    opened = prepareIndex();
+    return work();
   }
 }
 
-function prepareIndex(): DatabaseSync {
+function current() {
+  if (!opened) throw new Error("the search index is not open");
+  return opened;
+}
+
+function prepareIndex() {
   closeSync(openSync(file, "a", 0o600));
-  const db = new DatabaseSync(file, { timeout: 5000 });
+  const db = new DatabaseSync(file, { timeout: LOCK_MS });
   try {
     db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;");
     const version = `${INDEX_VERSION}:${stamp}:${statSync(source).ino}`;
@@ -89,7 +101,14 @@ function prepareIndex(): DatabaseSync {
         COMMIT;`);
     }
     db.prepare("SELECT rowid FROM words LIMIT 1").get();
-    return db;
+    return {
+      db,
+      cursor: db.prepare("SELECT value FROM meta WHERE key = 'cursor'"),
+      advance: db.prepare("INSERT INTO meta VALUES ('cursor', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value"),
+      insert: db.prepare("INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+      words: db.prepare("INSERT INTO words (rowid, body) VALUES (?, ?)"),
+      asker: db.prepare("SELECT session FROM messages WHERE project = ? AND question = ?"),
+    };
   } catch (error) {
     db.close();
     throw error;
@@ -126,7 +145,7 @@ function rowOf(project: string, thread: string, event: Json): Row | null {
   const reply = readReply(event);
   if (reply) {
     // Only an answer to a question reads as a message; a reply to an approval is a button press.
-    const asker = reply.skipped ? undefined : statements.asker.get(project, reply.id)?.session as string | undefined;
+    const asker = reply.skipped ? undefined : current().asker.get(project, reply.id)?.session as string | undefined;
     return asker === undefined || reply.skipped ? null : message({ id: event.id, session: asker, shared: 1, sender: "operator", recipient: asker || "all", body: reply.answer });
   }
   return String(event.message).startsWith("{") ? null : message({ id: event.id, shared: 1, sender: "operator", recipient: "all", body: event.message });
@@ -134,19 +153,21 @@ function rowOf(project: string, thread: string, event: Json): Row | null {
 
 /** Indexes the next batch of history; false once nothing is left. */
 function step(): boolean {
-  const from = Number(statements.cursor.get()?.value ?? 0);
+  const { db, cursor, advance } = current();
+  const from = Number(cursor.get()?.value ?? 0);
   const events = readEvents.all(from, BATCH) as { seq: number; topic: string; time: number; payload: string }[];
   if (!events.length) return false;
-  index.exec("BEGIN IMMEDIATE");
+  db.exec("BEGIN IMMEDIATE");
   try {
     // Another server on the same state directory may have indexed this batch first.
-    if (Number(statements.cursor.get()?.value ?? 0) === from) {
+    if (Number(cursor.get()?.value ?? 0) === from) {
       for (const { seq, topic, time, payload } of events) add(seq, topic, time, payload);
-      statements.advance.run(events.at(-1)?.seq ?? from);
+      advance.run(events.at(-1)?.seq ?? from);
     }
-    index.exec("COMMIT");
+    db.exec("COMMIT");
   } catch (error) {
-    index.exec("ROLLBACK");
+    // SQLite has already rolled back after some errors, a full disk among them.
+    if (db.isTransaction) db.exec("ROLLBACK");
     throw error;
   }
   return events.length === BATCH;
@@ -161,13 +182,14 @@ function add(seq: number, topic: string, time: number, payload: string): void {
   const body = typeof row?.body === "string" ? mask(row.body) : "";
   if (!row || !body) return;
   const key = Math.floor(time) * SECOND + seq % SECOND;
-  if (statements.insert.run(key, row.id, project, time, row.thread, row.session, row.shared, row.bus, row.sender, row.recipient, row.question, body).changes) statements.words.run(key, body);
+  const { insert, words } = current();
+  if (insert.run(key, row.id, project, time, row.thread, row.session, row.shared, row.bus, row.sender, row.recipient, row.question, body).changes) words.run(key, body);
 }
 
 function search(text: string, projects: string[]): Json {
   const query = ftsQuery(text);
   if (!query) return { hits: [], more: false };
-  const rows = index.prepare(`SELECT m.id, m.project, m.time, m.thread, m.session, m.sender, snippet(words, 0, char(1), char(2), '…', ${SNIPPET_WORDS}) AS snippet
+  const rows = current().db.prepare(`SELECT m.id, m.project, m.time, m.thread, m.session, m.sender, snippet(words, 0, char(1), char(2), '…', ${SNIPPET_WORDS}) AS snippet
     FROM words JOIN messages m ON m.seq = words.rowid
     WHERE words MATCH ? AND m.project IN (SELECT value FROM json_each(?)) AND ${NOT_ECHO}
     ORDER BY words.rowid DESC LIMIT ${HITS + 1}`).all(query, JSON.stringify(projects)) as Json[];
@@ -176,33 +198,49 @@ function search(text: string, projects: string[]): Json {
 
 /** The messages on both sides of one, in its thread, session or project chat. */
 function around({ project, at, thread, sessions }: Extract<SearchRequest, { type: "around" }>): Json {
-  const found = index.prepare("SELECT seq FROM messages WHERE project = ? AND id = ?").get(project, at);
+  const { db } = current();
+  const found = db.prepare("SELECT seq FROM messages WHERE project = ? AND id = ?").get(project, at);
   if (!found) return { messages: [] };
   const scope = thread || sessions.length ? "(m.thread = ? AND m.thread != '' OR m.session IN (SELECT value FROM json_each(?)))"
     : "(m.shared = 1 OR m.thread = ? AND m.session = '' AND ? = '[]')";
-  const side = (compare: string, order: string, limit: number) => index.prepare(`SELECT m.seq, m.id, m.time, m.sender, m.recipient, m.body FROM messages m
+  const side = (compare: string, order: string, limit: number) => db.prepare(`SELECT m.seq, m.id, m.time, m.sender, m.recipient, m.body FROM messages m
     WHERE m.project = ? AND ${scope} AND m.seq ${compare} ? AND (m.id = ? OR ${NOT_ECHO}) ORDER BY m.seq ${order} LIMIT ${limit}`)
     .all(project, thread, JSON.stringify(sessions), found.seq as number, at) as Json[];
   const messages = [...side("<=", "DESC", AROUND + 1).reverse(), ...side(">", "ASC", AROUND)];
   return { messages: messages.map(({ seq, sender, recipient, ...item }) => ({ ...item, kind: "Message", sender, from: sender, to: recipient })) };
 }
 
+/** One step, unless a failed one is still waiting its turn; true while history is left. A failure keeps what is indexed. */
+function catchUp(): boolean {
+  if (Date.now() < retryAt) return false;
+  try {
+    const more = withIndex(step);
+    retryMs = IDLE_MS;
+    return more;
+  } catch (error) {
+    retryAt = Date.now() + retryMs;
+    retryMs = Math.min(retryMs * 4, RETRY_MAX_MS);
+    console.error(maskCredentials(`temmo-ui: search index: ${(error as Error).message}; next try in ${Math.round((retryAt - Date.now()) / 1000)} s`));
+    return false;
+  }
+}
+
 function answer(request: SearchRequest): Json {
   // New messages are few once the index has caught up, so a query sees them without waiting for the next tick.
-  const pending = step();
-  const result = request.type === "search" ? search(request.query, request.projects) : around(request);
-  return { ...result, pending: pending ? Number(lastEvent.get()?.seq) - Number(statements.cursor.get()?.value ?? 0) : 0 };
+  catchUp();
+  return withIndex(() => {
+    const result = request.type === "search" ? search(request.query, request.projects) : around(request);
+    return { ...result, pending: Math.max(0, Number(lastEvent.get()?.seq) - Number(current().cursor.get()?.value ?? 0)) };
+  });
 }
 
 function pump(): void {
-  let more = false;
-  // A busy or locked database is tried again on the next tick.
-  try { more = step(); } catch (error) { console.error(maskCredentials(`temmo-ui: search index: ${(error as Error).message}`)); }
-  if (more) setImmediate(pump); else setTimeout(pump, IDLE_MS);
+  const more = catchUp();
+  setTimeout(pump, more ? PAUSE_MS : Math.max(IDLE_MS, retryAt - Date.now()));
 }
 
-parentPort?.on("message", ({ id, ...request }: SearchRequest & { id: number }) => {
-  try { parentPort?.postMessage({ id, result: answer(request) }); }
-  catch (error) { parentPort?.postMessage({ id, error: maskCredentials((error as Error).message) }); }
+parentPort?.on("message", (request: SearchRequest) => {
+  try { parentPort?.postMessage({ result: answer(request) }); }
+  catch (error) { parentPort?.postMessage({ error: maskCredentials((error as Error).message) }); }
 });
 pump();

@@ -21,6 +21,7 @@ test("a search finds a thread's old post and opens the thread scrolled to it", b
   post("The composer drops its zebrafish focus ring after a resize");
   for (let at = 0; at < 30; at++) post("Later step " + at);
   fixture.inject(broadcastTopic(fixture.project), JSON.stringify({ v: 1, kind: "msg", from: "operator", to: "all", body: "Ask about the zebrafish at lunch" }));
+  fixture.inject(broadcastTopic(fixture.project), JSON.stringify({ v: 1, kind: "msg", from: "runner", to: "all", body: "Pangolin run finished" }));
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   t.after(() => browser.close());
   for (const viewport of SIZES) for (const colorScheme of ["light", "dark"]) {
@@ -41,6 +42,8 @@ test("a search finds a thread's old post and opens the thread scrolled to it", b
     const box = dialog.getByRole("searchbox");
     await box.fill("qqqq");
     await dialog.getByText("No message holds qqqq.").waitFor();
+    await box.fill("pangolin");
+    assert.match(await dialog.getByRole("button", { name: /Pangolin run/ }).textContent(), /runner/);
     await box.fill("zebraf");
     await dialog.getByText("2 matches.").waitFor();
     const hit = dialog.getByRole("button", { name: /composer drops/ });

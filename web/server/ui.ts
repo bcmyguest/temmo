@@ -2203,14 +2203,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   /** Messages matching the typed words across every open project, newest first, each with the thread it opens. */
-  async function searchMessages(input: Json) {
+  async function searchMessages(input: Json, signal: AbortSignal) {
     if (typeof input.query !== "string" || input.query.length > 200) reject(400, "Invalid search query");
     const hidden = hiddenProjects();
     const shown = [...projects.values()].filter(project => !hidden.has(project.cfg.project));
-    await archiveThreadPosts();
+    // The bus can hang for seconds per thread, so the index answers now and the posts fetched here show in the next search.
+    void archiveThreadPosts();
     const answers = await Promise.all([...searches].map(([hub, search]) => {
       const names = shown.filter(project => project.hub === hub).map(project => project.cfg.project);
-      return names.length ? search.search(input.query, names) : { hits: [], more: false, pending: 0 };
+      return names.length ? search.search(input.query, names, signal) : { hits: [], more: false, pending: 0 };
     }));
     const bySession = new Map(shown.map(project => [project.cfg.project, threadsBySession(project)]));
     const hits = answers.flatMap(answer => answer.hits).sort((a, b) => b.time - a.time).map(({ thread, ...hit }) => {
@@ -2379,7 +2380,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const upload = action === "send" && contentType === "multipart/form-data";
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
-      if (action === "search") return await searchMessages(await payload(request));
+      if (action === "search") return await searchMessages(await payload(request), request.signal);
       if (action === "around") return await messagesAround(await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
       const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
@@ -3378,9 +3379,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         project.threads?.close();
       }
       clearInterval(archiveTimer ?? undefined);
-      for (const search of searches.values()) void search.close();
       for (const hub of hubs.values()) hub.close();
       runTerminal.close();
+      // A worker still open would write its index into a state directory the caller removes next.
+      return Promise.all([...searches.values()].map(search => search.close())).then(() => {});
       previews.stop();
     },
   };

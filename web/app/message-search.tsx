@@ -32,7 +32,6 @@ function status(query: string, answer: Answer): string {
 
 function Result({ hit, now, open }: { hit: Hit; now: number; open: () => void }) {
   const at = hit.time * 1000;
-  const operator = !hit.sender.includes("#");
   return <li>
     <button type="button" data-hit={hit.id} onClick={open}
       className="flex min-h-11 w-full min-w-0 flex-col gap-0.5 rounded-lg px-2 py-2 text-left hover:bg-accent focus-visible:-outline-offset-2">
@@ -41,7 +40,7 @@ function Result({ hit, now, open }: { hit: Hit; now: number; open: () => void })
         <time className="shrink-0 text-xs tabular-nums text-muted-foreground" dateTime={new Date(at).toISOString()} title={clock.format(at)}>{ago(at, now)}</time>
       </span>
       <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        {operator ? <span className="shrink-0">Operator</span> : <AgentName address={hit.sender} className="shrink-0"/>}
+        {hit.sender === "operator" ? <span className="shrink-0">Operator</span> : <AgentName address={hit.sender} className="shrink-0"/>}
         <span aria-hidden>·</span><span className="min-w-0 truncate">{hit.project}</span>
       </span>
       <span className="line-clamp-3 text-sm [overflow-wrap:anywhere]">
@@ -59,17 +58,18 @@ export function MessageSearch({ now, navigate }: { now: number; navigate: (next:
   const query = text.trim();
   useEffect(() => {
     if (!open || !query) return;
-    let live = true;
+    // A newer keystroke aborts the request, and the server skips a search that has not started.
+    const replaced = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const ask = async () => {
-      const next: Answer = await api("search", { query }, undefined).then(
+      const next: Answer = await api("search", { query }, undefined, replaced.signal).then(
         (result: Omit<Answer, "query">) => ({ ...result, query }), (error: Error) => ({ ...NONE, query, error: error.message }));
-      if (!live) return;
+      if (replaced.signal.aborted) return;
       setAnswer(next);
       if (next.pending > 0) timer = setTimeout(ask, INDEXING_MS);
     };
     timer = setTimeout(ask, TYPING_MS);
-    return () => { live = false; clearTimeout(timer); };
+    return () => { replaced.abort(); clearTimeout(timer); };
   }, [open, query]);
   function go(hit: Hit) {
     setOpen(false);
@@ -95,7 +95,8 @@ export function MessageSearch({ now, navigate }: { now: number; navigate: (next:
           onFocus={event => event.target.select()} className="min-h-11 w-full rounded-md border bg-background px-3 text-base"/>
       </Field>
       <p role="status" className="px-1 text-xs text-muted-foreground">{status(query, answer)}</p>
-      <ul aria-label="Matching messages" className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 empty:hidden">
+      {/* Dragging the results takes focus off the box, so a phone's keyboard closes and uncovers the last ones. */}
+      <ul aria-label="Matching messages" tabIndex={-1} onTouchMove={event => { if (document.activeElement?.id === "message-search") event.currentTarget.focus({ preventScroll: true }); }} className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 outline-none empty:hidden">
         {hits.map(hit => <Result key={hit.project + ":" + hit.id} hit={hit} now={now} open={() => go(hit)}/>)}
       </ul>
     </DialogContent>
