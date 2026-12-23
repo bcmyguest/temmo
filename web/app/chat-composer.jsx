@@ -14,7 +14,6 @@ import { composerDestination, composerRecipients } from "@/lib/message-routing";
 import { quotedReply, usableReplyId } from "@/lib/reply-quote";
 import { patternMentionTargets } from "@/lib/mentions";
 import { quoteText } from "@/lib/quote";
-import { sendNowEffect } from "@/lib/harness-caps";
 import { isLive } from "@/lib/session-state";
 import { drafts } from "@/lib/view-memory";
 import { api } from "./chat-api";
@@ -87,9 +86,6 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
     if (firstText.current) { firstText.current = false; return; }
     drafts.set(conversation, draft);
   }, [draft]);
-  // The open session as the snapshot lists it; undefined in a project or thread chat.
-  const session = routing.session ? agents.find(agent => agent.id === routing.target) : undefined;
-  const sendNowNote = session && sendNowEffect(session);
   const mention = mentionAt(draft);
   const options = [...agents.map(agent => ({ id: agent.id, name: agent.name, lastMessageAt: agent.lastMessageAt, activeAt: agent.activeAt, online: agent.online, live: isLive(agent, now) })),
     ...harnesses.map(harness => ({ id: harness.id, lastMessageAt: harness.lastMessageAt, activeAt: harness.activeAt, harness: true })),
@@ -111,13 +107,12 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const argData = {
     teams: (routing.patterns || []).filter(pattern => pattern.teamFile && !pattern.invalid).map(pattern => ({ name: pattern.name, description: pattern.description })),
     models: modelsOf(models, harness),
-    mode: session?.runnerMode,
-    runnerHeld: session && Boolean(session.runnerStatus),
+    mode: routing.session ? agents.find(agent => agent.id === routing.target)?.runnerMode : undefined,
   };
   const argMatch = harness && typedCommand === null ? matchArgs(harness, draft, argData) : null;
   const values = argMatch?.options || [];
   // An unsupported command keeps its disabled row while its arguments are typed.
-  const commands = typedCommand !== null ? matchCommands(harness, typedCommand, own, argData) : argMatch?.command.status === "unsupported" ? [argMatch.command] : [];
+  const commands = typedCommand !== null ? matchCommands(harness, typedCommand, own) : argMatch?.command.status === "unsupported" ? [argMatch.command] : [];
   const entries = values.length ? values : commands;
   const commandPicking = entries.length > 0 && !picking && commandsOpen;
   const commandChosen = Math.min(activeIndex, entries.length - 1);
@@ -127,7 +122,6 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const image = images[0];
   const canSend = Boolean(text || image);
   const command = !image && routing.session && commandFor(text, picked.current, own) !== null;
-  const sendNowShown = Boolean(sendNowNote && urgentable && !command && (session.runnerStatus ? session.runnerStatus === "running" : isLive(session, now)));
   const route = { ...routing, agents, teams, startable, models, quoted, text: quoted ? quotedReply(text, replying) : text };
   const destination = command ? "Command for " + short(routing.target) : composerDestination(route);
   const recipients = command ? [routing.target] : composerRecipients(route);
@@ -237,9 +231,9 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
       className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl border bg-popover p-1 text-popover-foreground shadow-lg">
       {commands.map((command, i) => <button type="button" role="option" aria-selected={i === commandChosen} aria-disabled={command.status === "unsupported"} key={command.name}
         title={command.reason} onMouseDown={event => event.preventDefault()} onClick={() => command.status !== "unsupported" && insertCommand(command)}
-        className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === commandChosen && "bg-accent text-accent-foreground", command.status === "unsupported" && "cursor-not-allowed")}>
+        className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === commandChosen && "bg-accent text-accent-foreground", command.status === "unsupported" && "opacity-50")}>
         <span className="flex min-w-0 flex-1 flex-col"><span className="font-mono text-xs">/{command.name}{command.args ? " " + command.args : ""}</span>
-          <span className={cn("text-xs text-muted-foreground", command.status !== "unsupported" && "truncate")}>{command.status === "unsupported" ? command.reason : command.summary}</span></span>
+          <span className="truncate text-xs text-muted-foreground">{command.summary}</span></span>
         {command.status === "partial" && <span className="shrink-0 rounded-md border px-1.5 text-xs text-primary">partial</span>}
         {command.status === "unverified" && <span className="shrink-0 rounded-md border px-1.5 text-xs text-primary">unverified</span>}
         {command.status === "unsupported" && <span className="shrink-0 text-xs text-muted-foreground">unsupported</span>}
@@ -309,11 +303,11 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
               <div className="flex items-center gap-1">
                 {urgentable && !command && <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
-                    <Button type="button" variant={urgent ? "secondary" : "ghost"} size="sm" className={cn("rounded-md", urgent && "text-primary")} aria-pressed={routing.session ? undefined : urgent} aria-describedby={sendNowShown ? "send-now-effect" : undefined} disabled={busy || (routing.session && !canSend)}
+                    <Button type="button" variant={urgent ? "secondary" : "ghost"} size="sm" className={cn("rounded-md", urgent && "text-primary")} aria-pressed={routing.session ? undefined : urgent} disabled={busy || (routing.session && !canSend)}
                       onClick={() => routing.session ? send(false, true) : setUrgent(!urgent)}><Zap/>Send now</Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">{routing.session
-                    ? sendNowNote
+                    ? "Cut the running turn and deliver this as the next one"
                     : "Deliver at the agent's next tool call instead of its next turn"}</TooltipContent>
                 </Tooltip>}
                 <Tooltip>
@@ -328,8 +322,6 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
                 </Tooltip>
               </div>
             </div>
-            {/* A phone shows no tooltip, so the running turn's fate is spelled out. */}
-            {sendNowShown && <p id="send-now-effect" className="px-3 pt-1 text-right text-xs text-muted-foreground">{sendNowNote}</p>}
           </TooltipProvider>
         </ComposerPrimitive.Root>
       </ImagePicker>

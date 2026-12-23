@@ -9,8 +9,9 @@ import { limitFiles, patchOf } from "@/lib/tool-diff";
 const PatchDiff = lazy(() => import("@pierre/diffs/react").then(mod => ({ default: mod.PatchDiff })));
 const WIDE = "(min-width: 768px)";
 const THEME = { dark: "github-dark", light: "github-light" };
-const BASE = { overflow: "wrap", disableFileHeader: true, theme: THEME };
+const BASE = { overflow: "wrap", disableFileHeader: true, disableLineNumbers: true, theme: THEME };
 
+const optionsOf = (diffStyle, themeType) => ({ ...BASE, diffStyle, themeType });
 const noteOf = file => file.kind === "delete" ? "File deleted; its content is not in the tool input." : file.notes.join(" · ") || "No changes.";
 
 // Shows the fallback when its child throws, such as a failed chunk load.
@@ -40,28 +41,17 @@ function useWide() {
   return wide;
 }
 
-/** One file's patch, highlighted in the page's theme; plain text while the highlighter loads or when it fails. */
-export function PatchBody({ patch, split = false, lineNumbers = true }) {
-  const { resolvedTheme } = useTheme();
-  const themeType = resolvedTheme === "light" ? "light" : "dark";
-  const options = useMemo(() => ({ ...BASE, disableLineNumbers: !lineNumbers, diffStyle: split ? "split" : "unified", themeType }), [split, lineNumbers, themeType]);
-  const plain = <pre className="overflow-x-auto px-2.5 py-1.5 font-mono text-xs">{patch}</pre>;
-  return <DiffBoundary fallback={plain}>
-    <Suspense fallback={plain}>
-      <div className="min-w-0 [&_pre]:text-xs"><PatchDiff patch={patch} options={options} disableWorkerPool/></div>
-    </Suspense>
-  </DiffBoundary>;
-}
-
-export function Counts({ added, removed, className = "" }) {
+function Counts({ added, removed, className }) {
   return <span className={cn("shrink-0 font-mono", className)}>
     <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>{" "}
     <span className="text-red-600 dark:text-red-400">−{removed}</span>
   </span>;
 }
 
-function FileDiff({ file, split }) {
+function FileDiff({ file, options }) {
+  const patch = patchOf(file);
   const label = file.written ? "written" : file.kind === "add" ? "added" : file.kind === "delete" ? "deleted" : "";
+  const plain = <pre className="overflow-x-auto px-2.5 py-1.5 font-mono">{patch}</pre>;
   return <details open className="group min-w-0 overflow-hidden rounded-lg border bg-card text-xs">
     <summary className="flex cursor-pointer list-none items-center gap-2 border-b px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"/>
@@ -72,7 +62,13 @@ function FileDiff({ file, split }) {
     {file.hunks.length
       ? <>
         {file.notes.length > 0 && <p className="border-b px-2.5 py-1 text-muted-foreground">{file.notes.join(" · ")}</p>}
-        <PatchBody patch={patchOf(file)} split={split} lineNumbers={false}/>
+        <DiffBoundary fallback={plain}>
+          <Suspense fallback={plain}>
+            <div className="min-w-0 [&_pre]:text-xs">
+              <PatchDiff patch={patch} options={options} disableWorkerPool/>
+            </div>
+          </Suspense>
+        </DiffBoundary>
       </>
       : <p className="px-2.5 py-1.5 text-muted-foreground">{noteOf(file)}</p>}
   </details>;
@@ -82,13 +78,17 @@ function FileDiff({ file, split }) {
 export function ToolDiff({ files, truncated = false }) {
   const [all, setAll] = useState(false);
   const wide = useWide();
+  const { resolvedTheme } = useTheme();
+  const options = useMemo(() => optionsOf(wide ? "split" : "unified", resolvedTheme === "light" ? "light" : "dark"), [wide, resolvedTheme]);
   const { files: shown, hidden } = all ? { files, hidden: 0 } : limitFiles(files);
   return <div className="flex min-w-0 flex-col gap-2">
     {truncated && <p className="text-xs text-muted-foreground">Input truncated; the diff shows the part kept.</p>}
-    {shown.map((file, i) => <FileDiff key={file.path + i} file={file} split={wide}/>)}
+    {shown.map((file, i) => <FileDiff key={file.path + i} file={file} options={options}/>)}
     {hidden > 0 && <button type="button" onClick={() => setAll(true)}
       className="self-start rounded-md border px-2.5 py-1 text-xs font-medium text-primary hover:bg-accent">
       Show all · {hidden} more lines
     </button>}
   </div>;
 }
+
+export { Counts };

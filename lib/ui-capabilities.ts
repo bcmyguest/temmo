@@ -63,7 +63,7 @@ export const UI_CAPABILITIES: Capability[] = [
     name: "compact", kind: "method", controls: [
       { id: "slash-compact", label: "/compact", source: "web/lib/slash-commands.js:12", offer: { slash: "compact" }, route: { action: "command", body: { command: "/compact" }, runner: "compact" } },
       { id: "actions-compact", label: "Actions menu: /compact", source: "web/app/composer-actions.tsx", offer: { actionsMenu: "compact" }, route: { action: "command", body: { command: "/compact" }, runner: "compact" } },
-      { id: "session-menu-compact", label: "Session menu: Compact", source: "web/app/chat-console.jsx:523", offer: { slash: "compact" }, route: { action: "compact", body: {}, runner: "compact" } },
+      { id: "session-menu-compact", label: "Session menu: Compact", source: "web/app/chat-console.jsx:523", offer: { always: true }, route: { action: "compact", body: {}, runner: "compact" } },
     ],
   },
   {
@@ -122,6 +122,8 @@ export const EXPECTED_FAILURES: ExpectedFailure[] = [
     reason: "/model on a runner-owned OpenCode session goes to the OpenCode service, never to runner setModel" },
   { harness: "opencode", capability: "setModel", control: "actions-model", check: "c", followUp: GAPS + "opencode-model-bypasses-the-runner",
     reason: "the Actions menu posts the same /model command; see slash-model" },
+  { harness: "cursor", capability: "compact", control: "session-menu-compact", check: "b", followUp: GAPS + "compact-on-a-runner-owned-cursor-session",
+    reason: "Compact shows for a runner-owned Cursor session; the runner answers unsupported and web/server/ui.ts runnerCompact returns that without the request fallback" },
   { harness: "claude", capability: "images", control: "image-attach", check: "c", followUp: GAPS + "claude-and-pi-image-input",
     reason: "runner/runner.ts never sets UserInput.images, so the Claude adapter's image input (claude.ts userMessage) is never used; the image reaches Claude as a file path" },
   { harness: "pi", capability: "images", control: "image-attach", check: "c", followUp: GAPS + "claude-and-pi-image-input",

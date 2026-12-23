@@ -11,7 +11,7 @@ const ITEM = "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2 rou
 
 type Value = { value: string; summary: string; command?: string; values?: Value[]; current?: boolean };
 type Entry = { name: string; summary: string; args?: string; status: string; reason: string; command?: string; values?: Value[]; current?: string };
-type Data = { teams?: { name: string; description?: string }[]; models?: string[]; runnerHeld?: boolean };
+type Data = { teams?: { name: string; description?: string }[]; models?: string[] };
 
 // Name and summary of an entry or value; the summary wraps so a 360-pixel sheet never scrolls sideways.
 function Label({ name, summary, mono = true }: { name: string; summary?: string; mono?: boolean }) {

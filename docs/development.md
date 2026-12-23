@@ -176,6 +176,10 @@ The runner-owned Cursor handle has `setModel` (ACP `session/set_config_option`).
 
 `/model` is offered for OpenCode (`unverified`). `lib/slash.ts` posts it to the OpenCode service directly. The runner-owned handle has no `setModel`, so the runner record keeps the old model.
 
+#### Compact on a runner-owned Cursor session
+
+The session menu shows Compact for every harness. For a runner-owned Cursor session, the runner answers `unsupported`, and `runnerCompact` returns that answer. The UI never falls back to the compaction request that the runner's comment promises.
+
 #### Claude and pi image input
 
 The Claude and pi adapters send `UserInput.images` as image blocks, and their capabilities say `images: true`. `runner/runner.ts` never sets `images`, so an attached image reaches the agent only as a cached file path in the message text.
