@@ -52,6 +52,8 @@ test("Tasks and Pull requests read no omitted field, and Teams opened after each
 
   for (const [level, shown] of [["tasks", page.locator("main").getByText("Mobile layout").first()], ["pull-requests", page.locator("main").getByText(/pull request/i).first()]]) {
     await go(`project=${fixture.project}&level=${level}`);
+    // The fixture's one open task is in the Agenda's Backlog, which starts closed.
+    if (level === "tasks") await page.getByRole("button", { name: /^Backlog/ }).click();
     await shown.waitFor();
     await page.waitForFunction(() => window.boardFrames > 0);
     assert.equal(streams.at(-1), "board", level);
