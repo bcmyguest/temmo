@@ -33,6 +33,8 @@ export const runnerClient = (options: ClientOptions = {}) => ({
   interrupt: (address: string) => runnerRequest("POST", `${sessionPath(address)}/interrupt`, {}, options),
   restart: (address: string) => runnerRequest("POST", `${sessionPath(address)}/restart`, {}, options),
   compact: (address: string) => runnerRequest("POST", `${sessionPath(address)}/compact`, {}, options),
+  sessionCommands: (address: string) => runnerRequest("GET", `${sessionPath(address)}/commands`, undefined, options),
+  runCommand: (address: string, name: string, args: string) => runnerRequest("POST", `${sessionPath(address)}/command`, { name, args }, options),
   setModel: (address: string, model: string) => runnerRequest("POST", `${sessionPath(address)}/model`, { model }, options),
   setMode: (address: string, mode: string) => runnerRequest("POST", `${sessionPath(address)}/mode`, { mode }, options),
   approve: (address: string, id: string, decision: unknown) => runnerRequest("POST", `${sessionPath(address)}/approvals/${encodeURIComponent(id)}`, decision, options),

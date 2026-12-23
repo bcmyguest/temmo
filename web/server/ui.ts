@@ -38,7 +38,7 @@ import { controlSession } from "../../lib/sessions/control.ts";
 import { interruptSession } from "../../lib/sessions/control.ts";
 import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
-import { parseCommand } from "../lib/slash-commands.js";
+import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, parseChoice, replyDecision } from "../../lib/approvals.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
@@ -123,7 +123,7 @@ export { mentionedNames, mentionedTeams, startOnlyMentions };
 
 const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -2689,7 +2689,22 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           broadcast();
           return result.body;
         };
-        return json(200, await slashCommand(session, parsed, { compact, setPermission, setMode: setSessionMode, setModel: setSessionModel, askTeamPermission }));
+        // The session's own commands (/usage, a skill): only a runner-owned Claude session runs them; elsewhere /name is text.
+        const runOwn = async (peer: Json, name: string, args: string) => {
+          const result = await runner({ socket: runnerSocket(env) }).runCommand(peer.id, name, args).catch(() => null);
+          if (!result) return { status: "failed", detail: "The session runner is unavailable" };
+          return result.status === 202 ? result.body : { status: "failed", detail: result.body?.error || `The runner refused /${name}` };
+        };
+        const own = session?.harness === "claude" && runnerHeld(cfg, target);
+        return json(200, await slashCommand(session, parsed, { compact, setPermission, setMode: setSessionMode, setModel: setSessionModel, askTeamPermission, ...(own ? { runOwn } : {}) }));
+      }
+      // The commands the open session runs itself, for the composer's picker; empty when it runs none.
+      if (action === "commands") {
+        recipient(cfg, target, true);
+        if (!runnerHeld(cfg, target)) return json(200, { commands: [] });
+        const result = await runner({ socket: runnerSocket(env) }).sessionCommands(target).catch(() => reject(503, "The session runner is unavailable"));
+        if (result.status !== 200) reject(result.status ?? 502, result.body?.error || "The runner listed no commands");
+        return json(200, { commands: ownCommands(result.body.commands) });
       }
       if (action === "model") {
         const harness = recipient(cfg, target, true);

@@ -8,7 +8,7 @@ import { isAbsolute } from "node:path";
 import { sessionLabel } from "./config.ts";
 import { nativeSessionId } from "./sessions/control.ts";
 import { opencodeRequest } from "./opencode-api.ts";
-import { commandSupport } from "../web/lib/slash-commands.js";
+import { COMMANDS, commandSupport } from "../web/lib/slash-commands.js";
 import { CLAUDE_CLI_MODES, RUNNER_PERMISSION_MODES } from "../web/lib/permission-modes.js";
 import { claudePermissionError } from "./harness.ts";
 import { bypassRefusal } from "./sessions/launch.ts";
@@ -24,6 +24,8 @@ export type SlashDeps = {
   setPermission?: (peer: SlashPeer, mode: string) => Promise<string | { live: string }>;
   setMode?: (peer: SlashPeer, mode: string) => Promise<{ permissionMode: string }>;
   setModel?: (peer: SlashPeer, model: string) => Promise<{ model?: string }>;
+  /** Runs one of the session's own commands; given only for a session whose harness takes them. */
+  runOwn?: (peer: SlashPeer, name: string, args: string) => Promise<SlashResult>;
   askTeamPermission?: (team: string, mode: string) => SlashResult;
 };
 
@@ -135,9 +137,10 @@ function teamPermissionCommand(args: string, { askTeamPermission }: SlashDeps): 
 }
 
 /** Resolves {status, detail}; status is succeeded, failed, pending or unsupported. */
-export async function slashCommand(peer: SlashPeer | null | undefined, { name, args = "" }: { name: string; args?: string }, { compact, opencode = opencodeRequest, setPermission, setMode, setModel, askTeamPermission }: SlashDeps = {}): Promise<SlashResult> {
+export async function slashCommand(peer: SlashPeer | null | undefined, { name, args = "" }: { name: string; args?: string }, { compact, opencode = opencodeRequest, setPermission, setMode, setModel, runOwn, askTeamPermission }: SlashDeps = {}): Promise<SlashResult> {
   if (!peer || !verifiedSession(peer)) return { status: "unsupported", detail: "Missing a verified native session ID or workspace." };
   if (name === "team-permission") return teamPermissionCommand(args, { askTeamPermission });
+  if (runOwn && !COMMANDS.some((command) => command.name === name)) return runOwn(peer, name, args);
   const support = commandSupport(peer.harness, name);
   if (support.status === "unsupported") return { status: "unsupported", detail: support.reason };
   if (name === "permission") return permissionCommand(peer, args, { setPermission });

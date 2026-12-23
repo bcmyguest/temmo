@@ -123,6 +123,8 @@ export interface SessionHandle {
   respond(interruptId: string, decision: Decision): Promise<void>;
   contextUsage?(): Promise<ContextUsage | null>;
   setModel?(model: string): Promise<void>;
+  // The commands this session's harness runs from a raw "/name" message; absent when it reads one as chat.
+  listCommands?(): Promise<SlashCommand[]>;
   // Applies PERMISSION_TABLE[harness][mode] to the open session; only the operator reaches it, through the control socket.
   setPermissionMode?(mode: PermissionMode): Promise<void>;
   resumeData?(): Record<string, unknown>;
@@ -136,6 +138,8 @@ export interface Capabilities {
   // transcript: history survives a runner restart and the run is cut (marked interrupted, never resent); none: not resumable.
   resume: "transcript" | "none";
   permissionModes: PermissionMode[];
+  // Open sessions run a raw "/name" message as a command (SessionHandle.listCommands).
+  commands?: boolean;
   // Places the runner may put a session in; folder and worktree when absent.
   places?: Place[];
 }
