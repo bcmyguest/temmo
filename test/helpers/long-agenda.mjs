@@ -41,7 +41,7 @@ export async function longAgenda(t) {
     askTask(doc, id, { text, options, by: fixture.address }, now - (i + 1) * HOUR / 4);
   });
   SURFACES.forEach((name, i) => file("building-" + i, `Move the ${name} to the shared card`, "building", i % 2 ? "P1" : "P2", { ...(i % 3 ? { owner: fixture.address } : {}),
-    progress: [{ at: now - (i + 1) * 60_000, text: `Moved the ${name} and its tests; the phone layout is next.` }] }));
+    progress: [{ at: now - (i + 1) * 60_000, by: fixture.address, text: `Moved the ${name} and its tests; the phone layout is next.` }] }));
   SURFACES.slice(0, 6).forEach((name, i) => file("blocked-" + i, `Remove the old ${name} styles`, "blocked", "P2", { blockers: ["building-" + i] }));
   // In review with nothing to decide: one without a packet, one already accepted.
   file("no-packet", "Write the release note by hand", "review", "P2");
