@@ -171,7 +171,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     async close() {
       server.closeAllConnections();
       server.close();
-      ui.close();
+      await ui.close();
       await app.close();
       await fake.close();
       rmSync(dir, { recursive: true, force: true });

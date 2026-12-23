@@ -21,6 +21,7 @@ import { SessionTree, missingSession, type ListenSession, type OpenSession } fro
 import { Dot, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
+import { MessageSearch } from "./message-search";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
 import { openSessionPick } from "@/lib/session-panel-route";
@@ -425,6 +426,7 @@ export function ThreadSidebar(props: SidebarProps) {
         <MessagesSquare aria-hidden className="size-4 text-muted-foreground"/>Project chat
       </button>
     </div>}
+    {!data.hosted && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts).map(row => {
