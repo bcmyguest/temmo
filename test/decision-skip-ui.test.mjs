@@ -35,7 +35,7 @@ const dependencies = {
   "@/lib/task-tags": {},
   "@/lib/selection": {},
   "@/lib/session-panel-route": { openSessionPick: () => ({}) },
-  "./cards": { LegacyQuestionCard: ({ body }) => body, LegacyApprovalCard: ({ approval }) => approval.summary, SuspensionCard: () => "suspended" },
+  "./cards": { LegacyQuestionCard: ({ body, skip }) => [body, skip], LegacyApprovalCard: ({ approval, skip }) => [approval.summary, skip], SuspensionCard: () => "suspended" },
 };
 await swc.loadBindings();
 const { code } = await swc.transform(readFileSync(new URL("../web/app/decisions.jsx", import.meta.url), "utf8"), {

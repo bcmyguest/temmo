@@ -32,7 +32,7 @@ const { DecisionQueue, WaitingItem } = await load("../web/app/decisions.jsx", {
   "@/lib/task-tags": { taskLink: (project, id) => "#" + project + "/" + id },
   "@/lib/selection": { selectionHash: () => "" },
   "@/lib/session-panel-route": { openSessionPick: () => ({}) },
-  "./cards": { LegacyQuestionCard: ({ body }) => body, LegacyApprovalCard: ({ approval }) => approval.summary, SuspensionCard: () => "suspended" },
+  "./cards": { LegacyQuestionCard: ({ body, skip }) => [body, skip], LegacyApprovalCard: ({ approval, skip }) => [approval.summary, skip], SuspensionCard: () => "suspended" },
 });
 const { TaskBoard, TaskQuestionCard } = await load("../web/app/tasks.jsx", {
   "@/components/ui/badge": { Badge: ({ children }) => createElement("span", null, children) },
