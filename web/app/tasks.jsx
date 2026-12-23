@@ -358,7 +358,7 @@ function ShippedRow({ item, now }) {
   return <li className={cn(CARD, "gap-1")}>
     <div className="flex min-w-0 items-center gap-2">
       <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
-      <span className="shrink-0 text-xs text-muted-foreground">{ageOf(item.at, now)}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{ageOf(item.at, now)} ago</span>
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <span className="font-mono">{item.id}</span>

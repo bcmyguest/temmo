@@ -3,20 +3,13 @@
 import { HarnessLogo, hasLogo } from "./logos";
 import { Avatar as BaseAvatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { ago } from "@/lib/age";
 import { isLive } from "@/lib/session-state";
 
 export const HARNESS_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Grok", opencode: "OpenCode" };
 export const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function ago(ms, now) {
-  if (!ms) return "never";
-  const seconds = Math.max(0, Math.round((now - ms) / 1000));
-  if (seconds < 15) return "just now";
-  if (seconds < 60) return seconds + "s ago";
-  if (seconds < 3600) return Math.max(1, Math.round(seconds / 60)) + "m ago";
-  if (seconds < 86400) return Math.round(seconds / 3600) + "h ago";
-  return Math.round(seconds / 86400) + "d ago";
-}
+export { ago };
 
 export const peerOf = address => String(address || "").split("#")[0];
 export const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
