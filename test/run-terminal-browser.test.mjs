@@ -79,8 +79,8 @@ test("Run shows running at once and reverts when the server refuses", browserTes
   await reached.promise;
   await cards.locator("[data-run-summary] > button").getByText("Running 1", { exact: true }).waitFor({ timeout: scaled(1000) });
   held.resolve();
-  await cards.getByText("Waiting", { exact: true }).waitFor({ timeout: scaled(5000) });
-  await page.getByRole("status").filter({ hasText: "in fixture" }).waitFor({ timeout: scaled(5000) });
+  await cards.getByText("waiting", { exact: true }).waitFor({ timeout: scaled(5000) });
+  await page.getByRole("alert").filter({ hasText: "in fixture" }).waitFor({ timeout: scaled(5000) });
   await run.click();
   const summary = cards.locator("[data-run-summary] > button");
   await summary.getByText("Running 1", { exact: true }).waitFor({ timeout: scaled(1000) });

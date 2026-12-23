@@ -394,7 +394,7 @@ export function Console({ account }) {
       const ok = show(readResult(kind, result, fallback));
       void result.followup?.then(later => later && show(readResult(kind, later, fallback)));
       return { ok, result };
-    } catch (err) { return { ok: show(readError(kind, err)) }; }
+    } catch (err) { return { ok: show({ ok: false, ...readError(kind, err) }) }; }
     finally { setWorking(false); }
   }
   // A session command: resolves true only when the session ran it or the compaction was requested (the composer clears).
