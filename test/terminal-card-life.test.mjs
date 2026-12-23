@@ -15,7 +15,7 @@ import { isRunning, processStart, signalGroup } from "../lib/process.ts";
 import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
-import { tempDir } from "./helpers/tmp.mjs";
+import { fileEnd, tempDir } from "./helpers/tmp.mjs";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
 const BASE = "http://127.0.0.1:8795";
@@ -40,7 +40,8 @@ async function until(check, what) {
 async function setup(t, { ui: withUi = true } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
-  const env = peerEnv(fake, { peer: "claude", TEMMO_PEERS: "claude,codex", TEMMO_POLL_INTERVAL_MS: "0" });
+  // The UI server drops a card from its file after it posts the end, which can land after the test.
+  const env = peerEnv(fake, { peer: "claude", TEMMO_PEERS: "claude,codex", TEMMO_POLL_INTERVAL_MS: "0", stateDir: tempDir(fileEnd, "temmo-state-") });
   const cfg = { ...loadConfig(env), session: "aabbccddeeff0011" };
   const operator = loadConfig({ ...env, TEMMO_PEER: "operator" });
   const pushed = [];
