@@ -17,12 +17,12 @@ import { Avatar, ago, clock, short } from "./chat-shared";
 
 const RECEIPTS = { sending: ["Sending", Clock], sent: ["Sent", Check], delivered: ["Read by some sessions", CheckCheck], read: ["Read", CheckCheck] };
 
-// WhatsApp-style ticks on the operator's own messages: ✓ sent, ✓✓ read by some (broadcast), primary ✓✓ read.
+// WhatsApp-style ticks on the operator's own messages: ✓ sent, ✓✓ read by some (broadcast), full-strength ✓✓ read.
 function Ticks({ state }) {
   const [label, Icon] = RECEIPTS[state] || [];
   if (!Icon) return null;
   return <span role="img" aria-label={label} title={label} data-receipt={state}
-    className={cn("inline-flex", state === "read" ? "text-primary" : "text-muted-foreground")}><Icon className="size-3.5"/></span>;
+    className={cn("inline-flex", state === "read" ? "text-foreground" : "text-muted-foreground")}><Icon className="size-3.5"/></span>;
 }
 
 export function QueueRow({ message, disabled, change }) {
@@ -86,7 +86,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
         {replyFrom && message.receipt !== "sending" && message.kind !== "Approval" && message.kind !== "Question" && <button type="button" data-tap aria-label={"Reply to " + sender} title="Reply" onClick={() => replyFrom({ id: message.replyId || message.id, sender, prefill, body: message.body })}
           className="rounded-md p-0.5 hover:bg-muted hover:text-foreground"><Reply className="size-3.5"/></button>}
         {message.scope === "all" && <Badge variant="secondary" className="h-4 px-1.5 text-xs">to all</Badge>}
-        {message.urgent && !message.cancelled && <span role="img" aria-label="Sent now" title="Sent now: delivered at the agent's next tool call" data-urgent className="text-primary"><Zap className="size-3.5"/></span>}
+        {message.urgent && !message.cancelled && <span role="img" aria-label="Sent now" title="Sent now: delivered at the agent's next tool call" data-urgent className="text-foreground"><Zap className="size-3.5"/></span>}
         {outgoing && (message.queueStatus ? <span>{message.queueStatus}</span> : <Ticks state={message.receipt}/>)}
       </div>
       {message.quote && <Quote quote={message.quote} label={short(message.quote.sender)}/>}
@@ -94,7 +94,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
         : message.kind === "CreatePr" && message.createPr ? <PrCard createPr={message.createPr}/>
         : message.kind === "Question" && message.question ? <QuestionCard question={message.question} body={withMentions(message.body)} taskLinks={taskLinks} answer={message.answer} by={message.answeredBy} skipped={message.skipped} disabled={disabled} onAnswer={body => answer(message.question, body)} skip={skip}/>
         : (message.body || !message.attachment) && <BubbleContext.Provider value={bubble}>
-          <div className={cn("bubble max-w-full rounded-2xl px-3.5 py-2 text-base leading-relaxed shadow-xs [overflow-wrap:anywhere]",
+          <div className={cn("bubble max-w-full rounded-2xl px-3.5 py-2 text-base leading-relaxed [overflow-wrap:anywhere]",
         outgoing ? "rounded-tr-md border border-primary/25 bg-primary/10 text-foreground" : "rounded-tl-md bg-card shadow-surface text-card-foreground",
         message.kind === "Question" && "border-primary/50")}><MessagePrimitive.Content components={{ Text: BubbleText }}/></div>
         </BubbleContext.Provider>}
@@ -107,7 +107,7 @@ export function ChatMessage({ message, operator, me, now, replyFrom, open, act, 
 export function CompletionRow({ row, when, open }) {
   return <button type="button" data-type="completion" onClick={() => open(row.agent)} title={row.agent}
     className="flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent">
-    <CircleCheck className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400"/>
+    <CircleCheck className="size-4 shrink-0 text-muted-foreground"/>
     <span className="min-w-0 flex-1 truncate"><span className="font-mono text-foreground">{short(row.agent)}</span>{row.seat && " · " + row.seat} finished{row.turns > 1 ? " " + row.turns + " turns" : ""}{row.text && " · " + row.text}</span>
     {row.time > 0 && <time className="shrink-0 text-xs" dateTime={new Date(row.time * 1000).toISOString()}>{when(row.time * 1000)}</time>}
   </button>;
@@ -116,8 +116,8 @@ export function CompletionRow({ row, when, open }) {
 // A busy session in the project chat: its current turn's summary; tap opens the session.
 export function LiveRow({ row, open }) {
   return <button type="button" data-type="live" onClick={() => open(row.agent)} title={row.agent}
-    className="flex min-w-0 items-center gap-2 rounded-xl border border-dashed bg-card px-2.5 py-1.5 text-left text-sm">
-    <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground"/>
+    className="flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left text-sm">
+    <LoaderCircle className="size-4 shrink-0 animate-spin text-live"/>
     <span className="min-w-0 flex-1 truncate"><span className="font-mono">{short(row.agent)}</span>{row.seat && " · " + row.seat} · working{row.summary && " on " + row.summary}</span>
   </button>;
 }

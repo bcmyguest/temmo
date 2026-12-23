@@ -9,7 +9,7 @@ import { EMPTY_PICK, commitOption, createOption, envOptions, markSegments, prNum
 
 const ENV_ICONS: Record<EnvId, LucideIcon> = { folder: Folder, worktree: FolderGit2, existing: FolderTree, openshell: Box };
 const CONTROL = "inline-flex h-11 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm sm:h-8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
-const POPUP = "z-50 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md";
+const POPUP = "z-50 rounded-xl bg-popover p-1 text-popover-foreground shadow-raised";
 const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm outline-none sm:min-h-9 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:cursor-default data-disabled:opacity-60";
 const MARK = "bg-transparent font-semibold text-foreground underline underline-offset-2";
 
@@ -53,7 +53,7 @@ function EnvSelect({ places, env, setEnv, disabled }: { places: string[]; env: E
         return <SelectItem key={option.id} value={option.id} label={option.label} className={ITEM}>
           <OptionIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/>
           <span className="min-w-0 flex-1 truncate">{option.label}</span>
-          <SelectItemIndicator><Check aria-hidden="true" className="size-3.5 text-primary"/></SelectItemIndicator>
+          <SelectItemIndicator><Check aria-hidden="true" className="size-3.5 text-foreground"/></SelectItemIndicator>
         </SelectItem>;
       })}
     </SelectContent>
@@ -157,7 +157,7 @@ function BranchItem({ option, query }: { option: Option; query: string }) {
     <Marked label={option.label} query={query}/>
     {option.ref?.remote && <span className="shrink-0 text-xs text-muted-foreground">remote</span>}
     <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">{shortSha(option.ref?.sha ?? "")}</span>
-    <ComboboxItemIndicator><Check aria-hidden="true" className="size-3.5 text-primary"/></ComboboxItemIndicator>
+    <ComboboxItemIndicator><Check aria-hidden="true" className="size-3.5 text-foreground"/></ComboboxItemIndicator>
   </ComboboxItem>;
 }
 
@@ -169,7 +169,7 @@ function WorktreeItem({ option, row, query }: { option: Option; row: Worktree; q
       <span title={row.path} dir="rtl" className="truncate text-left text-xs text-muted-foreground"><bdi>{row.path}</bdi></span>
     </span>
     {worktreeMarks(row).map(mark => <span key={mark} className="shrink-0 rounded border px-1 text-xs text-muted-foreground">{mark}</span>)}
-    <ComboboxItemIndicator><Check aria-hidden="true" className="size-3.5 text-primary"/></ComboboxItemIndicator>
+    <ComboboxItemIndicator><Check aria-hidden="true" className="size-3.5 text-foreground"/></ComboboxItemIndicator>
   </ComboboxItem>;
 }
 

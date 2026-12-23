@@ -87,7 +87,7 @@ export function ToolDiff({ files, truncated = false }) {
     {truncated && <p className="text-xs text-muted-foreground">Input truncated; the diff shows the part kept.</p>}
     {shown.map((file, i) => <FileDiff key={file.path + i} file={file} split={wide}/>)}
     {hidden > 0 && <button type="button" onClick={() => setAll(true)}
-      className="self-start rounded-md border px-2.5 py-1 text-xs font-medium text-primary hover:bg-accent">
+      className="self-start rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent">
       Show all · {hidden} more lines
     </button>}
   </div>;

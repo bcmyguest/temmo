@@ -83,7 +83,7 @@ export function ScheduledJobs({ project = "", openRun }) {
             </button>
           </li>)}
         </ul>
-        {list.configError?.length > 0 && <p className="px-1 pt-1 text-xs text-primary">{list.configError.length} schedule entries skipped</p>}
+        {list.configError?.length > 0 && <p className="px-1 pt-1 text-xs text-destructive">{list.configError.length} schedule entries skipped</p>}
       </>}
     <Sheet open={Boolean(job)} onOpenChange={next => { if (!next) setOpen(""); }}>
       <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto">

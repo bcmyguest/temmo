@@ -291,7 +291,7 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
 
-**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Decide** on a task question. `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
+**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Decide** on a task question. In the Decision inbox and the Agenda it sits inside the card it dismisses. `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
 
 | Decision | What Skip does |
 |---|---|
@@ -405,7 +405,7 @@ A phone post as a plain reply does nothing. Answer the card in the web UI, where
 
 ## History
 
-**History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness, model, the context against the window (`tokens of window · N to window`), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: amber auto, blue manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
+**History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness, model, the context against the window (`tokens of window · N to window`), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
 
 Headroom is `window - tokens` and shows only when the harness reported both (Codex does; Claude, Cursor and OpenCode report no window). No harness reports its auto-compact point, so the map shows no auto-compact headroom. The history is the activity kept in memory (500 events per project).
 
@@ -549,6 +549,21 @@ Notifications carry a link: the `click` field, built from `TEMMO_UI_URL` (`lib/d
 ## Look and feel
 
 The UI uses [shadcn/ui](https://ui.shadcn.com/docs) components with Tailwind CSS v4, and [assistant-ui](https://www.assistant-ui.com) (`@assistant-ui/react`, `@assistant-ui/react-markdown`) for the chat thread: an external-store runtime in `web/components/chat/thread.jsx` feeds the feed's thread entries (chat messages interleaved with activity rows), and bubbles render through `MessagePrimitive` with assistant-ui's maintained markdown text primitive. The prompt-kit `prompt-input` is gone; the composer is a plain form. The prompt-kit scroll wrappers (`chat-container`, `scroll-button`) remain for the feed's scroll container, and `message.jsx` keeps only `MessageContent`, the bubble the cards and activity rows render outside a chat message. `web/app/shadcn.css` vendors the shadcn style's Tailwind variants. Code is highlighted with [shiki](https://shiki.style/guide/regex-engines#javascript-regexp-engine) through `CodeBlockCode`: fenced blocks in chat Markdown, tool inputs (a shell command as bash, other input as JSON), and tool results whose language is clear (a diff, shell output, a read file by extension, JSON). Shiki loads on first use with its JavaScript regex engine, which needs no `'wasm-unsafe-eval'` in the CSP, and fetches each of its 12 languages (js, ts, jsx, tsx, json, bash, python, diff, markdown, yaml, css, html) on demand. Light and dark colours follow the theme. Only expanded blocks are highlighted, and blocks over 20 KB stay plain text. The theme defaults to dark; the header toggle switches to light or the system setting.
+
+**Color.** Each token has one meaning; add none for a new state.
+
+| Token | Use |
+|---|---|
+| `--primary` | What waits on the operator, and the operator's own actions. A selected tab, filter or menu row uses `secondary` or `accent`. |
+| `--live` | Work in progress: the Working chip, running tools and subagents, a building task. A finished turn or task is `muted-foreground`. |
+| `--destructive` | Errors, failures and blocked tasks. |
+| `--claude`, `--codex`, `--cursor`, `--opencode`, `--agent` | Which agent, never a state. |
+
+A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary, **working** live, **AFK hold** secondary, **idle** muted, **offline** dashed.
+
+**Elevation** has three tiers. Flat (border, no fill, no shadow): rows inside a card or a turn, and banners. `shadow-surface`: cards on the page and incoming bubbles. `shadow-raised`: the composer, menus, popovers, sheets and the pull-to-refresh pill.
+
+**Turn spine.** In a chat, one agent's consecutive activity rows share a 2px rail in the harness tint (`Spine` in `web/app/activity.jsx`). At that width the Codex tint reads as grey, so the row's header also carries the harness glyph. Rows nested in a tool group or subagent run have no rail of their own.
 
 ## Project views: the menu
 

@@ -1,6 +1,6 @@
 import { quoteText } from "@/lib/quote";
 
-const QUOTE_CLASS = "flex max-w-full min-w-0 items-baseline gap-1.5 rounded-lg border-l-2 border-primary/50 bg-muted/60 px-2 py-1 text-left text-xs text-muted-foreground";
+const QUOTE_CLASS = "flex max-w-full min-w-0 items-baseline gap-1.5 rounded-lg border-l-2 border-muted-foreground/40 bg-muted/60 px-2 py-1 text-left text-xs text-muted-foreground";
 
 /** The replied message above a reply's body; a tap scrolls to the original. A quote without an id stays static. */
 export function Quote({ quote, label }) {

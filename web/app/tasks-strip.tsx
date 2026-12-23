@@ -8,7 +8,7 @@ import { priorityOf, sortTasks } from "../../lib/task-order.mjs";
 type Task = { id: string; title?: string; status?: string; priority?: unknown; updated?: number; owner?: string; question?: { answer?: string; by?: string } };
 // Tasks the strip shows before pointing at the board.
 const STRIP_TASKS = 4;
-const PRIORITY_TONE = { P0: "text-destructive", P1: "text-primary" } satisfies Record<string, string>;
+const PRIORITY_TONE = { P0: "text-destructive", P1: "font-medium text-foreground" } satisfies Record<string, string>;
 
 export function TasksStrip({ tasks, openTask, openBoard }: { tasks: Task[]; openTask: (id: string) => void; openBoard: () => void }) {
   const open = sortTasks(tasks.filter(task => task.status !== "done"));

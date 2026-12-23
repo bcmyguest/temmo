@@ -14,7 +14,7 @@ export function warmSurfaces() {
 }
 
 // The card shell shared with the legacy cards in web/app/cards.jsx.
-export const CARD = "w-full max-w-full rounded-2xl border bg-card px-3.5 py-3 text-sm text-card-foreground shadow-xs [overflow-wrap:anywhere]";
+export const CARD = "w-full max-w-full rounded-2xl border bg-card px-3.5 py-3 text-sm text-card-foreground shadow-surface [overflow-wrap:anywhere]";
 // A2UI theme variables mapped onto the app's tokens, so both themes follow the app's light and dark values.
 const THEME = {
   "--a2ui-color-background": "var(--card)", "--a2ui-color-on-background": "var(--card-foreground)",

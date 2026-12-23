@@ -40,11 +40,11 @@ const TAP = "focus-visible:outline-2 focus-visible:outline-ring";
 const expires = (request: RunRequest) => new Date(request.expiresAt).toISOString().slice(11, 16) + " UTC";
 const textLines = (text: string) => text.split("\n");
 
-/** The chip for a run's state: waiting (accent), failed (red) or the decided label. */
+/** The chip for a run's state: waiting (accent), running (live), failed (red) or the decided label. */
 export function RunChip({ request, waiting }: { request: RunRequest; waiting?: boolean }) {
   const label = waiting ? "waiting" : decidedLabel(request);
   return <Badge variant={label === "failed" ? "destructive" : "outline"} className={cn("h-5 shrink-0 px-2 text-xs font-medium",
-    label === "waiting" || label === "running" ? "border-primary/40 bg-primary/10 text-primary" : label !== "failed" && "text-muted-foreground")}>{label}</Badge>;
+    label === "waiting" ? "border-primary/40 bg-primary/10 text-primary" : label === "running" ? "border-live/45 bg-live/10 text-live" : label !== "failed" && "text-muted-foreground")}>{label}</Badge>;
 }
 
 /** cwd on one line, cut from the start so the folder names nearest the script stay in view. */

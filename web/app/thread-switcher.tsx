@@ -17,7 +17,7 @@ export function ThreadSwitcher({ thread, agents, current, open }: { thread?: Thr
       <ChevronsUpDown aria-hidden className="size-4"/>
     </MenuTrigger>
     <MenuContent align="end" className="z-50 max-h-(--available-height) w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-raised outline-none">
-      {shown.map(agent => <MenuItem key={agent.id} className={cn(ITEM, agent.id === current && "font-medium text-primary")}
+      {shown.map(agent => <MenuItem key={agent.id} className={cn(ITEM, agent.id === current && "bg-accent font-medium")}
         onSelect={() => open(agent.id)}>
         <span className="min-w-0 flex-1 truncate">{shortName(agent, thread?.title) || agent.id}</span>
         <span className="shrink-0 text-xs text-muted-foreground">{agent.peer || agent.id.split("#")[0]}</span>

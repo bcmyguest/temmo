@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 import { views } from "@/lib/view-memory";
 import { TaskGraph } from "./task-graph";
 
-const DOT = { open: "bg-muted-foreground", decided: "bg-sky-500", building: "bg-primary", review: "bg-primary", blocked: "bg-destructive", done: "bg-emerald-500" };
+const DOT = { open: "bg-muted-foreground", decided: "bg-foreground", building: "bg-live", review: "bg-primary", blocked: "bg-destructive", done: "bg-muted-foreground/40" };
 const PRIORITY_BADGE = {
   P0: "border-destructive/40 bg-destructive/10 text-destructive",
-  P1: "border-primary/40 bg-primary/10 text-primary",
+  P1: "border-foreground/40 bg-transparent text-foreground",
   P2: "border-border bg-muted text-muted-foreground",
   P3: "border-border bg-transparent text-muted-foreground",
 };
@@ -133,7 +133,7 @@ const Card = memo(function Card({ task, age, compose, open, fullId, continuation
     {task.detail && <p className="text-xs text-muted-foreground break-words">{task.detail}</p>}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       {task.owner ? <span className="flex min-w-0 items-center gap-1.5 font-mono">
-        <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", task.ownerOnline ? "bg-emerald-500" : "bg-muted-foreground/40")}/>
+        <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", task.ownerOnline ? "bg-live" : "bg-muted-foreground/40")}/>
         <span className="truncate">{task.owner}</span>
         <span className="sr-only">{task.ownerOnline ? "online" : "offline"}</span>
       </span> : <span>{task.builderUnit || "No owner"}</span>}
@@ -262,7 +262,7 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
     <span aria-hidden className={cn("inline-block size-2 rounded-full", DOT[status])}/>{statusLabel(status)} · {list.length}
   </>;
   return <section aria-label={status} data-task-column={status} className={cn("flex min-w-0 flex-col gap-2",
-    !fullId && "min-h-0 snap-start rounded-xl border bg-muted/30 p-2", target && "ring-2 ring-inset ring-primary")}>
+    !fullId && "min-h-0 snap-start rounded-xl border bg-muted/30 p-2", target && "ring-2 ring-inset ring-ring")}>
     <h2 className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground">
       {toggle ? <button type="button" aria-expanded={!collapsed} onClick={toggle}
         className="flex w-full items-center gap-2 py-1">
@@ -486,16 +486,16 @@ export function TaskBoard({ project, board, now, open, compose, waiting = [], re
         {outcomeControls && <OutcomeCards outcomes={board?.outcomes} tasks={tasks} inspect={inspect} controls={outcomeControls}/>}
       </div>
       <div role="group" aria-label="View" className="flex shrink-0 gap-2">
-        {VIEWS.map(([id, name]) => <Button key={id} type="button" size="sm" variant={view === id ? "default" : "outline"}
-          aria-pressed={view === id} className="h-8 rounded-md max-md:min-h-11" onClick={() => { views.set(viewKey, id); setView(id); }}>{name}</Button>)}
+        {VIEWS.map(([id, name]) => <Button key={id} type="button" size="sm" variant={view === id ? "secondary" : "outline"}
+          aria-pressed={view === id} className={cn("h-8 rounded-md max-md:min-h-11", view === id && "border-foreground/40")} onClick={() => { views.set(viewKey, id); setView(id); }}>{name}</Button>)}
       </div>
       {view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={board} now={clock} markSeen={markSeen}/> : view === "agenda"
         ? board === null ? <p role="status" className="text-sm text-muted-foreground">Loading tasks…</p>
           : !board?.error && <Agenda tasks={tasks} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
-          {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "default" : "outline"}
-            aria-pressed={filter === status} className="h-8 rounded-md capitalize" onClick={() => {
+          {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}
+            aria-pressed={filter === status} className={cn("h-8 rounded-md capitalize", filter === status && "border-foreground/40")} onClick={() => {
               views.set(filterKey, status === "all" ? "" : status);
               stopDrag.current?.();
               setFilter(status);
