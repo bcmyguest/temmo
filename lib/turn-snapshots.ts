@@ -94,12 +94,12 @@ async function copyIndex(from: string, to: string): Promise<void> {
 }
 
 /** The worktree at cwd as a git tree whose new objects go to `objects`, an existing directory; also: object directories it may build on. Throws with a reason the operator can read. */
-export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects: string, { also = [], cancel }: { also?: string[]; cancel?: AbortSignal } = {}): Promise<TurnSnapshot & { root: string }> {
+export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects: string, { also = [], cancel, timeoutMs = SNAPSHOT_MS }: { also?: string[]; cancel?: AbortSignal; timeoutMs?: number } = {}): Promise<TurnSnapshot & { root: string }> {
   const at = Date.now();
   // Beside the objects, so what a killed process leaves goes with its snapshot in the sweep.
   const scratch = await mkdtemp(path.join(objects, "index-"));
   const index = path.join(scratch, "index");
-  const signal = AbortSignal.any([AbortSignal.timeout(SNAPSHOT_MS), ...(cancel ? [cancel] : [])]);
+  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(cancel ? [cancel] : [])]);
   const gitEnv: NodeJS.ProcessEnv = { ...env };
   for (const name of REPO_ENV) delete gitEnv[name];
   gitEnv.LC_ALL = "C";
@@ -226,8 +226,8 @@ async function addToTotal(stateDir: string, store: string): Promise<void> {
 }
 
 /** Records a turn's start before the harness gets its prompt. cancel: ends the snapshot at once, unrecorded. unreadable: why this session's files are out of git's reach here. */
-export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt, env, unreadable, key, cancel }: {
-  cwd: string; prompt: string; env: NodeJS.ProcessEnv; unreadable?: string; key?: string; cancel?: AbortSignal;
+export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt, env, unreadable, key, cancel, timeoutMs }: {
+  cwd: string; prompt: string; env: NodeJS.ProcessEnv; unreadable?: string; key?: string; cancel?: AbortSignal; timeoutMs?: number;
 }): Promise<void> {
   if (!cwd || !commonDir(cwd)) return;
   const at = Date.now();
@@ -238,7 +238,7 @@ export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt
     const objects = turnStore(scope, address, { ...turn, store });
     try {
       await mkdir(objects, { recursive: true, mode: 0o700 });
-      const { root, ...start } = await snapshotTree(cwd, env, objects, { cancel });
+      const { root, ...start } = await snapshotTree(cwd, env, objects, { cancel, timeoutMs });
       Object.assign(turn, { root, start, store });
     } catch (error) {
       turn.missing = reason(error);

@@ -38,6 +38,6 @@ test("ask_question errors when the wait lock stays busy", async (t) => {
   const { fake, cfg } = await setup(t);
   // A fresh ownerless lock dir: withLock waits its full waitMs, gives up, and the retry gives up too.
   mkdirSync(`${sideFile(cfg, ".wait.json")}.lock`, { recursive: true });
-  await assert.rejects(askQuestion(cfg, "Busy?", { seconds: 0 }), /busy; retry/);
+  await assert.rejects(askQuestion(cfg, "Busy?", { seconds: 0, lock: { waitMs: 100 } }), /busy; retry/);
   assert.equal(fake.state.publishes.length, 1);
 });

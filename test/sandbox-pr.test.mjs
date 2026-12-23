@@ -7,7 +7,7 @@ import { readOwned } from "../lib/sessions/registry.ts";
 import { execRun } from "../lib/land.ts";
 import { sendMessage } from "../lib/messaging.ts";
 import { PROTECTED_BRANCHES, SANDBOX_GIT_NOTE, pushSessionPr, requestSessionPr } from "../lib/sandbox-pr.ts";
-import { git, idle, lab, until } from "./helpers/sandbox-lab.mjs";
+import { closeClock, git, idle, lab, until } from "./helpers/sandbox-lab.mjs";
 
 const PR_URL = "https://github.com/acme/demo/pull/7";
 
@@ -105,20 +105,20 @@ test("a spawned child closes once its PR is open and no message reaches it, and 
 });
 
 test("a direct message to a spawned child with an open PR keeps it open", async (t) => {
+  const clock = closeClock();
   const host = fakeHost();
-  const { cfg, runner, prompts } = await lab(t, { watch: true, landRun: host.run, prIdleCloseMs: 6000 });
+  const { cfg, runner, prompts } = await lab(t, { watch: true, landRun: host.run, prCloseTimer: clock.prCloseTimer });
   const parent = (await runner.start({ project: "demo", harness: "codex", prompt: "parent", place: "folder" })).session;
   const { session } = await runner.start(spawnChild(parent));
   await idle(runner, session);
   const result = await requestSessionPr({ ...cfg, peer: "claude", session: session.split("#")[1] }, "proof", { owned: true, seconds: 20 });
-  // The runner arms the close timer before it answers, so its deadline is at most this far off.
-  const closeBy = Date.now() + 6000;
   assert.equal(result.status, "done");
+  assert.equal(clock.armed(), 1, "the runner arms the close before it answers");
   await sendMessage({ ...cfg, peer: "operator", session: "" }, session, "hold on, one more change");
   await until(() => prompts.some((p) => p.includes("hold on, one more change")), "the message reached the child");
-  assert.ok(Date.now() < closeBy, "the message reached the child after the close deadline: the fixture was too slow");
-  // Poll through the deadline rather than sleep past it once: the child must never be ended.
-  while (Date.now() < closeBy + 500) {
+  clock.expire();
+  // Poll past the deadline rather than sleep past it once: the child must never be ended.
+  for (const end = Date.now() + 500; Date.now() < end;) {
     assert.notEqual(runner.get(session).status, "ended");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }

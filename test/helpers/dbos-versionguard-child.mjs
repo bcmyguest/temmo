@@ -6,12 +6,13 @@ if (!["orphan", "check"].includes(phase)) process.exit(0);
 const SRC = process.env.SRC;
 const { openWorkflows } = await import(`${SRC}/lib/workflows.ts`);
 const { pgUrl } = await import(`${SRC}/lib/postgres.ts`);
-const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: process.env.AIC_DBOS_APP_VERSION });
+const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: process.env.AIC_DBOS_APP_VERSION, closeWaitMs: 100, resultPollMs: 20 });
 const swallow = (p) => p.catch(() => {}); // keeps a top-level promise chain off the lint rule
-wf.register("vg.flow", async (ctx) => await ctx.recv("inbox"));
+const flow = `vg.flow.${id}`; // per run: another copy's drain must not cancel these runs
+wf.register(flow, async (ctx) => await ctx.recv("inbox"));
 if (phase === "orphan") {
-  swallow(wf.startWorkflow("vg.flow", id, {})); // blocks on recv; the SIGKILL below leaves it PENDING
-  await new Promise((r) => setTimeout(r, 2_000));
+  swallow(wf.startWorkflow(flow, id, {})); // blocks on recv; the SIGKILL below leaves it PENDING
+  for (const end = Date.now() + 20_000; (await wf.status(id))?.status !== "PENDING" && Date.now() < end;) await new Promise((r) => setTimeout(r, 20));
   process.kill(process.pid, "SIGKILL");
 } else {
   let error = null;

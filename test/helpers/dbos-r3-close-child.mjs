@@ -6,25 +6,29 @@ if (!["close", "relaunch"].includes(phase)) process.exit(0);
 const SRC = process.env.SRC;
 const { openWorkflows } = await import(`${SRC}/lib/workflows.ts`);
 const { pgUrl } = await import(`${SRC}/lib/postgres.ts`);
-const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: process.env.AIC_DBOS_APP_VERSION });
+const wf = await openWorkflows({ engine: "dbos", pgUrl: pgUrl(), applicationVersion: process.env.AIC_DBOS_APP_VERSION, closeWaitMs: 100, resultPollMs: 20 });
 const untilAbort = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
 const swallow = (p) => p.catch(() => {}); // keeps a top-level promise chain off the lint rule
 let bodies = 0;
+const pausing = Promise.withResolvers();
+const stepping = Promise.withResolvers();
 // A pause between steps (the delivery poll), and a signal-aware step with an onCut (a harness turn).
 wf.register("r3r.pause", async (ctx) => {
   await ctx.step("a", async () => 1);
+  pausing.resolve();
   await ctx.pause(phase === "close" ? 60_000 : 10);
   return "resumed";
 });
 wf.register("r3r.step", async (ctx) => await ctx.step("turn", async () => {
   bodies += 1;
+  stepping.resolve();
   if (phase === "close") await untilAbort(ctx.signal);
   return "ran";
 }, { onCut: () => "cut" }));
 const ids = { pause: `r3r-pause-${stamp}`, step: `r3r-step-${stamp}` };
 if (phase === "close") {
   for (const [name, id] of Object.entries(ids)) swallow(wf.startWorkflow(`r3r.${name}`, id, {}));
-  await new Promise((r) => setTimeout(r, 1500));
+  await Promise.all([pausing.promise, stepping.promise]);
   await wf.close();
   console.log(JSON.stringify({ bodies }));
 } else {

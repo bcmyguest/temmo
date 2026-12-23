@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FAKE_OPENSHELL, gitRepo } from "./helpers/runner-ctx.mjs";
+import { FAKE_OPENSHELL, gitRepo, startClock } from "./helpers/runner-ctx.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { wrapOpen } from "./helpers/fake-adapter-hooks.mjs";
 import { loadConfig } from "../lib/config.ts";
@@ -66,10 +66,14 @@ test("a continuation that times out with 504 is cancelled before it claims the t
   }));
   const claude = createFakeAdapter({ harness: "claude" });
   const slow = gate();
-  const adapter = wrapOpen(claude, async (options, context, open) => { await slow.shut; return open(options, context); });
-  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["claude", adapter]]), durable: openDurable(ctx.db), env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 1000 });
+  const opening = gate();
+  const adapter = wrapOpen(claude, async (options, context, open) => { opening.open(); await slow.shut; return open(options, context); });
+  const clock = startClock();
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["claude", adapter]]), durable: openDurable(ctx.db), env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 5000, startTimer: clock.startTimer });
   await runner.boot();
   try {
+    const expire = clock.hold();
+    void opening.shut.then(expire);
     await assert.rejects(runner.continueBuilder({ project: "demo", taskId: "handoff", harness: "claude" }), { status: 504 });
     slow.open();
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -93,20 +97,26 @@ test("a spawn whose claim lands after its 504 ends that child, so it does not co
   const held = gate();
   let cancelling = false;
   durable.cancel = async (id) => { cancelling = true; await held.shut; return cancel(id); };
-  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["codex", adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 1000 });
+  const clock = startClock();
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["codex", adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 5000, startTimer: clock.startTimer });
   await runner.boot();
   try {
     const parent = (await runner.start({ project: "demo", harness: "codex", prompt: "parent", place: "folder" })).session;
     const spawnInput = (prompt) => ({ project: "demo", harness: "codex", prompt, place: "folder", managed: true, parent, spawn: true, system: false });
     const open = adapter.open.bind(adapter);
     const slow = gate();
+    const opening = gate();
     // The late child's run ends only after the runner released it, as a loaded machine orders the two.
     adapter.open = async (options, context) => {
+      opening.open();
       await slow.shut;
       const late = (e) => (e.type === "RUN_FINISHED" ? setTimeout(() => context.emit(e), 100) : context.emit(e));
       return open(options, { ...context, emit: late });
     };
+    const expire = clock.hold();
     const late = runner.start(spawnInput("late child, hang")).catch((error) => error);
+    await opening.shut;
+    expire();
     await until(() => cancelling, "the 504 cancel");
     slow.open();
     adapter.open = open;
@@ -136,20 +146,26 @@ test("a late child whose release fails is still marked ended and frees its cap s
   const held = gate();
   let cancelling = false;
   durable.cancel = async (id) => { cancelling = true; await held.shut; return cancel(id); };
-  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["codex", adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 1000 });
+  const clock = startClock();
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([["codex", adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 5000, startTimer: clock.startTimer });
   await runner.boot();
   try {
     const parent = (await runner.start({ project: "demo", harness: "codex", prompt: "parent", place: "folder" })).session;
     const spawnInput = (prompt) => ({ project: "demo", harness: "codex", prompt, place: "folder", managed: true, parent, spawn: true, system: false });
     const open = adapter.open.bind(adapter);
     const slow = gate();
+    const opening = gate();
     // Its run's end arrives after the release, which then drops it; only the release meets the write failure.
     adapter.open = async (options, context) => {
+      opening.open();
       await slow.shut;
       const late = (e) => (e.type === "RUN_FINISHED" ? setTimeout(() => context.emit(e), 300) : context.emit(e));
       return open(options, { ...context, emit: late });
     };
+    const expire = clock.hold();
     const late = runner.start(spawnInput("late child approve: ls")).catch((error) => error);
+    await opening.shut;
+    expire();
     await until(() => cancelling, "the 504 cancel");
     slow.open();
     adapter.open = open;

@@ -37,12 +37,12 @@ export function failedFiles(xml, base = root) {
 }
 
 /** Runs node --test with args; returns the exit code (1 when node was killed by a signal). */
-export async function main(args, env = process.env) {
+export async function main(args, env = process.env, { sampleMs } = {}) {
   const cpus = availableParallelism();
   const sleep = async (ms) => { await wait(ms); };
-  const waited = await waitForCores({ cpus, busy: () => busyCores({ sleep }), maxWaitMs: Number(env.TEMMO_TEST_START_WAIT_MS ?? START_WAIT_MS), sleep });
+  const waited = await waitForCores({ cpus, busy: () => busyCores({ sampleMs, sleep }), maxWaitMs: Number(env.TEMMO_TEST_START_WAIT_MS ?? START_WAIT_MS), sleep });
   if (waited >= 1000) console.error(`npm test: waited ${Math.round(waited / 1000)} s for free cores`);
-  const concurrency = testConcurrency({ cpus, busy: await busyCores({ sleep }), env });
+  const concurrency = testConcurrency({ cpus, busy: await busyCores({ sampleMs, sleep }), env });
   const childEnv = { ...env, TEMMO_TEST_TIMEOUT_SCALE: env.TEMMO_TEST_TIMEOUT_SCALE || TEST_TIMEOUT_SCALE };
   // A caller's own reporter, or TEMMO_TEST_RERUN=0, gets the plain run with no rerun.
   if (env.TEMMO_TEST_RERUN === "0" || args.some((arg) => arg.startsWith("--test-reporter"))) return status(spawnSync(process.execPath, nodeTestArgs(concurrency, args), { cwd: root, stdio: "inherit", env: childEnv }));

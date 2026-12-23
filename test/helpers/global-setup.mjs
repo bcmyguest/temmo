@@ -1,4 +1,4 @@
-import { accessSync, constants, mkdtempSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, mkdtempSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureDatabase, pgReachable, pgUrl } from "../../lib/postgres.ts";
@@ -8,6 +8,8 @@ import { guardBeforeRun } from "../../lib/disk-guard.ts";
 // Every test dir lands in one per-run dir, so leftovers are detected and removed at teardown.
 let runDir;
 let gitDir;
+// Files the fakes share across tests (test/helpers/fake-openshell.mjs).
+let sharedDir;
 const MEMORY_DIR = "/dev/shm";
 const MEMORY_MIN_FREE = 8e9;
 const STALE_RUN_MS = 3_600_000;
@@ -20,6 +22,10 @@ export async function globalSetup() {
   process.env.TMPDIR = runDir;
   gitDir = mkdtempSync(path.join(os.tmpdir(), "aic-git-"));
   hermeticGit(process.env, gitDir);
+  sharedDir = path.join(runDir, "shared");
+  mkdirSync(sharedDir);
+  // Every test process and child strips the same .ts modules; the first one's result serves the rest of the run.
+  process.env.NODE_COMPILE_CACHE ||= path.join(gitDir, "compile-cache");
   await migrateTestDb();
 }
 
@@ -83,7 +89,8 @@ async function skipCommitSync(env) {
 }
 
 export async function globalTeardown() {
-  rmSync(gitDir, { recursive: true, force: true });
+  rmSync(gitDir, { recursive: true, force: true, maxRetries: 3 });
+  rmSync(sharedDir, { recursive: true, force: true });
   const leaked = readdirSync(runDir);
   rmSync(runDir, { recursive: true, force: true });
   if (!leaked.length) return;

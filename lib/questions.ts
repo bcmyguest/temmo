@@ -10,6 +10,7 @@ import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { sendReceipts } from "./receipts.ts";
 import { statePath, withLock, writeState } from "./state.ts";
+import type { LockOptions } from "./store.ts";
 import { RISK_KINDS, autoAnswers, currentMode, storedMode, type Mode } from "./mode.ts";
 
 export { choiceLabels, parseChoice, parsePhoneReply } from "./operator.ts";
@@ -41,6 +42,8 @@ export type AskOptions = {
   agent?: boolean; kind?: string;
   // Asked from a pattern run (the factory's roles): it answers itself as auto mode's risky scope does, whatever the mode.
   patternRun?: boolean;
+  // How long the wait record waits for its lock.
+  lock?: LockOptions;
 };
 export type AnswerResult = { id: string; status: string; answer?: string; selected?: string[]; source?: string; verified?: true; note?: string };
 
@@ -119,10 +122,10 @@ function waitFile(cfg: Cfg): string {
 }
 
 /** Ask the next Stop hook to wait for the operator (AFK mode ON); the Stop clears it when it ends or delivers. */
-export async function requestWait(cfg: Cfg, now: number = Date.now(), questionId: string | null = null): Promise<void> {
+export async function requestWait(cfg: Cfg, now: number = Date.now(), questionId: string | null = null, lock: LockOptions = {}): Promise<void> {
   if (!cfg.session) return;
   const file = waitFile(cfg);
-  const locked = await withLock(file, async () => writeState(file, { requestedAt: now, questionId }));
+  const locked = await withLock(file, async () => writeState(file, { requestedAt: now, questionId }), lock);
   if (!locked.locked) throw new Error(`${file} is busy; retry`);
 }
 
@@ -234,7 +237,7 @@ export async function askQuestion(cfg: Cfg, question: unknown, options: AskOptio
   await publish(cfg, topic, message, { title, click: deepLink({ project: cfg.project }), priority: alertPriority(readAlertLevel(), "question") });
   const askedAt = options.now ?? Date.now();
   // The wait request and the open list are what make the Stop hook hold the session; a silent miss strands the question.
-  await recordOrThrow("the wait request", () => requestWait(cfg, askedAt, id));
+  await recordOrThrow("the wait request", () => requestWait(cfg, askedAt, id, options.lock));
   const origin = options.agent === true ? { agent: true as const, ...(options.kind ? { kind: options.kind } : {}) } : {};
   await recordOrThrow("the open question", () => updateQuestions(cfg, (open) => [...open, { id, important, askedAt, ...(questions ? { questions } : {}), ...origin }]));
   try {

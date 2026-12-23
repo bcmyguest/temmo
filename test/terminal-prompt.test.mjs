@@ -82,18 +82,22 @@ test("the hook marks the operator present for a typed prompt, and for none that 
   };
   const present = [true, "off"];
   const unseen = [false, "off"];
-  assert.deepEqual(await submit({ prompt: "Fix the test" }), present);
-  assert.deepEqual(await submit({ prompt: "Fix the test", terminal: false }), unseen, "no terminal");
-  assert.deepEqual(await submit({ prompt: "Fix the test", args: "-p" }), unseen, "headless");
-  assert.deepEqual(await submit({ prompt: WAKE_PROMPT }), unseen, "wake prompt");
-  assert.deepEqual(await submit({ prompt: "[temmo] 1 new peer message(s)." }), unseen, "pushed message");
-  assert.deepEqual(await submit({ prompt: "Build the page", env: { TEMMO_OWNED: "claude" } }), unseen, "runner-owned session");
-  assert.deepEqual(await submit({ prompt: "Fix the test", env: { CLAUDE_CODE_BRIDGE_SESSION_ID: "b" }, idleTty: true }), unseen, "Remote Control");
-  assert.deepEqual(await submit({ prompt: "Fix the test", env: { CLAUDE_CODE_BRIDGE_SESSION_ID: "b" } }), present, "typed while Remote Control is connected");
-  assert.deepEqual(await submit({ prompt: "Continue the task", idleTty: true }), unseen, "socket or schedule, terminal unread");
-  assert.deepEqual(await submit({ prompt: "Fix the test", host: "codex" }), present, "codex");
-  for (const args of ["exec 'review this'", "-c model=x exec 'review this'", "e 'review this'", "review"]) assert.deepEqual(await submit({ prompt: "review this", host: "codex", args }), unseen, `codex ${args}`);
-  assert.deepEqual(await submit({ prompt: "x", host: "opencode", args: "run x" }), unseen, "opencode run");
-  assert.deepEqual(await submit({ prompt: "[pulsar] from reviewer: please rebase" }), unseen, "another agent");
-  assert.deepEqual(await submit({ prompt: "Task ID: t1\nWrite the file.", env: { TEMMO_UNATTENDED: "1" } }), unseen, "unattended pane");
+  const is = async (input, expected, what) => assert.deepEqual(await submit(input), expected, what);
+  // Each case has its own state directory, so they run side by side.
+  await Promise.all([
+    is({ prompt: "Fix the test" }, present),
+    is({ prompt: "Fix the test", terminal: false }, unseen, "no terminal"),
+    is({ prompt: "Fix the test", args: "-p" }, unseen, "headless"),
+    is({ prompt: WAKE_PROMPT }, unseen, "wake prompt"),
+    is({ prompt: "[temmo] 1 new peer message(s)." }, unseen, "pushed message"),
+    is({ prompt: "Build the page", env: { TEMMO_OWNED: "claude" } }, unseen, "runner-owned session"),
+    is({ prompt: "Fix the test", env: { CLAUDE_CODE_BRIDGE_SESSION_ID: "b" }, idleTty: true }, unseen, "Remote Control"),
+    is({ prompt: "Fix the test", env: { CLAUDE_CODE_BRIDGE_SESSION_ID: "b" } }, present, "typed while Remote Control is connected"),
+    is({ prompt: "Continue the task", idleTty: true }, unseen, "socket or schedule, terminal unread"),
+    is({ prompt: "Fix the test", host: "codex" }, present, "codex"),
+    ...["exec 'review this'", "-c model=x exec 'review this'", "e 'review this'", "review"].map((args) => is({ prompt: "review this", host: "codex", args }, unseen, `codex ${args}`)),
+    is({ prompt: "x", host: "opencode", args: "run x" }, unseen, "opencode run"),
+    is({ prompt: "[pulsar] from reviewer: please rebase" }, unseen, "another agent"),
+    is({ prompt: "Task ID: t1\nWrite the file.", env: { TEMMO_UNATTENDED: "1" } }, unseen, "unattended pane"),
+  ]);
 });

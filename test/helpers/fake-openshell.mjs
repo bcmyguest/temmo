@@ -2,7 +2,7 @@
 // Fake openshell for runner-adapter-cursor tests: sandboxes live in FAKE_OPENSHELL_STATE (JSON); `exec` runs its
 // command locally; upload/download copy real files so a test can see the worktree round trip.
 // A sandboxed cursor binary maps to FAKE_SANDBOX_CURSOR_BIN. Every argv is appended to FAKE_OPENSHELL_LOG.
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { spawn } from "node:child_process";
@@ -33,6 +33,19 @@ const inside = (sandbox, remote) => {
   const rel = String(remote || "").replace(/^\/sandbox\/?/, "").replace(/^\/+/, "");
   return rel ? join(base, rel) : base;
 };
+
+// The node binary is over 100 MB and most sandbox tests upload it: under npm test each upload hard-links one copy per run.
+function linkNode(local, final) {
+  const shared = final.match(/^.*?\/aic-[^/]+(?=\/)/)?.[0] + "/shared";
+  if (local !== process.execPath || !existsSync(shared)) return false;
+  const copy = join(shared, "node");
+  if (!existsSync(copy)) {
+    copyFileSync(local, `${copy}.${process.pid}`);
+    renameSync(`${copy}.${process.pid}`, copy);
+  }
+  linkSync(copy, final);
+  return true;
+}
 
 if (args[0] === "sandbox" && args[1] === "list") {
   // With `pageSize` in the state, a page holds that many sandboxes and names the next page's offset as its token.
@@ -93,7 +106,7 @@ if (args[0] === "sandbox" && args[1] === "upload") {
   mkdirSync(dirname(final), { recursive: true });
   // A second upload over the same name replaces it, as openshell does.
   rmSync(final, { recursive: true, force: true });
-  cpSync(String(local).replace(/\/+$/, ""), final, { recursive: true });
+  if (!linkNode(local, final)) cpSync(String(local).replace(/\/+$/, ""), final, { recursive: true });
   process.stdout.write(`✓ Upload complete: ${local} -> ${final}\n`);
   process.exit(0);
 }

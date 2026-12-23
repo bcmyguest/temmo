@@ -103,12 +103,12 @@ test("PermissionRequest tool approval: auto all refuses it with no card; auto ri
     assert.deepEqual(cards(all.fake), []);
     assert.equal(records(all.fake)[0].body, "Approval: Bash: rm -rf build\nauto: refused");
   }
-  for (const m of [auto("risky"), auto("choices"), () => ({ mode: "on", ts: 1 })]) {
+  await Promise.all([auto("risky"), auto("choices"), () => ({ mode: "on", ts: 1 })].map(async (m) => {
     const { fake, cfg } = await setup(t);
     assert.deepEqual(await decideApproval(cfg, { host: "claude", key: "permissionrequest", input: BASH, mode: m }), {});
     assert.equal(cards(fake).length, 1);
     assert.deepEqual(records(fake), []);
-  }
+  }));
 });
 
 test("request_approval: auto all returns auto with no card; auto risky still asks the phone", async (t) => {
@@ -126,8 +126,8 @@ test("wait_for_answer: a question asked before auto mode returns auto; a risky o
   const { fake, cfg } = await setup(t);
   fake.inject(ALL, mode("on", Date.now() - 1000));
   await claimInbox(cfg);
-  const plain = await askQuestion(cfg, "Rename the helper?", { agent: true, seconds: 1, intervalMs: 20 });
-  const paid = await askQuestion(cfg, "Spend $40?", { agent: true, kind: "paid", seconds: 1, intervalMs: 20 });
+  const plain = await askQuestion(cfg, "Rename the helper?", { agent: true, seconds: 0 });
+  const paid = await askQuestion(cfg, "Spend $40?", { agent: true, kind: "paid", seconds: 0 });
   assert.equal((await waitForAnswer(cfg, plain.id, { seconds: 1, intervalMs: 20 })).status, "pending", "mode on waits");
   fake.inject(ALL, mode("auto", Date.now(), { scope: "risky" }));
   assert.deepEqual(await waitForAnswer(cfg, plain.id, { seconds: 1, intervalMs: 20 }), { id: plain.id, status: "auto", answer: AUTO_ANSWER });

@@ -49,9 +49,9 @@ test("fails the first time", () => { if (!existsSync(${JSON.stringify(marker)}))
   // Without NODE_TEST_CONTEXT the nested node --test exits by its own results instead of reporting to this run.
   const { NODE_TEST_CONTEXT: _context, ...outer } = process.env;
   const env = { ...outer, TEMMO_TEST_START_WAIT_MS: "0", TEMMO_TEST_CONCURRENCY: "1" };
-  assert.equal(await main([flaky], env), 0);
-  assert.notEqual(await main([broken], env), 0);
-  assert.notEqual(await main([broken], { ...env, TEMMO_TEST_RERUN: "0" }), 0);
+  assert.equal(await main([flaky], env, { sampleMs: 50 }), 0);
+  assert.notEqual(await main([broken], env, { sampleMs: 50 }), 0);
+  assert.notEqual(await main([broken], { ...env, TEMMO_TEST_RERUN: "0" }, { sampleMs: 50 }), 0);
 });
 
 test("the serial rerun drops the shard, which would skip most of the failed files", () => {

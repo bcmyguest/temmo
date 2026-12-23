@@ -283,8 +283,8 @@ const withRole = (t) => {
 
 test("a pattern run's open routine question closes at its next wait_for_answer; a risky one keeps waiting", async (t) => {
   const { cfg } = await session(t);
-  const plain = await askQuestion(cfg, "Which task should I build?", { agent: true, seconds: 1 });
-  const risky = await askQuestion(cfg, "Merge #12?", { agent: true, kind: "merge", seconds: 1 });
+  const plain = await askQuestion(cfg, "Which task should I build?", { agent: true, seconds: 0 });
+  const risky = await askQuestion(cfg, "Merge #12?", { agent: true, kind: "merge", seconds: 0 });
   assert.equal((await waitForAnswer(cfg, plain.id, { seconds: 1, intervalMs: 20 })).status, "pending", "outside a run it waits");
   assert.deepEqual(await waitForAnswer(cfg, plain.id, { seconds: 1, intervalMs: 20, patternRun: true }), { id: plain.id, status: "auto", answer: RUN_ANSWER });
   assert.equal((await waitForAnswer(cfg, risky.id, { seconds: 1, intervalMs: 20, patternRun: true })).status, "pending");
