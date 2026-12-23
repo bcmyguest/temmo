@@ -67,6 +67,6 @@ test("a long sessions list sends the active page first, then the rest", async (t
   }
   assert.ok(first?.sessionsPending, "the first frame says more sessions are coming");
   assert.ok(first.sessions.length < 45, "the first frame leaves the idle cards for the next frame");
-  assert.equal(first.projectCounts.demo.inactive, 45, "counts cover every card before the rest arrive");
+  assert.equal(first.projectQuiet.demo.offline, 45, "counts cover every card before the rest arrive");
   assert.equal(full.sessions.length, 45);
 });

@@ -1,7 +1,7 @@
 import { SEND_CONFIRMATION } from "../lib/send-confirmation.js";
 import { landReviews, mergeReview, openableReviews, reviewKey, type Receipt } from "./land-reviews.ts";
 import { HOST_CHECKOUT, LandRefused, deployedField, heldAnswer, hostLand, mergeHold } from "../../lib/land.ts";
-import { forgeEnabled } from "../../lib/forge.ts";
+import { FORGE_FLAG, forgeEnabled, forgeFixed } from "../../lib/forge.ts";
 import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts";
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
@@ -48,7 +48,8 @@ import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
-import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
+import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
+import { START_HARNESSES, availableHarnesses, availablePlaces, hostOnlyAgent, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
@@ -81,15 +82,17 @@ import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
 import { formatTeamOrchestrator } from "../../lib/format.ts";
-import { activityRows, groupSubagents, summarize, turnStarts } from "../lib/activity-rows.js";
+import { activityRows, groupSubagents, summarize, turnEnds, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
-import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
+import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { capFleet, projectFleet } from "../lib/fleet-threads.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
+import { createSearch } from "./search.ts";
+import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
 import { sendToThread } from "../../lib/thread-channels.ts";
 import { readerCopy } from "../../lib/thread-listening.ts";
 import { createPush, notice, type Notice } from "./push.ts";
@@ -97,14 +100,14 @@ import { createDispatcher } from "./dispatch.ts";
 import { idleUnreachable } from "../../lib/deliver-push.ts";
 import { runnerClient, runnerUp } from "../../runner/client.ts";
 import { runnerSocket } from "../../runner/control.ts";
-import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
+import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
-import { A2UI_ACTIVITY, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
+import { A2UI_ACTIVITY, CLOSED_REQUEST, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
 import { prAnswer, prSurfaceOf } from "../lib/a2ui-pr.js";
 import { runTerminalUi } from "./run-terminal.ts";
 import { previewsUi } from "./previews.ts";
@@ -113,6 +116,7 @@ import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
+import { SENT_FILE, isPicks, prComments } from "./pr-comments.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
 type Json = any;
 type Push = ReturnType<typeof createPush>;
@@ -142,9 +146,12 @@ const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 const HANDOFF_TIMEOUT_MS = 300_000;
 // Longer than the runner's one-minute model probe.
 const CHECK_TIMEOUT_MS = 90_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
+const THREAD_ARCHIVE_MS = 60_000;
+const SEARCH_ARCHIVE_MS = 5000;
+const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REFRESH_MS = 10_000;
 const PARENT = /^[a-z0-9-]{1,24}#[a-f0-9]{16}$/;
 const STARTABLE_CACHE_MS = 60_000;
@@ -172,6 +179,8 @@ const ACTIVITY_NAME_MAX = 128;
 const RECIPIENTS_MAX = 5000;
 // Notify only for items this recent that still wait on the operator; older history was seen or has closed.
 const NOTIFY_RECENT_MS = 15 * 60_000;
+// A failed topic read waits this long, then twice as long each time, up to NOTIFY_RETRY_MS.
+const NOTIFY_RETRY_MIN_MS = 1000;
 const NOTIFY_RETRY_MS = 30_000;
 const IMPORTANT_PREFIX = "IMPORTANT, the agent waits for this answer: ";
 const PUSH_ACTIONS = ["key", "subscribe", "test"];
@@ -430,11 +439,6 @@ const BUS_ERROR_CODES = new Map([
   ["EAI_AGAIN", "bus host not found"], ["ETIMEDOUT", "bus request timed out"], ["EHOSTUNREACH", "bus host unreachable"], ["UND_ERR_SOCKET", "bus connection closed"],
 ]);
 
-// Masks credentials that a URL, header or message may carry before it reaches the log.
-function redact(text: unknown) {
-  return String(text ?? "").replace(/\/\/[^/@\s]+@/g, "//***@").replace(/(bearer\s+|(?:token|auth|key|secret|password)=)[^&\s"';,]+/gi, "$1***");
-}
-
 // A short reason built only from error codes, statuses and names, never from free-form messages.
 function failureReason(err: Json) {
   const causes = [err, err?.cause, ...(Array.isArray(err?.cause?.errors) ? err.cause.errors : [])].filter(Boolean);
@@ -450,7 +454,7 @@ function failure(err: Json, route: string) {
   if (!err.status) {
     const cause = err?.cause ? [err.cause.name, err.cause.code, err.cause.message].filter(Boolean).join(" ") : "none";
     const frame = [err, err?.cause].flatMap((item: Json) => String(item?.stack ?? "").split("\n")).find(line => line.trim().startsWith("at "))?.trim() ?? "unknown";
-    console.error(redact(`temmo-ui: ${route} failed (${status}): ${err?.name}: ${err?.message}; cause: ${cause}; ${frame}`));
+    console.error(maskCredentials(`temmo-ui: ${route} failed (${status}): ${err?.name}: ${err?.message}; cause: ${cause}; ${frame}`));
   }
   const message = err.status ? err.message : status === 403 ? "The bus token cannot access that channel"
     : status === 429 ? "The messaging service is rate limiting requests; try again shortly" : `Messaging service unavailable: ${failureReason(err)}`;
@@ -591,7 +595,18 @@ function originalOf(quote: Json) {
 
 /** The runner modes a harness can run at this place (runner/contract.ts PERMISSION_TABLE less place-bound modes). */
 function hostModes(harness: string, place: string, env: NodeJS.ProcessEnv): string[] {
-  return Object.keys(PERMISSION_TABLE[harness] ?? {}).filter((mode) => !permissionSettings(harness, mode, place, env).error);
+  return PERMISSION_MODES.filter((mode) => !permissionSettings(harness, mode, place, env).error);
+}
+
+/** The mode a configured ACP agent's start names at this place: the configured default, else supervised, else its only mode; or why it has none. */
+function agentStartMode(project: string, harness: string, place: string, env: NodeJS.ProcessEnv): { mode: string; error?: undefined } | { error: string; mode?: undefined } {
+  const allowed = hostModes(harness, place, env);
+  const got = startPermission({ project, allowed, place, env });
+  if (got && "error" in got) return { error: got.error };
+  if (got) return { mode: got.mode };
+  if (allowed.includes("supervised")) return { mode: "supervised" };
+  if (allowed.length) return { mode: allowed[0] };
+  return { error: permissionSettings(harness, "full-access", place, env).error ?? `${harness} has no permission mode here` };
 }
 
 /** The Claude --permission-mode name of a runner mode (CLAUDE_CLI_MODES reversed). */
@@ -604,11 +619,12 @@ const claudeNameOf = (mode: string) => Object.entries(CLAUDE_CLI_MODES).find(([,
 function permissionView(project: string, env: NodeJS.ProcessEnv) {
   const set = permissionDefaults(project, env);
   const claudeSetting = autoDefaults(env)?.claudePermissionMode;
-  const harnesses = Object.fromEntries(Object.keys(PERMISSION_TABLE).map((harness) => {
+  const harnesses = Object.fromEntries([...Object.keys(PERMISSION_TABLE), ...acpAgents(env).map((agent) => agent.name)].map((harness) => {
     const modes = hostModes(harness, "folder", env);
     const got = set.problems.length ? null : startPermission({ project, allowed: modes, env });
     if (got && "mode" in got) return [harness, { modes, mode: got.mode, requested: got.requested, source: got.source }];
-    if (harness !== "claude") return [harness, { modes, mode: "supervised", source: "fallback" }];
+    // An ACP agent marked as not asking has no supervised mode: its fallback is the first mode it does have.
+    if (harness !== "claude") return [harness, { modes, mode: modes.includes("supervised") ? "supervised" : modes[0] ?? "supervised", source: "fallback" }];
     const claude = claudePermissionSetting(env);
     const mode = claude.mode ? runnerModeOfClaude(claude.mode) : null;
     return [harness, { modes, mode, ...(mode ? {} : { claude: claude.mode ?? null }), source: claudeSetting === undefined ? "fallback" : "claudePermissionMode" }];
@@ -624,6 +640,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
   const clients = new Set<Json>();
   const hubs = new Map();
+  // One message index per hub, over that hub's history.
+  const searches = new Map<Json, ReturnType<typeof createSearch>>();
+  // The newest post time each thread topic was archived at, and the pass doing it.
+  const archivedPosts = new Map<string, number>();
+  let archiving: Promise<void> | null = null;
+  let archivedAt = 0;
+  let archiveTimer: NodeJS.Timeout | null = null;
   const known = new Set();
   // Projects deleted in this process; they stay hidden until the next start.
   const removed = new Set();
@@ -636,6 +659,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   let pushCost = 0;
   let lastStartAt = 0;
   let closed = false;
+  let usageRefresh = false;
   let landing: Landing = { running: false, receipts: [] };
   // Reviews whose PR this server opened; they stay in review, so without this the button would offer them again.
   const openedReviews = new Set<string>();
@@ -672,6 +696,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const hub = createHub(item, { keep: name => known.has(name),
         hold: (name, candidates, later) => [...projects.values()].some(project => project.topic === name) ? holdOpenPrompts(candidates, later) : [] });
       hubs.set(key, hub);
+      searches.set(hub, createSearch(item, secretSeeds(env, [autoDefaults(env)?.tokenFile], [item.token, item.operatorToken])));
       hub.listen((name, events) => {
         for (const project of projects.values()) {
           if (project.hub !== hub) continue;
@@ -715,8 +740,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     projects.set(item.project, project);
     named = project;
     // Archive incoming events even while every browser tab is closed.
-    const open = (name: Json) => project.hub.open(name, name === project.activity ? { tailBytes: ACTIVITY_TAIL_BYTES } : undefined).catch(() => {
-      if (!closed) setTimeout(() => open(name), NOTIFY_RETRY_MS).unref?.();
+    const open = (name: Json, wait = NOTIFY_RETRY_MIN_MS) => project.hub.open(name, name === project.activity ? { tailBytes: ACTIVITY_TAIL_BYTES } : undefined).catch(() => {
+      if (!closed) setTimeout(() => open(name, Math.min(wait * 2, NOTIFY_RETRY_MS)), wait).unref?.();
     });
     for (const name of [project.topic, project.status, project.activity, project.receipts, ...project.inboxes.values()]) open(name);
     broadcast();
@@ -953,15 +978,23 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // pi has no CLI start argv: it runs as a runner-owned rpc session (runner/adapters/pi.ts), so its tag start goes to
     // the runner. An OpenShell start with no configured shared sandbox is runner-owned too, as in the composer start, and
     // so is an OpenShell start on a thread's worktree, which the shared sandbox cannot mount.
-    if (options.harness === "pi" || (where === "openshell" && (!openshellRunner(env) || threadTree))) {
+    // A configured ACP agent has no start argv either; it has no sandbox install, so where OpenShell is the default the chat says it runs here.
+    const hostOnly = hostOnlyAgent(options.harness, startPlaces(report.project).includes("openshell"), env);
+    if (options.harness === "pi" || acpAgent(options.harness, env) || (where === "openshell" && (!openshellRunner(env) || threadTree))) {
       const placed = threadTree ? { place: where === "openshell" ? "openshell" : "worktree", worktreePath: threadTree } : { place: where };
+      // An agent's tag names its mode, as the composer does: the note states it, and an agent that never asks has no default to fall to.
+      const resolved = acpAgent(options.harness, env) ? agentStartMode(cfg.project, options.harness, placed.place, env) : null;
+      if (resolved && "error" in resolved) return refuse(": " + resolved.error);
+      const agentMode = resolved?.mode ?? "";
       const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
-        .start({ project: cfg.project, harness: options.harness, prompt: checked.text, ...placed, system: options.system === true, ...(options.model ? { model: options.model } : {}) })
+        .start({ project: cfg.project, harness: options.harness, prompt: checked.text, ...placed, system: options.system === true, ...(agentMode ? { permissionMode: agentMode } : {}), ...(options.model ? { model: options.model } : {}) })
         .catch(() => null);
-      if (result?.status === 202) return " queued: " + result.body.detail;
+      // An agent's note names where it runs and with which approvals, whether the start opened or was queued.
+      const note = agentMode ? `${hostOnly ? ` on this machine, not in the sandbox (temmo has no sandbox install for ${hostOnly}),` : ""} in ${result?.body?.permissionMode ?? agentMode} mode` : "";
+      if (result?.status === 202) return " queued: " + result.body.detail + (note ? ";" + note : "");
       if (!result || result.status !== 201) return refuse(": " + (result?.body?.error || "the session runner is unavailable"));
       if (inThread) await report.project.threads?.claim(result.body.session, { thread: inThread, prompt: checked.text });
-      return " starting a new session";
+      return note ? " starting" + note : " starting a new session";
     }
     // A tag start runs unattended, like a spawned member: Claude on the host takes auto unless defaults.json names a
     // claudePermissionMode; in OpenShell startSession runs it with bypassPermissions.
@@ -1044,13 +1077,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Hooks refresh seenAt on every event; minute resolution keeps snapshot pushes to one per agent per minute.
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
-    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs } of listSessions(cfg)) {
+    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus } of listSessions(cfg)) {
       // The runner's model for a session it holds, else the one its hooks last recorded.
       const model = heldModel || hookModel;
       const where = sessionPlace({ cwd, sandbox }, root), checkout = typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
       const started = typeof parent === "string" && PARENT.test(parent) ? parent : found.get(id)?.parent;
       found.set(id, {
-        id, peer, session, online, seenAt, ...(runningJobs ? { runningJobs } : {}), activeAt: Math.floor((seenAt || 0) / 60_000) * 60_000, registered: true, ...(started ? { parent: started } : {}),
+        id, peer, session, online, seenAt, ...(runningJobs ? { runningJobs } : {}), ...(runnerStatus ? { runnerStatus } : {}), activeAt: Math.floor((seenAt || 0) / 60_000) * 60_000, registered: true, ...(started ? { parent: started } : {}),
         ...(typeof cwd === "string" && isAbsolute(cwd) ? { folder: cleanText(basename(cwd), ACTIVITY_NAME_MAX) } : {}),
         // An offline session whose worktree was deleted has nothing to resume, so its card is dropped.
         ...(worktreeGone({ cwd, online: online || Boolean(runningJobs), sandbox }, root) ? { gone: true } : {}),
@@ -1179,7 +1212,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return [...decisions.values()];
   }
 
-  // Task questions waiting on the operator, as Decision inbox items; the task board links to them.
+  // Task questions waiting on the operator, as Decisions items; the task board links to them.
   function projectTaskQuestions(project: Json, runs: Json, list: Json) {
     if (!project.tasks) return [];
     const { tasks } = taskBoard(project.tasks, list, runs, listOwned(project.cfg));
@@ -1207,7 +1240,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }).reverse();
   }
 
-  // Builds whose packet waits for Accept or Return, as Decision inbox items; taskRow is the row ReviewTask draws.
+  // Builds whose packet waits for Accept or Return, as Decisions items; taskRow is the row ReviewTask draws.
   function projectReviews(project: Json) {
     if (hosted || !project.tasks) return [];
     return awaitingReviews(project.tasks, { project: project.cfg.project, root: taskRoot(project) }).map(task => ({
@@ -1232,12 +1265,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   // What waits on the operator in one project, and how many (web/lib/attention.js). The snapshot sends both, so the
   // inbox, the bell, the Agenda and every badge show one list and its length. list is every session, gone ones included.
-  function projectWaiting(project: Json, runs: Json, list: Json) {
+  function projectWaiting(project: Json, runs: Json, list: Json, questions: Json[]) {
     const known = new Set(list.map((agent: Json) => agent.id));
     const asking = runAskers(project);
     const prompts = Map.groupBy(projectDecisions(project, runs, list), (item: Json) => item.kind !== "Suspension" && known.has(item.from) ? item.from : "");
     const given: [Json[], number, Json[], Json[]] = [list.map((agent: Json) => ({ ...agent, pending: prompts.get(agent.id), waiting: asking.has(agent.id) })), Date.now(),
-      projectTaskQuestions(project, runs, list), [...(prompts.get("") ?? []), ...projectReviews(project)]];
+      questions, [...(prompts.get("") ?? []), ...projectReviews(project)]];
     const names = new Map(list.map((agent: Json) => [agent.id, agent.name]));
     const items = waitingItems(...given).map((item: Json) => item.kind !== "RunRequest" ? item
       : { ...item, key: "run:" + item.from, project: project.cfg.project, agentName: names.get(item.from), time: 0, body: "Asks to run a script" });
@@ -1249,8 +1282,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return list.filter((agent: Json) => !agent.gone);
   }
 
-  // Home and Sessions cards: each session's facts for sessionState(), its last action and running subagents.
-  function sessionCards(project: Json, list: Json, mode: Json) {
+  // Home and Sessions cards: each session's facts for sessionState(), its last action and running subagents. questions is projectTaskQuestions().
+  function sessionCards(project: Json, list: Json, mode: Json, questions: Json[]) {
     const { cfg, statuses } = project;
     const shown = placed(list);
     const rows = groupSubagents(activityRows(activityList(project)));
@@ -1268,7 +1301,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
     const pending = pendingBySender(project, list);
     const membership = rolesByAddress(listRuns(cfg));
+    const asking = runAskers(project);
+    const asked = new Set(questions.flatMap(item => [item.from, item.owner]));
     const turns = turnStarts(rows);
+    const ends = turnEnds(rows);
     return cardWork.decorate(project, shown.map((agent: Json) => {
       const row = latest.get(agent.id);
       const lastAt = row ? Math.max(row.time, ...(row.rows || []).map((r: Json) => r.time)) * 1000 : 0;
@@ -1276,10 +1312,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // Unfinished runs; the browser counts only those with a row in the last 2 min (runState).
       const subagents = (runs.get(agent.id) || []).map((run: Json) => ({ id: run.id, agent: run.agent, run: run.run, kind: run.kind, model: run.model, description: run.description, steps: run.steps, time: run.time, lastTime: run.lastTime, last: run.last, open: run.open }));
       return {
-        ...agent, project: cfg.project, harness: peerOf(agent.id), online: shownOnline(agent), lastActivityAt: lastAt, ...(open ? { openCallAt: lastAt } : {}), ...(turns.has(agent.id) ? { turnStartAt: turns.get(agent.id) } : {}),
+        ...agent, project: cfg.project, harness: peerOf(agent.id), online: shownOnline(agent), lastActivityAt: lastAt, ...(open ? { openCallAt: lastAt } : {}), ...(turns.has(agent.id) ? { turnStartAt: turns.get(agent.id) } : {}), ...(ends.has(agent.id) ? { turnEndAt: ends.get(agent.id) } : {}),
         // Only the Stop hook's own "hold" status marks a hold; an ordinary turn end publishes "stop".
         afkHold: mode !== "off" && statuses.get(agent.id)?.event === "hold" && row?.type === "stop",
         ...(lastAction.has(agent.id) ? { lastAction: lastAction.get(agent.id) } : {}), subagents, pending: pending.get(agent.id) || [],
+        ...(asking.has(agent.id) ? { waiting: true } : {}), ...(asked.has(agent.id) ? { taskQuestion: true } : {}),
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
         ...cardContext(cfg, agent),
       };
@@ -1505,8 +1542,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (!item) reject(404, "Unknown approval");
     if (!skipping && inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
     const { ends } = outcomes(events);
-    if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, "This request has closed");
-    if (!skipping && promptDied(project, item)) reject(409, "This request has closed");
+    if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, CLOSED_REQUEST);
+    if (!skipping && promptDied(project, item)) reject(409, CLOSED_REQUEST);
     return item.approval;
   }
 
@@ -1521,7 +1558,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     } else {
       // "always" allows the tool kind for the rest of a runner-owned Cursor session (lib/approvals.ts replyDecision).
       if (!["allow", "always", "deny"].includes(decision as string)) reject(400, "Decision must be allow, always or deny");
-      if (decision === "always" && !(approval.owned && approval.harness === "cursor")) reject(400, "Always is offered only for runner-owned Cursor sessions");
+      if (decision === "always" && !(approval.owned && (approval.harness === "cursor" || acpAgent(approval.harness, env)))) reject(400, "Always is offered only for runner-owned Cursor and ACP agent sessions");
       answer = decision;
     }
     if (approval.tool === LIMIT_TOOL) return answerLimit(project, approval, answer);
@@ -1540,7 +1577,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const events = project.hub.events(project.topic);
     const item = events.map(entry).find((e: Json) => e?.kind === "CreatePr" && e.createPr.id === id);
     if (!item) reject(404, "Unknown PR request");
-    if (outcomes(events).ends.has(id)) reject(409, "This request has closed");
+    if (outcomes(events).ends.has(id)) reject(409, CLOSED_REQUEST);
     const close = (reason: string, extra: Json = {}) =>
       publish(project.cfg, project.topic, approvalEnd(project.operator, id, reason, extra), { title: "PR request", priority: 1, onPublished: project.hub.record });
     if (decision === "dismiss") {
@@ -1591,12 +1628,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const session = typeof raw.session === "string" ? raw.session : undefined;
     if (decision === "deny") {
       const denied = denySandboxChange({ ...where, why: "denied from the phone UI" });
-      if (denied.status !== "denied") reject(409, "This request has closed");
+      if (denied.status !== "denied") reject(409, CLOSED_REQUEST);
       await announceChangeDecision(project.operator, { id, session, reason: "denied", detail: `denied by ${by || "operator"}`, system: true, onPublished: project.hub.record });
       return { sent: true, status: "Deny sent" };
     }
     const applied = await applySandboxChange({ ...where, change: raw.change, env });
-    if (applied.status === "already") reject(409, "This request has closed");
+    if (applied.status === "already") reject(409, CLOSED_REQUEST);
     if (applied.status === "failed") {
       await announceChangeDecision(project.operator, { id, session, reason: "cancelled", detail: applied.why, system: true, onPublished: project.hub.record });
       return { status: "Refused", why: applied.why };
@@ -1687,13 +1724,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (hasApproval) {
         const approval = findApproval(project, id, { skipping: true });
         if (approval.owned) reject(409, "A runner session has no terminal prompt; answer this request");
-        if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, "This request has closed");
+        if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, CLOSED_REQUEST);
         if (approval.tool === LIMIT_TOOL) {
           if (hosted) reject(403, "Handle usage limits on the agent machine");
           const result = await skipLimit(project.cfg, id);
           if (result.status !== "skipped") reject(409, result.detail);
         }
-      } else if (replies.length) reject(409, "This question has closed");
+      } else if (replies.length) reject(409, CLOSED_REQUEST);
       const end = encodeEnvelope("approval-end", { from: "operator", id, reason: "skipped", ...(by ? { by } : {}), ts: new Date().toISOString() }, project.cfg.wire);
       await publish(project.cfg, project.topic, end, { title: "temmo approval skipped", priority: 1, onPublished: project.hub.record });
     });
@@ -1704,7 +1741,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const pending = project.publishingDecisions ??= new Set();
     const events = channel(project);
     const { ends, replies } = outcomes(events);
-    if (pending.has(id) || ends.has(id)) reject(409, "This request has closed");
+    if (pending.has(id) || ends.has(id)) reject(409, CLOSED_REQUEST);
     pending.add(id);
     try {
       await resolve(events, replies.get(id) ?? []);
@@ -1715,7 +1752,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   async function publishDecision(project: Json, id: Json, reply: Json, by: string | undefined, valid: (value: string) => Json = Boolean) {
     await resolveDecision(project, id, async (_events: Json, replies: Json) => {
-      if (replies.some(valid)) reject(409, "This request has closed");
+      if (replies.some(valid)) reject(409, CLOSED_REQUEST);
       await publish(project.cfg, project.topic, reply, { title: replyTitle(project.cfg, by), onPublished: project.hub.record });
     });
   }
@@ -1746,6 +1783,16 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   function accountUsage(available: readonly string[]) {
     const recorded = readAccountUsage(stateDir(env));
     return { warnPercent: usageWarnPercent(env), harnesses: [...new Set([...available, ...Object.keys(recorded)])].map(harness => ({ harness, windows: recorded[harness] ?? [] })) };
+  }
+
+  // The runner reads the plans while Home is open: this runs at each load and keepalive of a Home page, and the runner paces the reads.
+  async function refreshUsage() {
+    if (hosted || usageRefresh) return;
+    usageRefresh = true;
+    try {
+      const reply = await runner({ socket: runnerSocket(env) }).refreshUsage();
+      if (reply?.body?.recorded === true && !closed) broadcast();
+    } catch { /* no runner: the last readings stay, with their age */ } finally { usageRefresh = false; }
   }
 
   // Start places (folder, worktree, openshell) for the project, cached like startable().
@@ -1786,8 +1833,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const { mode: { mode, scope: afkScope }, why } = explainMode(record);
     const { ts: _set, ...away } = record.away ?? DEFAULT_AWAY;
     const afk = { why, away, ...(record.prompt ? { promptAt: record.prompt } : {}) };
-    // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
-    const own = sessionCards(project, list, mode);
+    const runs = listRuns(project.cfg);
+    const questions = projectTaskQuestions(project, runs, list);
+    const own = sessionCards(project, list, mode, questions);
     const cardsById = new Map<string, Json>(own.map((card: Json) => [card.id, card]));
     // Child sessions join their parent's subagents on the agent list only; the cards nest them already (sessionTree).
     const kids = childRuns(own);
@@ -1798,17 +1846,18 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const otherAgents = new Map<Json, Json>();
     const agentsOf = (item: Json) => otherAgents.get(item) ?? otherAgents.set(item, agents(item, lastMessages(item))).get(item);
     const otherCards = new Map<Json, Json>();
-    const cardsOf = (item: Json) => otherCards.get(item) ?? otherCards.set(item, sessionCards(item, agentsOf(item), mode)).get(item);
-    const cards = scope === "home" ? shown.flatMap(item => item === project ? sessionCards(item, list, mode)
-      : item.failed ? [] : cardsOf(item))
-      : scope === "sessions" ? sessionCards(project, list, mode) : undefined;
-    const runs = listRuns(project.cfg);
+    const otherQuestions = new Map<Json, Json[]>();
+    const questionsOf = (item: Json): Json[] => otherQuestions.get(item) ?? otherQuestions.set(item, projectTaskQuestions(item, listRuns(item.cfg), agentsOf(item))).get(item) ?? [];
+    const cardsOf = (item: Json) => otherCards.get(item) ?? otherCards.set(item, sessionCards(item, agentsOf(item), mode, questionsOf(item))).get(item);
+    // Home covers every project's hub; Sessions only this project. Both ride the same pushed state event.
+    const cards = scope === "home" ? shown.flatMap(item => item === project ? own : item.failed ? [] : cardsOf(item))
+      : scope === "sessions" ? own : undefined;
     const finished = finishedRuns(project);
     // Each agent's compactions, clears and model switches from the activity in memory; only the compactions view asks (history=1).
     const history = wantHistory ? sessionHistory(activityList(project)) : new Map();
     // What waits per project: the lists the inbox, the bell and the Agenda show, and the count every badge shows.
     const waitingByProject = new Map<Json, { items: Json[]; count: number }>(shown.map(item => [item, item.failed ? { items: [], count: 0 }
-      : item === project ? projectWaiting(project, runs, list) : projectWaiting(item, listRuns(item.cfg), agentsOf(item))]));
+      : item === project ? projectWaiting(project, runs, list, questions) : projectWaiting(item, listRuns(item.cfg), agentsOf(item), questionsOf(item))]));
     const attentionByProject = new Map<Json, number>([...waitingByProject].map(([item, { count }]) => [item, count]));
     const waitingItemsOf = (kinds: (kind: string) => boolean) => [...waitingByProject.values()].flatMap(({ items }) => items.filter(item => kinds(item.kind)));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
@@ -1820,6 +1869,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
       // whose worktree was deleted has no card, so it is not counted either.
       projectCounts: Object.fromEntries(shown.map(item => [item.cfg.project, sessionCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
+      projectQuiet: Object.fromEntries(shown.map(item => [item.cfg.project, quietCounts(item === project ? own : item.failed ? [] : cardsOf(item))])),
       // Waiting counts per project, present only when above 0; a failed project has no sessions to count.
       attention: attentionTotal,
       projectAttention: attentionByProject.get(project) ?? 0,
@@ -1844,13 +1894,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;
         const modelControl = owned?.address === agent.id && ["idle", "running"].includes(owned.status)
           ? { current: owned.model || "", busy: owned.status === "running" } : null;
-        const { lastActivityAt, openCallAt, turnStartAt, afkHold, pending, team, role } = card || {};
+        const { lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, taskQuestion, team, role } = card || {};
         // The runner's status for a session it holds; the UI offers Stop and End on it.
         const held: Json = owned ?? readOwned(project.cfg, agent.session);
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);
@@ -2030,6 +2080,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }));
       }
       client.ready = true;
+      if (client.scope === "home") void refreshUsage();
       // A long Home or Sessions list paints its active cards before the rest of the registry.
       if ((client.scope === "home" || client.scope === "sessions") && !client.history) { client.sessionPage = "active"; push(client); client.sessionPage = "all"; }
       push(client);
@@ -2178,6 +2229,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         keepalive = setInterval(() => {
           if (client.authorized && !client.authorized()) return client.disconnect();
           client.write(": keepalive\n\n");
+          if (client.scope === "home") void refreshUsage();
           // A process can exit without a task or job registry write, and a build review shows a branch that can move.
           // Home also picks up merges that move origin/main without changing a task.
           // A local delivery claim can complete without a receipt or registry update.
@@ -2200,6 +2252,69 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return new Response(body, {
       headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "Connection": "close", "X-Accel-Buffering": "no" },
     });
+  }
+
+  // Thread topics are open only while someone reads the thread, so search fetches the posts of the others.
+  function archiveThreadPosts(): Promise<void> {
+    if (archiving || Date.now() - archivedAt < SEARCH_ARCHIVE_MS) return archiving ?? Promise.resolve();
+    const pass = async () => {
+      for (const project of projects.values()) {
+        for (const thread of project.threads?.list() ?? []) {
+          const newest = Math.max(thread.lastPostAt ?? 0, thread.ownPostAt ?? 0);
+          if (closed) return;
+          if ((archivedPosts.get(thread.id) ?? -1) >= newest) continue;
+          // An unreachable bus leaves the thread for the next pass.
+          await project.hub.archive(threadTopic(project.cfg.project, thread.id)).then(() => archivedPosts.set(thread.id, newest), () => {});
+        }
+      }
+    };
+    archiving = pass().catch(error => {
+      console.error(maskCredentials(`temmo-ui: fetching thread posts for search failed: ${(error as Error).message}`));
+    }).finally(() => { archiving = null; archivedAt = Date.now(); });
+    return archiving;
+  }
+
+  // The thread a session's messages belong to; the newest one when it moved between threads.
+  function threadsBySession(project: Json): Map<string, Json> {
+    const found = new Map<string, Json>();
+    for (const thread of [...project.threads?.list() ?? []].sort((a: Json, b: Json) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0))) {
+      for (const session of thread.sessions || []) found.set(session, thread);
+    }
+    return found;
+  }
+
+  /** Messages matching the typed words across every open project, newest first, each with the thread it opens. */
+  async function searchMessages(input: Json, signal: AbortSignal) {
+    if (typeof input.query !== "string" || input.query.length > 200) reject(400, "Invalid search query");
+    const hidden = hiddenProjects();
+    const shown = [...projects.values()].filter(project => !hidden.has(project.cfg.project));
+    // The bus can hang for seconds per thread, so the index answers now and the posts fetched here show in the next search.
+    void archiveThreadPosts();
+    const answers = await Promise.all([...searches].map(([hub, search]) => {
+      const names = shown.filter(project => project.hub === hub).map(project => project.cfg.project);
+      return names.length ? search.search(input.query, names, signal) : { hits: [], more: false, pending: 0 };
+    }));
+    const bySession = new Map(shown.map(project => [project.cfg.project, threadsBySession(project)]));
+    const hits = answers.flatMap(answer => answer.hits).sort((a, b) => b.time - a.time).map(({ thread, ...hit }) => {
+      const owner = thread ? projects.get(hit.project).threads?.list().find((item: Json) => item.id === thread) : bySession.get(hit.project)?.get(hit.session);
+      const id = thread || owner?.id;
+      return { ...hit, thread: id ? { id, title: owner?.title || "" } : null };
+    });
+    return json(200, { hits, more: answers.some(answer => answer.more), pending: answers.reduce((sum, answer) => sum + answer.pending, 0) });
+  }
+
+  /** The stored messages around one, whatever the live window holds or a clear hides. */
+  async function messagesAround(input: Json) {
+    const project = projectFor(input.project);
+    if (hiddenProjects().has(project.cfg.project)) reject(404, "Project is closed");
+    const { at, thread = "", session = "" } = input;
+    if (typeof at !== "string" || !EVENT_ID.test(at)) reject(400, "Invalid message");
+    if (thread !== "" && !(typeof thread === "string" && THREAD_ID.test(thread))) reject(400, "Invalid thread");
+    if (session !== "" && !(typeof session === "string" && PARENT.test(session))) reject(400, "Invalid session");
+    const sessions = thread ? project.threads?.list().find((item: Json) => item.id === thread)?.sessions || [] : session ? [session] : [];
+    const { messages: found } = await (searches.get(project.hub) as ReturnType<typeof createSearch>).around({ project: project.cfg.project, at, thread, sessions });
+    if (!found.some(item => item.id === at)) reject(404, "That message is no longer in the history");
+    return json(200, { messages: found });
   }
 
   // The archive endpoint remains usable while transport is down.
@@ -2324,6 +2439,57 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // A thread's PR comments: its open PRs, the checkout gh runs in and the record of what was sent.
+  function commentsScope(name: unknown, id: unknown) {
+    if (hosted) reject(403, "Review comments are unavailable in hosted mode");
+    const project = projectFor(name);
+    if (typeof id !== "string" || !THREAD_ID.test(id)) reject(400, "Invalid thread id");
+    const thread = project.threads?.list().find((item: Json) => item.id === id);
+    if (!thread) reject(404, "Thread unavailable");
+    const cwd = taskRoot(project);
+    if (!cwd) reject(409, "The project checkout is unavailable");
+    const file = findExecutable("gh", env.PATH);
+    if (!file) reject(409, "gh, the GitHub command line, is not installed on this machine");
+    const numbers: number[] = (thread.prs ?? []).filter((pr: Json) => pr.state === "open" || pr.state === "draft").map((pr: Json) => pr.number);
+    return { project, thread, numbers, where: { file, cwd, env }, comments: prComments(join(project.cfg.stateDir, project.cfg.project, SENT_FILE)) };
+  }
+
+  // GET: the unresolved review comments of a thread's open PRs. Read from GitHub on each request; nothing polls it.
+  async function prCommentsApi(request: Request) {
+    try {
+      caller(request);
+      const query = new URL(request.url).searchParams;
+      const { comments, where, numbers } = commentsScope(query.get("project"), query.get("thread"));
+      return json(200, { prs: await comments.list(where, numbers) });
+    } catch (err: Json) {
+      return json(err.status || 502, { error: err.message });
+    }
+  }
+
+  // Sends the comments the operator picked to one session of the PR's thread. Nothing in a comment is read as a tag, so it starts and redirects nothing.
+  async function sendPrComments(input: Json, by: string | undefined) {
+    const { project, thread, numbers, where, comments } = commentsScope(input.project, input.thread);
+    const { target, number, note, sendAnyway } = input;
+    recipient(project.cfg, target, true);
+    if (!isPicks(input.comments) || typeof note !== "string" || (sendAnyway !== undefined && typeof sendAnyway !== "boolean")) reject(400, "Pick the comments to send");
+    if (!thread.sessions?.includes(target)) reject(409, "That session is not in this thread");
+    if (!numbers.includes(number)) reject(409, "That pull request is not open in this thread");
+    const composed = await comments.compose(where, number, input.comments, note).catch((err: Error) => reject(502, err.message));
+    if ("changed" in composed) reject(409, "A picked comment was edited, resolved or deleted. Refresh and read it again.");
+    if ("over" in composed) reject(400, `The message is ${composed.over} characters too long. Pick fewer comments or shorten the note.`);
+    const session = listSessions(project.cfg).find(item => item.id === target);
+    if (!sendAnyway && session && await hasDraft(session, { env })) return { sent: false, draftHeld: true };
+    try {
+      await sendMessage(project.operator, target, composed.text, { onPublished: project.hub.record, operatorThread: true, ...(by ? { by } : {}) });
+    } catch (err: Json) {
+      if (err.message.includes("-byte wire limit")) reject(400, "The message is too long. Pick fewer comments or shorten the note.");
+      throw err;
+    }
+    const wake = wakeAgent(project, target, session);
+    try { comments.mark(input.comments, target); } catch { return { sent: true, wake, unmarked: true }; }
+    return { sent: true, wake };
+  }
+
   // Branches or worktrees of the project checkout for the start toolbar, filtered and capped here; "#123" adds that PR's head.
   async function refs(request: Request) {
     try {
@@ -2360,9 +2526,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const upload = action === "send" && contentType === "multipart/form-data";
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
       if (action === "history") return history(request, by, await payload(request));
+      if (action === "search") return await searchMessages(await payload(request), request.signal);
+      if (action === "around") return await messagesAround(await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
       const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
-      // Approve and land: the forge provider merges only an approved, green, low-risk head behind TEMMO_FORGE_AUTO_MERGE.
+      // Approve and land: the forge provider merges only an approved, green, low-risk head while auto-merge is on (forgeEnabled).
       if (action === "pr-land") {
         const number = input.number;
         const headSha = typeof input.headSha === "string" ? input.headSha : "";
@@ -2418,6 +2586,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         return json(201, { status: opened.created ? "PR opened" : "PR exists", detail: opened.url, url: opened.url });
       }
+      if (action === "pr-comments") return json(200, await sendPrComments(input, by));
       if (action === "afk" && (input.clear === true || input.away !== undefined)) {
         const { mode: awayMode, scope: awayScope, idle } = input.away ?? {};
         if (input.away !== undefined && (!AWAY_MODES.includes(awayMode) || !isIdleMinutes(idle) || (awayScope !== undefined && (awayMode !== "auto" || !AUTO_SCOPES.includes(awayScope))))) reject(400, "Away needs a mode (on, quiet or auto with its scope) and idle minutes from 1 to 240");
@@ -2526,6 +2695,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by));
       if (action === "skip") return json(201, await skipDecision(project, { id, taskId }, by));
 
+      // A builder continues on the task's worktree with no place or mode asked of the operator; an ACP agent starts only where both are shown.
+      if (["continue-builder", "recover-builder"].includes(action) && acpAgent(harness, env)) reject(400, `${acpAgent(harness, env)?.label} cannot continue a builder; pick a built-in harness`);
       if (action === "continue-builder") {
         if (!startable(project).includes(harness)) reject(400, "Select an available harness");
         const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
@@ -2713,7 +2884,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         // The dialogue's Agent / Ask / Plan pill; an unnamed mode is the harness's normal, editing one.
         const chosenMode = startMode === undefined || startMode === null || startMode === "" ? "agent" : startMode;
-        if (typeof chosenMode !== "string" || !startModes(harness).includes(chosenMode)) reject(400, "That mode is not available for this harness");
+        const agent = acpAgent(harness, env);
+        if (typeof chosenMode !== "string" || !(agent ? ["agent"] : startModes(harness)).includes(chosenMode)) reject(400, "That mode is not available for this harness");
+        // An ACP agent has no start command line: only the runner opens it.
+        if (agent && !(runnerStarts && launch === startSession)) reject(503, `${agent.label} starts only through the session runner, which this server does not use`);
+        if (agent && codeMode === true) reject(400, `${agent.label} has no code mode`);
+        // A start that named no place would have taken the sandbox: the answer says it runs here instead.
+        const hostOnly = inThread || named === undefined ? hostOnlyAgent(harness, startPlaces(project).includes("openshell"), env) : "";
         if (codeMode !== undefined && codeMode !== null && typeof codeMode !== "boolean") reject(400, "codeMode must be true or false");
         if (harness === "claude" && codeMode === true && (chosenMode !== "agent" || where === "openshell")) {
           reject(400, "Claude code mode requires Agent mode in a folder or worktree");
@@ -2734,9 +2911,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (permissionPick !== undefined && where === "openshell" && permissionPick !== OPENSHELL_PERMISSION) reject(400, "An OpenShell start runs full-access; drop permissionMode or pick folder or worktree");
         const resolved = chosenMode === "agent" && permissionChosen === undefined ? startPermission({ project: name, picked: permissionPick, allowed: hostModes(harness, where, env), place: where, env }) : null;
         if (resolved && "error" in resolved) reject(400, resolved.error);
-        const granted = resolved && "mode" in resolved ? resolved : null;
+        const offered = agent && !resolved ? hostModes(harness, where, env) : [];
+        // An agent with no supervised mode (registry "asks": false) gets its one mode named; the runner refuses a start with none.
+        const granted = resolved && "mode" in resolved ? resolved : offered.length && !offered.includes("supervised") ? { mode: offered[0], requested: offered[0], source: "fallback" as const } : null;
         // The response names the mode the session got, and warns when the harness took a safer one than configured.
-        const modeNote = (got: unknown) => granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source, ...(granted.mode !== granted.requested ? { warning: `${harness} has no ${granted.requested}; started ${granted.mode}` } : {}) } : {};
+        const hostNote = hostOnly ? [`${hostOnly} runs on this machine, not in the sandbox: temmo has no sandbox install for it`] : [];
+        const modeNote = (got: unknown) => {
+          const warnings = [...(granted && granted.mode !== granted.requested ? [`${harness} has no ${granted.requested}; started ${granted.mode}`] : []), ...hostNote];
+          return { ...(granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+        };
         if (now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");
         lastStartAt = now();
         const threadTree = inThread?.worktree && inThread.worktree !== taskRoot(project) ? inThread.worktree : "";
@@ -3184,6 +3367,24 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET: whether auto-merge is on. PUT {autoMerge}: replaces only that key of defaults.json; refused while the environment decides.
+  async function autoMergeApi(request: Request) {
+    try {
+      caller(request);
+      if (hosted) reject(403, "Auto-merge is unavailable in hosted mode");
+      const view = () => ({ autoMerge: forgeEnabled(env), fixed: forgeFixed(env) });
+      if (request.method === "GET") return json(200, view());
+      if (request.method !== "PUT") reject(405, "Method not allowed");
+      assertSameOrigin(request, allowedOrigin);
+      if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+      if (forgeFixed(env)) reject(409, `${FORGE_FLAG} sets auto-merge on this server`);
+      writeAutoMerge((await payload(request)).autoMerge, env);
+      return json(200, view());
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET /api/preview/<id>: the thread's link. DELETE: the operator closes the preview.
   function previewApi(request: Request, id: string) {
     try {
@@ -3378,10 +3579,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     projectInfo: projectInfoApi,
     fallbacks,
     previews: previewsApi,
+    autoMerge: autoMergeApi,
     preview: previewApi,
     startQueue,
     reviewDiff,
     threadDiff,
+    prComments: prCommentsApi,
     refs,
     file,
     handle,
@@ -3389,6 +3592,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     prFlow: prFlowApi,
     prDiff: prDiffApi,
     push: pushApi,
+    /** Builds the message index before the first search and keeps it in step. */
+    warmSearch() {
+      if (hosted) return;
+      for (const search of searches.values()) search.start();
+      void archiveThreadPosts();
+      archiveTimer ??= setInterval(archiveThreadPosts, THREAD_ARCHIVE_MS);
+      archiveTimer.unref?.();
+    },
     /** Adds every enabled config not yet watched (auto-joined repos); returns how many were added. */
     refresh(list: Json) {
       return list.filter((item: Json) => item.enabled && addProject(item)).length;
@@ -3409,9 +3620,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         project.unwatchTasks();
         project.threads?.close();
       }
+      clearInterval(archiveTimer ?? undefined);
       for (const hub of hubs.values()) hub.close();
       runTerminal.close();
+      // A worker still open would write its index into a state directory the caller removes next.
       previews.stop();
+      return Promise.all([...searches.values()].map(search => search.close())).then(() => {});
     },
   };
 }
@@ -3438,6 +3652,7 @@ export function ui() {
     // Repos that auto-join after start-up appear within one refresh interval.
     setInterval(() => instance.refresh(withOperatorToken(loadProjects(process.env, { host: "operator" }))), REFRESH_MS).unref();
     shared[INSTANCE] = instance;
+    instance.warmSearch();
     // Pushes direct messages into Codex, OpenCode and Claude sessions; it stands down while the runner delivers.
     // TEMMO_DISPATCH=off turns it off.
     if (process.env.TEMMO_DISPATCH !== "off") {

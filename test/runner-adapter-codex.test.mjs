@@ -349,6 +349,16 @@ test("listModels and listCommands map the app-server results", async () => {
   }
 });
 
+test("accountUsage reads the plan's limits without opening a thread", async () => {
+  const { adapter, logFile, env } = setup();
+  try {
+    assert.deepEqual(await adapter.accountUsage(env), { harness: "codex", windows: [{ key: "codex:primary", name: "5-hour", limit: "", percent: 12, resetsAt: null }] });
+    assert.doesNotMatch(readFileSync(logFile, "utf8"), /"(thread|turn)\//);
+  } finally {
+    await adapter.shutdown();
+  }
+});
+
 test("shutdown stops the shared child, and the next open starts a new one", async () => {
   const { adapter, ctx, logFile, env } = setup();
   await adapter.open(modeOptions(env), ctx);

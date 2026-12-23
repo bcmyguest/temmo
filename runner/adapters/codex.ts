@@ -14,7 +14,7 @@ import { codexSandboxEnv, createCodexSandbox, withSelfNote } from "./cli-sandbox
 import { PATTERN_ROLE_ENV } from "../../lib/tool-sets.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { ACCOUNT_USAGE, APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
-import { codexUsage } from "../../lib/account-usage.ts";
+import { codexPlanUsage, codexUsage } from "../../lib/account-usage.ts";
 import { tokensFromCodex } from "../../lib/turn-usage.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
@@ -619,6 +619,11 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
         cursor = typeof page.nextCursor === "string" ? page.nextCursor : null;
       } while (cursor);
       return models.filter((m) => !m.hidden).map((m) => ({ id: m.model, label: m.displayName, ...(m.isDefault ? { default: true } : {}) }));
+    },
+    // The shared app-server answers without a thread or a turn, so no model runs.
+    async accountUsage(usageEnv: Json) {
+      const server = await currentServer(pool, usageEnv);
+      return codexPlanUsage(await server.request("account/rateLimits/read", null));
     },
     async listCommands(cwd: string, listEnv: Json) {
       const server = await currentServer(pool, listEnv);

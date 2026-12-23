@@ -1,8 +1,8 @@
 // Plan usage as Home shows it: a bar per account and window, and the warning before a limit card opens.
 import { HARNESS_LABELS } from "./new-session.js";
 
-// Nothing re-reads an idle account, and other devices use the same plan, so an older reading may be low.
-export const STALE_MS = 30 * 60_000;
+// The runner reads a plan every 2 minutes while Home is open (runner/usage-poll.ts), so an older reading missed two reads.
+export const STALE_MS = 5 * 60_000;
 // A reading with no reset time counts for this long; a 5-hour window has ended well before it.
 const NO_RESET_KEEP_MS = 24 * 60 * 60_000;
 // No real Codex report has confirmed that usedPercent runs 0 to 100.

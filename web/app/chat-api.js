@@ -18,7 +18,7 @@ export function selection() {
 /** The /api/events query for a selection, and which view it shows. */
 export function streamOf(selected) {
   const stream = new URLSearchParams();
-  // Home, the decision inbox and Recent progress read the cross-project home stream.
+  // Home, the Decisions page and Recent progress read the cross-project home stream.
   const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
   const session = selected.level === "session" && Boolean(selected.session);
   // The thread view streams its thread topic as the feed; the project's threads and agents ride along.
@@ -47,7 +47,7 @@ export function streamOf(selected) {
   return { home, watching, subagents, inline, raw, listing, tasks, compactions, threadView, requested: stream.toString() };
 }
 
-export async function api(path, payload, image) {
+export async function api(path, payload, image, signal) {
   if (image) {
     const form = new FormData();
     form.set("message", JSON.stringify(payload));
@@ -57,11 +57,11 @@ export async function api(path, payload, image) {
   const headers = new Headers();
   if (path === "send") headers.set("Accept", SEND_CONFIRMATION);
   if (!image) headers.set("Content-Type", "application/json");
-  const response = await fetch("/api/" + path, { method: "POST", headers, body: image ? payload : JSON.stringify(payload) });
+  const response = await fetch("/api/" + path, { method: "POST", headers, body: image ? payload : JSON.stringify(payload), signal });
   if (response.status === 401) window.dispatchEvent(new Event(AUTH_CHECK));
   if (response.ok && response.headers.get("content-type")?.split(";")[0] === SEND_CONFIRMATION) return readSendConfirmation(response);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Request failed");
+  if (!response.ok) throw Object.assign(new Error(result.error || "Request failed"), { status: response.status });
   return result;
 }
 

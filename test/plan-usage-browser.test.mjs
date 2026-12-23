@@ -39,7 +39,7 @@ test("Home shows a bar per account window and warns at the threshold", browserTe
     // The 30-day window is over the threshold. The weekly Codex window and Cursor's (labelled Grok) have reset, so neither has a bar.
     await meter("Codex 30-day").waitFor();
     assert.match(await meter("Codex 30-day").getAttribute("aria-valuetext"), /percent unverified$/);
-    await usage.getByText(/Latest report from any session on this host/).waitFor();
+    await usage.getByText(/Latest reading on this host/).waitFor();
     await usage.getByText("No report for the current window: Grok", { exact: true }).waitFor();
     assert.equal(await usage.getByRole("meter").count(), 3);
     assert.doesNotMatch(await usage.innerText(), /No usage reported.*Grok/);

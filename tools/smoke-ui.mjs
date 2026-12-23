@@ -171,7 +171,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     async close() {
       server.closeAllConnections();
       server.close();
-      ui.close();
+      await ui.close();
       await app.close();
       await fake.close();
       rmSync(dir, { recursive: true, force: true });
@@ -268,7 +268,7 @@ async function threadFixture({ cfg, root, address, label, inject, settled = 0, a
   }
 }
 
-// Home's Waiting on you heading holds the count and its link opens the Decision inbox; the inbox is the one place that answers.
+// Home's Waiting on you heading holds the count and its link opens Decisions, the one place that answers.
 async function checkDecisions(page, fixture) {
   const link = page.getByRole("main").locator("[data-waiting-elsewhere]"), count = number => page.getByRole("heading", { name: "Waiting on you · " + number, exact: true });
   await count(2).waitFor();
@@ -276,13 +276,13 @@ async function checkDecisions(page, fixture) {
   await count(2).waitFor();
   assert.equal(await link.evaluate(node => node.getBoundingClientRect().top < innerHeight && node.scrollWidth <= node.clientWidth), true);
   await link.click();
-  const inbox = page.getByRole("region", { name: "Decision inbox" });
+  const inbox = page.getByRole("region", { name: "Decisions", exact: true });
   await page.reload();
   await inbox.getByText("Waiting on you · 2", { exact: true }).waitFor();
   await inbox.getByRole("link", { name: "Mobile layout" }).waitFor();
   await inbox.getByRole("link", { name: "Publish draft" }).waitFor();
   await inbox.getByRole("textbox", { name: "Answer", exact: true }).fill("Yes");
-  await inbox.getByRole("button", { name: "Submit", exact: true }).click();
+  await inbox.getByRole("button", { name: "Answer", exact: true }).click();
   await inbox.getByText("Waiting on you · 1", { exact: true }).waitFor();
   await page.goto(fixture.url + "/#home");
   await count(1).waitFor();
@@ -411,7 +411,7 @@ async function checkOperatorWorkflow(page) {
   const link = page.getByRole("main").locator("[data-waiting-elsewhere]");
   if (await link.count()) await link.click();
   else await page.goto(new URL("/#level=inbox", page.url()).href);
-  const inbox = page.getByRole("region", { name: "Decision inbox" });
+  const inbox = page.getByRole("region", { name: "Decisions", exact: true });
   await inbox.getByRole("heading", { name: /^Waiting on you · \d+$/ }).or(inbox.getByText("Nothing waits on you.")).first().waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   // The row also shows "N waiting" or "paused"; its first span holds the project id alone.
@@ -527,7 +527,7 @@ async function checkKanban(page, fixture) {
   const card = open.getByRole("button", { name: /Mobile layout/ });
   await card.click();
   await page.getByRole("button", { name: "Message about Mobile layout" }).waitFor();
-  await page.getByRole("button", { name: "Back to board" }).click();
+  await page.getByRole("button", { name: "Back to tasks" }).click();
 
   const handle = open.locator("li", { hasText: "Mobile layout" }).locator("span", { hasText: "⠿" });
   const source = await handle.boundingBox();

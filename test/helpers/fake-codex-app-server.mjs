@@ -135,6 +135,8 @@ function handle(message) {
     }
     case "model/list":
       return write({ id, result: { data: [{ id: "gpt-fake", model: "gpt-fake", displayName: "GPT Fake", isDefault: true, hidden: false }], nextCursor: null } });
+    case "account/rateLimits/read":
+      return write({ id, result: { rateLimits: { limitId: "codex", primary: { usedPercent: 12, windowDurationMins: 300 } }, rateLimitsByLimitId: null } });
     case "skills/list":
       return write({ id, result: { data: [{ cwd: params.cwds[0], errors: [], skills: [{ name: "fake-skill", description: "a fake skill" }] }] } });
     default:

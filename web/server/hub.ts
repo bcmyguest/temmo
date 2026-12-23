@@ -114,8 +114,17 @@ export function createHub(cfg: Cfg, { keep = () => false, hold }: { keep?: (topi
     return entry.ready;
   }
 
+  /** Stores a topic's events in the history without keeping the topic open, from the newest one it already holds. */
+  async function archive(topic: string): Promise<void> {
+    if (closed || topics.has(topic)) return;
+    const last = history.events(topic, 1)[0]?.time;
+    const events = await pollCached(cfg, topic, last ? String(Math.floor(last)) : "all");
+    history.add(topic, events);
+  }
+
   return {
     open,
+    archive,
     record: (event: TransportEvent) => add(event.topic, [event]),
     history,
     events: (topic: string) => topics.get(topic)?.events ?? [],

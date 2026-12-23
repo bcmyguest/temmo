@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { createRunner } from "../runner/runner.ts";
 import { openDurable } from "../lib/durable.ts";
 import { EventType } from "@ag-ui/core";
-import { claudeUsage, codexUsage, readAccountUsage, recordAccountUsage, usageWarnPercent } from "../lib/account-usage.ts";
+import { claudePlanUsage, claudeUsage, codexPlanUsage, codexUsage, readAccountUsage, recordAccountUsage, usageWarnPercent } from "../lib/account-usage.ts";
 import { createClaudeAdapter } from "../runner/adapters/claude.ts";
 import codexAdapter, { APP_SERVER_ARGS } from "../runner/adapters/codex.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
@@ -42,6 +42,27 @@ test("Claude: the event's window, or every unified window, as percent; no utiliz
   }
   assert.equal(claude({ status: "allowed", rateLimitType: "five_hour" }), null);
   assert.equal(claude(undefined), null);
+});
+
+test("Claude's plan usage: percents and ISO resets, each model's week, and nothing for an API key", () => {
+  const window = (utilization) => ({ utilization, resets_at: new Date(RESET).toISOString() });
+  const answer = { rate_limits_available: true, rate_limits: {
+    five_hour: window(36), seven_day: window(0.5), seven_day_opus: null, extra_usage: { utilization: 9 },
+    model_scoped: [{ display_name: "Fable", ...window(2) }, { display_name: "Next", ...window(200) }, { display_name: "a@b", ...window(1) }, window(3), { display_name: "Idle", utilization: null, resets_at: null }] } };
+  assert.deepEqual(claudePlanUsage(answer, NOW).windows.map(({ key, name, percent, resetsAt }) => [key, name, percent, resetsAt]), [
+    ["five_hour", "5-hour", 36, RESET], ["seven_day", "weekly", 0.5, RESET], ["seven_day_overage_included", "weekly Fable", 2, RESET], ["model:Next", "weekly Next", null, RESET]]);
+  assert.equal(claudePlanUsage({ ...answer, rate_limits_available: false }, NOW), null);
+  assert.equal(claudePlanUsage({ rate_limits_available: true, rate_limits: null }, NOW), null);
+  const event = claude({ unifiedWindows: { seven_day_overage_included: { utilization: 0.02, resetsAt: at(RESET) } } });
+  assert.deepEqual(event, [{ key: "seven_day_overage_included", name: "weekly Fable", limit: "", percent: 2, resetsAt: RESET }], "the event and the poll fill one bar");
+});
+
+test("Codex's plan usage reads every limit it names, else the plan's own", () => {
+  const rateLimits = { limitId: "codex", primary: { usedPercent: 100, windowDurationMins: 43_200, resetsAt: at(RESET) } };
+  const keys = (answer) => codexPlanUsage(answer, NOW)?.windows.map(({ key, percent }) => [key, percent]) ?? null;
+  assert.deepEqual(keys({ rateLimits, rateLimitsByLimitId: null }), [["codex:primary", 100]]);
+  assert.deepEqual(keys({ rateLimits, rateLimitsByLimitId: { codex: rateLimits, spark: { limitName: "Spark", primary: { usedPercent: 3 } } } }), [["codex:primary", 100], ["spark:primary", 3]]);
+  assert.equal(keys({}), null);
 });
 
 test("Codex: each window is named by its length, and a second limit by its own name", () => {
@@ -153,7 +174,7 @@ test("Home draws a bar per open window, marks an old one stale, and tells an end
   const view = (windows, now = NOW, harness = "claude") => usageView({ warnPercent: 90, harnesses: [{ harness, windows }, { harness: "opencode", windows: [] }] }, now);
   assert.deepEqual(view([window]), { unreadable: [], ended: [], silent: ["OpenCode"], bars: [
     { id: "claude:five_hour", title: "Claude Code 5-hour", percent: 40, fill: 40, reset: "resets in 2 h 5 min", stale: "", unreadable: "", unverified: "", warn: false }] });
-  assert.equal(view([window], NOW + STALE_MS + 60_000).bars[0].stale, "stale, read 31 min ago");
+  assert.equal(view([window], NOW + STALE_MS + 60_000).bars[0].stale, "stale, read 6 min ago");
   assert.deepEqual(view([window], window.resetsAt), { bars: [], unreadable: [], ended: ["Claude Code"], silent: ["OpenCode"] });
   assert.equal(view([{ ...window, percent: 104 }]).bars[0].fill, 100);
   assert.deepEqual(usageView(undefined, NOW), { bars: [], unreadable: [], ended: [], silent: [] });

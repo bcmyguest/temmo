@@ -1,4 +1,5 @@
 // The operation table: each op is rendered to the MCP servers (lib/surfaces/render-mcp.ts) and to the run_code ai client.
+import { acpAgents } from "../acp-agents.ts";
 import { BUILDER_HARNESSES, startBuilder } from "../builder.ts";
 import { agentDirectory, sessionDirectory, setIdentity, listSessions, readOwned } from "../sessions/registry.ts";
 import { PAD_SECTION_MAX, padView, readPad, updatePad } from "../pad.ts";
@@ -99,6 +100,9 @@ async function waitForOperator(cfg: SurfaceConfig) {
 }
 
 // Order is the tools/list order agents see; builder_start is listed only on a host (see tool-api.mjs).
+// A configured ACP agent (lib/acp-agents.ts) passes the schema so the runner's refusal, which says why, reaches the caller.
+const SPAWN_HARNESS = `^(${["claude", "codex", "cursor", "opencode", ...acpAgents().map((agent) => agent.name)].join("|")})(:[a-zA-Z0-9][a-zA-Z0-9._:/\\[\\]-]{0,119})?$`;
+
 export const OPS: Op[] = [
   {
     name: "ask_question",
@@ -486,7 +490,7 @@ export const OPS: Op[] = [
     inputSchema: {
       type: "object", required: ["harness", "brief", "session"], additionalProperties: false,
       properties: {
-        harness: { type: "string", pattern: "^(claude|codex|cursor|opencode)(:[a-zA-Z0-9][a-zA-Z0-9._:/\\[\\]-]{0,119})?$" },
+        harness: { type: "string", pattern: SPAWN_HARNESS },
         model: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:/\\[\\]-]{0,119}$" },
         brief: BODY,
         worktree: { type: "boolean", default: false, description: "Run the child on its own branch in a new git worktree; it opens its own PR with request_pr. Without it the child shares this thread's branch and its commits merge into it." },

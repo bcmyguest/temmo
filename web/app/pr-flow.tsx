@@ -1,13 +1,15 @@
 "use client";
-import { useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { ChevronRight, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { parseSelection } from "@/lib/selection.js";
+import { AUTO_MERGE_CHANGED, AutoMergeSetting } from "./auto-merge";
 import { api } from "./chat-api";
 import { DiffReview, type ReviewFile } from "./diff-review";
 import { Counts } from "./tool-diff";
 import { PrCollisionMatrix, type CollisionMatrix } from "./pr-collision-matrix";
+import { Problem } from "./problem";
 
 export type Gate = { merge: boolean; reason?: string };
 /** Why the server would refuse each button; an empty list means it would act (lib/pr-flow.ts). */
@@ -66,10 +68,15 @@ export function PrFlow() {
     return () => { current = false; };
   }, [load]);
 
-  async function reload() {
+  const reload = useCallback(async () => {
     const next = await load();
     if (hashProject() === project) setFlow(next);
-  }
+  }, [load, project]);
+  useEffect(() => {
+    const changed = () => void reload();
+    window.addEventListener(AUTO_MERGE_CHANGED, changed);
+    return () => window.removeEventListener(AUTO_MERGE_CHANGED, changed);
+  }, [reload]);
 
   async function approveAndLand(pr: PrRow, direct = false) {
     setBusy(true);
@@ -98,7 +105,7 @@ export function PrFlow() {
   const numbers = flow.prs.map(pr => pr.number);
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className={SECTION}>
-    {home && heading}
+    {home ? heading : <AutoMergeSetting className="border-b pb-3"/>}
     {!home && flow.error && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
     {!home && flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
     {/* The PR may have left the list since the click, and its card with it. */}
@@ -128,13 +135,6 @@ export function PrFlow() {
 
 const keyOf = (pr: PrRow) => pr.repo + "#" + pr.number;
 const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
-
-/** A failure, in the console's red box. */
-function Problem({ text, children }: { text: string; children?: ReactNode }) {
-  return <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-    <span className="min-w-0 flex-1 break-words">{text}</span>{children}
-  </div>;
-}
 
 const refusalsOf = (pr: PrRow): Refusals => pr.refusals ?? { auto: pr.gate.reason ? [pr.gate.reason] : [], direct: [] };
 /** What stops only auto-merge, not a direct merge. */

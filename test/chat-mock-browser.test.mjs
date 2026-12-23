@@ -202,7 +202,7 @@ test("a phone's chat has no bottom bar; its menu reaches the bar's sections and 
     await page.getByRole("menuitem", { name }).tap();
   };
   await open(/^Decisions/);
-  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  await page.getByRole("region", { name: "Decisions", exact: true }).waitFor();
   await page.goBack();
   await composer.waitFor();
   await open("Tasks");

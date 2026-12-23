@@ -172,7 +172,7 @@ test("the board sorts each column by priority and labels decided as Ready", () =
   assert.deepEqual(columns[0][1].map((task) => task.id), ["p0", "plain", "p3"]);
   assert.deepEqual(columns[1][1].map((task) => task.id), ["ready"]);
   assert.equal(statusLabel("decided"), "Ready");
-  assert.equal(statusLabel("open"), "open");
+  assert.equal(statusLabel("open"), "Open");
 });
 
 test("a store written before priorities loads and lists as P2", async () => {

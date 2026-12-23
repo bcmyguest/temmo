@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import { PRS, UNREAD, fleetFixture, routePrs } from "./helpers/fleet-fixture.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 180_000 };
-const VIEWS = { "level=home": "Home", "level=inbox": "Decision inbox", "level=progress": "Recent progress", "level=pull-requests": "Pull requests",
+const VIEWS = { "level=home": "Home", "level=inbox": "Decisions", "level=progress": "Recent progress", "level=pull-requests": "Pull requests",
   "project=jev-debugger&level=project": "Chat", "project=jev-debugger&level=tasks": "Tasks", "project=jev-debugger&level=thread&thread=th_00000000000000a1": "UI redesign" };
 
 for (const [size, options] of Object.entries({
@@ -137,5 +137,5 @@ for (const [size, options] of Object.entries({
   assert.doesNotMatch(await bell.getAttribute("aria-label"), /unread/);
   const total = Number(await bell.getAttribute("data-decisions"));
   await page.goto(fixture.url + "/#level=inbox");
-  await page.getByRole("region", { name: "Decision inbox" }).getByText("Waiting on you · " + total, { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Decisions", exact: true }).getByText("Waiting on you · " + total, { exact: true }).waitFor();
 });

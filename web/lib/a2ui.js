@@ -10,6 +10,8 @@ const ENDED = {
   skipped: "Skipped",
 };
 export const SKIPPED = ENDED.skipped;
+// The refusal when an answer reaches a request that already ended.
+export const CLOSED_REQUEST = "Already answered or expired. Nothing was sent. Open the session to see what the agent did.";
 export const IN_TERMINAL = "Answer in the terminal";
 // Why a view-only card has no buttons, and how to get them next time.
 export const IN_TERMINAL_HINT = "AFK is off, so the terminal holds this prompt. Turn AFK on to answer approvals here.";
@@ -37,8 +39,10 @@ export function approvalOutcome(approval, now) {
 }
 
 export const ALWAYS_LABEL = "Always for this session";
-// Only the runner's Cursor adapter remembers a session grant (decision "always"); other cards keep Allow and Deny.
-export const offersSessionGrant = approval => approval.owned === true && approval.harness === "cursor" && !approval.questions;
+// The runner's ACP adapters (Cursor, and each agent the operator configured) remember a session grant (decision
+// "always"); the other built-in harnesses keep Allow and Deny. The server checks the name against the registry.
+const NO_SESSION_GRANT = new Set(["claude", "codex", "opencode", "pi"]);
+export const offersSessionGrant = approval => approval.owned === true && typeof approval.harness === "string" && !NO_SESSION_GRANT.has(approval.harness) && !approval.questions;
 
 /**
  * A tool's plain name for a card title. An MCP call arrives as "<server>-<tool>: <tool>", which repeats the tool and
@@ -96,7 +100,7 @@ const button = (id, label, variant, name, context, checks) => [
   { id, component: "Button", child: id + "-label", variant, action: { event: { name, context } }, ...(checks ? { checks } : {}) },
   text(id + "-label", label),
 ];
-// A question is answered when its picks or its Other text is non-empty; Submit stays disabled until all are.
+// A question is answered when its picks or its Other text is non-empty; Answer stays disabled until all are.
 const answered = i => ({ call: "or", args: { values: [
   { call: "required", args: { value: { path: `/picks/${i}` } } },
   { call: "required", args: { value: { path: `/other/${i}` } } },
@@ -191,7 +195,7 @@ function choiceOps(approval, open, outcome, terminal) {
     const every = approval.questions.map((_, i) => answered(i));
     const condition = every.length === 1 ? every[0] : { call: "and", args: { values: every }, returnType: "boolean" };
     const checks = [{ condition, message: "Answer every question" }];
-    components.push(...button("submit", "Submit", "primary", "answer", { id: approval.id, picks: { path: "/picks" }, other: { path: "/other" } }, checks));
+    components.push(...button("submit", "Answer", "primary", "answer", { id: approval.id, picks: { path: "/picks" }, other: { path: "/other" } }, checks));
     components.push({ id: "footer", component: "Row", children: ["submit"], justify: "end" });
     rootChildren.push("footer");
   } else {
@@ -234,8 +238,8 @@ export function questionOperations(question, body, answer, by, skipped = false) 
     components.push(text("status", "Answered: " + answer + (by ? " · " + by : "")));
     children.push("status");
   } else {
-    components.push({ id: "answer", component: "TextField", label: "Your answer…", value: { path: "/answer" } });
-    components.push(...button("submit", "Submit", "primary", "reply", { question, answer: { path: "/answer" } }));
+    components.push({ id: "answer", component: "TextField", label: "Your answer", value: { path: "/answer" } });
+    components.push(...button("submit", "Answer", "primary", "reply", { question, answer: { path: "/answer" } }));
     components.push({ id: "footer", component: "Row", children: ["submit"], justify: "end" });
     children.push("answer", "footer");
   }

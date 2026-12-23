@@ -55,6 +55,8 @@ export async function saveLimits(change, request = fetch) {
     const read = await request("/api/concurrency", { cache: "no-store" });
     const view = await read.json().catch(() => ({}));
     if (!read.ok) return view.error || "HTTP " + read.status;
+    // A server from before these fields cannot say what a write would drop.
+    if (!Array.isArray(view.problems) || !Array.isArray(view.set)) return "the UI server is older than this page; restart it, then save again";
     // A write replaces the whole key, so an invalid limit would be lost.
     const broken = view.problems.filter(line => line.startsWith("concurrency"));
     if (broken.length) return "fix defaults.json first: " + broken.join("; ");

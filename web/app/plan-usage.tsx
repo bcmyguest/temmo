@@ -32,7 +32,7 @@ export function PlanUsage({ usage, now }: Props) {
       </MeterTrack>
       <span aria-hidden className="text-xs text-muted-foreground">{detail(bar)}</span>
     </Meter>)}
-    {bars.length > 0 && <p className="text-xs text-muted-foreground">Latest report from any session on this host. Accounts on one harness share a bar.</p>}
+    {bars.length > 0 && <p className="text-xs text-muted-foreground">Latest reading on this host. Accounts on one harness share a bar.</p>}
     {unreadable.length > 0 && <p className="text-xs text-muted-foreground">Latest report unreadable: {unreadable.join(", ")}</p>}
     {ended.length > 0 && <p className="text-xs text-muted-foreground">No report for the current window: {ended.join(", ")}</p>}
     {silent.length > 0 && <p className="text-xs text-muted-foreground">No usage reported: {silent.join(", ")}</p>}

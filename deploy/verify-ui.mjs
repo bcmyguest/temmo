@@ -1,6 +1,6 @@
 // Run after the UI service has been activated. Pass its URL as the first argument,
 // or set TEMMO_UI_VERIFY_URL. The default targets the local operator service.
-// The smoke opens Home and the decision inbox, then returns Home without acting on decisions.
+// The smoke opens Home and Decisions, then returns Home without acting on decisions.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 

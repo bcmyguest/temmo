@@ -5,6 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { loadConfig, loadProjects, sessionLabel } from "../lib/config.ts";
+import { processStart } from "../lib/process.ts";
 import { recordSession, worktreeGone, worktreeRoot } from "../lib/sessions/registry.ts";
 import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
@@ -47,7 +48,7 @@ test("session cards drop a session whose worktree is gone, and keep the rest", a
   };
   const keep = loadConfig(env);
   const gone = { ...keep, session: sessionLabel(goneId) };
-  await recordSession(keep, { id: keepId, cwd: root, harness: "claude", event: "SessionStart", name: "Keep me" });
+  await recordSession(keep, { id: keepId, cwd: root, harness: "claude", event: "SessionStart", name: "Keep me", proc: { pid: process.pid, start: processStart(process.pid) } });
   await recordSession(gone, { id: goneId, cwd: path.join(root, ".claude", "worktrees", "deleted"), harness: "claude", event: "SessionStart", name: "Gone worktree" });
 
   const ui = createUi({ projects: loadProjects(env, { host: "operator" }), env });
@@ -57,6 +58,7 @@ test("session cards drop a session whose worktree is gone, and keep the rest", a
   const state = await firstUpdate(ui.events(new Request(`${base}/api/events?project=demo&view=sessions`, { signal: ctrl.signal })), "state");
   assert.deepEqual(state.sessions.map(card => card.id), [`claude#${keep.session}`], "the gone worktree's card is dropped");
   assert.deepEqual(state.projectCounts.demo, { running: 0, inactive: 1 }, "and it is not counted as inactive");
+  assert.deepEqual(state.projectQuiet.demo, {}, "nor as offline");
   assert.equal(state.harnesses.find(h => h.id === "claude").sessions, 1, "nor in the harness count");
   assert.ok(state.agents.some(agent => agent.id === `claude#${gone.session}`), "the registry entry is kept for its activity");
 });

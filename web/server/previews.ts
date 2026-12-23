@@ -7,6 +7,7 @@ import { isRunning, processStart } from "../../lib/process.ts";
 import { execArgv, forwardPort, harnessSandboxName, runTool, teamSandboxName } from "../../lib/sandbox.ts";
 import { listSessions, readOwned, type Session, type SessionCfg } from "../../lib/sessions/registry.ts";
 import { readJson, writeFileAtomic } from "../../lib/store.ts";
+import { CLOSED_REQUEST } from "../lib/a2ui.js";
 import { openGateway, type Gateway } from "./preview-gateway.ts";
 
 const LIFETIME_MS = 60 * 60_000;
@@ -211,7 +212,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
         place: readOwned(cfg, request.session.split("#")[1])?.place === "openshell" ? "sandbox" : "host" };
       mkdirSync(dirOf(cfg), { recursive: true, mode: 0o700 });
       try { writeFileSync(join(dirOf(cfg), `${request.id}.json`), `${JSON.stringify(base)}\n`, { flag: "wx", mode: 0o600 }); } catch (error) {
-        throw (error as NodeJS.ErrnoException).code === "EEXIST" ? failure(409, "This request has closed") : error;
+        throw (error as NodeJS.ErrnoException).code === "EEXIST" ? failure(409, CLOSED_REQUEST) : error;
       }
       if (decision === "deny") {
         save(cfg, { ...base, why: "You denied it" });

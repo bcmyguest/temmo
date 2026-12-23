@@ -8,7 +8,8 @@ import type { GateOptions } from "./merge-gate.ts";
 import { parseDiff, type DiffEntry } from "./diff-files.ts";
 
 const NO_RISK = "risk is unknown";
-const NO_RISK_TEXT = "no risk level recorded yet";
+const NOT_REVIEWED = "not reviewed yet, so no risk level";
+const REVIEW_WITHOUT_RISK = "its review set no risk level";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh prints JSON and the task store holds untyped records
 type Json = any;
@@ -35,18 +36,18 @@ async function gh(run: LandRun, cwd: string, argv: string[]): Promise<string> {
   return String(result.stdout).trim();
 }
 
-/** A missing risk record, worded as what is missing. */
-const worded = (reason: string) => reason === NO_RISK ? NO_RISK_TEXT : reason;
+/** A missing risk record, worded as what is missing: the review, or the level in it. */
+const worded = (reason: string, reviewed: boolean) => reason !== NO_RISK ? reason : reviewed ? REVIEW_WITHOUT_RISK : NOT_REVIEWED;
 
 /** The forge gate, with its refusal worded for the operator. */
 function gateOf(forge: ForgePr, enabled: boolean): Verdict {
   const decision = verdict(forge, enabled);
-  return decision.merge ? decision : { merge: false, reason: worded(decision.reason) };
+  return decision.merge ? decision : { merge: false, reason: worded(decision.reason, forge.approved) };
 }
 
 /** Every reason each button would be refused. A direct merge exists only with auto-merge off; with it on, the gate decides both. */
 function refusalsOf(forge: ForgePr, enabled: boolean): Refusals {
-  const auto = autoRefusals(forge, enabled).map(worded);
+  const auto = autoRefusals(forge, enabled).map(reason => worded(reason, forge.approved));
   return { auto, direct: enabled ? auto : directRefusals(forge) };
 }
 

@@ -85,7 +85,7 @@ export function reflectModel(env: NodeJS.ProcessEnv = process.env): ReflectModel
   const raw = String(env.TEMMO_REFLECT_MODEL || autoDefaults(env)?.reflectModel || formatHarnessModel(cursorReflectModel(env))).trim();
   const [harness] = raw.split(":");
   if (!isHarness(harness)) return { harness: "cursor", model: FALLBACK_MODEL };
-  return parseHarnessModel(raw) ?? { harness, model: "" };
+  return { harness, model: parseHarnessModel(raw)?.model ?? "" };
 }
 
 function cursorReflectModel(env: NodeJS.ProcessEnv): ReflectModel {

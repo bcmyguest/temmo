@@ -11,11 +11,14 @@ export function decidedLabel(request: Decided): string {
   return request.error || request.timedOut || request.signal || request.exitCode !== 0 ? "failed" : "done";
 }
 
+/** The word for a decided run: the operator's Deny is stored as "rejected". */
+export const runWord = (label: string): string => label === "rejected" ? "denied" : label;
+
 /** One line counting runs by decidedLabel, e.g. "Running 2 · 3 done · 1 failed"; "" for none. */
 export function runSummary(requests: Decided[]): string {
   const counts = new Map<string, number>();
   for (const request of requests) counts.set(decidedLabel(request), (counts.get(decidedLabel(request)) || 0) + 1);
   const rank = (label: string) => (ORDER.includes(label) ? ORDER.indexOf(label) : ORDER.length);
   return [...counts].sort(([a], [b]) => rank(a) - rank(b))
-    .map(([label, count]) => (label === "running" ? `Running ${count}` : `${count} ${label}`)).join(" · ");
+    .map(([label, count]) => (label === "running" ? `Running ${count}` : `${count} ${runWord(label)}`)).join(" · ");
 }

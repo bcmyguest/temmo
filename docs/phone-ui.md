@@ -58,19 +58,34 @@ A project, session or thread chat opens at its newest message and follows it. Ev
 
 **Thread chat** (`#project=<p>&level=thread&thread=<id>`, a sidebar thread row) shows the thread's channel posts, oldest first, and posts to its listeners; see [Threads](threads.md#thread-view). Its header's Add agent button starts an agent inside the thread; the new-session composer's `Start in <project> →` picker chooses New thread or an existing thread. The sidebar's Project chat row opens the project chat.
 
-**Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, human name, `harness#label` with the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed:
+**Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, human name, `harness#label` with the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed.
 
-| State | Rule (`web/lib/session-state.js`) |
-|---|---|
-| Waiting on you | an open approval or choice (not expired), or an unanswered important question; none once its agent has posted again |
-| AFK hold | online, AFK mode not `off`, the latest row is `turn ended`, and the latest status is `hold`, which the Stop hook publishes only when it waits for the operator (after `wait_for_operator` or an important question). A `start` status ends it when the hold continues with a message or an answer, or at the session's next prompt (Cursor `beforeSubmitPrompt` included), tool call other than the temmo `wait_for_answer` and `wait_for_operator`, subagent start or compaction |
-| Working | an open tool call or running subagent under 15 minutes old, or any activity in the last 60 seconds |
-| Idle / Offline | the registry PID check |
-| Dead | offline, and the card (or a session nested under it) was last active a day ago or more: kept, but behind one tap |
+### Session states
 
-Approvals, choices and questions are answered on the card. Home reads from the top: **Waiting on you** with its count and a link to Decisions for what no card below shows, **Working**, **AFK hold**, **Recent threads** (five, unread first, with the unread count), the idle sessions, then **Pull requests · N open**, one line that opens the PRs tab. A pull request keeps its card on Home only when it can land now: its gate allows the merge, or it is approved with green checks.
+Every screen takes a session's state from one rule, `sessionState` in `web/lib/session-state.js`. The first row that matches wins:
 
-The browser opens `/api/events?view=home`; the server adds a `sessions` list to the pushed state and opens each project's status, broadcast and activity topics once on the shared hubs, so Home adds no polling. A project whose topics fail is listed as unavailable. When Home or Sessions holds more than 40 cards, the first state frame carries the live, waiting, and just-active cards and `sessionsPending`, or the 40 most recent cards when none of those exist, and the next frame carries the rest, so the list paints before the full registry arrives. A screen that already shows the full list keeps those cards until the next full frame arrives.
+| State | Rule | Dot |
+|---|---|---|
+| Failed | offline with a reason from the runner | hollow ring |
+| Waiting on you | the operator owes it an answer: an open approval, choice, question or run request of its own, blocking or not, or an unanswered task question it asked or whose task it owns | primary |
+| AFK hold | online, AFK mode not `off`, the latest row is `turn ended`, and the latest status is `hold`, which the Stop hook publishes only when it waits for the operator (after `wait_for_operator` or an important question). A `start` status ends it when the hold continues with a message or an answer, or at the session's next prompt (Cursor `beforeSubmitPrompt` included), tool call other than the temmo `wait_for_answer` and `wait_for_operator`, subagent start or compaction. A running job outranks a hold | foreground |
+| Working | the runner says the turn runs, however long it is silent; or a running job, an open tool call under 15 minutes old, a running subagent, or any activity in the last 60 seconds | live |
+| Idle | online, and none of the above | foreground |
+| Offline | everything else | muted |
+
+A turn silent for `TEMMO_STALL_MS` (default 30 minutes) stops reading Working: the runner's watchdog records a reason, so the session reads Failed with "no harness activity for 30 minutes".
+
+A project row counts its sessions as running, idle, on hold, failed and offline (`projectCounts` and `projectQuiet` in the snapshot). A session held up by the operator shows in the row's "N waiting on you".
+
+A waiting session whose turn goes on also says **still working**, and counts as working. Every dot carries its state's name for a screen reader. Names, chips, dots and text colors come from `STATE_LABELS`, `STATE_CHIP`, `STATE_DOT` and `STATE_TEXT`.
+
+Home shows a failure active in the last 24 hours in its own Failed group, with the runner's reason. Older failures go to the inactive fold, whose label counts them: "Show 353 inactive · 2 failed". A failed session with an open question stays Failed; the question stays in Decisions, and the card says an answer may not wake the agent.
+
+An offline card last active a day ago or more (or whose nested sessions were) is **Dead**: kept, but behind one tap.
+
+Approvals, choices and questions are answered on the card. Home reads from the top: **Waiting on you** with its count and a link to Decisions for what no card below shows, **Failed**, **Working**, **AFK hold**, **Recent threads** (five, unread first, with the unread count), the idle sessions, then **Pull requests · N open**, one line that opens the PRs tab. A pull request keeps its card on Home only when it can land now: its gate allows the merge, or it is approved with green checks.
+
+The browser opens `/api/events?view=home`; the server adds a `sessions` list to the pushed state and opens each project's status, broadcast and activity topics once on the shared hubs, so Home adds no polling. A project whose topics fail is listed as unavailable. When Home or Sessions holds more than 40 cards, the first state frame carries the live, waiting, failed and just-active cards and `sessionsPending`, or the 40 most recent cards when none of those exist, and the next frame carries the rest, so the list paints before the full registry arrives. A screen that already shows the full list keeps those cards until the next full frame arrives.
 
 A runner-owned permission card also shows **Mode: <current> ▾** beside Allow and Deny (under the card when the A2UI surface draws the buttons). The menu lists the runner's permission modes for that harness, keeps `full-access` only for a session in OpenShell, and sends `/mode <mode>` through the `command` action; the card stays open for the pending request whether or not the change succeeds, and the notice line shows the runner's answer. **Allow and switch to auto** appears when the harness offers `auto`: it sends `/mode auto` and allows the request once the runner confirms. Server: `withModeControl` in `web/server/ui.ts` adds `modeControl` to open owned approvals; browser: `web/app/mode-menu.tsx`, `web/lib/approval-mode.js`.
 
@@ -80,7 +95,7 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; where no project is picked, as on Home and in the inbox, it asks which project first), **PRs** and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`). All five tabs keep their places on every screen that shows the bar.
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decisions page with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (with its count), **Tasks** (the current project's board; where no project is picked, as on Home and in Decisions, it asks which project first), **PRs** and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`). All five tabs keep their places on every screen that shows the bar.
 
 A chat on a phone uses the whole height, so its composer takes the bar's place above the phone's safe area. Its header holds a back arrow with the count of things waiting on you, a title, one short subtitle and one **…** menu. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then the bar's sections (**Threads**, **Decisions** with its count, **Tasks**, **PRs**, **Menu**), then the session's own actions, **Context** first.
 
@@ -119,6 +134,10 @@ Use **Attach image** in the chat composer to preview and send a PNG, JPEG, GIF, 
 
 `/api/file/<name>` serves a `text/plain` file only when an activity event in memory references it; chat topics still serve images only. Each file is downloaded into a local cache once and then read from disk, so reloads and extra devices cost no refetch ([one download per attachment](messaging.md#one-download-per-attachment)).
 
+### What came of an action
+
+A done action shows a grey line above the composer for 6 seconds. A failed or refused one shows a red box there that names what failed, why, and what to do next, and a screen reader announces it. The box stays, across screens too, until **Dismiss**, **Retry**, or a newer try of the same action; read from another screen, it names the project and session it came from. **Retry** shows only where the same request can still work: a lost connection, a server error, or a `failed` result. A message, a command, an answer, an ending, a builder start and a review landing start again from their own control instead, because the first try may have gone through. A failed stop is tied to its turn: its box leaves when that turn ends (`turnEndAt` in the snapshot, the session's newest stop row), and it has no **Retry** while another project is on screen. On a phone the box shows on the screen in view: the chat, the thread list, or the panel sheet. `web/lib/action-result.ts` decides which answers are failures (`failed`, `refused`, `unsupported`, `offline`, and every HTTP error); a message the server took counts as sent even when its session cannot be woken.
+
 ### Clear chat
 
 The project header's eraser button and a session's ⋯ menu **Clear chat** hide the chat before now, after a confirm, on every device. Messages and turns stay on the bus and in the UI archive, and agents still see them. A **Chat cleared** strip above the chat offers **Show earlier**, which brings the earlier chat back. The `clear-history` action stores one marker per project or session chat in the UI history database (`cleared` in `web/server/history.ts`); the snapshot's `cleared` field carries it and `afterClear` in `web/lib/project-feed.js` filters messages and activity rows by time.
@@ -128,6 +147,14 @@ The project header's eraser button and a session's ⋯ menu **Clear chat** hide 
 The conversation shows the live thread. There is no History panel. Read positions are saved per conversation and GitHub account. When GitHub sign-in is disabled, browsers share the operator's read position.
 
 The UI service archives events under its state directory while it runs, including when browsers are closed. After a restart or a bus outage, the first run can recover only the events still available from the bus. Attachment downloads follow the existing attachment cache policy.
+
+### Search messages
+
+**Search messages** in the sidebar (the phone's thread list) finds operator and agent messages in every open project, ended sessions, archived threads and cleared chats included. Every word matches as a prefix and all must appear; words in double quotes match as a phrase. A search uses its first 12 words. A word written without spaces, as in Japanese or Chinese, is found only from the start of its run of characters. The newest 50 matches show their thread, sender, time and a snippet with the match marked. A result opens its thread, session or project chat with the 40 stored messages on each side, scrolled to the message (`&at=<message id>` in the hash); **Show latest** returns to the live chat. Tool calls, subagent rows, receipts, approvals and system messages are not indexed. A closed project's messages are not shown, and a hosted view has no search.
+
+The index is `ui-history/<name>.search.sqlite` in the state directory, an SQLite FTS5 copy of the messages in the UI event history. A worker thread per bus (`web/server/search-worker.ts`) builds it and answers queries. Secrets are masked before a message is indexed, so a masked secret cannot be searched for. The file is a cache: delete it with the UI stopped and the next start rebuilds it. A changed secret or `INDEX_VERSION` rebuilds it too. While it builds, results say that older messages are still being indexed. The build pauses 50 ms between batches of 200 events, so it takes minutes and the history's writer gets its turn. A failed write, as on a full disk, leaves the indexed messages searchable and is tried again after 2 s, then 4 times longer each time, up to 5 minutes. Only a damaged file is deleted and rebuilt.
+
+Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and after a search when the last fetch is over 5 seconds old (`archiveThreadPosts` in `web/server/ui.ts`). A search never waits for that fetch, so a post from an unopened thread can take a minute to be found.
 
 ### Subagents
 
@@ -147,7 +174,7 @@ On 2026-11-21 the `ai-collab-temmo--activity` topic held only `tool_result` rows
 
 The line above the box names where a post goes: **Everyone in <project>**, or **Direct to <name>** with the session's short name. Hover it for the raw address.
 
-Type `@` or tap **Mention** to tag a session or harness in a post. A tagged session also gets the post in its direct chat. A tagged harness (`@codex`) gets it in each of its running sessions; with none running, the UI starts one at the project's default start place (defaults.json `startPlace`, OpenShell when the project offers it; see [Configuration](configuration.md)) with the post as its first prompt, at most one start per 10 seconds. A tag posted in a thread's composer starts in the thread's worktree and joins that thread, so it never opens a new one ([Threads](threads.md)). The picker matches fuzzily on address, session name, harness and model, and lists `harness:model` options: `@codex:gpt-5-codex` always starts a new session with that model, if the harness lists it (else the toast says `unknown model`). A post whose tags are **all** `harness:model` starts those sessions and reaches nobody already running: its envelope carries `startOnly`, so no hook, waiter or runner delivers it to a running session (a post that also tags a plain harness, a session or a team is an ordinary post). The toast says what each tag did. Tap a session in the sidebar (the menu on a phone) to chat directly. For a locally registered session, pending direct messages appear in **Queued messages** above the composer. **Edit** updates the text, **Cancel** removes the message from delivery and marks it **Canceled** in the thread. **Send now** marks the message urgent, requests a poll at the next hook, and attempts to wake an idle session. These actions use the shared local inbox state and are available until a delivery path claims the message. Tap **Reply from the composer** under a question to answer an MCP question on the broadcast topic. Mention options, the session picker, and the sidebar show when each session and harness last sent a `msg` envelope (`3m ago`, `never`), computed from history the server already holds.
+Type `@` or tap **Mention** to tag a session or harness in a post. A tagged session also gets the post in its direct chat. A tagged harness (`@codex`) gets it in each of its running sessions; with none running, the UI starts one at the project's default start place (defaults.json `startPlace`, OpenShell when the project offers it; see [Configuration](configuration.md)) with the post as its first prompt, at most one start per 10 seconds. A tag posted in a thread's composer starts in the thread's worktree and joins that thread, so it never opens a new one ([Threads](threads.md)). The picker matches fuzzily on address, session name, harness and model, and lists `harness:model` options: `@codex:gpt-5-codex` always starts a new session with that model, if the harness lists it (else the toast says `unknown model`). A post whose tags are **all** `harness:model` starts those sessions and reaches nobody already running: its envelope carries `startOnly`, so no hook, waiter or runner delivers it to a running session (a post that also tags a plain harness, a session or a team is an ordinary post). The toast says what each tag did. Tap a session in the sidebar (the menu on a phone) to chat directly. For a locally registered session, pending direct messages appear in **Queued messages** above the composer. **Edit** updates the text, **Cancel** removes the message from delivery and marks it **Canceled** in the thread. **Send now** marks the message urgent, requests a poll at the next hook, and attempts to wake an idle session. These actions use the shared local inbox state and are available until a delivery path claims the message. Tap **Reply from the composer** under a question to answer an MCP question on the broadcast topic. Mention options, the session picker, and the sidebar show when each session and harness last sent a `msg` envelope (`3m ago`, `never`), computed from history the server already holds. Every age on every page rounds down (`web/lib/age.js`): 90 minutes reads `1h ago`.
 
 The composer's **Attach image**, **Mention** and **Actions** are icons; **Send now** gains its label while the agent works.
 
@@ -250,7 +277,7 @@ A session's ⋯ menu has **Move to another model** for a runner-owned session yo
 
 ## Recover a stalled turn
 
-A session the runner marked offline shows why above its messages, with three actions. The project chat shows the same notice for each thread you started whose turn stalled; an agent's child or a team role is left to its parent or run.
+A **Failed** session shows "Failed" and the reason above its messages, with three actions. The project chat shows the same notice for each thread you started whose turn stalled; an agent's child or a team role is left to its parent or run.
 
 | Action | What it does |
 |---|---|
@@ -321,11 +348,11 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Decisions
 
-**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The decision inbox (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names the inbox page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
+**Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The Decisions page (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names that page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
 
 A question or approval stops counting once its agent posts again (`latestPosts`, `pendingBySender` in `web/server/ui.ts`): a prompt answered in the agent's terminal leaves no reply on the bus, and the agent only posts again once it has moved on. An `ask_question` the asker still lists in its open-question file (`<session>.questions.json`, `lib/questions.ts`) is the exception: it stays until an answer, a skip or the end of its runner session, whatever the asker posts meanwhile.
 
-**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Decide** on a task question. In the Decision inbox and the Agenda it sits inside the card it dismisses. `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
+**Skip** dismisses a decision without answering it. It sits on every decision row, on open approval and question cards in chat and on Home, and beside **Answer** on a question. In Decisions and the Agenda it sits inside the card it dismisses. Each card there also says who asked and how long ago, with a link to the asking session. An answer to a request that has already ended is refused with "Already answered or expired. Nothing was sent. Open the session to see what the agent did." `POST /api/skip` takes `{project, id}` for a card or `{project, taskId}` for a task question:
 
 | Decision | What Skip does |
 |---|---|
@@ -335,7 +362,7 @@ A question or approval stops counting once its agent posts again (`latestPosts`,
 | Usage-limit card | The same `approval-end`, and the stored card is marked skipped, so no pick is accepted. The next report of that window opens a fresh card. |
 | Task question | Clears the question (as `task_update clear_question`) and adds the progress line `Skipped by operator`. Nothing goes to the channel. |
 | Suspended pattern run | Not offered: the run has no prompt to fall back on. Resume it, or leave it waiting. |
-| Build to review, run-in-terminal request | Not offered: accept or return the build; run or decline the script in the session. |
+| Build to review, run-in-terminal request | Not offered: accept or return the build; run or deny the script in the session. |
 
 A closed card shows **Skipped**. A second Skip, or an answer after a Skip, returns 409. A runner-owned approval offers no Skip and the route answers 409, because the runner session has no terminal prompt to take over.
 
@@ -352,6 +379,8 @@ The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/a
 **Pull requests** covers every project, not Temmo's alone (`GET /api/pr-flow?project=<p>`). A project's page lists the open PRs into its repository's default branch. Home (`all=1`) lists every repository this GitHub account can merge into, names the repository on each row, and leaves out folders with no GitHub repository. A repository that could not be read is named with its error. The collision matrix shows on the page of a project whose default branch is `main`.
 
 **Approve and land** sends `POST /api/pr-land {project, number, headSha}` and runs in that project's checkout. Each repository keeps the same rules: a build review accepted at that exact commit, green checks, and a merge pinned to the commit shown. Only that project's own task reviews count, except in Temmo's own checkout, where every project's do. A repository with no checks cannot land from here.
+
+**Auto-merge** at the top of the page, and in **Settings**, is the operator's switch for **Approve and land**. On, that button hands the PR to GitHub to merge once it is approved at the shown commit, reviewed as low or medium risk, and green. It merges nothing without the tap, and it changes neither auto-deploy nor the PRs agents merge through `harness gate`. The switch is off by default, writes `autoMerge` in `defaults.json` (`PUT /api/auto-merge`, with the sign-in and same-origin checks of the other settings) and applies at once. When `TEMMO_FORGE_AUTO_MERGE` is set on the UI server, it wins and the switch is disabled with that reason. "Not reviewed yet, so no risk level" means no accepted review names this commit.
 
 **Merge now** shows only while auto-merge is off; with it on, the auto-merge rules decide both ways to land. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. When auto-merge is on and refuses an approved PR with green checks, for its risk, the card says to merge it on GitHub or turn auto-merge off. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click. A refusal shows in that PR's card and scrolls into view.
 
@@ -406,7 +435,7 @@ Set `TEMMO_AUTO_DEPLOY=1`, or `"autoDeploy": true` in `defaults.json`, to add a 
 
 ## Run in terminal
 
-With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` request appears as a card at the top of the project's screens (a session chat shows only that session's requests) and sends a push like an approval. The card shows the reason, the session, the cwd, the numbered script, and its sha256 with the browser's own hash check. **Run** runs the shown bytes with bash on the host as the UI service's user; **Reject** closes the request. Each request runs at most once and expires after 15 minutes. Only a request waiting for Run or Reject shows as a full card. Running and finished requests fold into one summary line above it, such as `Running 1 · 3 done · 1 failed` (`runSummary` in `web/lib/run-row.ts`); tapping it lists one row per run, and tapping a row opens its card with the script, output tails and exit. Approval comes only from this card over `POST /api/a2ui`; a bus reply cannot run a script. See [Run in terminal](run-in-terminal.md).
+With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` request appears as a card at the top of the project's screens (a session chat shows only that session's requests) and sends a push like an approval. The card shows the reason, the session, the cwd, the numbered script, and its sha256 with the browser's own hash check. **Run** runs the shown bytes with bash on the host as the UI service's user; **Deny** closes the request. Each request runs at most once and expires after 15 minutes. Only a request waiting for Run or Deny shows as a full card. Running and finished requests fold into one summary line above it, such as `Running 1 · 3 done · 1 failed` (`runSummary` in `web/lib/run-row.ts`); tapping it lists one row per run, and tapping a row opens its card with the script, output tails and exit. Approval comes only from this card over `POST /api/a2ui`; a bus reply cannot run a script. See [Run in terminal](run-in-terminal.md).
 
 ## Dev server previews
 
@@ -455,20 +484,24 @@ A phone post as a plain reply does nothing. Answer the card in the web UI, where
 
 Home lists **Plan usage** under the sessions: one bar per harness and window, with the percent used and the time to its reset. At `usageWarnPercent` (`defaults.json`, default 90) Home also opens with a warning that names the harness, the window, the percent and the reset. A harness that never reported is named under **No usage reported**, and one whose readings have all ended under **No report for the current window**; neither gets a bar.
 
-A bar is the latest report from any session on this host. Two accounts on one harness share it, so it can switch between them; the section says so.
+A bar is the latest reading on this host. Two accounts on one harness share it, so it can switch between them; the section says so.
 
 | Bar | Harness field | Status |
 |---|---|---|
 | Claude, the window that currently limits the account | `rate_limit_event`: `rate_limit_info.utilization`, `rateLimitType`, `resetsAt` (`SDKRateLimitInfo`, `sdk.d.ts:6237`) | Typed. The units are UNVERIFIED in the type: temmo reads `utilization` as a fraction. |
 | Claude, every window at once | `rate_limit_info.unifiedWindows.{five_hour, seven_day, seven_day_overage_included}`, each `utilization` and `resetsAt` | UNVERIFIED: `sdk.d.ts` omits the field. The Claude Code 2.1.353 binary marks it internal and documents both units. When it is absent, the row above applies. |
+| Claude, 5-hour, weekly and each model's week, read while Home is open | The Agent SDK's `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors: true})`: `rate_limits.{five_hour, seven_day, seven_day_opus, seven_day_sonnet, model_scoped}`, each `utilization` and `resets_at` | Typed, marked experimental. `utilization` runs 0 to 100 and `resets_at` is an ISO date, unlike the event above. |
+| Codex, the same windows, read while Home is open | `account/rateLimits/read` on `codex app-server`: `rateLimitsByLimitId`, else `rateLimits` | Read from codex-cli 0.171.0; same shape as the notification below. |
 | Codex, primary and secondary | `account/rateLimits/updated`: `rateLimits.primary` and `.secondary`, each `usedPercent`, `windowDurationMins`, `resetsAt` | UNVERIFIED: not in the repo's schema snapshot. Read from the types `codex app-server generate-ts` writes in codex-cli 0.171.0. A fraction would look like a low percent, so each Codex bar reads "percent unverified" until a real report confirms the unit (`UNVERIFIED` in `web/lib/usage-view.js`). |
 | Cursor, OpenCode, pi | none | No usage field is read. |
 
-- The runner records the latest reading per window in `<state dir>/account-usage.json` (`lib/account-usage.ts`). Nothing polls a harness: a bar moves only when a session the runner owns gets a report. Sessions outside the runner report nothing.
+- The runner records the latest reading per window in `<state dir>/account-usage.json` (`lib/account-usage.ts`). Reports arrive two ways: a session the runner owns gets one, or the runner reads the plan itself.
+- While a Home page is open, the runner reads each Claude and Codex plan every 2 minutes (`runner/usage-poll.ts`), so use outside temmo moves the bars too. The UI server asks at each load and 25-second keepalive of a Home page (`POST /v1/account-usage/refresh`), and the runner paces the reads, one at a time. With no Home open, or in hosted mode, nothing is read. A read sends no prompt and uses none of the plan. Claude answers through an idle open session, else a process that loads no settings, hook, plugin or MCP server and writes no transcript (measured: about 0.8 s and 300 MB). Codex answers through the runner's app-server.
+- A failed read keeps the last reading and its age. It is logged once, and the next tries wait 4, 8, 16, then 30 minutes until one works. An API key has no plan limit, so it records nothing and is asked again after 30 minutes.
 - A reset is read as Unix seconds or milliseconds. A reset more than 32 days out is unknown, and a percent over 150 is unreadable, because both suggest a wrong unit. The runner logs an unreadable percent, and the bar keeps the last reading marked "latest report unreadable" with its age; with no earlier reading in the window, Home names the window without a bar. A Claude `utilization` sent as a percent of 1.5 or less would still pass as a fraction.
 - Recording never waits: when another writer holds the file's lock, the runner logs it and the next report carries the reading. A report leaves the session that carried it alone: an offline session stays offline.
 - Codex names a window by its length (300 minutes is `5-hour`, 10080 is `weekly`). Its updates are sparse, so a field an update leaves out keeps its last value. A second Codex limit adds its `limitName` to the bar's name, or "other limit" without one.
-- A reading older than 30 minutes is marked stale with its age: other devices may have used the plan since. A bar goes away once its reset time has passed, or 24 hours after the reading when no reset was reported.
+- A reading older than 5 minutes, two missed reads, is marked stale with its age. A bar goes away once its reset time has passed, or 24 hours after the reading when no reset was reported.
 - An account is shown by its harness name. The account id, email and plan are never stored. A limit's name or id is kept only when it is a plain word (`LIMIT_NAME`), so an address placed there reaches neither the file nor the page.
 
 ## History
@@ -486,7 +519,7 @@ The session header shows a model picker for runner-owned Claude sessions where i
 **Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
-or its whole task count when nothing waits, and its board reads the project stream (`view=board`), so the
+or the number of tasks not done when nothing waits (the number the sidebar's strip shows), and its board reads the project stream (`view=board`), so the
 store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
@@ -495,6 +528,11 @@ review with their diff. Below it, **In progress** (building, review), **Blocked*
 moved, which need a fresh build), **Backlog** (open and Ready) and **Done** (latest first) hold the other tasks; Backlog and
 Done start folded. A task answered under Waiting on you is not listed again. Each heading shows the full count. A group shows
 its first rows (5 waiting, 8 in progress, 5 blocked, 10 backlog, 10 done) and **Show more** adds 20 at a time.
+A row names its status only in Backlog, where the group holds two. Work in progress or blocked without an owner reads "no
+owner", and a task in review with nothing to judge says why: no build was submitted, the build was already accepted or
+returned, or its branch moved. While the store loads, when it is empty and when it cannot be read, one card says so. An
+unreadable store keeps the last good tasks on the page, marked as such, until the file is fixed. Until then the page says that task questions and builds cannot be answered,
+disables their controls on a task's own page, and calls an empty **Waiting on you** group unknown.
 
 The board scrolls in its own container rather than growing the page, so it never makes the body jump as cards resize. A
 long list stays smooth on a phone because of three things: each card is `content-visibility: auto` (the browser skips
@@ -504,8 +542,10 @@ per-second tick rarely re-renders a column at all.
 
 A **review** column holds builds that landed and wait for the operator's verdict (see [Builders](builders.md#review)).
 Its card carries the packet as one line — short commit, `+n −m`, file count, and *waiting for you* or *branch moved* —
-and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): what the build was asked for, the host check,
-**Accept** or **Return** with a one-line note, and **View the diff**, which opens the [diff view](#diff-view) in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
+and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): the branch, who built it and when, what the
+build was asked for, the host check, and one row of controls: **Accept build**, **Return** and **View the diff**.
+**Return** opens a one-line note to send with it (Escape closes it); **View the diff** opens the [diff view](#diff-view)
+in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
 refuses the decision, so the UI does not pretend otherwise.
 
 ## Diff view
@@ -573,6 +613,24 @@ The operator writes notes on the Diff tab's lines and sends them all to the sess
   idempotency key, so after a failed send the tray says that the message may have arrived.
 - It goes through `POST /api/send` with `literal: true`, which reaches the target session alone: an `@agent` or `#task`
   starts, wakes and redirects nothing, in the quoted code and in the note's own text alike.
+
+### Review comments
+
+A thread's PR tab lists the unresolved review comments of the thread's open pull requests under the PR list
+(`web/app/pr-comments.tsx`): file and lines, author, whether the author can write to the repo, and the text.
+
+- Pick comments, add a note if you want, and press **Send**. Nothing is picked or sent on its own. The message goes to the
+  session you are reading, through `POST /api/pr-comments`.
+- The browser sends only comment ids. The server reads the comments again and writes the message, and refuses a comment
+  that was edited, resolved or deleted since you read it.
+- Each comment is quoted with `>`, under a line that calls it untrusted review text and not your instructions. Your note is
+  the only text outside the quotes. Tags in a comment or the note start nothing.
+- Comments you sent say when. The record is `pr-comments-sent.json` in the project's state folder, so it outlives a reload.
+  A comment edited after you sent it counts as new.
+- Temmo reads GitHub through `gh` when the tab opens and on **Refresh**, never on a timer. A rate limit or an unreachable
+  GitHub is named, and the last read stays on screen.
+- One read covers 50 review threads of 30 comments. Past that, the tab says there are more. Conversation comments and
+  review summaries are not listed, because GitHub has no resolved state for them. Hosted mode refuses the feature.
 
 ## Slash commands and context
 
@@ -669,7 +727,7 @@ With **All projects** selected, the thread list shows threads first (**Waiting o
 
 A working thread shows how long its turn has run, timed from the turn's first prompt (`turnStartAt` in the snapshot). A harness that reports no prompt falls back to its oldest open tool call. A thread's diff panel adds untracked, non-ignored files as new files, at most 200 files of up to 512 KiB each, and leaves the git index untouched.
 
-A thread row shows **N working**: its sessions and their spawned children with a live turn, by the rule the project's running count uses, plus each running subagent (`workingCount` in `web/lib/session-state.js`). An idle session counts for nothing.
+A thread row shows **N working**: its sessions and their spawned children with a live turn, by the rule the project's running count uses, plus each running subagent (`workingCount` in `web/lib/session-state.js`). An idle session counts for nothing, and a subagent run gone quiet stays in the tree as idle and uncounted.
 
 A session row shows **N running** when it has running subagents, and the session header shows the same count. A subagent that resumes after its stop counts as running again on its next row.
 
@@ -698,7 +756,7 @@ The UI uses [shadcn/ui](https://ui.shadcn.com/docs) components with Tailwind CSS
 | `--destructive` | Errors, failures and blocked tasks. |
 | `--claude`, `--codex`, `--cursor`, `--opencode`, `--agent` | Which agent, never a state. |
 
-A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary, **working** live, **AFK hold** secondary, **idle** muted, **offline** dashed.
+A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary, **failed** destructive, **working** live, **AFK hold** secondary, **idle** muted, **offline** dashed.
 
 **Elevation** has three tiers. Flat (border, no fill, no shadow): rows inside a card or a turn, and banners. `shadow-surface`: cards on the page and incoming bubbles. `shadow-raised`: the composer, menus, popovers, sheets and the pull-to-refresh pill.
 
@@ -723,8 +781,8 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 
 | Group | Items |
 |---|---|
-| Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
+| Always | **Decisions**, with the count waiting on you; **Recent progress** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the number of tasks not done), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
 
 **Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.

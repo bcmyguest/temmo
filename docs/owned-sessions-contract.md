@@ -418,6 +418,7 @@ HTTP/1.1 JSON over a unix socket: `TEMMO_RUNNER_SOCKET`, else `$XDG_RUNTIME_DIR/
 | `GET /v1/harnesses/:harness/models` | | `{models}` |
 | `GET /v1/harnesses/:harness/commands?project=` | | `{commands}` |
 | `GET /v1/sessions` | | `{sessions: [view]}` |
+| `POST /v1/account-usage/refresh` | `{}` | `{recorded}`: reads the plan usage of each account that is due, and says whether it stored a reading ([Plan usage](phone-ui.md#plan-usage)) |
 | `POST /v1/turn-hold` | `{ttlMs}` (capped at 30 min) | `{holding: true, since, until}`: no new turn starts until `until` or a release; turns already running go on ([deploy drain](deploy-drain.md)) |
 | `GET /v1/turn-hold` / `DELETE /v1/turn-hold` | | `{holding, since?, until?}`; DELETE releases the hold |
 | `POST /v1/sessions` | `{project, harness, prompt, model?, place?: "folder"\|"worktree", permissionMode? (default: see Permission modes)}` | 201 `{status:"started", session, nativeId, workflowId, detail}` once `open` and `claim` are done; at most one start per 10 s |
@@ -511,6 +512,62 @@ Cursor help, `agent 2026.11.22-e9042b2` (read locally; nothing run against an ac
 
 - `acp` takes only `-h`. `-f, --force` and `--yolo` (alias) are top-level options. `cursor-agent acp --force` and `cursor-agent acp --model x` exit 0 with no unknown-option error; `cursor-agent acp --bogus-flag-x` exits 1 with `unknown option`.
 - `--list-models` lists models and exits. `--version` prints the version.
+
+## ACP agents
+
+`runner/adapters/acp.ts` runs any [Agent Client Protocol](https://agentclientprotocol.com) agent the operator names in `$XDG_CONFIG_HOME/temmo/acp-agents.json`. One entry is one harness; no code per agent.
+
+```json
+{ "agents": [ { "name": "gemini", "label": "Gemini CLI", "command": "gemini", "args": ["--acp"], "env": {}, "mode": "default" } ] }
+```
+
+| Field | Rule |
+|---|---|
+| `name` | Required, `^[a-z][a-z0-9-]{0,23}$`, not a built-in harness nor `acp`, `all`, `operator`, `runner`, `other`. It is the harness name, the address prefix and the peer name. |
+| `command` | Required: a bare name on the runner's PATH, or an absolute path. Run without a shell. |
+| `args`, `env`, `label`, `mode` | Optional: argv, extra child env (no secrets), display name, and an ACP mode id set after `session/new`. |
+| `asks` | Optional, default `true`. Set `false` for an agent that runs tools without a permission request (OpenCode 2.2.6 in the probe). Such an agent has no `supervised` mode: the adapter lists only `full-access`, and a start or mode change to `supervised` is refused. A start that names no mode is refused too, because the default is `supervised`. The runner cannot detect this; the operator records it. |
+
+The file names commands the runner executes, so only the operator writes it, by hand. `lib/acp-agents.ts` reads it and ignores it whole unless it is a regular file owned by the runner's user, not a symlink, with no group or other write bit, in a directory with the same properties. No temmo route, MCP tool, control action or CLI command writes it (`test/acp-agents.test.mjs`). A start names an agent by name only; the command is read from the file at every open and resume. A refused entry is logged at runner start and the others load. The runner registers adapters at start, so a new agent appears after the next runner restart; an edited command applies to the next session.
+
+### Where a configured agent appears
+
+A configured agent is a harness name wherever temmo checks one (`isHarnessName` in `lib/acp-agents.ts`): `harness:model` parsing, the control socket's session addresses, a project's `peers` (added to a project that lists peers, so `@gemini` and a direct message to it are accepted), and the runner's status events.
+
+| Surface | Behaviour | Evidence |
+|---|---|---|
+| New session | Listed when its command resolves (absolute path, or a name on the runner's PATH). One model row, **Default model**: the model list exists only inside a session. Agent mode only; no code mode. Always a runner session: a UI server that does not use the runner refuses with `<label> starts only through the session runner`. | `test/acp-surfaces.test.mjs`, `test/acp-agent-start-ui.test.mjs`, `test/acp-agent-picker-browser.test.mjs` |
+| Sandbox | No OpenShell install exists for a configured agent. The composer offers Folder and Worktree and says `<name> has no sandbox install: it runs on this machine, not in OpenShell` when the sandbox is the default place. A phone start or `@name` tag that names no place runs in a folder; its answer, also when the start is queued, says it runs on this machine and, for a tag, in which permission mode (resolved before the start, as the composer does). A runner start that names no place while the sandbox is the default is refused (409); so is `place: "openshell"`. | same tests, `test/runner-acp-agent.test.mjs` |
+| `spawn_agent` | Refused (409): children run only in OpenShell. The tool's schema lists configured names so the caller reads the runner's reason, not a pattern mismatch. Operator decision 2026-12-23: the refusal stays. | `test/runner-acp-agent.test.mjs`, `test/acp-surfaces.test.mjs` |
+| Its own address | No hook runs in an ACP agent, so every start's first prompt ends with the own-address note (`ownedSelfNote`), as a team member's does. | `test/runner-acp-agent.test.mjs` |
+| Permission cards | **Always for this session** is offered on a runner-owned agent's card, as on Cursor's. | `test/acp-surfaces.test.mjs` (the card); the server check by reading |
+| `"asks": false` | The composer's permission pill opens on `full-access`, and the phone start names it. Without `TEMMO_ALLOW_HOST_AGENT=1` the agent has no mode and the runner's refusal is shown as is. | `test/acp-agent-start-ui.test.mjs` |
+| Usage limits | A run error is classified by the ACP rules Cursor uses, under the agent's own name. | `test/acp-surfaces.test.mjs` |
+| Removed from the registry | A session the runner holds keeps its address on the control socket, so it can be read, interrupted and closed. After a runner restart it cannot resume: no adapter is loaded for it. | `test/runner-acp-agent.test.mjs` |
+| Builders | `continue-builder` and `recover-builder` refuse a configured agent: that start shows no place and no mode. | `test/acp-agent-start-ui.test.mjs` |
+| Added after boot | Adapters load at runner start. A start of an agent added since says `restart temmo-runner to load it`. | `test/runner-acp-agent.test.mjs` |
+
+Not done: an OpenShell install recipe, a logo and tint (the mark is the name's first letter), and a model picked before the session opens.
+
+The shared client is `lib/acp/connection.ts` (child process, JSON-RPC framing, exit and error text) and `lib/acp/session.ts` (events, approval cards, runs, cancel, models). The Cursor adapter uses the same two modules and keeps what is Cursor's: its binary lookup, launch flags, OpenShell staging and trace.
+
+| Capability | Rule | Evidence |
+|---|---|---|
+| Open, prompt, text, tool rows, `RUN_FINISHED` | as Cursor | `test/runner-adapter-acp.test.mjs` (fake agents) |
+| Bus MCP server | sent in `session/new`, load and resume as a stdio server with `type: "stdio"`, `TEMMO_PEER=<name>`; http and sse servers only when `mcpCapabilities` advertises them | same test; Copilot CLI 1.0.112 dropped a stdio server without `type`, and OpenCode 2.2.6, Grok 2.0.25, Cursor CLI 2026.12.15 and Copilot 1.0.129 accept one with it (probe 2026-12-23, `session/new` only) |
+| Approvals and questions | `session/request_permission` becomes a card. "For this session" picks `allow_always` and is kept in the owned record only for a call with a specific `kind` (`execute`, `edit`, ...). A call with no kind or kind `other` is answered `allow_once` and asks again: agents title every MCP call alike, so a title names no one tool | same test |
+| Permission modes | `supervised` (default): a card per request. `full-access`: the runner allows every tool request itself, questions still ask; needs `TEMMO_ALLOW_HOST_AGENT=1` | same test |
+| Resume | `session/resume`, else `session/load` (replay dropped), else a fresh `session/new` under a new native id with the notice "`<label>` cannot reload a session; it continues with a fresh context" | same test |
+| Models | the `model` config option, else the unstable `models` list and `session/set_model`; `listModels` returns `[]` because an agent lists models only inside a session. An agent with neither refuses a named model | same test |
+| Mode | the entry's `mode` is set after `session/new`, `session/load` and `session/resume`; an agent that does not list it is refused at start and at resume, with the mode, the modes it offers and the registry file in the error: the mode may be what limits the agent | same test |
+| Close | SIGTERM, then SIGKILL after 2 s; `shutdown` waits up to 5 s for every child | same test |
+| Cancel | `session/cancel`; the run ends `cancelled` when the prompt answers so. An agent that ignores it for 5 s is killed: the run ends `RUN_ERROR` and the session shows offline | same test |
+| Process death | a running turn ends `RUN_ERROR` with the exit code and the stderr tail; in a turn or between turns the adapter calls `ctx.exited`, so the session shows offline and its input waits for a restart. The Cursor adapter does not do this yet | same test |
+| Login | not driven. `session/new` fails with the agent's error and its `authMethods` descriptions; the operator logs in with the agent's CLI | same test |
+| Places | `folder`, `worktree`. No OpenShell: a sandbox needs an install and login recipe per agent | |
+| Images, steer, compact, slash commands, context usage, live mode change | not built | |
+
+Known limits, measured on real agents (2026-12-23): OpenCode 2.2.6 sent no permission request for a shell command or a file write, and no tried OpenCode setting made it ask, so `supervised` is only as strict as the agent and such an agent needs `"asks": false`; MCP tools can appear seconds after `session/new` (Copilot), so a first prompt may find no bus tool; MCP tool titles differ per agent, so temmo's own tools ask until allowed for the session, and each MCP call asks again, because no session grant is kept for a call of kind `other`.
 
 ## OpenShell
 
@@ -647,6 +704,8 @@ entry points, see [Live OpenShell bootstrap smoke](sandbox-smoke.md).
 | `runner/adapters/claude.ts` | Claude adapter: Agent SDK `query()` with an input queue, `canUseTool` → approval cards |
 | `runner/adapters/opencode.ts` | OpenCode adapter: local OpenCode 2 HTTP service and its `/api/event` SSE stream |
 | `runner/adapters/cursor.mjs` | Cursor adapter: ACP over stdio, optional OpenShell sandbox (staged CLI, auth, worktree sync) |
+| `runner/adapters/acp.ts`, `lib/acp-agents.ts`, `lib/acp/` | General ACP adapter, the operator's agent registry, and the ACP client both ACP adapters share |
+| `test/runner-adapter-acp.test.mjs`, `test/acp-agents.test.mjs`, `test/helpers/fake-acp-agent.mjs`, `test/helpers/fake-acp-variant.mjs` | General ACP adapter and registry tests; fake agents with and without capabilities |
 | `lib/sandbox.ts` | OpenShell lifecycle shared by adapters and builders: ensure, upload, download, delete, and the argv builders |
 | `test/runner-adapter-cursor.test.mjs`, `test/helpers/fake-cursor-agent.mjs`, `test/helpers/fake-openshell.mjs` | Cursor adapter tests; fake ACP child and fake openshell |
 | `test/cursor-sandbox.test.mjs`, `test/runner-sandbox.test.mjs` | Sandbox staging (CLI tree, auth, worktree round trip, release on failure) and the sandbox module's argv and lifecycle |

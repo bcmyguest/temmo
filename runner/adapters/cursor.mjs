@@ -1,20 +1,17 @@
 // Cursor adapter: one `<cursor cli> acp` child per owned session over stdio JSON-RPC, optionally inside an OpenShell sandbox.
-import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EventType } from "@ag-ui/core";
 import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
-import { answerOptionId, grantKey, permissionQuestion, selectPermissionOptionId } from "../../lib/acp/permission.ts";
-import { flattenSelectChoices, modelConfigOption, sessionModels } from "../../lib/acp/sessionConfig.ts";
-import { autoDefaults, sessionLabel } from "../../lib/config.ts";
+import { connect, errorText } from "../../lib/acp/connection.ts";
+import { acpMcpServers, adoptConfig, cancelApprovals, cancelRun, handleNotify, handleRequest, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
+import { autoDefaults } from "../../lib/config.ts";
 import { exportSpans, otlpEndpoint, runRecorder } from "../../lib/cursor-trace.ts";
 import { cursorBinary } from "../../lib/harness.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { argv, LAUNCH_BINARY } from "../../lib/harness.ts";
-import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, permissionSettings } from "../contract.ts";
+import { permissionSettings } from "../contract.ts";
 import { builderPolicy } from "../../lib/builder.ts";
 import { MANAGED_ENV, subagentDenial } from "../../lib/subagent-guard.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
@@ -27,7 +24,7 @@ import { sandboxBus, sandboxDefaults } from "../../lib/builder/policy.ts";
 import { sandboxBusMcpServer, uploadAppTree } from "../../lib/sandbox-app.ts";
 // The landing lives in lib/sandbox-claims.ts; re-exported so imports of cursor.mjs keep working.
 import { keepAfterClose, makeExec, ownCopy, setAsideWork, syncBackWork, syncSandboxBack, uploadClone } from "../../lib/sandbox-claims.ts";
-export { syncSandboxBack, uploadClone };
+export { acpMcpServers, errorText, syncSandboxBack, uploadClone };
 
 // ACP protocolVersion 1 and the method names come from the ACP spec; `agent acp` answered `initialize`
 // with protocolVersion 1 on 2026-11-22 (docs/owned-sessions-contract.md, Cursor adapter).
@@ -67,18 +64,6 @@ export const sandboxName = (project) => sandboxNameFor(project);
 /** Argv of the ACP server: `--force` or `--auto-review` when the mode asks for it, `--model` when one is named, then `acp`. */
 export function acpArgs({ force = false, autoReview = false, model } = {}) {
   return argv("cursor", "acp", { force, autoReview, model })[1];
-}
-
-/** Configured MCP servers in the ACP McpServer shape: an ACP array as given, or a Cursor mcp.json `mcpServers` record converted. */
-export function acpMcpServers(configured) {
-  if (Array.isArray(configured)) return configured.filter((s) => s && typeof s.name === "string" && s.name);
-  if (!configured || typeof configured !== "object") return [];
-  const pairs = (record) => Object.entries(record ?? {}).map(([name, value]) => ({ name, value: String(value) }));
-  return Object.entries(configured).map(([name, s]) => {
-    if (typeof s?.url === "string") return { type: s.type === "sse" ? "sse" : "http", name, url: s.url, headers: pairs(s.headers) };
-    if (typeof s?.command === "string") return { name, command: s.command, args: Array.isArray(s.args) ? s.args.map(String) : [], env: pairs(s.env) };
-    return null;
-  }).filter(Boolean);
 }
 
 // The bus MCP server's env: HOME, PATH, XDG and TEMMO variables without secrets, then its peer and project. TEMMO_OWNED
@@ -146,112 +131,6 @@ function forceOf(permission, place, env = {}) {
     throw new Error(`cursor full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
   }
   return force;
-}
-
-// Bytes of the child's stderr kept for the error that ends the connection; enough for a provider's limit message.
-const STDERR_TAIL_MAX = 4000;
-
-/** An ACP JSON-RPC error as an Error that keeps the envelope's code and data (a limit or auth error carries its detail there). */
-function acpError(error) {
-  const out = new Error(error.message ?? "ACP error");
-  // UNVERIFIED: which codes cursor-agent uses for a usage limit; the envelope is kept whole so a classifier can read it.
-  if (error.code !== undefined) out.code = error.code;
-  if (error.data !== undefined) out.data = error.data;
-  return out;
-}
-
-/** The error for a child that exited: the exit status plus the tail of its stderr, where a startup refusal lands. */
-function exitError(code, signal, stderrTail) {
-  const out = new Error(`cursor-agent acp exited (${signal ?? `code ${code}`})`);
-  if (code !== null && code !== undefined) out.code = code;
-  if (signal) out.signal = signal;
-  const tail = String(stderrTail ?? "").trim();
-  if (tail) out.stderr = tail;
-  return out;
-}
-
-/** Everything an error carries, as one text for the limit classifier: its message, code, data and stderr tail. */
-export function errorText(error) {
-  const parts = [error?.message ?? String(error ?? "")];
-  if (error?.code !== undefined) parts.push(typeof error.code === "object" ? JSON.stringify(error.code) : String(error.code));
-  if (error?.data !== undefined) parts.push(typeof error.data === "string" ? error.data : JSON.stringify(error.data));
-  if (error?.stderr) parts.push(String(error.stderr));
-  return parts.filter(Boolean).join("\n");
-}
-
-// One ACP connection: newline-delimited JSON-RPC 2.0 over the child's stdio.
-function connect(argv, { env, cwd, log, onRequest, onNotify }) {
-  const child = spawn(argv[0], argv.slice(1), { env, cwd, shell: false, stdio: ["pipe", "pipe", "pipe"] });
-  const pending = new Map();
-  let nextId = 1;
-  let buffer = "";
-  let dead = null;
-  // The last lines the child wrote to stderr, kept for the error that ends the connection (limit text lives here).
-  let stderrTail = "";
-  const keepStderr = (chunk) => { stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL_MAX); };
-  let settleExit;
-  const exited = new Promise((resolve) => { settleExit = resolve; });
-  // A sandbox's `exec` client is not the process holding the pipes once it is killed: the remote command inherits
-  // them, so they are destroyed here or the runner never exits after a close.
-  const destroyStreams = () => {
-    for (const stream of [child.stdin, child.stdout, child.stderr]) if (!stream.destroyed) stream.destroy();
-  };
-  child.stdin.on("error", () => {});
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => {
-    buffer += chunk;
-    for (let i = buffer.indexOf("\n"); i >= 0; i = buffer.indexOf("\n")) {
-      const line = buffer.slice(0, i);
-      buffer = buffer.slice(i + 1);
-      if (line.trim()) dispatch(line);
-    }
-  });
-  child.stderr.on("data", (chunk) => { keepStderr(chunk); for (const line of chunk.split("\n")) if (line.trim()) log(line.trimEnd()); });
-  child.on("error", (error) => fail(error));
-  child.on("exit", (code, signal) => { fail(exitError(code, signal, stderrTail)); settleExit(); });
-
-  function send(message) {
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-  }
-  function dispatch(line) {
-    let message;
-    try { message = JSON.parse(line); } catch { log(`ignored non-JSON line from cursor-agent: ${line.slice(0, 200)}`); return; }
-    if (message.method !== undefined && message.id !== undefined) return onRequest(message);
-    if (message.method !== undefined) return onNotify(message.method, message.params ?? {});
-    const waiter = pending.get(message.id);
-    if (!waiter) return;
-    pending.delete(message.id);
-    clearTimeout(waiter.timer);
-    if (message.error) waiter.reject(acpError(message.error));
-    else waiter.resolve(message.result);
-  }
-  function fail(error) {
-    if (dead) return;
-    dead = error;
-    for (const waiter of pending.values()) { clearTimeout(waiter.timer); waiter.reject(error); }
-    pending.clear();
-  }
-
-  return {
-    pid: child.pid,
-    get dead() { return dead; },
-    request(method, params, timeoutMs) {
-      if (dead) return Promise.reject(dead);
-      const id = nextId++;
-      return new Promise((resolve, reject) => {
-        const timer = timeoutMs ? setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out`)); }, timeoutMs) : null;
-        pending.set(id, { resolve, reject, timer });
-        send({ id, method, params });
-      });
-    },
-    notify: (method, params) => send({ method, params }),
-    reply: (id, result) => send({ id, result }),
-    replyError: (id, code, message) => send({ id, error: { code, message } }),
-    kill: () => { child.kill("SIGTERM"); destroyStreams(); },
-    closed: exited,
-    child,
-  };
 }
 
 /**
@@ -433,6 +312,8 @@ export default function cursorAdapter(config = {}) {
     const held = spec.address ? restored.get(spec.address) : undefined;
     if (held) restored.delete(spec.address);
     const session = {
+      harness: "cursor", title: "Cursor", autoAllow: (title) => (temmoTool(title) ? "temmo tool" : ""), exportRun,
+      newTrace: (s) => runRecorder({ address: threadOf(s), role: "runner", model: s.model }),
       sessionId: null, run: null, approvals: new Map(), tools: new Map(), closed: false, ctx, sandbox: null, env, cwd: spec.cwd, model: spec.model, project: spec.project, owned: ownerOf(spec),
       // Grant keys (lib/acp/permission.ts grantKey) the operator allowed for the rest of this session; the runner answers those itself.
       // Seeded from the owned record: the adapter is rebuilt for every turn, so an in-memory-only set asked the operator
@@ -469,6 +350,7 @@ export default function cursorAdapter(config = {}) {
       throw error;
     }
     const conn = connect(argv, {
+      name: "cursor-agent", process: "cursor-agent acp",
       env,
       cwd: spec.place === "openshell" ? undefined : spec.cwd,
       log: (line) => ctx.log(line),
@@ -497,191 +379,15 @@ export default function cursorAdapter(config = {}) {
     }
   }
 
-  // session/resume when the agent advertises it (no replay), else session/load; null when it offers neither.
-  function resumeMethod(session) {
-    const caps = session.init?.agentCapabilities ?? {};
-    if (caps.sessionCapabilities?.resume != null) return "session/resume";
-    return caps.loadSession === true ? "session/load" : null;
-  }
-
   // The mcpServers this session sends on every session/new, load and resume.
   const mcpServersOf = (session) => sessionMcpServers({
     place: session.place, project: session.project, env: session.env, configured: session.mcpConfigured, mcpCapabilities: session.init?.agentCapabilities?.mcpCapabilities,
   });
 
-  // Keeps what a session/new, load, resume or set_config_option response says about config options and models.
-  function adoptConfig(session, response) {
-    if (Array.isArray(response?.configOptions)) session.configOptions = response.configOptions;
-    if (response?.models && typeof response.models === "object") session.modelState = response.models;
-    session.model ||= sessionModels({ configOptions: session.configOptions, models: session.modelState }).current;
-  }
-
-  function handleRequest(session, conn, message) {
-    if (message.method === "session/request_permission") return askPermission(session, conn, message);
-    conn.replyError(message.id, -32601, `temmo does not serve ${message.method}`);
-  }
-
-  function handleNotify(session, method, params) {
-    if (method !== "session/update") return;
-    // session/load replays the whole conversation as session/update before it answers. The runner already holds that
-    // history (durable log and bus), so the replay is dropped on purpose; the session is idle once load answers.
-    if (session.loading) return;
-    const update = params.update ?? {};
-    if (update.sessionUpdate === "config_option_update") return adoptConfig(session, update);
-    if (!session.run) return;
-    const run = session.run;
-    switch (update.sessionUpdate) {
-      case "agent_message_chunk":
-        if (update.content?.type === "text" && typeof update.content.text === "string") run.text += update.content.text;
-        return;
-      case "tool_call": {
-        if (typeof update.toolCallId !== "string") return;
-        flushText(session, run);
-        // cursor-agent opens a call with an empty rawInput ("Terminal", "Read") and fills the real input in a later
-        // tool_call_update, so the row waits for that: one chunk per call, carrying the command, path or pattern.
-        session.tools.set(update.toolCallId, { name: update.title || update.kind || "tool", shown: false, input: update.rawInput });
-        run.trace?.toolStart(update.toolCallId, update.title || update.kind || "tool");
-        emitCall(session, update.toolCallId, update.rawInput);
-        return;
-      }
-      case "tool_call_update": {
-        if (typeof update.toolCallId !== "string") return;
-        const known = session.tools.get(update.toolCallId) ?? { name: "tool", shown: false };
-        session.tools.set(update.toolCallId, known);
-        if (toolInput(update)) known.input = update.rawInput;
-        const done = ["completed", "failed"].includes(update.status);
-        // A call that finishes without ever carrying an input still gets its row, so its result has a call to pair with.
-        emitCall(session, update.toolCallId, known.input, done ? "{}" : "");
-        if (!done) return;
-        const failed = update.status === "failed";
-        run.trace?.toolEnd(update.toolCallId, { name: known.name, input: known.input, failed });
-        session.ctx.emit({
-          type: EventType.TOOL_CALL_RESULT, toolCallId: update.toolCallId, messageId: `${update.toolCallId}:result`, role: "tool",
-          content: resultText(update, failed),
-          metadata: { temmo: { toolCallName: known.name, failed } },
-        });
-        session.tools.delete(update.toolCallId);
-        return;
-      }
-      default:
-        return;
-    }
-  }
-
-  // A question-shaped request (Cursor's ask_question fallback) becomes a question card; a tool the operator allowed
-  // for the session is answered here; anything else becomes an approval card.
-  function askPermission(session, conn, message) {
-    const request = message.params ?? {};
-    const toolCall = request.toolCall ?? {};
-    const toolCallName = toolCall.title || toolCall.kind || "tool";
-    const question = permissionQuestion(request);
-    const key = grantKey(toolCall);
-    // Temmo's own MCP tools never ask. The operator asked for this repeatedly (2026-12-20): they are the agent's
-    // channel to the operator and to the board, not work on the operator's machine, and a card per reply made the
-    // phone unusable. Cursor titles them "<server>-<tool>: <tool>", so the server name is what this matches.
-    if (!question && temmoTool(toolCallName)) {
-      const optionId = selectPermissionOptionId(request, "accept");
-      if (optionId) {
-        conn.reply(message.id, { outcome: { outcome: "selected", optionId } });
-        session.ctx.log(`cursor: allowed temmo tool ${toolCallName}`);
-        return;
-      }
-    }
-    if (!question && session.grants.has(key)) {
-      const optionId = selectPermissionOptionId(request, "acceptForSession");
-      if (optionId) {
-        conn.reply(message.id, { outcome: { outcome: "selected", optionId } });
-        session.ctx.log(`cursor: allowed ${toolCallName} for this session (${key})`);
-        return;
-      }
-    }
-    const interruptId = randomUUID();
-    session.approvals.set(interruptId, { rpcId: message.id, conn, request, question, key });
-    if (question) {
-      session.ctx.emit({
-        type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
-        value: { interruptId, reason: "question", toolCallId: toolCall.toolCallId, toolCallName: "AskQuestion", summary: question.question.question, questions: [question.question] },
-      });
-      return;
-    }
-    // The card names what will run: the input the call carried, else its title, which for a shell call is the command.
-    const detail = toolCall.rawInput && Object.keys(toolCall.rawInput).length ? JSON.stringify(toolCall.rawInput).slice(0, 1000) : String(toolCall.title ?? "").slice(0, 300);
-    session.ctx.emit({
-      type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
-      value: { interruptId, reason: "tool_approval", toolCallId: toolCall.toolCallId, toolCallName, summary: detail ? `${toolCallName}: ${detail}` : toolCallName },
-    });
-  }
-
-  // The option a decision picks and its resolve reason: a question's chosen label (else its skip), or allow once,
-  // allow for the session (scope "session", remembered in session.grants), or reject once.
-  function chosenOption(session, approval, decision) {
-    const allow = decision.behavior === "allow";
-    if (approval.question) {
-      const picked = allow ? answerOptionId(approval.question, decision.answers) : undefined;
-      if (picked) return { optionId: picked, reason: "answered" };
-      return { optionId: approval.question.skipOptionId ?? selectPermissionOptionId(approval.request, "decline"), reason: "denied" };
-    }
-    const always = allow && decision.scope === "session";
-    const optionId = selectPermissionOptionId(approval.request, always ? "acceptForSession" : allow ? "accept" : "decline");
-    // Keep the grant only when Cursor actually granted the session. `selectPermissionOptionId` falls back to
-    // allow_once when the request offers no allow_always, and recording the key then made temmo answer the call itself
-    // on the next turn while Cursor still asked: the prompt came back even though temmo believed it was allowed.
-    const granted = always && approval.request.options?.some((o) => o.kind === "allow_always" && o.optionId === optionId);
-    if (granted) {
-      session.grants.add(approval.key);
-      // Record it so the next turn's adapter, which is a new process, answers this key itself.
-      session.ctx.grant?.(approval.key);
-    }
-    return { optionId, reason: allow ? "allowed" : "denied" };
-  }
-
-  function respond(session, interruptId, decision) {
-    const approval = session.approvals.get(interruptId);
-    if (!approval) return;
-    session.approvals.delete(interruptId);
-    const { optionId, reason } = chosenOption(session, approval, decision);
-    if (optionId) {
-      approval.conn.reply(approval.rpcId, { outcome: { outcome: "selected", optionId } });
-      session.ctx.emit({ type: EventType.CUSTOM, name: APPROVAL_RESOLVED, value: { interruptId, status: "resolved", reason } });
-    } else {
-      approval.conn.reply(approval.rpcId, { outcome: { outcome: "cancelled" } });
-      session.ctx.emit({ type: EventType.CUSTOM, name: APPROVAL_RESOLVED, value: { interruptId, status: "cancelled", reason: "cancelled" } });
-    }
-  }
-
-  function cancelApprovals(session) {
-    for (const interruptId of [...session.approvals.keys()]) respond(session, interruptId, { behavior: "deny" });
-  }
-
-  function flushText(session, run) {
-    if (!run.text) return;
-    session.ctx.emit({ type: EventType.TEXT_MESSAGE_CHUNK, messageId: `${run.runId}:m${++run.messageSeq}`, role: "assistant", delta: run.text });
-    run.text = "";
-  }
-
   // Each run's OTLP trace (lib/cursor-trace.ts): model and tool calls; ACP reports no token counts. Never awaited.
   function exportRun(run, status) {
     if (run.trace) void exportSpans(run.trace.spans({ status }), { endpoint: otlpEndpoint({ ...process.env, ...envOf }) });
   }
-
-  function endRun(session, run, outcome) {
-    exportRun(run, outcome === "success" ? "ok" : outcome);
-    flushText(session, run);
-    cancelApprovals(session);
-    session.run = null;
-    session.ctx.emit({ type: EventType.RUN_FINISHED, threadId: threadOf(session), runId: run.runId, outcome: { type: outcome } });
-  }
-
-  function failRun(session, run, error) {
-    exportRun(run, "error");
-    cancelApprovals(session);
-    session.run = null;
-    // The message carries the ACP code, data and stderr tail too, so a limit classifier sees everything the error had.
-    const text = errorText(error);
-    session.ctx.emit({ type: EventType.RUN_ERROR, message: text, metadata: { temmo: { runId: run.runId, ...(error?.code !== undefined ? { code: error.code } : {}) } } });
-  }
-
-  const threadOf = (session) => `cursor#${sessionLabel(session.sessionId)}`;
 
   // The sandbox a session lives in: its team run's, else its project's. Deterministic, so a restart can name it again.
   const sandboxOf = ({ project, patternRun }) => (patternRun ? teamSandboxName(project, patternRun) : sandboxName(project));
@@ -753,45 +459,11 @@ export default function cursorAdapter(config = {}) {
   function makeHandle({ conn, session }) {
     return {
       get nativeId() { return session.sessionId; },
-      async send(input) {
-        if (session.run) throw new Error("a cursor run is already running");
-        if (conn.dead) throw conn.dead;
-        const runId = randomUUID();
-        const run = { runId, text: "", messageSeq: 0, trace: runRecorder({ address: threadOf(session), role: "runner", model: session.model }) };
-        session.run = run;
-        session.ctx.emit({
-          type: EventType.RUN_STARTED, threadId: threadOf(session), runId,
-          input: { threadId: threadOf(session), runId, tools: [], context: [], messages: [{ id: `${runId}:input`, role: "user", content: input.text }] },
-        });
-        conn.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text: input.text }] }, null)
-          .then((result) => endRun(session, run, result?.stopReason === "cancelled" ? "cancelled" : "success"),
-            (error) => failRun(session, run, error));
-        return { runId };
-      },
-      async interrupt() {
-        if (!session.run) return;
-        conn.notify("session/cancel", { sessionId: session.sessionId });
-        cancelApprovals(session);
-      },
+      async send(input) { return startRun(session, conn, input); },
+      async interrupt() { cancelRun(session, conn); },
       async respond(interruptId, decision) { respond(session, interruptId, decision); },
-      // session/set_config_option on the model option the session advertised, else the unstable session/set_model (an agent
-      // without it answers -32601). cursor-agent 2026.11.22 implements both (its set_model calls set_config_option with configId "model"); not called live.
-      async setModel(modelId) {
-        if (conn.dead) throw conn.dead;
-        if (session.run) throw new Error("the Cursor session must be idle to switch models");
-        const option = modelConfigOption(session.configOptions);
-        if (option) {
-          const values = flattenSelectChoices(option.options).map((c) => c.value);
-          // Cursor takes bracket overrides on a listed model, as `<model>[effort=high]` (`agent --help`, --model).
-          if (values.length && !values.includes(modelId) && !values.includes(modelId.replace(/\[[^\]]*\]$/, ""))) throw new Error(`the Cursor session offers no model ${modelId}`);
-          adoptConfig(session, await conn.request("session/set_config_option", { sessionId: session.sessionId, configId: option.id, value: modelId }, TOOL_TIMEOUT_MS));
-        } else {
-          await conn.request("session/set_model", { sessionId: session.sessionId, modelId }, TOOL_TIMEOUT_MS);
-        }
-        session.model = modelId;
-      },
-      // The session's models as the agent listed them in its last session response.
-      models() { return sessionModels({ configOptions: session.configOptions, models: session.modelState }); },
+      async setModel(modelId) { await setModel(session, conn, modelId); },
+      models() { return modelsOf(session); },
       // Configured MCP servers outlive a runner restart, so resume sends the same list.
       resumeData() { return session.mcpConfigured === undefined ? {} : { mcpServers: session.mcpConfigured }; },
       // Copies the sandbox's commits to the host worktree for land finish; uncommitted work is refused so the two never diverge.
@@ -942,51 +614,4 @@ export function treeOf(bin, path = "") {
   const dir = dirname(real);
   // Only the real layout counts: a lone binary (a test fake, a wrapper on PATH) has no tree to upload.
   return existsSync(join(dir, "node")) ? dir : "";
-}
-
-/**
- * One TOOL_CALL_CHUNK per call, emitted the first time there is something to show: cursor-agent's opening tool_call
- * carries rawInput {}, and its next update carries the command. A row sent twice would show as two calls in the UI.
- */
-function emitCall(session, toolCallId, input, fallback) {
-  const known = session.tools.get(toolCallId);
-  if (!known || known.shown) return;
-  const body = toolInput({ rawInput: input }) || fallback || "";
-  if (!body) return;
-  known.shown = true;
-  session.ctx.emit({ type: EventType.TOOL_CALL_CHUNK, toolCallId, toolCallName: known.name, delta: body });
-}
-
-// Text of a finished tool call: the text content blocks, else the raw output, else a status word.
-function resultText(update, failed) {
-  const blocks = Array.isArray(update.content) ? update.content : [];
-  const text = blocks.map((b) => (b?.type === "content" && b.content?.type === "text" ? b.content.text : "")).join("");
-  if (text) return text;
-  // A shell call's rawOutput is the object {exitCode, stdout, stderr} (the Cursor CLI) or
-  // {output: <byte array>, output_for_prompt, exit_code} (Grok Build); both are shown as text, not as JSON.
-  const raw = update.rawOutput;
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    if (typeof raw.stdout === "string" || typeof raw.stderr === "string") {
-      return [raw.stdout, raw.stderr].filter((part) => typeof part === "string" && part).join("\n") || `exit ${raw.exitCode ?? 0}`;
-    }
-    if (typeof raw.output_for_prompt === "string") return raw.output_for_prompt;
-    if (typeof raw.output === "string") return raw.output;
-    // Grok Build sends the same text as a byte array when output_for_prompt is absent.
-    const bytes = Array.isArray(raw.output) ? raw.output : null;
-    if (bytes?.length && bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) return Buffer.from(bytes).toString("utf8");
-  }
-  if (typeof raw === "string" && raw) return raw;
-  if (raw && typeof raw === "object") return JSON.stringify(raw, null, 2);
-  return failed ? "failed" : "completed";
-}
-
-/**
- * The tool input a tool_call_update carries, as the JSON text of a TOOL_CALL_CHUNK delta, or "". cursor-agent sends
- * the opening tool_call with rawInput {} and fills the real input in a later update, so a row is only readable once
- * this arrives: `{"command":"ls -1 | head -3"}` for a shell call, a path for a read, a pattern for a search.
- */
-function toolInput(update) {
-  const input = update.rawInput;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return "";
-  return Object.keys(input).length ? JSON.stringify(input, null, 2) : "";
 }

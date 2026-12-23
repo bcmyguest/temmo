@@ -23,7 +23,7 @@ test("a task action's result and error show on the Tasks view", browserTest, asy
   await move.waitFor();
   await page.route("**/api/move-task", route => route.fulfill({ status: 409, json: { error: "Move refused in fixture" } }), { times: 1 });
   await move.selectOption("done");
-  await page.getByRole("status").filter({ hasText: "Move refused in fixture" }).waitFor({ state: "visible", timeout: 5000 });
+  await page.getByRole("alert").filter({ hasText: "Move refused in fixture" }).waitFor({ state: "visible", timeout: 5000 });
   await page.getByRole("combobox", { name: "Move Mobile layout" }).first().selectOption("done");
   await page.getByRole("status").filter({ hasText: "Task moved" }).waitFor({ state: "visible", timeout: 5000 });
 });

@@ -48,7 +48,7 @@ test("Merge now is live only on the PR the server would merge, and a failure rea
     assert.equal(await early.isDisabled(), true);
     await card("Tighten the scan").getByText("Cannot merge: the PR head is not approved; checks pending").waitFor();
     assert.equal(await card("Fix the queue").getByText("Cannot merge:").count(), 0);
-    assert.equal(await list.getByText(/auto-merge is off on this machine/).count(), 1, "a reason every PR shares is said once");
+    assert.equal(await list.getByText(/auto-merge is off \(separate from auto-deploy\)/).count(), 1, "a reason every PR shares is said once");
     const top = async locator => (await locator.boundingBox()).y;
     assert.ok(await top(early) < await top(list.getByRole("table")), "the list comes before the conflict table");
     if (phone) assert.ok((await card("Fix the queue").getByRole("link").first().boundingBox()).height >= 44, "a 44 px title link");
