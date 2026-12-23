@@ -425,9 +425,25 @@ per-second tick rarely re-renders a column at all.
 
 A **review** column holds builds that landed and wait for the operator's verdict (see [Builders](builders.md#review)).
 Its card carries the packet as one line — short commit, `+n −m`, file count, and *waiting for you* or *branch moved* —
-and opening the task shows what the build was asked for, the host check, a link to the plain-text diff, and **Accept** or
-**Return** with a one-line note. A packet whose branch has moved past the submitted commit offers no buttons: the store
+and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): what the build was asked for, the host check,
+**Accept** or **Return** with a one-line note, and **View the diff**, which opens the [diff view](#diff-view) in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
 refuses the decision, so the UI does not pretend otherwise.
+
+## Diff view
+
+A thread's Diff tab, a PR's **Diff** and a build review's **View the diff** share one view (`web/app/diff-review.tsx`),
+which draws each file with the highlighter the tool calls use (`PatchBody` in `web/app/tool-diff.jsx`).
+
+- The header gives the file count and the lines added and removed.
+- More than one file adds a jump list with each file's counts: a sticky rail when the view is at least 640 px wide, a
+  closed **Jump to file** panel when it is narrower. The view measures its own width, so the thread's side panel gets the
+  panel on a desktop too. Picking a file opens its card and scrolls to it.
+- Up to 8 files start open. Lines show side by side when the file column is at least 768 px wide.
+- A binary file says "Binary file changed." An empty, renamed or mode-only file says which it is.
+- A file with more than 400 changed lines starts folded. A thread diff and a build review offer **Show anyway**. A PR's
+  server answer leaves those lines out (`DIFF_FOLD_LINES` in `lib/pr-flow.ts`), so the card links to the pull request.
+
+`lib/diff-files.ts` splits git's diff text into files for all three.
 
 ## Slash commands and context
 

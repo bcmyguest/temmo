@@ -40,11 +40,37 @@ function ReviewLine({ review }) {
   </p>;
 }
 
+// The submitted build's diff, read when first opened. The diff view loads with it, so one failure path covers both.
+function ReviewDiff({ href }) {
+  const [state, setState] = useState({});
+  const { View, files, error, loading } = state;
+  async function load() {
+    setState({ loading: true });
+    try {
+      const [view, response] = await Promise.all([import("./diff-review"), fetch(href, { cache: "no-store" })]);
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || "The build diff is unavailable");
+      setState({ View: view.DiffReview, files: view.parseDiff(await response.text()) });
+    } catch (err) {
+      setState({ error: err.message });
+    }
+  }
+  return <details className="min-w-0" onToggle={event => { if (event.currentTarget.open && !files && !loading) load(); }}>
+    <summary className="flex min-h-11 w-fit cursor-pointer items-center text-xs font-medium underline md:min-h-8">View the diff</summary>
+    {loading && <p role="status" className="text-xs text-muted-foreground">Loading the diff…</p>}
+    {error && <div className="flex flex-col items-start gap-2 text-xs">
+      <p role="alert" className="text-destructive break-words">{error}</p>
+      <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={load}>Try again</Button>
+    </div>}
+    {files && (files.length ? <View files={files}/> : <p className="text-xs text-muted-foreground">This build changed no files.</p>)}
+  </details>;
+}
+
 /**
- * The verdict on a completed build, shown for a task in review: what it was asked to do, the host check, the diff
- * link and the two decisions. Return needs a one-line note so the next build knows what to change.
+ * The verdict on a completed build, as one card: what it was asked to do, the packet line, the host check, the two
+ * decisions and the diff. Return needs a one-line note so the next build knows what to change. It needs only the task,
+ * its packet and `decide(id, decision, note, packet)`, so any list can hold it.
  */
-function ReviewTask({ task, review, decide }) {
+export function ReviewTask({ task, review, decide }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const decided = review.decision;
@@ -54,14 +80,13 @@ function ReviewTask({ task, review, decide }) {
     try { if (await decide(task.id, decision, text, { commit: review.commit, submission: review.submission })) setNote(""); }
     finally { setBusy(false); }
   };
-  return <li className="flex min-w-0 flex-col gap-2 rounded-xl border border-primary/50 bg-primary/5 p-3 text-sm">
+  return <li className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-3 text-sm", decided ? "bg-card" : "border-primary/50 bg-primary/5")}>
     <TaskMetadata task={task} fullId/>
     <p className="font-medium leading-snug wrap-break-word">{task.title}</p>
     {review.criteria && <p className="text-xs text-muted-foreground break-words">Asked for: {review.criteria}</p>}
     <ReviewLine review={review}/>
     <p className="text-xs text-muted-foreground">
       <span className="font-mono">{String(review.commit).slice(0, 12)}</span> on <span className="font-mono">{review.branch}</span>
-      {" · "}<a className="underline" href={review.diff} target="_blank" rel="noreferrer">View the diff</a>
     </p>
     {review.check?.text && <p className="rounded border bg-background/60 p-2 font-mono text-xs break-words">{review.check.text}</p>}
     {decided ? <p className="text-xs">
@@ -79,6 +104,7 @@ function ReviewTask({ task, review, decide }) {
       </form>
       <Button type="button" size="sm" className="h-9 self-start" disabled={busy} onClick={() => send("accept")}>Accept build</Button>
     </>}
+    <ReviewDiff key={review.diff} href={review.diff}/>
   </li>;
 }
 

@@ -161,7 +161,7 @@ The runner saves the verdict before publishing it. The final status and completi
 
 ### Review
 
-A landed build settles to `review`, not `done`: the operator gives the verdict, not the builder. The task carries a review packet with the submitted commit, the branch, the criteria the build was judged against (the task's detail, else the brief's first paragraph), the host `oncebitten` check, and per-file line counts (at most 12 files, with the rest counted). The board shows one line per card — the short commit, the net change, the file count, and whether it waits for the operator or has already been decided — and the task view offers the diff and the two decisions:
+A landed build settles to `review`, not `done`: the operator gives the verdict, not the builder. The task carries a review packet with the submitted commit, the branch, the criteria the build was judged against (the task's detail, else the brief's first paragraph), the host `oncebitten` check, and per-file line counts (at most 12 files, with the rest counted). The board shows one line per card — the short commit, the net change, the file count, and whether it waits for the operator or has already been decided — and the task view offers the two decisions and the diff, drawn in the card ([Diff view](phone-ui.md#diff-view)):
 
 - **Accept** moves the task to `done` for that commit.
 - **Return** moves it back to `decided` with a one-line note, so the next build knows what to change.

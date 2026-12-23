@@ -5,6 +5,7 @@ import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRu
 import { forgeEnabled, githubForge, landPr, verdict, type Forge, type ForgePr, type Landed, type Verdict } from "./forge.ts";
 import { collisionMatrixCached, type CollisionMatrix } from "./pr-collision.ts";
 import type { GateOptions } from "./merge-gate.ts";
+import { parseDiff, type DiffEntry } from "./diff-files.ts";
 
 const NO_RISK = "risk is unknown";
 const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
@@ -143,21 +144,13 @@ async function mergeDirectly(forge: Forge, pr: ForgePr): Promise<Landed> {
   }
 }
 
-export type DiffFile = { path: string; added: number; removed: number; folded: boolean; patch?: string };
+export type DiffFile = DiffEntry & { folded: boolean };
 
 /** Splits a unified diff into files with their +/- line counts; a file over DIFF_FOLD_LINES is listed without its patch. */
 export function diffFiles(text: string) {
-  const sections = text.split(/(?=^diff --git )/m).filter(section => section.startsWith("diff --git "));
-  const files: DiffFile[] = sections.map((section) => {
-    const header = /^diff --git a\/.+ b\/(.+)$/m.exec(section);
-    let added = 0;
-    let removed = 0;
-    for (const line of section.split("\n")) {
-      if (line.startsWith("+") && !line.startsWith("+++ ")) added += 1;
-      else if (line.startsWith("-") && !line.startsWith("--- ")) removed += 1;
-    }
-    const folded = added + removed > DIFF_FOLD_LINES;
-    return { path: header ? header[1] : "", added, removed, folded, ...(folded ? {} : { patch: section }) };
+  const files: DiffFile[] = parseDiff(text).map(({ patch, ...file }) => {
+    const folded = file.added + file.removed > DIFF_FOLD_LINES;
+    return { ...file, folded, ...(folded ? {} : { patch }) };
   });
   return { files };
 }
