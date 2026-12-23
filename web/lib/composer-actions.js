@@ -27,11 +27,12 @@ function valuesAfter(harness, prefix, slots, data) {
 /**
  * One entry per known command: {name, summary, args?, status, reason} with command (the text to run) for a command with no
  * arguments, or values ({value, summary, command | values}) for one with arguments. An unsupported command carries neither.
- * data holds the composer's teams and models, as matchArgs takes them, and mode ({current, place}) for the session's /mode.
+ * data holds the composer's teams and models, as matchArgs takes them, mode ({current, place}) for the session's /mode,
+ * and runnerHeld, as commandSupport takes it.
  */
 export function composerActions(harness, data = {}) {
   return COMMANDS.map(known => {
-    const support = commandSupport(harness, known.name);
+    const support = commandSupport(harness, known.name, data);
     const entry = { name: known.name, summary: known.summary, ...(known.args ? { args: known.args } : {}), status: support.status, reason: support.reason };
     if (support.status === "unsupported") return entry;
     if (!known.args) return { ...entry, command: "/" + known.name };
