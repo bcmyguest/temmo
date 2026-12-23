@@ -70,9 +70,10 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
 function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
   const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
   const rows = projectRows(data.projects, data.projectCounts);
+  const name = current || "All projects";
   return <Menu presentation="auto">
-    <MenuTrigger className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
-      <span className="min-w-0 flex-1 truncate" title={current || "All projects"}>{current || "All projects"}</span>
+    <MenuTrigger aria-label={name + (waiting > 0 ? `, ${waiting} waiting on you` : "")} className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
+      <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
       {waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary" aria-label={waiting + " waiting on you"}>{waiting}</span>}
       <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground"/>
     </MenuTrigger>
@@ -90,7 +91,7 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
             {[projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ")}
           </span>}
         </div>
-        {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
+        {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting<span className="sr-only"> on you</span></span>}
         {row.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
       </MenuItem>)}
     </MenuContent>
@@ -426,7 +427,7 @@ export function ThreadSidebar(props: SidebarProps) {
                 <span className="break-all" data-project-id={row.id}>{row.id}</span>
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
               </div>
-              {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting</span>}
+              {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting<span className="sr-only"> on you</span></span>}
               {row.paused && factory?.state !== "draining" && <span className="shrink-0 text-xs text-muted-foreground">new work held</span>}
             </button>
             {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={props.openFactory}/>}
