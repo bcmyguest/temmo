@@ -167,7 +167,7 @@ Text drafts, in the chat composer and in New session, are stored on the device (
 
 The header line reads **Start in** and then the project, which is a picker: choosing another project reopens the composer there with the prompt typed so far, so starting a chat in a different project needs no trip to the sidebar. Each row of that picker shows what is running in the project (`3 running · 1 idle`, `web/app/thread-sidebar.tsx`), and the same counts sit under each project on Home (`web/lib/project-rows.js`). A project switch resets the thread picker, because a thread belongs to one project.
 
-The panel opens on `defaults.json`'s `startDefault` (built in: `cursor:deepseek-v41-flash-1017-high`) when that harness can start here and lists the model, else on the first startable harness with its first listed model. The mode pill lists only the modes the chosen harness has, each mapped to that harness's own read-only switch, and Agent (the normal, editing mode) adds no flag:
+The panel opens on the newest model you picked in this project whose harness can start here and lists it, else on `defaults.json`'s `startDefault` (built in: `cursor:deepseek-v41-flash-1017-high`) when that harness can start here and lists the model, else on the first startable harness with its first listed model. The model menu lists your last 5 picks in the project and then the default ahead of the other models, and opens on the current one; the picks stay on the device. The mode pill lists only the modes the chosen harness has, each mapped to that harness's own read-only switch, and Agent (the normal, editing mode) adds no flag:
 
 | Harness | Ask | Plan |
 |---|---|---|

@@ -8,6 +8,7 @@ import { HarnessLogo } from "./logos";
 import { cn } from "@/lib/utils";
 import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice } from "@/lib/new-session";
 import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
+import { modelStore, recentModels, rememberModel } from "@/lib/model-memory";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
@@ -162,38 +163,46 @@ function ProjectPill({ projects, project, busy, switchTo }) {
   </Popover>;
 }
 
-function ModelPill({ choice, startable, models, set }) {
+const reveal = row => row?.scrollIntoView({ block: "nearest" });
+
+function ModelPill({ choice, startable, models, first, set }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  // A fresh open starts from the whole list, like Cursor's model menu.
-  useEffect(() => { if (!open) { setQuery(""); setActive(0); } }, [open]);
-  useEffect(() => { setActive(0); }, [query]);
-  const groups = useMemo(() => modelGroups({ startable, models, query }), [startable, models, query]);
+  // Rows scroll into view for the keyboard only, and a list that scrolls under a resting pointer keeps its position.
+  const follow = useRef(true);
+  const groups = useMemo(() => modelGroups({ startable, models, query, first }), [startable, models, query, first]);
   const listed = useMemo(() => flatModels(groups), [groups]);
   // Where each harness's run starts in the flat list, so a row knows its keyboard index without a search.
   const offsets = useMemo(() => groups.map((_, i) => groups.slice(0, i).reduce((at, group) => at + group.models.length, 0)), [groups]);
-  const pick = item => { set(item); setOpen(false); };
+  const moveTo = index => { follow.current = true; setActive(index); };
+  // A fresh open starts on the current model in the whole list; a search starts on its best match.
+  const show = next => {
+    setOpen(next);
+    setQuery("");
+    moveTo(Math.max(listed.findIndex(item => item.harness === choice.harness && item.model === choice.model), 0));
+  };
+  const pick = item => { set(item); show(false); };
   const loading = Object.keys(models || {}).length === 0;
   // The keyboard position is clamped to the list, so a shorter result set never hides the highlight.
   const cursor = Math.min(active, Math.max(listed.length - 1, 0));
-  return <Popover open={open} onOpenChange={setOpen}>
-    <Pill open={open} label={"Model: " + modelLabel(choice)} className="min-w-0 flex-1 shrink sm:flex-none">
+  return <Popover open={open} onOpenChange={show}>
+    <Pill open={open} label={"Model: " + modelLabel(choice)} className="min-w-32 flex-1 shrink sm:min-w-0 sm:flex-none">
       <Mark harness={choice.harness}/>
       <span className="min-w-0 max-w-40 truncate font-medium text-foreground sm:max-w-56">{modelLabel(choice)}</span>
     </Pill>
     <PopoverContent className="w-[min(22rem,calc(100vw-1.5rem))] p-0">
       <div className="border-b p-2">
-        <input autoFocus value={query} onChange={event => setQuery(event.target.value)}
+        <input autoFocus value={query} onChange={event => { setQuery(event.target.value); moveTo(0); }}
           onKeyDown={event => {
-            if (event.key === "ArrowDown") { setActive(moveActive(cursor, 1, listed.length)); event.preventDefault(); }
-            else if (event.key === "ArrowUp") { setActive(moveActive(cursor, -1, listed.length)); event.preventDefault(); }
+            if (event.key === "ArrowDown") { moveTo(moveActive(cursor, 1, listed.length)); event.preventDefault(); }
+            else if (event.key === "ArrowUp") { moveTo(moveActive(cursor, -1, listed.length)); event.preventDefault(); }
             else if (event.key === "Enter") {
               const item = activeModel(listed, cursor);
               if (item) { pick(item); event.preventDefault(); }
             }
           }}
-          aria-label="Search models" placeholder="Search models" role="combobox" aria-expanded="true" aria-controls="model-list"
+          aria-label="Search models" placeholder="Search models" role="combobox" aria-expanded="true" aria-controls="model-list" aria-activedescendant={listed.length ? "model-option-" + cursor : undefined}
           className="h-8 w-full rounded-lg bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground"/>
       </div>
       <div id="model-list" role="listbox" aria-label="Models" className="max-h-72 overflow-y-auto p-1">
@@ -205,8 +214,9 @@ function ModelPill({ choice, startable, models, set }) {
               const selected = group.harness === choice.harness && model === choice.model;
               const index = offsets[groupIndex] + indexInGroup;
               return <button type="button" role="option" aria-selected={selected} key={group.harness + ":" + model}
-                onMouseEnter={() => setActive(index)} onClick={() => pick({ harness: group.harness, model })}
-                className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm",
+                id={"model-option-" + index} ref={index === cursor && follow.current ? reveal : undefined}
+                onMouseMove={() => { follow.current = false; setActive(index); }} onClick={() => pick({ harness: group.harness, model })}
+                className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm max-sm:min-h-11",
                   index === cursor && "bg-accent text-accent-foreground")}>
                 <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", selected && "font-semibold")}>{model}</span>
                 {selected && <Check className="size-3.5 shrink-0 text-foreground"/>}
@@ -234,7 +244,10 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
 export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
-  const [choice, setChoice] = useState(() => initialChoice({ startable, models, setting: startDefault }));
+  // The project's recent picks, newest first; the console remounts the composer on a project switch.
+  const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
+  const first = useMemo(() => [...recent, ...(startDefault ? [startDefault] : [])], [recent, startDefault]);
+  const [choice, setChoice] = useState(() => initialChoice({ startable, models, setting: startDefault, recent }));
   const [codeMode, setCodeMode] = useState(codeModeDefault !== false);
   const [mode, setMode] = useState(() => modeChoice("agent", choice.harness));
   const places = harnessPlaces(offered, choice.harness, sandboxHarnesses);
@@ -270,9 +283,9 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     // A pick outranks the default, but only while the project can still start it (a peer removed, a CLI gone).
     if (picked.current && startable.includes(choice.harness)) return;
     picked.current = false;
-    const next = initialChoice({ startable, models, setting: startDefault });
+    const next = initialChoice({ startable, models, setting: startDefault, recent });
     setChoice(current => (current.harness === next.harness && current.model === next.model ? current : next));
-  }, [startable, models, startDefault, choice.harness]);
+  }, [startable, models, startDefault, recent, choice.harness]);
   // A harness change keeps the mode when it still supports it, else takes its first.
   useEffect(() => { setMode(current => modeChoice(current, choice.harness)); }, [choice.harness]);
   // A permission pick belongs to one harness's modes, so a harness change returns to the configured default.
@@ -289,6 +302,12 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
   const failure = result && result.status !== "started" ? [result.status, result.detail].filter(Boolean).join(" · ") : "";
 
+  function choose(item) {
+    picked.current = true;
+    setChoice(item);
+    rememberModel(modelStore(), project, item);
+    setRecent(recentModels(modelStore(), project));
+  }
   async function submit({ another = false } = {}) {
     const prompt = text.trim();
     if (!canSend || !prompt) return;
@@ -335,9 +354,9 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           <Textarea id="new-agent-prompt" aria-label="Prompt" value={text} onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown}
             placeholder={PROMPT_PLACEHOLDER} disabled={busy} rows={3} autoFocus
             className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-base shadow-none field-sizing-content focus-visible:ring-0 md:text-base dark:bg-transparent"/>
-          <div className="flex items-center gap-1 px-0.5 pt-1">
+          <div className="flex items-center gap-1 px-0.5 pt-1 max-sm:flex-wrap">
             <ModePill mode={mode} harness={choice.harness} set={setMode}/>
-            <ModelPill choice={choice} startable={startable} models={models} set={item => { picked.current = true; setChoice(item); }}/>
+            <ModelPill choice={choice} startable={startable} models={models} first={first} set={choose}/>
             {!inThread && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
             <PermissionPill choice={permission} harness={choice.harness} set={setPermissionPick}/>
             <Button type="button" variant="ghost" size="icon" aria-label="Start and add another" title="Start and add another (Ctrl or ⌘ + Enter)" disabled={!canSend}
