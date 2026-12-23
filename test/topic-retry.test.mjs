@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate } from "node:timers/promises";
 import { broadcastTopic, loadProjects } from "../lib/config.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { createUi } from "../web/server/ui.ts";
@@ -12,7 +12,8 @@ import { tempDir } from "./helpers/tmp.mjs";
 import { stateWhere } from "./helpers/ui-stream.mjs";
 
 const READ_MS = 200;
-const SOON_MS = 12_000;
+// Not scaled for slow machines: it must stay under the 30 s wait this test guards against.
+const SOON_MS = 20_000;
 
 test("a start that outlasts the topic reads still counts another project's question within seconds", async (t) => {
   const fake = await startFakeNtfy();
@@ -26,14 +27,24 @@ test("a start that outlasts the topic reads still counts another project's quest
   const env = { HOME: home, PATH: process.env.PATH, XDG_DATA_HOME: path.join(home, "data"), TEMMO_STATE_DIR: path.join(home, "state"), TEMMO_TIMEOUT_MS: String(READ_MS) };
   fake.inject(broadcastTopic("second"), JSON.stringify({ v: 1, kind: "approval", from: "claude", harness: "claude",
     id: "abcdef123456", tool: "Review", summary: "Publish the draft", expiresAt: Date.now() + 120_000 }));
+  const reads = [];
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    const request = fetch(url, init);
+    if (String(url).includes("poll=1")) reads.push(request);
+    return request;
+  });
   const ui = createUi({ projects: loadProjects(env, { host: "operator" }), env });
   t.after(() => ui.close());
+  const first = reads.slice();
   const blocked = Date.now() + 5 * scaleTimeout(READ_MS);
   while (Date.now() < blocked);
   // The page opens once the timed-out reads have failed.
-  await sleep(100);
+  const settled = await Promise.allSettled(first);
+  assert.ok(settled.length && settled.every(read => read.status === "rejected"), "the start outlasts every first read");
+  await setImmediate();
   let states = 0;
-  const state = await stateWhere(ui, "project=first&view=project", data => { states += 1; return data.attention === 1; }, undefined, scaleTimeout(SOON_MS));
+  const state = await stateWhere(ui, "project=first&view=project", data => { states += 1; return data.attention === 1; }, undefined, SOON_MS);
   assert.ok(states > 1, "the first reads failed, so the first state had no count");
   assert.equal(state.projectAttention, 0, "the question is the other project's");
 });
