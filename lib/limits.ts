@@ -1,5 +1,6 @@
 // Usage and plan limits: detects a limit in a harness error or event, and owns the fallback chain a limit starts.
 // Typed sources: sdk.d.ts (Claude SDK 0.3.330). Text patterns are UNVERIFIED: no type or source here names them.
+import { acpAgent } from "./acp-agents.ts";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { autoDefaults, stateDir } from "./config.ts";
@@ -165,7 +166,8 @@ export function refusalFrom(message: unknown): boolean {
   return REFUSAL_TEXT.test(String(message ?? ""));
 }
 
-function classifyCursor(event: Event): Limit | null {
+// Cursor and every configured ACP agent report errors the same way (JSON-RPC code, data, stderr tail), under their own name.
+function classifyAcp(event: Event, harness = "cursor"): Limit | null {
   if (event?.kind !== "run_error") return null;
   const message = String(event.message ?? "");
   // The adapter joins the ACP error code, its data and the child's stderr tail into the message, so one text covers them all.
@@ -173,20 +175,20 @@ function classifyCursor(event: Event): Limit | null {
     .map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join("\n");
   if (structured && CURSOR_LIMIT_CODES.test(structured) && !/^(0|1|2)$/.test(structured.trim())) {
     // A structured code is a limit on its own: the code says the plan blocked the request, not that a request was throttled.
-    return limit("cursor", { window: windowFromText(`${message}\n${structured}`), wording: true, verified: false, source: "UNVERIFIED ACP error code" });
+    return limit(harness, { window: windowFromText(`${message}\n${structured}`), wording: true, verified: false, source: "UNVERIFIED ACP error code" });
   }
   if (CURSOR_LIMIT_TEXT.test(message)) {
-    return limit("cursor", { window: windowFromText(message), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED ACP error text" });
+    return limit(harness, { window: windowFromText(message), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED ACP error text" });
   }
   // "You've reached your usage limit" and "429" combined with limit wording: LIMIT_TEXT already covers the first; a 429 with
   // explicit limit wording is a limit even when neither of the patterns above matched only because of formatting.
   if (HAS_429.test(message) && LIMIT_TEXT.test(message)) {
-    return limit("cursor", { window: windowFromText(message), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED ACP error text with HTTP 429" });
+    return limit(harness, { window: windowFromText(message), wording: LIMIT_WORDING.test(message), verified: false, source: "UNVERIFIED ACP error text with HTTP 429" });
   }
   // A provider refusal blocks this model for this prompt but names no window: it is a limit whose reset is the next
   // attempt, so the session moves to its fallback chain instead of looping the same refused prompt.
   if (refusalFrom(message)) {
-    return limit("cursor", { wording: true, verified: false, source: "measured provider refusal text" });
+    return limit(harness, { wording: true, verified: false, source: "measured provider refusal text" });
   }
   return null;
 }
@@ -197,8 +199,8 @@ export function classifyLimit(harness: string, event: Event, now = Date.now()): 
     case "claude": return classifyClaude(event);
     case "codex": return classifyCodex(event, now);
     case "opencode": return classifyOpenCode(event);
-    case "cursor": return classifyCursor(event);
-    default: return null;
+    case "cursor": return classifyAcp(event);
+    default: return acpAgent(harness) ? classifyAcp(event, harness) : null;
   }
 }
 

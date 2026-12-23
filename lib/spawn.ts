@@ -28,7 +28,7 @@ type Request = (method: string, path: string, body: unknown, options: { socket: 
 export async function spawnAgent(cfg: SpawnCfg, input: SpawnInput, { env = process.env, request = runnerRequest as Request }: { env?: NodeJS.ProcessEnv; request?: Request } = {}): Promise<SpawnResult> {
   if (!cfg.session || !cfg.peer) throw new Error("spawn_agent needs this session's address; pass session");
   const parent = `${cfg.peer}#${cfg.session}`;
-  const parsed = parseHarnessModel(input.harness);
+  const parsed = parseHarnessModel(input.harness, env);
   if (!parsed) throw new Error(`"${input.harness}" is not a harness or harness:model`);
   const model = input.model ?? parsed.model;
   if (input.model !== undefined && !modelShape(parsed.harness, input.model)) throw new Error(`"${input.model}" is not a ${parsed.harness} model name`);

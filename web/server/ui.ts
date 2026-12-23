@@ -48,7 +48,8 @@ import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
-import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
+import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
+import { START_HARNESSES, availableHarnesses, availablePlaces, hostOnlyAgent, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
@@ -96,7 +97,7 @@ import { createDispatcher } from "./dispatch.ts";
 import { idleUnreachable } from "../../lib/deliver-push.ts";
 import { runnerClient, runnerUp } from "../../runner/client.ts";
 import { runnerSocket } from "../../runner/control.ts";
-import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
+import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
@@ -591,7 +592,18 @@ function originalOf(quote: Json) {
 
 /** The runner modes a harness can run at this place (runner/contract.ts PERMISSION_TABLE less place-bound modes). */
 function hostModes(harness: string, place: string, env: NodeJS.ProcessEnv): string[] {
-  return Object.keys(PERMISSION_TABLE[harness] ?? {}).filter((mode) => !permissionSettings(harness, mode, place, env).error);
+  return PERMISSION_MODES.filter((mode) => !permissionSettings(harness, mode, place, env).error);
+}
+
+/** The mode a configured ACP agent's start names at this place: the configured default, else supervised, else its only mode; or why it has none. */
+function agentStartMode(project: string, harness: string, place: string, env: NodeJS.ProcessEnv): { mode: string; error?: undefined } | { error: string; mode?: undefined } {
+  const allowed = hostModes(harness, place, env);
+  const got = startPermission({ project, allowed, place, env });
+  if (got && "error" in got) return { error: got.error };
+  if (got) return { mode: got.mode };
+  if (allowed.includes("supervised")) return { mode: "supervised" };
+  if (allowed.length) return { mode: allowed[0] };
+  return { error: permissionSettings(harness, "full-access", place, env).error ?? `${harness} has no permission mode here` };
 }
 
 /** The Claude --permission-mode name of a runner mode (CLAUDE_CLI_MODES reversed). */
@@ -604,11 +616,12 @@ const claudeNameOf = (mode: string) => Object.entries(CLAUDE_CLI_MODES).find(([,
 function permissionView(project: string, env: NodeJS.ProcessEnv) {
   const set = permissionDefaults(project, env);
   const claudeSetting = autoDefaults(env)?.claudePermissionMode;
-  const harnesses = Object.fromEntries(Object.keys(PERMISSION_TABLE).map((harness) => {
+  const harnesses = Object.fromEntries([...Object.keys(PERMISSION_TABLE), ...acpAgents(env).map((agent) => agent.name)].map((harness) => {
     const modes = hostModes(harness, "folder", env);
     const got = set.problems.length ? null : startPermission({ project, allowed: modes, env });
     if (got && "mode" in got) return [harness, { modes, mode: got.mode, requested: got.requested, source: got.source }];
-    if (harness !== "claude") return [harness, { modes, mode: "supervised", source: "fallback" }];
+    // An ACP agent marked as not asking has no supervised mode: its fallback is the first mode it does have.
+    if (harness !== "claude") return [harness, { modes, mode: modes.includes("supervised") ? "supervised" : modes[0] ?? "supervised", source: "fallback" }];
     const claude = claudePermissionSetting(env);
     const mode = claude.mode ? runnerModeOfClaude(claude.mode) : null;
     return [harness, { modes, mode, ...(mode ? {} : { claude: claude.mode ?? null }), source: claudeSetting === undefined ? "fallback" : "claudePermissionMode" }];
@@ -953,15 +966,23 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // pi has no CLI start argv: it runs as a runner-owned rpc session (runner/adapters/pi.ts), so its tag start goes to
     // the runner. An OpenShell start with no configured shared sandbox is runner-owned too, as in the composer start, and
     // so is an OpenShell start on a thread's worktree, which the shared sandbox cannot mount.
-    if (options.harness === "pi" || (where === "openshell" && (!openshellRunner(env) || threadTree))) {
+    // A configured ACP agent has no start argv either; it has no sandbox install, so where OpenShell is the default the chat says it runs here.
+    const hostOnly = hostOnlyAgent(options.harness, startPlaces(report.project).includes("openshell"), env);
+    if (options.harness === "pi" || acpAgent(options.harness, env) || (where === "openshell" && (!openshellRunner(env) || threadTree))) {
       const placed = threadTree ? { place: where === "openshell" ? "openshell" : "worktree", worktreePath: threadTree } : { place: where };
+      // An agent's tag names its mode, as the composer does: the note states it, and an agent that never asks has no default to fall to.
+      const resolved = acpAgent(options.harness, env) ? agentStartMode(cfg.project, options.harness, placed.place, env) : null;
+      if (resolved && "error" in resolved) return refuse(": " + resolved.error);
+      const agentMode = resolved?.mode ?? "";
       const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
-        .start({ project: cfg.project, harness: options.harness, prompt: checked.text, ...placed, system: options.system === true, ...(options.model ? { model: options.model } : {}) })
+        .start({ project: cfg.project, harness: options.harness, prompt: checked.text, ...placed, system: options.system === true, ...(agentMode ? { permissionMode: agentMode } : {}), ...(options.model ? { model: options.model } : {}) })
         .catch(() => null);
-      if (result?.status === 202) return " queued: " + result.body.detail;
+      // An agent's note names where it runs and with which approvals, whether the start opened or was queued.
+      const note = agentMode ? `${hostOnly ? ` on this machine, not in the sandbox (temmo has no sandbox install for ${hostOnly}),` : ""} in ${result?.body?.permissionMode ?? agentMode} mode` : "";
+      if (result?.status === 202) return " queued: " + result.body.detail + (note ? ";" + note : "");
       if (!result || result.status !== 201) return refuse(": " + (result?.body?.error || "the session runner is unavailable"));
       if (inThread) await report.project.threads?.claim(result.body.session, { thread: inThread, prompt: checked.text });
-      return " starting a new session";
+      return note ? " starting" + note : " starting a new session";
     }
     // A tag start runs unattended, like a spawned member: Claude on the host takes auto unless defaults.json names a
     // claudePermissionMode; in OpenShell startSession runs it with bypassPermissions.
@@ -1521,7 +1542,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     } else {
       // "always" allows the tool kind for the rest of a runner-owned Cursor session (lib/approvals.ts replyDecision).
       if (!["allow", "always", "deny"].includes(decision as string)) reject(400, "Decision must be allow, always or deny");
-      if (decision === "always" && !(approval.owned && approval.harness === "cursor")) reject(400, "Always is offered only for runner-owned Cursor sessions");
+      if (decision === "always" && !(approval.owned && (approval.harness === "cursor" || acpAgent(approval.harness, env)))) reject(400, "Always is offered only for runner-owned Cursor and ACP agent sessions");
       answer = decision;
     }
     if (approval.tool === LIMIT_TOOL) return answerLimit(project, approval, answer);
@@ -2575,6 +2596,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by));
       if (action === "skip") return json(201, await skipDecision(project, { id, taskId }, by));
 
+      // A builder continues on the task's worktree with no place or mode asked of the operator; an ACP agent starts only where both are shown.
+      if (["continue-builder", "recover-builder"].includes(action) && acpAgent(harness, env)) reject(400, `${acpAgent(harness, env)?.label} cannot continue a builder; pick a built-in harness`);
       if (action === "continue-builder") {
         if (!startable(project).includes(harness)) reject(400, "Select an available harness");
         const result = await runner({ socket: runnerSocket(env), timeoutMs: 120_000 })
@@ -2762,7 +2785,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         // The dialogue's Agent / Ask / Plan pill; an unnamed mode is the harness's normal, editing one.
         const chosenMode = startMode === undefined || startMode === null || startMode === "" ? "agent" : startMode;
-        if (typeof chosenMode !== "string" || !startModes(harness).includes(chosenMode)) reject(400, "That mode is not available for this harness");
+        const agent = acpAgent(harness, env);
+        if (typeof chosenMode !== "string" || !(agent ? ["agent"] : startModes(harness)).includes(chosenMode)) reject(400, "That mode is not available for this harness");
+        // An ACP agent has no start command line: only the runner opens it.
+        if (agent && !(runnerStarts && launch === startSession)) reject(503, `${agent.label} starts only through the session runner, which this server does not use`);
+        if (agent && codeMode === true) reject(400, `${agent.label} has no code mode`);
+        // A start that named no place would have taken the sandbox: the answer says it runs here instead.
+        const hostOnly = inThread || named === undefined ? hostOnlyAgent(harness, startPlaces(project).includes("openshell"), env) : "";
         if (codeMode !== undefined && codeMode !== null && typeof codeMode !== "boolean") reject(400, "codeMode must be true or false");
         if (harness === "claude" && codeMode === true && (chosenMode !== "agent" || where === "openshell")) {
           reject(400, "Claude code mode requires Agent mode in a folder or worktree");
@@ -2783,9 +2812,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (permissionPick !== undefined && where === "openshell" && permissionPick !== OPENSHELL_PERMISSION) reject(400, "An OpenShell start runs full-access; drop permissionMode or pick folder or worktree");
         const resolved = chosenMode === "agent" && permissionChosen === undefined ? startPermission({ project: name, picked: permissionPick, allowed: hostModes(harness, where, env), place: where, env }) : null;
         if (resolved && "error" in resolved) reject(400, resolved.error);
-        const granted = resolved && "mode" in resolved ? resolved : null;
+        const offered = agent && !resolved ? hostModes(harness, where, env) : [];
+        // An agent with no supervised mode (registry "asks": false) gets its one mode named; the runner refuses a start with none.
+        const granted = resolved && "mode" in resolved ? resolved : offered.length && !offered.includes("supervised") ? { mode: offered[0], requested: offered[0], source: "fallback" as const } : null;
         // The response names the mode the session got, and warns when the harness took a safer one than configured.
-        const modeNote = (got: unknown) => granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source, ...(granted.mode !== granted.requested ? { warning: `${harness} has no ${granted.requested}; started ${granted.mode}` } : {}) } : {};
+        const hostNote = hostOnly ? [`${hostOnly} runs on this machine, not in the sandbox: temmo has no sandbox install for it`] : [];
+        const modeNote = (got: unknown) => {
+          const warnings = [...(granted && granted.mode !== granted.requested ? [`${harness} has no ${granted.requested}; started ${granted.mode}`] : []), ...hostNote];
+          return { ...(granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+        };
         if (Date.now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");
         lastStartAt = Date.now();
         const threadTree = inThread?.worktree && inThread.worktree !== taskRoot(project) ? inThread.worktree : "";

@@ -1,7 +1,7 @@
 // Launch of a headless session: refusals, placement, the child environment, and startSession.
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { ALLOW_HOST_AGENT_ENV, hostAgentRefusal } from "../agent-guard.ts";
 import { claudePermissionSetting, listProjects, sessionLabel, startPlaceSetting } from "../config.ts";
 import { REQUIRE_RUN_CODE_ENV, resolveCodeMode } from "../code-mode.ts";
@@ -18,6 +18,7 @@ import { recordSession, type SessionCfg } from "./registry.ts";
 import { lessonsNote } from "../lessons.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../worktree-setup.ts";
 import { copyIncludedFiles, INCLUDE_FILE } from "../worktree-include.ts";
+import { acpAgent, acpAgents } from "../acp-agents.ts";
 import { noSubagentArgs, noSubagentEnv } from "../subagent-guard.ts";
 import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { pickedWorktree, type WorktreePick } from "./git-refs.ts";
@@ -35,7 +36,9 @@ const LOG_END_MAX = 256 * 1024;
 const UUID_IN_TEXT = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 
 /** Why a start is refused before spawning: an unknown harness, a mode it lacks, or a model it cannot pass; "" when fine. */
-export function startRefusal(harness: string, mode = "agent", model?: unknown): string {
+export function startRefusal(harness: string, mode = "agent", model?: unknown, env: NodeJS.ProcessEnv = process.env): string {
+  // An ACP agent has no command line of its own here: the runner opens it, in its one mode.
+  if (acpAgent(harness, env)) return mode === "agent" ? "" : `Unknown ${harness} mode`;
   if (!LAUNCH_BINARY[harness as Harness]) return "Unknown harness";
   if (!modeFlags(harness, mode)) return `Unknown ${harness} mode`;
   if (model !== undefined && !modelShape(harness, model)) return "Unknown harness or model";
@@ -94,10 +97,27 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env, execPath = proces
 }
 
 /** Harnesses this project may start: configured as a peer (or no peer list) and installed. */
-export function availableHarnesses(cfg: SessionCfg, env: NodeJS.ProcessEnv = process.env): Harness[] {
+export function availableHarnesses(cfg: SessionCfg, env: NodeJS.ProcessEnv = process.env): string[] {
   const { PATH } = childEnv(env);
-  return START_HARNESSES.filter((h) => (!cfg.peers.length || cfg.peers.includes(h))
+  const builtIn: string[] = START_HARNESSES.filter((h) => (!cfg.peers.length || cfg.peers.includes(h))
     && (h === "cursor" ? CURSOR_BINARIES.some((name) => findExecutable(name, PATH)) : findExecutable(LAUNCH_BINARY[h], PATH)));
+  // A configured ACP agent (lib/acp-agents.ts) is startable when its command resolves: an absolute path, or a name on PATH.
+  const agents = acpAgents(env).filter((agent) => (isAbsolute(agent.command) ? existsSync(agent.command) : findExecutable(agent.command, PATH)));
+  return [...builtIn, ...agents.map((agent) => agent.name)];
+}
+
+/**
+ * The label of a configured ACP agent where the default place is the OpenShell sandbox: it has no install there, so it
+ * runs on the host and the caller must say so, or refuse. "" for a built-in, or where the sandbox is not the default.
+ */
+export function hostOnlyAgent(harness: string, sandboxOffered: boolean, env: NodeJS.ProcessEnv = process.env): string {
+  return (sandboxOffered && startPlaceSetting(env) === "openshell" ? acpAgent(harness, env)?.label : "") ?? "";
+}
+
+/** Why a spawn_agent child of this harness is refused: children run only in OpenShell, and this one cannot. */
+export function spawnHostRefusal(harness: string, env: NodeJS.ProcessEnv = process.env): string {
+  const label = acpAgent(harness, env)?.label ?? harness;
+  return `spawn_agent runs children only in the OpenShell sandbox, and ${label} cannot run there: temmo has no install for it. It was not started on the host instead; ask the operator to start it from New session`;
 }
 
 /** The sandbox from TEMMO_OPENSHELL_SANDBOX, the runner wake uses, or null. */

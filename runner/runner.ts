@@ -43,7 +43,8 @@ import { opencodeRequest } from "../lib/opencode-api.ts";
 import { BUILDER_START_TIMEOUT_MS, builderPaths, builderResumePrompt, stoppedBuilder, ownedBuilder, stageOwnedBuilder, claimOwnedBuilder, finishOwnedBuilder, markOwnedBuilderFailed } from "../lib/builder.ts";
 import { gitRunner, pickedWorktree } from "../lib/sessions/git-refs.ts";
 import { mergeIntoParent, parentBranch } from "../lib/thread-branch.ts";
-import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, projectRoot, worktreeNames } from "../lib/sessions/launch.ts";
+import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
+import { acpAgent } from "../lib/acp-agents.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
 import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../lib/turn-usage.ts";
@@ -283,7 +284,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   let pumpLimitStreak = 0;
 
   const sessionCfg = (project: Json, harness: Json, label: string) => ({ ...configs.get(project), peer: harness, session: label });
-  const adapterOf = (harness: string) => adapters.get(harness) || fail(400, `No ${harness} adapter is loaded`);
+  // A configured ACP agent gets its adapter at runner boot, so one added since then has none yet.
+  const adapterOf = (harness: string) => adapters.get(harness) || fail(400, acpAgent(harness, env) ? `No ${harness} adapter is loaded: ${harness} joined the ACP agent registry after the runner started; restart temmo-runner to load it` : `No ${harness} adapter is loaded`);
   // Spawn workflow ids per parent, from the child-cap check until start() returns.
   const spawning = new Map<Json, Set<string>>();
   // Session workflow id -> harness and model, from the start-limit check until start() returns (lib/start-queue.ts).
@@ -1226,7 +1228,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // The hook stands down for an owned session, so the prompt is where it learns its own address. A team member may replace
     // another session whose label its brief names (a takeover), so its first prompt names its own; a builder's brief is fixed.
     const selfNote = () => (s.record.spawn ? spawnSelfNote(s.record.address) : builder ? "" : ownedSelfNote(s.record.address));
-    const member = Boolean(s.record.managed || patternRun);
+    // An ACP agent has no temmo hook at all, so an operator start learns its address here too.
+    const member = Boolean(s.record.managed || patternRun || acpAgent(s.record.harness, env));
     // Every OpenShell session but a builder learns how its work leaves the sandbox: it has no remote (lib/sandbox-pr.ts).
     const gitNote = place === "openshell" && !builder ? SANDBOX_GIT_NOTE : "";
     let next: Json = { text: input.prompt + (spawn || member ? selfNote() : "") + sandboxLessons + gitNote + setupNote(setup) + handoffContext(input), messageIds: [], system: input.system ?? Boolean(builder || patternRun) };
@@ -1827,9 +1830,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // A pause holds new work; a role of a run already going is that run finishing.
     if (!patternRun && isProjectPaused(configs.get(project))) fail(409, PROJECT_PAUSED);
     const adapter = adapterOf(harness);
-    const place = spawned && SPAWN_IN_OPENSHELL.has(harness) ? "openshell" : named ?? defaultPlace(harness);
+    // A harness with no sandbox install (a configured ACP agent) is refused, never run on the host in the sandbox's stead.
+    if (spawned && !SPAWN_IN_OPENSHELL.has(harness)) fail(409, spawnHostRefusal(harness, env));
+    const hostOnly = named === undefined ? hostOnlyAgent(harness, openshellInstalled(), env) : "";
+    if (hostOnly) fail(409, `${hostOnly} cannot run in the OpenShell sandbox: temmo has no install for it there. It was not started on the host instead; name place folder or worktree to run it on this machine`);
+    const place = spawned ? "openshell" : named ?? defaultPlace(harness);
     // Full access is granted only inside the container, so a missing OpenShell refuses the spawn instead of a host fallback.
-    if (spawned && SPAWN_IN_OPENSHELL.has(harness) && !openshellInstalled()) {
+    if (spawned && !openshellInstalled()) {
       fail(409, `spawn_agent runs ${harness} children in OpenShell with full access, and OpenShell is not installed on the runner host (set TEMMO_OPENSHELL_BIN or install openshell)`);
     }
     if (!PLACES.includes(place)) fail(400, "Unknown start place");
@@ -1870,7 +1877,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const checked: Json = checkPrompt(spawned && typeof prompt === "string" ? spawnBriefNote(prompt, parent) : prompt);
     if (checked.error) fail(400, checked.error);
     // The self note joins the first prompt once the address is known; every label is 16 hex digits, so its length is known now.
-    const selfNote = spawned ? spawnSelfNote(`${harness}#${"0".repeat(16)}`).length : builderId === undefined && (managedInput === true || patternRun) ? ownedSelfNote(`${harness}#${"0".repeat(16)}`).length : 0;
+    const selfNote = spawned ? spawnSelfNote(`${harness}#${"0".repeat(16)}`).length : builderId === undefined && (managedInput === true || patternRun || acpAgent(harness, env)) ? ownedSelfNote(`${harness}#${"0".repeat(16)}`).length : 0;
     // An OpenShell session's first prompt also carries the sandbox git note (lib/sandbox-pr.ts).
     const notes = selfNote + (place === "openshell" && builderId === undefined ? SANDBOX_GIT_NOTE.length : 0);
     if (checked.text.length + notes > PROMPT_MAX_CHARS) fail(400, `The brief is ${checked.text.length + notes - PROMPT_MAX_CHARS} characters over the ${PROMPT_MAX_CHARS}-character first prompt once the spawn notes are added`);
