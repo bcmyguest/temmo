@@ -127,3 +127,14 @@ test("a phone's tasks sheet shows the failure of its own action", browserTest, a
   await sheet.locator("[data-action-failure]").getByText("Task not moved", { exact: true }).waitFor();
   assert.equal(await failures(page).count(), 1, "it shows in one place");
 });
+
+test("History and Teams each name what they load", browserTest, async (t) => {
+  const { fixture, page } = await open(t, 1440, "level=home");
+  await page.route("**/api/events?**", () => {});
+  for (const [level, text] of [["compactions", "Loading history…"], ["patterns", "Loading teams…"]]) {
+    await page.goto("about:blank");
+    await page.goto(`${fixture.url}/#project=${fixture.project}&level=${level}`);
+    await page.getByText(text, { exact: true }).waitFor();
+    assert.equal(await page.getByText(/^Loading (sessions|conversation|patterns)…$/).count(), 0, level);
+  }
+});
