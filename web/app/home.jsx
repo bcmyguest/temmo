@@ -70,7 +70,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
   return <li data-session={node.id} className="flex min-w-0 flex-col gap-2">
     <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-sm", node.state === "waiting" && "ring-1 ring-primary/55")}>
       {compact ? <div className="flex min-w-0 items-center gap-1">
-        <button type="button" onClick={() => open(node)} aria-label={"Open " + name}
+        <button type="button" onClick={() => open(node)} aria-label={"Open " + name + (node.model ? " · " + node.model : "")}
           className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md text-left hover:bg-accent">
           <span className="w-full truncate font-medium" title={name}>{name}</span>
           <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -86,7 +86,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
           <DropdownMenuItem onSelect={() => setDetailsOpen(value => !value)}>{detailsOpen ? "Hide session details" : "Show session details"}</DropdownMenuItem>
         }/>
       </div> : <div className="flex min-w-0 items-start gap-1">
-      <button type="button" onClick={() => open(node)} aria-label={"Open " + node.id + (node.name ? " · " + node.name : "")}
+      <button type="button" onClick={() => open(node)} aria-label={"Open " + node.id + (node.name ? " · " + node.name : "") + (node.model ? " · " + node.model : "")}
         className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
         <span className="relative shrink-0">
           <Avatar address={node.id} className="size-8 text-xs"/>

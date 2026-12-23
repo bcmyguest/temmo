@@ -476,23 +476,16 @@ async function imagePayload(request: Request) {
   catch (error: Json) { reject(400, error.message); }
 }
 
-// The runner's model for a session it holds, else the one its hooks last recorded.
-function modelOf(agent: Json, held: Json) {
-  const model = held?.address === agent.id && typeof held.model === "string" && held.model ? held.model : agent.model;
-  return cleanText(model, ACTIVITY_NAME_MAX) || "";
-}
-
 // A session's recorded context, its window from the harness or else from the model's row in lib/model-windows.ts.
-function sessionContext(cfg: Json, agent: Json, model: string) {
+function sessionContext(cfg: Json, agent: Json) {
   const context = readContext({ stateDir: cfg.stateDir, project: cfg.project, peer: agent.peer, session: agent.session } as Cfg);
-  return { ...context, window: contextWindow(context, peerOf(agent.id), model) };
+  return { ...context, window: contextWindow(context, peerOf(agent.id), agent.model) };
 }
 
-// A Home card's model and context meter; the meter only when a token count is recorded.
-function cardFacts(cfg: Json, agent: Json) {
-  const model = modelOf(agent, readOwned(cfg, agent.session));
-  const { tokens, window } = sessionContext(cfg, agent, model);
-  return { ...(model ? { model } : {}), ...(tokens === null ? {} : { context: { tokens, window } }) };
+// A Home card's context meter, only when a token count is recorded.
+function cardContext(cfg: Json, agent: Json) {
+  const { tokens, window } = sessionContext(cfg, agent);
+  return tokens === null ? {} : { context: { tokens, window } };
 }
 
 // The clear marker's key: the project chat has no session.
@@ -1023,7 +1016,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Hooks refresh seenAt on every event; minute resolution keeps snapshot pushes to one per agent per minute.
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
-    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model, runningJobs } of listSessions(cfg)) {
+    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs } of listSessions(cfg)) {
+      // The runner's model for a session it holds, else the one its hooks last recorded.
+      const model = heldModel || hookModel;
       const where = sessionPlace({ cwd, sandbox }, root), checkout = typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
       const started = typeof parent === "string" && PARENT.test(parent) ? parent : found.get(id)?.parent;
       found.set(id, {
@@ -1258,7 +1253,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         afkHold: mode !== "off" && statuses.get(agent.id)?.event === "hold" && row?.type === "stop",
         ...(lastAction.has(agent.id) ? { lastAction: lastAction.get(agent.id) } : {}), subagents, pending: pending.get(agent.id) || [],
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
-        ...cardFacts(cfg, agent),
+        ...cardContext(cfg, agent),
       };
     }));
   }
@@ -1792,7 +1787,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), lastActivityAt, openCallAt, turnStartAt, afkHold, pending, ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
-        const context = sessionContext(project.cfg, agent, modelOf(agent, held));
+        const context = sessionContext(project.cfg, agent);
         const withContext = context.tokens !== null || context.files.length ? { ...base, context } : base;
         const withHistory = history.has(agent.id) ? { ...withContext, history: history.get(agent.id) } : withContext;
         return waiting.has(agent.id) ? { ...withHistory, waiting: true } : withHistory;

@@ -22,7 +22,7 @@ const CURSOR = {
   "gpt-6-sol": 272_000, "gpt-6.1-sol": 272_000, "gpt-6.2-sol": 272_000, "gpt-6.3-astra": 272_000,
   "gemini-4-carbon": 200_000, "muse-ember-1.1": 300_000,
 } satisfies Windows;
-// Cursor ids end in thinking, effort and speed words, and name its own Grok builds cursor-grok.
+// Cursor ids end in thinking, effort and speed words, and name its own Grok builds cursor-grok. max is the top effort level, not Max Mode.
 const CURSOR_SUFFIX = /(?:-(?:thinking|low|medium|high|xhigh|max|fast))+$/;
 
 // OpenCode's catalog: limit.context in https://models.dev/api.json, read 2026-12-23.

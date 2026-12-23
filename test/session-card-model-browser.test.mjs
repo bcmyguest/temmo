@@ -40,6 +40,7 @@ test("Home names each session's model, and a listed one gets a context percentag
       const line = page.locator(`[data-session="${ids[name]}"] [data-session-model]`);
       await line.waitFor({ timeout: scaled(15_000) });
       assert.equal(await line.innerText(), `${ids[name].slice(0, 15)} · ${model}`);
+      await page.getByRole("button", { name: `Open ${name} · ${model}`, exact: true }).waitFor({ timeout: scaled(5_000) });
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Home does not scroll sideways");
     for (const [name, text] of Object.entries(METERS)) {

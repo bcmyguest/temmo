@@ -21,6 +21,7 @@ const CASES = [
   ["claude", "claude-unlisted-9", null],
   ["cursor", "cursor-grok-4.6-high-fast", 256_000],
   ["cursor", "claude-opus-5-5-thinking-xhigh", 300_000],
+  ["cursor", "claude-opus-5-6-max", 300_000],
   ["cursor", "auto", null],
   ["opencode", "github-copilot/claude-opus-5.5", 1_000_000],
   ["opencode", "halogen/local-model", null],
