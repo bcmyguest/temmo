@@ -19,6 +19,8 @@ const PROTOCOL_VERSION = 1;
 const SETUP_TIMEOUT_MS = 30_000;
 const TOOL_TIMEOUT_MS = 60_000;
 const SHUTDOWN_EXIT_WAIT_MS = 5_000;
+// How long an interrupted run gets to end before its agent is killed; with the kill grace it fits the runner's 10 s close wait.
+const CANCEL_GRACE_MS = 5_000;
 const CLIENT = { name: "temmo-runner", version: "0" };
 const BUS_MCP_SCRIPT = fileURLToPath(new URL("../../scripts/temmo-mcp.mjs", import.meta.url));
 // Env the bus MCP server needs to find its config and project; secrets stay out of the ACP request.
@@ -162,7 +164,12 @@ export function acpAdapter(agent: AcpAgent) {
       return {
         get nativeId() { return session.sessionId as string; },
         async send(input: Json) { return startRun(session, conn, input); },
-        async interrupt() { cancelRun(session, conn); },
+        async interrupt() {
+          const run = session.run;
+          cancelRun(session, conn);
+          // The runner's close waits for the run to end, so a run the agent never ends would keep its process on the host.
+          if (run) setTimeout(() => { if (session.run === run) conn.kill(); }, CANCEL_GRACE_MS).unref();
+        },
         async respond(interruptId: string, decision: Json) { respond(session, interruptId, decision); },
         async setModel(modelId: string) { await setModel(session, conn, modelId); },
         models() { return modelsOf(session); },

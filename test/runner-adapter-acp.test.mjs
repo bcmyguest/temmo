@@ -480,3 +480,18 @@ test("a process that dies between turns reports the exit; a close or a refused s
   await Promise.all([quiet.adapter.shutdown(), failing.adapter.shutdown()]);
   assert.equal(exits.length, 1);
 });
+
+test("an interrupted run the agent never ends is ended by killing the agent", async (t) => {
+  const s = setup(t, { variant: { ignoreCancel: true, deaf: true } });
+  const exits = [];
+  const ctx = { ...ctxFor(), exited: (reason) => exits.push(reason) };
+  const handle = await s.adapter.open(optionsFor(s), ctx);
+  await handle.send({ text: "hang" });
+  await until(() => rpcs(s, "session/prompt").length, "the prompt to arrive");
+  const { pid } = lines(s).find((e) => e.kind === "argv");
+  await handle.interrupt();
+  const error = await until(() => ofType(ctx, EventType.RUN_ERROR)[0], "the run to end with the process", 20_000);
+  assert.match(error.message, /gemini exited \(SIGKILL\)/);
+  assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  assert.equal(exits.length, 1, "the session shows offline");
+});
