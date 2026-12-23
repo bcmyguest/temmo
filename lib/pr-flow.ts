@@ -8,7 +8,7 @@ import type { GateOptions } from "./merge-gate.ts";
 import { parseDiff, type DiffEntry } from "./diff-files.ts";
 
 const NO_RISK = "risk is unknown";
-const NO_RISK_TEXT = "no risk is recorded for this task, so it cannot land (slice 2 follow-up: record risk)";
+const NO_RISK_TEXT = "no risk level recorded yet";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh prints JSON and the task store holds untyped records
 type Json = any;
