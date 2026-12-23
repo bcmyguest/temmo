@@ -9,7 +9,7 @@ const source = readFileSync(new URL("../web/app/chat-console.jsx", import.meta.u
 
 test("the PRs level renders the PR list instead of the project chat", () => {
   assert.match(source, /prsView \? null : <ChatContainerRoot/);
-  assert.match(source, /\{prsView && !patterns && !composing && <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow\/><\/div>\}/);
+  assert.match(source, /\{prsView && !patterns && !composing && <div [^>]*className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow\/><\/div>\}/);
   assert.equal(source.includes("{ready && (home || listing)"), true);
   const gate = source.indexOf("{ready && (home || listing)");
   const prsMount = source.indexOf("{prsView && !patterns && !composing");
