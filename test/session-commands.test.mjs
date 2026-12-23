@@ -48,6 +48,19 @@ test("commands queued behind a turn run alone and in order", async (t) => {
   assert.deepEqual(texts().slice(2), ["one\n\ntwo", "/usage", "three"]);
 });
 
+test("a close runs nothing that waited behind a command", async (t) => {
+  const { runner, session, texts } = await owned(t);
+  await runner.send(session, { text: "hang one" });
+  await until(() => runner.get(session).status === "running" && texts().length === 2, "running");
+  await runner.runCommand(session, { name: "usage", args: "hang" });
+  await runner.send(session, { text: "after" });
+  await runner.runCommand(session, { name: "usage" });
+  await runner.interrupt(session);
+  await until(() => texts().length === 3 && runner.get(session).status === "running", "the command running");
+  assert.equal((await runner.close(session)).status, "ended");
+  assert.deepEqual(texts().slice(2), ["/usage hang"]);
+});
+
 test("an unlisted name, a command with its own control and a harness without commands are refused", async (t) => {
   const { runner, session, texts } = await owned(t);
   await assert.rejects(runner.runCommand(session, { name: "nosuch" }), /no \/nosuch command/);

@@ -1052,12 +1052,16 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let held: Json[] = [];
     // Input received behind a slash command, or a command behind other input: it waits here for its own turn.
     let carried: Json[] = [];
+    // The carried input behind the next turn. A close that comes first joins it to the undelivered input, unrun.
+    let waited: Json[] | null = null;
+    let overtaken: Json[] = [];
     for (;;) {
       if (!next) {
+        const late = carried.length > 0;
         const received = carried.length ? carried : await wf.recv("input", { all: true });
         if (received.some((i: Json) => i.close)) {
           s.closing = true;
-          unread = [...held, ...received.filter((i: Json) => !i.close)];
+          unread = [...overtaken, ...held, ...received.filter((i: Json) => !i.close)];
           break;
         }
         // The harness reads "/name" as a command only when it is the whole message, so a command never joins a batch.
@@ -1066,6 +1070,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const batch = received.slice(0, end);
         carried = received.slice(end);
         if (command === 0) {
+          if (late) waited = batch;
           next = batch[0];
           continue;
         }
@@ -1073,11 +1078,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           held.push(...batch);
           continue;
         }
+        if (late) waited = [...held, ...batch];
         next = merge([...held, ...batch]);
         held = [];
       }
       const turn = next;
-      next = null;
+      const parked = waited;
+      next = waited = null;
       // A spawned child reports each run inside its steps, so the step sequence (the DBOS golden) is unchanged.
       const reports = Boolean(s.record.spawn && s.record.parent);
       const cut = async (runId: string | null, reason: Json) => {
@@ -1095,9 +1102,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       };
       // Outside the step, so the recorded step sequence is unchanged: input to an offline harness waits for its restart,
       // and input that arrives while a deploy drains waits for the restarted runner.
-      if (turnHold.state().holding) await turnHold.admit(s.signal);
-      if (s.record.down) await restarted(s);
+      const late = () => Boolean(parked && s.closing);
+      if (turnHold.state().holding && !late()) await turnHold.admit(s.signal);
+      if (s.record.down && !late()) await restarted(s);
       const sent = await wf.step("run.send", async () => {
+        if (late()) return { overtaken: true };
         try {
           const handle = await liveHandle(s, staged);
           while (s.switchingModel) await s.switchingModel.catch(() => {});
@@ -1124,6 +1133,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       }, { onCut: async () => reportCut(await cut(null, "runner restarted before the harness accepted the input")) });
       // The cut may fall after the harness accepted the input, so the resend asks the child to check before redoing it.
       if (sent.replaced) break;
+      if (sent.overtaken) {
+        overtaken.push(...parked!);
+        continue;
+      }
       if (sent.resumeChild) {
         next = { ...turn, text: `${await resumePrompt(s)}\n\nThe input of that turn, in case it never arrived:\n${turn.text}` };
         continue;
