@@ -489,7 +489,7 @@ The session header shows **Context** with the tokens in the session's last usage
 
 The table holds each model's default window, and three settings change the real one without telling temmo:
 
-- Cursor's Max Mode raises it. No model id names Max Mode: a `-max` suffix is the top effort level (`low`, `medium`, `high`, `xhigh`, `max` on the model pages above), and Max Mode is a [toggle on legacy request-based plans](https://cursor.com/docs/models-and-pricing). Once a session holds more tokens than its listed window, the meter drops the percentage and shows tokens only; below that point the percentage reads high.
+- Cursor's Max Mode raises it. It is [available only on legacy request-based plans](https://docs.grok.com/build/agents-window/models-and-pricing). temmo reads a `-max` suffix as an effort level, not as Max Mode: levels differ by model, and [Opus 5.6](https://docs.grok.com/build/agents-window/models/claude-opus-5-6) lists `low`, `medium`, `high`, `xhigh` and `max`. Once a session holds more tokens than its listed window, the meter drops the percentage and shows tokens only; below that point the percentage reads high.
 - `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` lowers Claude's 1,000,000 models to 200,000, so the percentage reads low.
 
 The meter measures the window, not the compaction point. Claude Code compacts its native 1,000,000 models near 400,000 tokens by default, at about 367,000, so their meter peaks near 37% and does not reach amber. Some sessions run past it: `/autocompact 1M` compacts at about 967,000, and a resumed session already past 400,000, a scheduled task or Claude Code before 2.1.334 uses the full window ([Claude Code: compaction near 400K](https://code.claude.com/docs/en/model-config.md#compaction-near-400k-on-a-1m-model)).
