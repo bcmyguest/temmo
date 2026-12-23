@@ -508,6 +508,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         r.status = "idle";
         r.run = null;
         r.lastTurnAt = now();
+        holdForLanding(s);
         recordTurnUsage(s);
         for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
         save(s);
@@ -695,6 +696,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function cutRun(s: Json, runId: string | null, reason: Json) {
     const r = s.record;
     for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
+    settleLanding(s);
     r.cut = { runId: runId || "unsent", at: now(), reason };
     r.status = "idle";
     r.run = null;
@@ -784,11 +786,36 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // by name like any worktree session's, or the agent opens its PR with request_pr. Pattern members (land finish), builders
   // and spawned children with a merge target (mergeChild) land their own way; a child on its own branch lands here.
   // Uncommitted work stays in the sandbox; a failure is noted once per distinct reason.
+  function landsTurn(s: Json) {
+    const r = s.record;
+    return r.place === "openshell" && !r.builder && !r.patternRun && !r.spawn?.mergeInto && Boolean(s.live?.syncBack);
+  }
+
+  // Idle means the host worktree is current: a turn that will land stays running, and its stop row waits, until settleLanding.
+  function holdForLanding(s: Json) {
+    if (!s.landsNext || s.landing || s.signal.aborted || !landsTurn(s)) return;
+    s.record.status = "running";
+    const landed = new Promise<void>((resolve) => { s.landing = resolve; });
+    const stopping = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
+    enqueuePublish(s, () => Promise.race([landed, stopping]));
+  }
+
+  // Ends the hold whether the landing worked or not. A run that started meanwhile keeps the session running.
+  function settleLanding(s: Json) {
+    s.landsNext = false;
+    if (!s.landing) return;
+    s.landing();
+    s.landing = undefined;
+    if (s.record.status !== "running" || s.record.run) return;
+    s.record.status = "idle";
+    save(s);
+  }
+
   async function landTurn(s: Json) {
     const r = s.record;
-    if (r.place !== "openshell" || r.builder || r.patternRun || r.spawn?.mergeInto || !s.live?.syncBack) return;
+    if (!landsTurn(s)) return settleLanding(s);
     try {
-      const landed = await s.live.syncBack({ commitsOnly: true });
+      const landed = await s.live.syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
       delete s.landNote;
       if (typeof landed !== "number" || landed < 1) return;
       const branch = (await hostGit()?.(["rev-parse", "--abbrev-ref", "HEAD"], r.cwd))?.stdout.trim();
@@ -1131,6 +1158,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           s.record.status = "running";
           s.lastActivityAt = now();
           save(s);
+          s.landsNext = true;
           const { system, command, ...message } = turn;
           s.systemPrompt = system;
           const { runId } = await handle.send({ ...message, text: command ? message.text : await freshBrief(s, message.text) });
@@ -1140,6 +1168,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         } catch (error: Json) {
           delete s.systemPrompt;
           if (s.signal.aborted) throw error;
+          // The run may have ended before the send failed: its hold would keep the row below, and every later one, waiting.
+          settleLanding(s);
           s.record.status = "idle";
           save(s);
           await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `input not delivered: ${error.message}` }));
@@ -1483,7 +1513,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // project channel when it has none; a new adapter event re-arms it. A channel post wakes no session unless it @mentions one.
   function noticeStalledTurns() {
     for (const s of sessions.values()) {
-      if (s.record.status !== "running") continue;
+      if (s.record.status !== "running" || s.landing) continue;
       const idle = now() - s.lastActivityAt;
       if (idle <= stallMs || s.stallNotifiedAt === s.lastActivityAt) continue;
       s.stallNotifiedAt = s.lastActivityAt;
@@ -2182,7 +2212,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (s.woken) fail(409, "The session is answering a woken direct message and closes after it; send a direct message");
     if (s.closing) fail(409, "The owned session is closing");
     const wantsSteer = steer === true || steer === "steer" || steer === "interrupt";
-    if (wantsSteer && !s.record.down && s.record.status === "running") {
+    // A landing holds the session running with no run to steer or cut, so the input queues behind it.
+    if (wantsSteer && !s.record.down && s.record.status === "running" && !s.landing) {
       const canSteer = adapterOf(s.record.harness).capabilities.steer;
       if (canSteer || steer === "interrupt") {
         const handle = await liveHandle(s);
@@ -2235,7 +2266,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function interrupt(address: string) {
     const s = find(address);
-    if (s.record.status !== "running") return { status: "idle" };
+    if (s.record.status !== "running" || s.landing) return { status: "idle" };
     await (await liveHandle(s)).interrupt();
     return { status: "interrupting" };
   }
@@ -2397,10 +2428,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     await reconcileFailedBuilder(s.record);
     if (s.record.status === "ended") return { status: "ended" };
-    if (s.record.status === "running") await s.live?.interrupt().catch(() => {});
+    if (s.record.status === "running" && !s.landing) await s.live?.interrupt().catch(() => {});
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so
     // the turn's wait ends now instead of holding the close until CLOSE_WAIT_MS, forever on every retry.
-    if (s.record.status === "running" && !s.record.run) {
+    if (s.record.status === "running" && !s.record.run && !s.landing) {
       s.closedWithoutRun = true;
       s.wake();
     }
