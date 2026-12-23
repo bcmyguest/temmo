@@ -66,7 +66,29 @@ function sandboxedClaude(env, prompts) {
 }
 
 // A runner over the fake bus and fake openshell, for a repo on main (or on threadBranch when given).
-export async function lab(t, { threadBranch = "", watch = false, landRun, prIdleCloseMs, verifySweepMs } = {}) {
+/** createRunner's prCloseTimer without the wait: expire() fires every close still armed, and each one armed after it. */
+export function closeClock() {
+  const armed = new Set();
+  let expired = false;
+  let count = 0;
+  const soon = (job) => { if (armed.delete(job)) setTimeout(job.fire, 10); };
+  return {
+    prCloseTimer(fire) {
+      const job = { fire };
+      armed.add(job);
+      count += 1;
+      if (expired) soon(job);
+      return () => armed.delete(job);
+    },
+    armed: () => count,
+    expire() {
+      expired = true;
+      for (const job of [...armed]) soon(job);
+    },
+  };
+}
+
+export async function lab(t, { threadBranch = "", watch = false, landRun, prIdleCloseMs, prCloseTimer, verifySweepMs } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(fileEnd, "temmo-sandbox-pr-");
@@ -94,7 +116,7 @@ export async function lab(t, { threadBranch = "", watch = false, landRun, prIdle
   const prompts = [];
   const runner = createRunner({
     projects: [cfg], adapters: new Map([["codex", createFakeAdapter({ harness: "codex" })], ["claude", sandboxedClaude(env, prompts)]]),
-    durable: openDurable(":memory:"), env, startGapMs: 0, watch, startTimeoutMs: 15000, ...(landRun ? { landRun } : {}), ...(prIdleCloseMs ? { prIdleCloseMs } : {}), ...(verifySweepMs ? { verifySweepMs } : {}),
+    durable: openDurable(":memory:"), env, startGapMs: 0, watch, startTimeoutMs: 15000, ...(landRun ? { landRun } : {}), ...(prIdleCloseMs ? { prIdleCloseMs } : {}), ...(prCloseTimer ? { prCloseTimer } : {}), ...(verifySweepMs ? { verifySweepMs } : {}),
   });
   await runner.boot();
   t.after(() => runner.stop());

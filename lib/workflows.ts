@@ -172,10 +172,14 @@ type DbosOpts = {
   /** Test seam: replaces the prior-steps query (default: the engine's pool). */
   priorStepsQuery?: StepQuery;
   priorStepsRetry?: { attempts?: number; delayMs?: number };
+  /** How long close() waits for running workflows; parked ones never finish, so a test passes less. */
+  closeWaitMs?: number;
+  /** How often result() polls Postgres for another run's outcome (default: the SDK's 1 s). */
+  resultPollMs?: number;
 };
 
 /** The DBOS-backed engine. Same surface as openDurable; every query is async (Postgres). */
-async function openDbosEngine({ pgUrl = "", now = Date.now, log = () => {}, applicationVersion = DBOS_APP_VERSION, priorStepsQuery, priorStepsRetry = {} }: DbosOpts): Promise<Workflows> {
+async function openDbosEngine({ pgUrl = "", now = Date.now, log = () => {}, applicationVersion = DBOS_APP_VERSION, priorStepsQuery, priorStepsRetry = {}, closeWaitMs = 5000, resultPollMs }: DbosOpts): Promise<Workflows> {
   const pool = new pg.Pool({ connectionString: pgUrl, max: 5, connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS });
   const stepQuery: StepQuery = priorStepsQuery ?? ((sql, params) => pool.query(sql, params));
   await pool.query(`CREATE SCHEMA IF NOT EXISTS ai_collab;
@@ -556,7 +560,7 @@ async function openDbosEngine({ pgUrl = "", now = Date.now, log = () => {}, appl
       // DBOS refuses retrieveWorkflow inside a step, where the pattern steps wait on a run they started (a call
       // node's child run). The step's own checkpoint records the outcome, so the wait runs as a top-level call
       // that records nothing; a workflow body keeps its recorded DBOS.getResult row (op sequences stay put).
-      const wait = async () => await DBOS.retrieveWorkflow<WfValue>(id).getResult();
+      const wait = async () => await DBOS.retrieveWorkflow<WfValue>(id).getResult({ pollingIntervalMs: resultPollMs });
       return DBOS.isWithinWorkflow() && !DBOS.isInWorkflow() ? await runWithTopContext({}, wait) : await wait();
     },
     async cancel(id) {
@@ -597,7 +601,7 @@ async function openDbosEngine({ pgUrl = "", now = Date.now, log = () => {}, appl
     async close() {
       for (const s of schedules.values()) if (s.timer) clearTimeout(s.timer);
       closing.abort(new Error("workflows closed"));
-      if (launched) await DBOS.shutdown({ workflowCompletionTimeoutMS: 5000 });
+      if (launched) await DBOS.shutdown({ workflowCompletionTimeoutMS: closeWaitMs });
       await pool.end();
     },
   };

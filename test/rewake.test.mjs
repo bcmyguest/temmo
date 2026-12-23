@@ -82,7 +82,7 @@ test("a new waiter stops the previous one and the slot belongs to the newest", a
 test("hook --rewake exits 2 with the message on stderr, no stdout JSON", { timeout: scaled(15000) }, async (t) => {
   const { env, bob } = await setup(t);
   await sendMessage(bob, `alice#${LABEL}`, "wake up");
-  const r = await runRewake({ ...env, TEMMO_WAITER_MAX_S: "5" }, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
+  const r = await runRewake({ ...env, TEMMO_WAITER_MAX_S: "5", TEMMO_WAITER_SETTLE_MS: "100" }, { hook_event_name: "Stop", session_id: SESSION_ID, cwd: "/tmp" });
   assert.equal(r.code, 2);
   assert.match(r.err, /body="wake up"/);
   assert.equal(r.out, "");

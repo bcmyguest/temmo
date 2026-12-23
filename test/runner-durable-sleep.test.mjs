@@ -1,22 +1,24 @@
-import test, { after as afterAll } from "node:test";
+import test, { after as afterAll, mock } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { openDurable } from "../lib/durable.ts";
 import { tempDir } from "./helpers/tmp.mjs";
-import { scaled } from "./helpers/time.mjs";
 
 const dbFile = () => path.join(tempDir({ after: afterAll }, "temmo-sleep-"), "runner.db");
 
-test("a durable sleep keeps its deadline across a restart: the rest of the wait, not a new one", async () => {
+test("a durable sleep keeps its deadline across a restart: the rest of the wait, not a new one", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  t.after(() => mock.timers.reset());
+  const pass = async (ms) => { mock.timers.tick(ms); await new Promise((r) => setImmediate(r)); };
   const file = dbFile();
   let after = 0;
-  const sleep = scaled(2000);
+  const sleep = 2000;
   const flow = async (wf) => { await wf.sleep(sleep); after += 1; return "woke"; };
   const first = openDurable(file);
   first.register("flow", flow);
   first.startWorkflow("flow", "w1", {});
-  // Half the sleep passes before the restart; the passing time is what this test measures, not a race with background work.
-  for (const end = Date.now() + sleep / 2; Date.now() < end;) await new Promise((r) => setTimeout(r, 20));
+  // Half the sleep passes before the restart.
+  await pass(sleep / 2);
   await first.close();
   assert.equal(after, 0);
 
@@ -24,8 +26,9 @@ test("a durable sleep keeps its deadline across a restart: the rest of the wait,
   second.register("flow", flow);
   const started = Date.now();
   second.recover();
-  assert.equal(await second.result("w1"), "woke");
+  while (second.status("w1").status !== "SUCCESS" && Date.now() - started < 2 * sleep) await pass(20);
   const waited = Date.now() - started;
+  assert.equal(await second.result("w1"), "woke");
   assert.ok(waited < sleep * 0.9, `waited ${waited} ms after the restart; a fresh ${sleep} ms sleep would take longer`);
   assert.equal(after, 1);
   await second.close();

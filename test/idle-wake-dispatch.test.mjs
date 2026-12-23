@@ -47,7 +47,7 @@ async function setup(t) {
   const bob = loadConfig(peerEnv(fake, { peer: "bob", TEMMO_PEERS: env.TEMMO_PEERS, TEMMO_STATE_DIR: cfg.stateDir }));
   const target = loadConfig({ ...env, TEMMO_PEER: "claude" }, { session: LABEL });
   const session = { id: ADDRESS, harness: "claude", sessionId: CLAUDE_ID, peer: "claude", session: LABEL, cwd: "/tmp", pid: process.pid, pidStart: processStart(process.pid) };
-  return { cfg, bob, target, session, frames, env: { HOME: home } };
+  return { cfg, bob, target, session, frames, env: { HOME: home, TEMMO_CLAUDE_CONFIRM_MS: "100" } };
 }
 
 test("a Claude session is not ready for a push while its Stop hook runs", async (t) => {

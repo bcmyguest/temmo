@@ -99,16 +99,17 @@ test("an expect-reply redelivery handed to a hold is not pushed again when the h
   const [message] = await readInbox(target, { peek: true, strict: false });
   await markDelivered(target, [message.id]);
   const pushes = [];
-  const durable = runnerWorkflow(t, target, pushes, { redeliverMs: 4000 });
-  // The first push went out earlier; the redelivery is due in 4 s, while the hold runs.
+  const durable = runnerWorkflow(t, target, pushes, { redeliverMs: 1500 });
+  // The first push went out earlier; the redelivery is due in 1.5 s, while the hold runs.
   durable.startWorkflowOnce("delivery", `delivery:${ADDRESS}:${message.id}`, { project: target.project, address: ADDRESS, message, redeliver: { pushes: 1, firstAt: Date.now() } })?.catch(() => {});
-  await delay(3500);
   const r = await decideStop(target, HOLD);
   const heldUntil = Date.now();
   assert.equal(r.why, "messages");
   assert.equal(shown(r.text, "answer me"), 1, "the hold shows the redelivery");
-  await delay(1500);
-  assert.deepEqual(pushes.filter((at) => at >= heldUntil - 100), [], "the runner pushed the message again right after the hold");
+  for (const end = Date.now() + 800; Date.now() < end;) {
+    assert.deepEqual(pushes.filter((at) => at >= heldUntil - 100), [], "the runner pushed the message again right after the hold");
+    await delay(20);
+  }
 });
 
 test("the runner does not push a message it handed to a hold that ended before reading it, and the next waiter shows it once", { timeout: scaled(20000) }, async (t) => {

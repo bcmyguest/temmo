@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FAKE_OPENSHELL, gitRepo } from "./helpers/runner-ctx.mjs";
+import { FAKE_OPENSHELL, gitRepo, startClock } from "./helpers/runner-ctx.mjs";
 import { loadConfig } from "../lib/config.ts";
 import { openDurable } from "../lib/durable.ts";
 import { SPAWN_MAX_CHILDREN } from "../lib/spawn.ts";
@@ -60,7 +60,8 @@ test("a timed-out spawn whose claim already passed keeps its slot until its work
   const atHold = new Promise((resolve) => { reached = resolve; });
   const durable = gatedEngine(ctx.db, async (input) => { if (input.prompt.includes("late child")) { reached(); await held; } });
   const adapter = createFakeAdapter({ harness: "codex", capabilities: { places: ["folder", "worktree", "openshell"], openshellStarts: true } });
-  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([[adapter.harness, adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 5000 });
+  const clock = startClock();
+  const runner = createRunner({ projects: [ctx.cfg], adapters: new Map([[adapter.harness, adapter]]), durable, env: ctx.env, startGapMs: 0, watch: false, startTimeoutMs: 5000, startTimer: clock.startTimer });
   await runner.boot();
   t.after(() => { release(); return runner.stop(); });
   const parent = (await runner.start({ project: "demo", harness: "codex", prompt: "parent", place: "folder" })).session;
@@ -68,8 +69,10 @@ test("a timed-out spawn whose claim already passed keeps its slot until its work
   // Every session but the parent is its child here; the session view carries no parent field.
   const liveChildren = () => runner.list().filter((r) => r.session !== parent && r.status !== "ended").length;
 
+  const expire = clock.hold();
   const late = spawn("late child");
   await atHold;
+  expire();
   await assert.rejects(late, { status: 504 });
   // SpawnCap.tla Timeout then Admit: the late child still counts, so only SPAWN_MAX_CHILDREN - 1 more start.
   const outcomes = [];

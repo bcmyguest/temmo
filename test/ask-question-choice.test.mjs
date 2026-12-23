@@ -74,13 +74,20 @@ test("MCP ask_question takes options and multi_select over stdio and returns the
   const child = spawn(process.execPath, [script, "claude"], { env, stdio: ["pipe", "pipe", "inherit"] });
   t.after(() => child.kill());
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  // The answer is on the bus before the tool's first read: its next one is 4 s later.
+  const push = fake.state.publishes.push.bind(fake.state.publishes);
+  fake.state.publishes.push = (rec) => {
+    const count = push(rec);
+    const asked = envelopes(fake, "approval")[0];
+    if (asked && rec === fake.state.publishes.at(-1)) queueMicrotask(() => fake.inject(ALL, `reply ${asked.id} ${JSON.stringify({ "Which tests?": "E2E, Unit" })}`));
+    return count;
+  };
   child.stdin.write(JSON.stringify({
     jsonrpc: "2.0", id: 1, method: "tools/call",
     params: { name: "ask_question", arguments: { question: "Which tests?", wait_seconds: 5, session: SESSION, options: [{ label: "Unit" }, { label: "E2E" }], multi_select: true } },
   }) + "\n");
   const asked = await published(fake, "approval");
   assert.equal(asked.questions[0].multiSelect, true);
-  fake.inject(ALL, `reply ${asked.id} ${JSON.stringify({ "Which tests?": "E2E, Unit" })}`);
   const result = JSON.parse(JSON.parse((await lines.next()).value).result.content[0].text);
   assert.deepEqual(result, { id: asked.id, status: "answered", answer: "E2E, Unit", selected: ["E2E", "Unit"], source: "unverified channel broadcast" });
   assert.deepEqual(openQuestions(cfg), []);

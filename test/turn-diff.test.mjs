@@ -419,7 +419,7 @@ test("a git child that ignores SIGTERM is ended", async (t) => {
   mkdirSync(bin);
   writeFileSync(path.join(bin, "git"), `#!${process.execPath}\nprocess.on("SIGTERM", () => {});\nrequire("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
   chmodSync(path.join(bin, "git"), 0o755);
-  await beginTurn(scope, LEAD, { cwd: tree, prompt: "x", env: { ...env, PATH: bin } });
+  await beginTurn(scope, LEAD, { cwd: tree, prompt: "x", env: { ...env, PATH: bin }, timeoutMs: 1000 });
   assert.match(readTurns(scope, LEAD).at(-1).missing, /too long/);
   const pid = Number(readFileSync(pidFile, "utf8"));
   await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, "the git child to end");

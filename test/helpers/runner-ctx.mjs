@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { loadConfig } from "../../lib/config.ts";
 import { openDurable } from "../../lib/durable.ts";
@@ -36,12 +37,29 @@ export function setup(fake) {
 }
 
 // A runner over the adapters, with the delivery deps overridden by `delivery`; pump only when called.
-export function makeRunner(ctx, adapters, { watch = false, delivery = {} } = {}) {
+export function makeRunner(ctx, adapters, { watch = false, delivery = {}, ...options } = {}) {
   const durable = openDurable(ctx.db);
   const runner = createRunner({
-    projects: [ctx.cfg], adapters: new Map(adapters.map((a) => [a.harness, a])), durable, env: ctx.env, startGapMs: 0, watch, pumpMs: 0, delivery,
+    projects: [ctx.cfg], adapters: new Map(adapters.map((a) => [a.harness, a])), durable, env: ctx.env, startGapMs: 0, watch, pumpMs: 0, delivery, ...options,
   });
   return { durable, runner };
+}
+
+/** createRunner's startTimer: the real timer, but after hold() the next start times out only once the returned function is called. */
+export function startClock() {
+  let held = null;
+  return {
+    startTimer(ms, signal) {
+      const expiry = held;
+      held = null;
+      return expiry ?? delay(ms, null, { signal });
+    },
+    hold() {
+      const { promise, resolve } = Promise.withResolvers();
+      held = promise;
+      return resolve;
+    },
+  };
 }
 
 /** Polls check until it is truthy; fails naming `what` after ms, stretched by npm test's load factor. */

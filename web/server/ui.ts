@@ -973,8 +973,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // hardcoded folder. In a thread it runs on the thread's worktree: in OpenShell there, else on the host.
     const preferred = defaultStartPlace(startPlaces(report.project), options.harness, env);
     const where = threadTree && preferred !== "openshell" ? "worktree" : preferred;
-    if (Date.now() - lastStartAt < START_GAP_MS) return refuse(": wait 10 seconds between starts", "wait 10 seconds between starts");
-    lastStartAt = Date.now();
+    if (now() - lastStartAt < START_GAP_MS) return refuse(": wait 10 seconds between starts", "wait 10 seconds between starts");
+    lastStartAt = now();
     // pi has no CLI start argv: it runs as a runner-owned rpc session (runner/adapters/pi.ts), so its tag start goes to
     // the runner. An OpenShell start with no configured shared sandbox is runner-owned too, as in the composer start, and
     // so is an OpenShell start on a thread's worktree, which the shared sandbox cannot mount.
@@ -2920,8 +2920,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           const warnings = [...(granted && granted.mode !== granted.requested ? [`${harness} has no ${granted.requested}; started ${granted.mode}`] : []), ...hostNote];
           return { ...(granted ? { permissionMode: got ?? granted.mode, permissionSource: granted.source } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
         };
-        if (Date.now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");
-        lastStartAt = Date.now();
+        if (now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");
+        lastStartAt = now();
         const threadTree = inThread?.worktree && inThread.worktree !== taskRoot(project) ? inThread.worktree : "";
         // Without a configured shared sandbox, OpenShell starts are runner-owned: one sandbox per project, commits landed on close.
         // The shared sandbox cannot mount a thread's worktree, so a start in a thread is runner-owned too.

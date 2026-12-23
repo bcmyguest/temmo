@@ -88,12 +88,20 @@ type RunnerOptions = {
   projects: Json[]; adapters: Map<string, Json>; durable: Json; env?: NodeJS.ProcessEnv; git?: typeof runGit; now?: () => number;
   startGapMs?: number; approvalMs?: number; stallMs?: number; modelProbeMs?: number; stopWaitMs?: number; restartTokens?: number; watch?: boolean; log?: (message: string) => void; scheduleErrors?: Json[];
   scheduleEntries?: Json[]; pumpMs?: number; reapMs?: number; sweepMs?: number; verifySweepMs?: number; delivery?: Json; startTimeoutMs?: number;
+  // How long a Stop, Close or message waits for a turn that is still starting.
+  startWaitMs?: number;
+  // Resolves when a start has taken too long; tests end one start's time without waiting for it.
+  startTimer?: (ms: number, signal: AbortSignal) => Promise<void>;
   // Receives each SpawnCap.tla action a spawn takes, with liveChildren after it; test/spawn-cap-trace.test.mjs checks the log with TLC.
   spawnTrace?: (event: { action: string; s: string; count: number; aborted?: boolean }) => void;
   // git and gh on the host for request_pr's push and PR (lib/sandbox-pr.ts); tests inject a fake gh.
   landRun?: LandRun;
   // How long a spawned child with an open PR waits for a message before the runner closes it.
   prIdleCloseMs?: number;
+  // Arms that close and returns its cancel; tests fire it without waiting.
+  prCloseTimer?: (fire: () => void, ms: number) => () => void;
+  // The first wait before a dropped bus stream reconnects; it doubles per failure.
+  streamRetryMs?: number;
 };
 
 export const START_TIMEOUT_MS = 60_000;
@@ -110,6 +118,7 @@ export const START_GAP_MS = 10_000;
 export const CLOSE_WAIT_MS = 10_000;
 // How long Stop, Close and a steer wait for a turn that is starting; past it they act on the record as it is.
 const START_WAIT_MS = 5_000;
+const STREAM_RETRY_MS = 1000;
 // How long a handoff waits for origin/main to reach the run's sandbox clone before it goes on without it.
 export const CLONE_FETCH_MS = 120_000;
 export const MANUAL_RUN_GAP_MS = 10_000;
@@ -247,7 +256,13 @@ const SWEEP_MS = 60 * 60_000;
 const VERIFY_SWEEP_MS = 2 * 60_000;
 const VERIFY_REFRESH_MS = 10 * 60_000;
 
-export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), modelProbeMs = MODEL_PROBE_MS, restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, stopWaitMs = STOP_WAIT_MS, spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS }: RunnerOptions) {
+function unrefTimer(fire: () => void, ms: number): () => void {
+  const timer = setTimeout(fire, ms);
+  timer.unref();
+  return () => clearTimeout(timer);
+}
+
+export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), modelProbeMs = MODEL_PROBE_MS, restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, startWaitMs = START_WAIT_MS, stopWaitMs = STOP_WAIT_MS, startTimer = (ms, signal) => delay(ms, undefined, { signal }), spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS, prCloseTimer = unrefTimer, streamRetryMs = STREAM_RETRY_MS }: RunnerOptions) {
   // Every runner log line goes out with the known secrets masked (lib/redact.ts).
   const log = redactingLog(writeLog, () => secretSeeds(env, [autoDefaults(env)?.tokenFile], projects.map((p) => (p as { token?: unknown }).token)));
   // Tests hand createRunner a raw sqlite log; the runner itself passes an openWorkflows engine. One async surface either way.
@@ -420,7 +435,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   async function startSettled(s: Json) {
-    if (s.starting) await Promise.race([s.starting.promise, delay(START_WAIT_MS, undefined, { ref: false })]);
+    if (s.starting) await Promise.race([s.starting.promise, delay(startWaitMs, undefined, { ref: false })]);
   }
 
   // Stops the turn that is starting, however long its send takes. False when the caller must interrupt the harness itself.
@@ -1025,14 +1040,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // A spawned child with its PR open has finished its task: unless a message reaches it within prIdleCloseMs, the runner
   // closes it, which frees its sandbox and child slot; the branch and PR stay. A turn still running closes once idle.
   function armPrClose(cfg: Json, s: Json, url: string) {
-    clearTimeout(s.prClose);
+    s.prClose?.();
     const address = s.record.address;
     const fire = async () => {
       s.prClose = undefined;
       if (stopped || s.record.status === "ended" || s.closing) return;
       if (s.record.status === "running") {
-        s.prClose = setTimeout(fire, Math.min(prIdleCloseMs, PR_CLOSE_RECHECK_MS));
-        s.prClose.unref?.();
+        s.prClose = prCloseTimer(fire, Math.min(prIdleCloseMs, PR_CLOSE_RECHECK_MS));
         return;
       }
       const minutes = Math.round(prIdleCloseMs / 60_000);
@@ -1042,8 +1056,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       await sendMessage(cfg, s.record.parent, `${REPORT_PREFIX} ${address} closed: its PR ${url} ${state} and no message came in ${minutes} min`)
         .catch((error: Json) => log(`${address}: could not tell its parent about the close: ${error.message}`));
     };
-    s.prClose = setTimeout(fire, prIdleCloseMs);
-    s.prClose.unref?.();
+    s.prClose = prCloseTimer(fire, prIdleCloseMs);
   }
 
   // The folder a session runs in: the project root, a fresh worktree, or (OpenShell) a worktree the sandbox syncs.
@@ -1957,7 +1970,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const s = await Promise.race([
         claimed,
         ended,
-        delay(timeout, null, { signal: timer.signal }).then(() => fail(504, `${harness} did not open within ${timeout / 1000} s`)),
+        startTimer(timeout, timer.signal).then(() => fail(504, `${harness} did not open within ${timeout / 1000} s`)),
       ]);
       outcome = "Return";
       return { status: "started", session: s.record.address, nativeId: s.record.nativeId, workflowId, ...(taskId ? { taskId } : {}), ...(spawned ? { cwd: s.record.cwd } : {}), permissionMode: mode, detail: `${harness} owned session started` };
@@ -3074,7 +3087,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const fyi = message.priority === "fyi";
     // A direct or operator message to a child waiting on its PR keeps it open (armPrClose).
     if (s.prClose && !fyi && (isDirect || from === "operator" || message.operatorBroadcast === true)) {
-      clearTimeout(s.prClose);
+      s.prClose();
       s.prClose = undefined;
     }
     if (s.record.status === "ended" || s.closing || wakeTail.has(s.record.address)) {
@@ -3111,13 +3124,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const topics = [broadcastTopic(cfg.project), ...[...adapters.keys()].map((h) => inboxTopic(cfg.project, h))];
     const key = `ntfy-cursor:${cfg.project}`;
     let since = (await durable.getKv(key)) || String(Math.floor(now() / 1000));
-    let backoff = 1000;
+    let backoff = streamRetryMs;
     // Set once the current outage has had its first failure logged; a stream open ends the outage.
     let outageLogged = false;
     while (!watchers.signal.aborted) {
       try {
         const onReset = () => log(`bus replayed ${cfg.project} from the oldest event (unknown cursor)`);
-        for await (const ev of streamEvents(cfg, topics, { since, signal: watchers.signal, onOpen: () => { backoff = 1000; outageLogged = false; }, onReset })) {
+        for await (const ev of streamEvents(cfg, topics, { since, signal: watchers.signal, onOpen: () => { backoff = streamRetryMs; outageLogged = false; }, onReset })) {
           await onNtfy(cfg, ev.topic, ev);
           since = ev.id;
           await durable.setKv(key, since);
@@ -3152,7 +3165,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     verifySweepTimer = null;
     watchers.abort();
     stopPrCiWatches(ciWatches);
-    for (const s of sessions.values()) clearTimeout(s.prClose);
+    for (const s of sessions.values()) s.prClose?.();
     await durable.close();
     for (const s of sessions.values()) {
       for (const timer of s.timers.values()) clearTimeout(timer);

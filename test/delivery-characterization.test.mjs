@@ -31,7 +31,7 @@ const SCENARIOS = [
   { name: "first push goes out at once", expectReply: false, until: 60_000, pushes: [0], status: "delivered" },
   { name: "redelivery every 10 min, dropped after 5 attempts", expectReply: true, until: 3_005_000, pushes: [0, REDELIVER_MS, 2 * REDELIVER_MS, 3 * REDELIVER_MS, 4 * REDELIVER_MS], closedAt: 5 * REDELIVER_MS, status: "dropped" },
   { name: "busy target gets no redelivery until it is free", expectReply: true, busy: [599_000, 662_000], until: 720_000, pushes: [0, 665_000] },
-  { name: "24 h TTL ends redelivery while the target stays busy", expectReply: true, busy: [1_000, Infinity], until: TTL_MS + 60_000, step: 60_000, pushes: [0], closedAt: TTL_MS, status: "expired" },
+  { name: "24 h TTL ends redelivery while the target stays busy", expectReply: true, busy: [1_000, Infinity], until: TTL_MS + 300_000, step: 300_000, pushes: [0], closedAt: TTL_MS, status: "expired" },
   { name: "answer before the redelivery ends it with no copy", expectReply: true, ackAt: 595_000, until: REDELIVER_MS + 10_000, pushes: [0], closedAt: { runner: REDELIVER_MS, dispatch: 595_000 }, status: "answered" },
   { name: "message reserved elsewhere is skipped", expectReply: false, reservedElsewhere: true, until: 10_000, pushes: [], status: "skipped" },
   { name: "restart keeps the redelivery schedule", expectReply: true, restartAt: 60_000, until: REDELIVER_MS + 5_000, pushes: [0, REDELIVER_MS] },
