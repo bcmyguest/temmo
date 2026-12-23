@@ -440,8 +440,10 @@ per-second tick rarely re-renders a column at all.
 
 A **review** column holds builds that landed and wait for the operator's verdict (see [Builders](builders.md#review)).
 Its card carries the packet as one line — short commit, `+n −m`, file count, and *waiting for you* or *branch moved* —
-and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): what the build was asked for, the host check,
-**Accept** or **Return** with a one-line note, and **View the diff**, which opens the [diff view](#diff-view) in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
+and opening the task shows one card (`ReviewTask` in `web/app/tasks.jsx`): the branch, who built it and when, what the
+build was asked for, the host check, and one row of controls: **Accept build**, **Return** and **View the diff**.
+**Return** opens a one-line note to send with it (Escape closes it); **View the diff** opens the [diff view](#diff-view)
+in the card. A packet whose branch has moved past the submitted commit offers no buttons: the store
 refuses the decision, so the UI does not pretend otherwise.
 
 ## Diff view
