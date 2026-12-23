@@ -17,7 +17,7 @@ import { ConfirmButton } from "./pattern-graph";
 export { approvalOutcome };
 
 /** AskUserQuestion questions: options as buttons (checkboxes when multiSelect), an Other field, one Submit; read-only without onSubmit. */
-export function ChoiceCard({ questions, answers, onSubmit, disabled, title }) {
+export function ChoiceCard({ questions, answers, onSubmit, disabled, title, skip }) {
   const [picked, setPicked] = useState(() => questions.map(() => []));
   const [other, setOther] = useState(() => questions.map(() => ""));
   const readOnly = !onSubmit || Boolean(answers);
@@ -55,9 +55,10 @@ export function ChoiceCard({ questions, answers, onSubmit, disabled, title }) {
         </ChoiceList>}
       </section>;
     })}
-    {!readOnly && <div className="flex justify-end">
-      <Button className="h-11 rounded-md px-4 sm:h-8 sm:px-3.5" disabled={disabled || !complete}
-        onClick={() => onSubmit(Object.fromEntries(questions.map((q, i) => [q.question, value(i)])))}>Submit</Button>
+    {(!readOnly || skip) && <div className="flex items-center justify-end gap-2">
+      {skip}
+      {!readOnly && <Button className="h-11 rounded-md px-4 sm:h-8 sm:px-3.5" disabled={disabled || !complete}
+        onClick={() => onSubmit(Object.fromEntries(questions.map((q, i) => [q.question, value(i)])))}>Submit</Button>}
     </div>}
   </div>;
 }
@@ -86,7 +87,6 @@ export function ApprovalCard({ skip, ...props }) {
   </>;
 }
 
-/** A permission request or choice an agent waits on: Allow / Deny (or the choice card) until it closes, then the outcome. */
 /** The mode menu for an open runner-owned permission request, or null; setMode posts /mode to the session. */
 function CardModeMenu({ approval, disabled, act, setMode }) {
   const control = approval.modeControl;
@@ -95,7 +95,8 @@ function CardModeMenu({ approval, disabled, act, setMode }) {
     setMode={mode => setMode({ target: control.address, mode })} allow={() => act({ id: approval.id, decision: "allow" })}/>;
 }
 
-export function LegacyApprovalCard({ approval, now, disabled, act, setMode }) {
+/** A permission request or choice an agent waits on: Allow / Deny (or the choice card) until it closes, then the outcome; skip is the Skip button of a list that draws this card. */
+export function LegacyApprovalCard({ approval, now, disabled, act, setMode, skip }) {
   const outcome = approvalOutcome(approval, now);
   const open = !outcome;
   // No answer buttons: the hook published this card while AFK was off, so the terminal prompt answers it.
@@ -105,7 +106,7 @@ export function LegacyApprovalCard({ approval, now, disabled, act, setMode }) {
     return <div className="flex w-full flex-col gap-1.5" data-terminal={terminal || undefined}>
       <ChoiceCard questions={approval.questions} answers={approval.answers} disabled={disabled || !open || terminal}
         title={approval.harness + " asks · " + (!open ? "closed" : terminal ? IN_TERMINAL : "answer to continue")}
-        onSubmit={open && !terminal ? answers => act({ id: approval.id, answers }) : undefined}/>
+        onSubmit={open && !terminal ? answers => act({ id: approval.id, answers }) : undefined} skip={skip}/>
       {outcome && <p className="text-xs text-muted-foreground" data-outcome={approval.state}>{outcome}{approval.by && " · " + approval.by}</p>}
     </div>;
   }
@@ -117,8 +118,10 @@ export function LegacyApprovalCard({ approval, now, disabled, act, setMode }) {
       <Button size="sm" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "allow" })}><Check/>{allowLabel(approval)}</Button>
       {offersSessionGrant(approval) && <Button size="sm" variant="outline" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "always" })}><CheckCheck/>{ALWAYS_LABEL}</Button>}
       <Button size="sm" variant="outline" className="rounded-md" disabled={disabled} onClick={() => act({ id: approval.id, decision: "deny" })}><X/>Deny</Button>
+      {skip}
       <span className="ms-auto"><CardModeMenu approval={approval} disabled={disabled} act={act} setMode={setMode}/></span>
     </div> : <p className="text-xs text-muted-foreground" data-outcome={approval.state}>{outcome}{approval.by && " · " + approval.by}</p>}
+    {(terminal || !open) && skip}
   </div>;
 }
 
@@ -152,8 +155,8 @@ function LegacyPrCard({ createPr }) {
   </div>;
 }
 
-/** An ask_question post: the question, then its answer, Skipped, or an answer field. */
-export function LegacyQuestionCard({ body, answer, by, skipped, disabled, onAnswer, taskLinks }) {
+/** An ask_question post: the question, then its answer, Skipped, or an answer field; skip is the Skip button of a list that draws this card. */
+export function LegacyQuestionCard({ body, answer, by, skipped, disabled, onAnswer, taskLinks, skip }) {
   const [draft, setDraft] = useState("");
   return <div className={cn(CARD, "flex flex-col gap-2", !answer && !skipped && "border-primary/50")} data-card="question">
     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><CircleHelp className="size-3.5"/>Question</p>
@@ -163,7 +166,10 @@ export function LegacyQuestionCard({ body, answer, by, skipped, disabled, onAnsw
       : skipped ? <p className="text-xs text-muted-foreground" data-outcome="skipped">{SKIPPED}</p>
       : <div className="flex flex-col gap-2">
         <Textarea aria-label="Answer" placeholder="Your answer…" value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)} className="min-h-9 text-sm"/>
-        <Button size="sm" className="self-start rounded-md" disabled={disabled || !draft.trim()} onClick={async () => { if (await onAnswer(draft.trim())) setDraft(""); }}>Submit</Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" className="rounded-md" disabled={disabled || !draft.trim()} onClick={async () => { if (await onAnswer(draft.trim())) setDraft(""); }}>Submit</Button>
+          {skip}
+        </div>
       </div>}
   </div>;
 }

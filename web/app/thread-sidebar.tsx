@@ -248,7 +248,7 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
       className={cn("flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent max-md:py-2", current && "font-medium text-foreground", !current && "text-muted-foreground")}>
       <AgentName address={agent.id} name={name} className="flex-1"/>
       {state === "waiting" || state === "afk" ? <span className="shrink-0 text-xs text-primary">waiting</span>
-        : state === "working" ? <span className="shrink-0 text-xs text-foreground">working</span>
+        : state === "working" ? <span className="shrink-0 text-xs text-live">working</span>
         : !isLive(agent, now) && agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
     </button>
   </li>;

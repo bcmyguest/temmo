@@ -17,11 +17,11 @@ import { ActivityRow, GoToAgent } from "./activity";
 import { CheckoutLine, WorkLine } from "./checkout-line";
 import { Avatar, Dot, ago } from "./chat-shared";
 
-const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", stale: "bg-primary" };
+const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", stale: "bg-muted-foreground" };
 const CHIP = {
   waiting: "border-primary/50 bg-primary/10 text-primary",
-  afk: "border-border bg-transparent text-foreground",
-  working: "border-border bg-transparent text-foreground",
+  afk: "border-border bg-secondary text-secondary-foreground",
+  working: "border-live/45 bg-live/10 text-live",
   idle: "border-border bg-muted text-muted-foreground",
   offline: "border-dashed border-border bg-transparent text-muted-foreground",
 };
@@ -68,7 +68,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
   const label = running.length ? running.length + " subagent" + (running.length === 1 ? "" : "s") : "";
   const meter = contextMeter(node.context || {});
   return <li data-session={node.id} className="flex min-w-0 flex-col gap-2">
-    <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-sm">
+    <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-sm", node.state === "waiting" && "ring-1 ring-primary/55")}>
       {compact ? <div className="flex min-w-0 items-center gap-1">
         <button type="button" onClick={() => open(node)} aria-label={"Open " + name}
           className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md text-left hover:bg-accent">
@@ -107,7 +107,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             {showProject && <span>· {node.project}</span>}
             {activity && <span>· active {activity}</span>}
             {meter.text && <span data-context={meter.level} title="Context used"
-              className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "text-primary")}>· context {meter.text}</span>}
+              className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "font-medium text-foreground")}>· context {meter.text}</span>}
             {label && <Badge variant="secondary" className="h-4 px-1.5 text-xs" title="Running subagents">{label}</Badge>}
           </span>
           <CheckoutLine checkout={node.checkout}/>
@@ -120,7 +120,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
       {compact && detailsOpen && <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span className="break-all font-mono">{node.id}</span>
         {meter.text && <span data-context={meter.level} title="Context used"
-          className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "text-primary")}>Context {meter.text}</span>}
+          className={cn(meter.level === "full" && "text-destructive", meter.level === "warn" && "font-medium text-foreground")}>Context {meter.text}</span>}
         {node.owner && <span title="Agent owner">@{node.owner}</span>}
         {node.harness && <span title="Agent type">{HARNESS_LABELS[node.harness] || node.harness}</span>}
         {node.team && <span title="Team and role">{node.team} · {node.role}</span>}
@@ -135,7 +135,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
         {running.map(run => <li key={run.id} className="flex min-w-0 flex-col text-xs">
           <span className="flex min-w-0 items-center gap-1">
             <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" onClick={() => open(node, run.run)}>
-              <LoaderCircle className="size-3 shrink-0 animate-spin text-muted-foreground"/>
+              <LoaderCircle className="size-3 shrink-0 animate-spin text-live"/>
               <span className="min-w-0 truncate">{run.kind || "agent"} · {run.steps} {run.steps === 1 ? "step" : "steps"}{run.description && " · " + run.description}</span>
             </button>
             <GoToAgent label={"Go to subagent " + (run.kind || "agent")} onClick={() => open(node, run.run)} className="size-6"/>
@@ -185,7 +185,7 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
       if (!list.length && !elsewhere) return null;
       const body = <ul className="flex flex-col gap-2">{list.map(card)}</ul>;
       return <section key={group} data-group={group} aria-label={title}>
-        <h2 className="pb-2 text-xs font-medium text-muted-foreground">{title} · {group === "waiting" ? waiting.length || list.length : list.length}</h2>{list.length > 0 && body}
+        <h2 className={cn("pb-2 text-xs font-medium", group === "waiting" ? "text-primary" : "text-muted-foreground")}>{title} · {group === "waiting" ? waiting.length || list.length : list.length}</h2>{list.length > 0 && body}
         {elsewhere > 0 && <button type="button" onClick={openInbox} data-waiting-elsewhere={elsewhere}
           className="flex min-h-9 items-center text-xs font-medium text-primary underline-offset-2 hover:underline max-md:min-h-11">{elsewhereLabel(elsewhere, list.length)}</button>}
       </section>;
@@ -240,7 +240,7 @@ export function SubagentList({ rows, session, run, pick, when, now, back, childR
   <ul aria-label="Subagents" className="flex min-w-0 flex-col gap-2">
     {[...runs].reverse().map(row => <li key={row.id}>
       <button type="button" onClick={() => pick(row.run)} className="flex w-full min-w-0 items-start gap-2.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-left text-sm">
-        {runState(row, now) === "running" ? <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"/> : <CircleDot aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>}
+        {runState(row, now) === "running" ? <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-live"/> : <CircleDot aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", SUBAGENT_DOT[subagentState(row, now)])}/>

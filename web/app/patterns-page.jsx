@@ -127,8 +127,8 @@ function PatternInspect({ pattern, own, go, act, busy, disabled, notice, raw }) 
     <section className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-muted-foreground">Definition</h3>
       <div className="flex gap-2">
-        <Button type="button" size="sm" variant={raw ? "outline" : "default"} onClick={() => go({ pattern: pattern.name })}>Graph</Button>
-        <Button type="button" size="sm" variant={raw ? "default" : "outline"} onClick={() => go({ pattern: pattern.name, raw: "1" })}>Raw</Button>
+        <Button type="button" size="sm" aria-pressed={!raw} variant={raw ? "outline" : "secondary"} onClick={() => go({ pattern: pattern.name })}>Graph</Button>
+        <Button type="button" size="sm" aria-pressed={Boolean(raw)} variant={raw ? "secondary" : "outline"} onClick={() => go({ pattern: pattern.name, raw: "1" })}>Raw</Button>
         {pattern.editable && <Button type="button" size="sm" variant="outline" onClick={() => go({ pattern: pattern.name, edit: "1" })}>Edit</Button>}
         {!pattern.legacy && !pattern.invalid && (pattern.source === "project" || pattern.source === "global") && <Button type="button" size="sm" variant="outline" onClick={() => go({ author: "1", pattern: pattern.name })}>Refine with agent</Button>}
       </div>
@@ -293,12 +293,12 @@ function RunView({ run, data, models = {}, go, act, busy, disabled, notice }) {
           const entered = (run.handoffs ?? []).filter(handoff => handoff.to === role.id).length;
           return <li key={role.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5">
             <span className="font-mono font-semibold">{role.id}</span>
-            {holders.length > 0 && <Tag tone="border-primary text-primary">active</Tag>}
+            {holders.length > 0 && <Tag tone="border-live/45 bg-live/10 text-live">active</Tag>}
             {(holders.length ? holders : [{ index: 0, address }]).map(holder => {
               const agent = data.agents?.find(item => item.id === holder.address);
               return <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>
                 <span className="font-mono text-muted-foreground">{shortAddress(holder.address)}</span>
-                {holder.address && <span className={agent?.online ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
+                {holder.address && <span className={agent?.online ? "text-live" : "text-muted-foreground"}>{agent?.online ? "online" : "offline"}</span>}
               </span>;
             })}
             {run.status === "running" && holders.map(holder => holder.address && <SwitchModel key={"switch-" + holder.index} run={run} role={role} index={holder.index} address={holder.address} models={models} go={go} act={act} busy={busy} disabled={disabled}/>)}

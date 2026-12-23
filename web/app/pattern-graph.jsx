@@ -25,10 +25,10 @@ export function RoleGraph({ graph, active = "", used = null, label = "Pattern gr
       const left = edge.anchor === "end" ? edge.lx - width + 4 : edge.anchor === "middle" ? edge.lx - width / 2 : edge.lx - 4;
       const x = edge.anchor === "start" ? edge.lx + 4 : edge.lx;
       return <g key={edge.index}>
-        <path d={edge.path} fill="none" className={latest ? "stroke-primary" : "stroke-current"} strokeWidth={latest ? "3" : "1.5"} strokeDasharray={edge.required ? undefined : "5 4"} markerEnd={`url(#${markerId})`}>
+        <path d={edge.path} fill="none" className={latest ? "stroke-foreground" : "stroke-current"} strokeWidth={latest ? "3" : "1.5"} strokeDasharray={edge.required ? undefined : "5 4"} markerEnd={`url(#${markerId})`}>
           <title>{`${edge.from} → ${edge.to}: "${edge.on}" (${edge.required ? "required" : "guidance"}, ${edge.kind})`}</title>
         </path>
-        <rect x={left} y={edge.ly - 15} width={width} height={30} rx={8} className={latest ? "fill-background stroke-primary" : "fill-background stroke-border"} strokeWidth="1"/>
+        <rect x={left} y={edge.ly - 15} width={width} height={30} rx={8} className={latest ? "fill-background stroke-foreground" : "fill-background stroke-border"} strokeWidth="1"/>
         <text x={x} y={edge.ly - 2} textAnchor={edge.anchor} fontSize="11" className="fill-foreground font-mono">{first}</text>
         <text x={x} y={edge.ly + 11} textAnchor={edge.anchor} fontSize="10" className="fill-muted-foreground font-mono">{second}</text>
       </g>;
@@ -45,14 +45,14 @@ export function RoleGraph({ graph, active = "", used = null, label = "Pattern gr
       } : {};
       return <g key={node.id} {...link}>
         <rect x={node.x} y={node.y} width={NODE_W} height={NODE_H} rx={10} strokeWidth="1.5"
-          className={cn(isActive ? "fill-primary stroke-primary" : node.done ? "fill-muted stroke-border" : "fill-card stroke-border",
-            opens && "group-hover:stroke-primary group-focus-visible:stroke-ring group-focus-visible:[stroke-width:3]")}>
+          className={cn(isActive ? "fill-live/15 stroke-live" : node.done ? "fill-muted stroke-border" : "fill-card stroke-border",
+            opens && "group-hover:stroke-foreground group-focus-visible:stroke-ring group-focus-visible:[stroke-width:3]")}>
           <title>{holders.length ? [node.id, ...holders.map(holder => holder.address || "not started")].join(" · ") : node.id}</title>
         </rect>
-        <text x={node.x + NODE_W / 2} y={node.y + 19} textAnchor="middle" fontSize="13" fontWeight="600" className={cn("font-mono", isActive ? "fill-primary-foreground" : "fill-foreground")}>{nodeTitle(node)}</text>
-        {detail && <text x={node.x + NODE_W / 2} y={node.y + 36} textAnchor="middle" fontSize="10" className={cn(isActive ? "fill-primary-foreground" : "fill-muted-foreground")}>
+        <text x={node.x + NODE_W / 2} y={node.y + 19} textAnchor="middle" fontSize="13" fontWeight="600" className="fill-foreground font-mono">{nodeTitle(node)}</text>
+        {detail && <text x={node.x + NODE_W / 2} y={node.y + 36} textAnchor="middle" fontSize="10" className={isActive ? "fill-foreground" : "fill-muted-foreground"}>
           {detail.length > 22 ? `${detail.slice(0, 21)}…` : detail}</text>}
-        {node.fallback && <text x={node.x + NODE_W / 2} y={node.y + 52} textAnchor="middle" fontSize="9" className={cn("font-mono", isActive ? "fill-primary-foreground" : "fill-muted-foreground")}>
+        {node.fallback && <text x={node.x + NODE_W / 2} y={node.y + 52} textAnchor="middle" fontSize="9" className={cn("font-mono", isActive ? "fill-foreground" : "fill-muted-foreground")}>
           <title>{`Fallback when the subscription runs out: ${node.fallback}`}</title>
           {`fallback ${node.fallback.length > 14 ? `${node.fallback.slice(0, 13)}…` : node.fallback}`}</text>}
       </g>;

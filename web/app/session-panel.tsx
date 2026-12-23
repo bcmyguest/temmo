@@ -11,7 +11,7 @@ import { DiffView, Empty } from "./session-diff";
 
 export const PANEL_TABS = [["diff", "Diff"], ["pr", "PR"], ["subagents", "Activity"], ["tasks", "Tasks"], ["raw", "Raw"]] as const;
 export type PanelTab = (typeof PANEL_TABS)[number][0];
-const TAB = "inline-flex h-8 items-center rounded-sm px-2.5 text-sm text-muted-foreground hover:text-foreground data-selected:bg-primary/10 data-selected:text-primary data-selected:text-foreground max-md:h-11";
+const TAB = "inline-flex h-8 items-center rounded-sm px-2.5 text-sm text-muted-foreground hover:text-foreground data-selected:bg-accent data-selected:text-foreground max-md:h-11";
 const PR_STATE = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" } satisfies Record<string, string>;
 
 function PrView({ thread }: { thread?: Thread }) {

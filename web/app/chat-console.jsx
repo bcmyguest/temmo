@@ -87,7 +87,7 @@ function ContextChip({ context, rows }) {
   const meter = contextMeter(context);
   const loaded = context.files || [];
   const read = filesRead(rows);
-  const tone = meter.level === "full" ? "border-destructive text-destructive" : meter.level === "warn" ? "border-primary text-primary" : "text-muted-foreground";
+  const tone = meter.level === "full" ? "border-destructive text-destructive" : meter.level === "warn" ? "text-foreground" : "text-muted-foreground";
   const warning = meter.level === "full" ? " · full" : meter.level === "warn" ? " · near full" : "";
   const [open, setOpen] = useState(false);
   // A sheet fits any phone width; a popover anchored to the chip ran off the left edge at 390px.
@@ -754,11 +754,11 @@ export function Console({ account }) {
         </ChatContainerContent>
         </ChatRuntimeProvider>
         <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 z-20 flex justify-center", pullSide === "top" ? "top-0" : "bottom-0")} style={{ transform: `translateY(${pullSide === "top" ? Math.min(pull, PULL_MAX_PX) - 44 : 44 - Math.min(pull, PULL_MAX_PX)}px)`, opacity: pull ? 1 : 0 }}>
-          <span data-pull={pull >= PULL_THRESHOLD_PX ? "ready" : "pulling"} className={cn("grid size-9 place-items-center rounded-full border bg-card shadow-md", pull >= PULL_THRESHOLD_PX && "border-primary text-primary")}>
+          <span data-pull={pull >= PULL_THRESHOLD_PX ? "ready" : "pulling"} className={cn("grid size-9 place-items-center rounded-full bg-card text-muted-foreground shadow-raised", pull >= PULL_THRESHOLD_PX && "text-foreground")}>
             <RotateCw className="size-4" style={{ transform: `rotate(${pull * 4}deg)` }}/></span>
         </div>
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-          <ScrollButton className="pointer-events-auto shadow-md" aria-label="Scroll to newest"/>
+          <ScrollButton className="pointer-events-auto shadow-raised" aria-label="Scroll to newest"/>
         </div>
       </ChatContainerRoot>)}
       {prsView && !patterns && !composing && <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}

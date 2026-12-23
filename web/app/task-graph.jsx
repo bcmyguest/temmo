@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { NODE, STATUS_FILL, layeredLayout, listLayout, taskGraph } from "@/lib/task-graph";
+import { NODE, layeredLayout, listLayout, taskGraph } from "@/lib/task-graph";
 import { priorityOf } from "../../lib/task-order.mjs";
 
+// The board's status dots (DOT in tasks.jsx) as fills.
+const STATUS_FILL = { open: "fill-muted-foreground", decided: "fill-foreground", building: "fill-live", review: "fill-primary", blocked: "fill-destructive", done: "fill-muted-foreground/40" };
 const ARROW = "task-arrow";
 const LIST_BELOW = 600;
 const CHAR_WIDTH = 7.5;
@@ -55,7 +57,7 @@ export function TaskGraph({ tasks, open = () => {} }) {
             return <g key={node.id} transform={`translate(${node.x},${node.y})`} className={target ? "cursor-pointer" : undefined} {...activate}>
               <title>{`${task.title} · ${task.status}`}</title>
               <rect width={laid.nodeWidth} height={NODE.height} rx="10" className="fill-card stroke-border" strokeWidth="1"/>
-              <rect width="6" height={NODE.height} rx="3" fill={STATUS_FILL[task.status]}/>
+              <rect width="6" height={NODE.height} rx="3" className={STATUS_FILL[task.status]}/>
               <text x="16" y="23" fontSize="13" fontWeight="500" className="fill-foreground">{label(task.title, laid.nodeWidth)}</text>
               <text x="16" y="43" fontSize="11" className="fill-muted-foreground">{task.status}{task.owner ? ` · ${task.owner.split("#")[0]}` : ""}</text>
               <text x={laid.nodeWidth - 8} y="20" fontSize="10" textAnchor="end" className="fill-muted-foreground">{priorityOf(task)}</text>

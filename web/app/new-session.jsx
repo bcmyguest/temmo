@@ -72,7 +72,7 @@ function ModePill({ mode, harness, set }) {
             <span className="truncate">{option.label}</span>
             <span className="truncate text-xs text-muted-foreground">{MODE_HINTS[option.id] || option.id}</span>
           </span>
-          {option.id === current.id && <Check className="size-3.5 shrink-0 text-primary"/>}
+          {option.id === current.id && <Check className="size-3.5 shrink-0 text-foreground"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -102,7 +102,7 @@ function PermissionPill({ choice, harness, set }) {
             <span className="truncate">{names[mode] || mode}</span>
             <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
           </span>
-          {mode === choice.current && <Check className="size-3.5 shrink-0 text-primary"/>}
+          {mode === choice.current && <Check className="size-3.5 shrink-0 text-foreground"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -126,7 +126,7 @@ function ThreadPill({ threads, thread, set }) {
           onClick={() => { set(option.id); setOpen(false); }}
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
           <span className={cn("min-w-0 flex-1 truncate", !option.id && "font-medium")}>{option.id ? option.title || "Untitled" : "New thread"}</span>
-          {option.id === thread && <Check className="size-3.5 shrink-0 text-primary"/>}
+          {option.id === thread && <Check className="size-3.5 shrink-0 text-foreground"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -155,7 +155,7 @@ function ProjectPill({ projects, project, busy, switchTo }) {
           <span className="min-w-0 flex-1 break-all">{item.id}</span>
           {item.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
           {(item.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{item.waiting} waiting on you</span>}
-          {item.id === project && <Check className="size-3.5 shrink-0 text-primary"/>}
+          {item.id === project && <Check className="size-3.5 shrink-0 text-foreground"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -209,7 +209,7 @@ function ModelPill({ choice, startable, models, set }) {
                 className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm",
                   index === cursor && "bg-accent text-accent-foreground")}>
                 <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", selected && "font-semibold")}>{model}</span>
-                {selected && <Check className="size-3.5 shrink-0 text-primary"/>}
+                {selected && <Check className="size-3.5 shrink-0 text-foreground"/>}
               </button>;
             })}
           </div>)}

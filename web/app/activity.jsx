@@ -12,7 +12,7 @@ import { elapsed } from "@/lib/thread-groups";
 import { ChoiceCard, askedQuestions } from "./cards";
 import { Counts, ToolDiff } from "./tool-diff";
 import { HarnessMark } from "./agent-mark";
-import { peerOf } from "./chat-shared";
+import { harnessTint, peerOf } from "./chat-shared";
 
 const PREVIEW_LINES = 3;
 const TOOL_ICONS = [
@@ -27,6 +27,8 @@ const TOOL_ICONS = [
   [/todo|plan/i, ListTodo],
 ];
 
+// Row types an agent produced; only these carry the turn spine.
+const SPINE = new Set(["text", "tool_call", "tool_result", "error", "group", "subagent"]);
 const CODE = "font-mono [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_pre]:font-mono";
 // Subagent runs the operator expanded, kept for the page's lifetime.
 const expandedRuns = new Set();
@@ -46,7 +48,7 @@ function Result({ item, input, header, summary }) {
   const more = lines.length > PREVIEW_LINES || preview.length > 240;
   const error = item.type === "error";
   const language = error ? "" : resultLanguage(item.tool, input, text);
-  return <div className={cn("min-w-0 rounded-lg border bg-muted/40 text-xs", error && "border-destructive/50 bg-destructive/10")}>
+  return <div className={cn("min-w-0 rounded-lg border text-xs", error && "border-destructive/50 bg-destructive/10")}>
     {header && <ToolName tool={item.tool} error={error} summary={summary} className="border-b px-2.5 py-1.5"/>}
     {more ? <details className="group" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary aria-label={error ? "Error details" : "Tool result"} className="flex cursor-pointer list-none items-start gap-1.5 px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
@@ -57,7 +59,7 @@ function Result({ item, input, header, summary }) {
       {open && <Code code={text} language={language} className="max-h-96 overflow-auto border-t"/>}
     </details> : text ? <Code code={text} language={language}/> : <pre className="px-2.5 py-1.5 font-mono">(no output)</pre>}
     {item.attachment && <a href={"/api/file/" + item.attachment.file} target="_blank" rel="noreferrer"
-      className="flex items-center gap-1.5 border-t px-2.5 py-1.5 font-medium text-primary underline-offset-2 hover:underline">
+      className="flex items-center gap-1.5 border-t px-2.5 py-1.5 font-medium underline-offset-2 hover:underline">
       <Paperclip className="size-3.5"/>Full output ({sizeOf(item.attachment.size)})
     </a>}
   </div>;
@@ -109,7 +111,7 @@ function ToolCall({ item }) {
   const summary = diff ? diff.files.map(file => file.path).join(", ") : summarize(item.input);
   const blocks = open && !diff ? inputBlocks(item.tool, item.input) : [];
   return <div className="flex min-w-0 flex-col gap-1.5">
-    <details className="group min-w-0 rounded-lg border bg-card text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details className="group min-w-0 rounded-lg border text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary aria-label={"Tool call " + (item.tool || "")} className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 [&::-webkit-details-marker]:hidden">
         <Icon className="size-4 shrink-0 text-muted-foreground"/>
         <span className="shrink-0 font-medium">{item.tool || "tool"}</span>
@@ -134,8 +136,8 @@ function Body({ item }) {
     case "prompt":
       return <MessageContent markdown className="bubble ml-auto max-w-[90%] rounded-2xl rounded-tr-md border border-primary/25 bg-primary/10 px-3 py-1.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{readableText(item.input).text}</MessageContent>;
     case "text":
-      // Lighter than a chat bubble: the agent's own narration, not a message to the operator.
-      return <MessageContent markdown className="bubble max-w-full rounded-2xl rounded-tl-md border border-dashed bg-muted/30 px-3 py-1.5 text-sm leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">{readableText(item.output).text}</MessageContent>;
+      // No box: the turn spine already marks the agent's own narration.
+      return <MessageContent markdown className="bubble max-w-full bg-transparent p-0 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{readableText(item.output).text}</MessageContent>;
     case "tool_call":
       return <ToolCall item={item}/>;
     case "tool_result":
@@ -167,15 +169,15 @@ function SubagentRun({ row, when, now, goRun }) {
   return <div className="flex min-w-0 flex-col gap-2" data-run-state={state}>
     <div className="flex min-w-0 items-center gap-1.5">
       <button type="button" aria-expanded={open} onClick={toggle}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-dashed bg-card px-2.5 py-1.5 text-left text-sm">
-        {state === "running" ? <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground"/> : <Bot className="size-4 shrink-0 text-muted-foreground"/>}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm">
+        {state === "running" ? <LoaderCircle className="size-4 shrink-0 animate-spin text-live"/> : <Bot className="size-4 shrink-0 text-muted-foreground"/>}
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}/>
       </button>
       {goRun && <GoToAgent label={"Go to subagent " + (row.kind || "agent")} onClick={() => goRun(row)}/>}
     </div>
     {open && <div data-subagent={row.run} className="ml-3 flex min-w-0 flex-col gap-3 border-l pl-3">
-      {row.rows.map(item => <ActivityRow key={item.id} row={item} when={when}/>)}
+      {row.rows.map(item => <ActivityRow key={item.id} row={item} when={when} nested/>)}
     </div>}
   </div>;
 }
@@ -189,15 +191,15 @@ function ToolGroupRun({ row, when, now, goRun, openSession }) {
   return <div className="flex min-w-0 flex-col gap-2">
     <div className="flex min-w-0 items-center gap-1.5">
       <button type="button" aria-expanded={open} onClick={() => setManual(!open)}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-dashed bg-card px-2.5 py-1.5 text-left text-sm">
-        {row.live ? <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground"/> : <Wrench className="size-4 shrink-0 text-muted-foreground"/>}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm">
+        {row.live ? <LoaderCircle className="size-4 shrink-0 animate-spin text-live"/> : <Wrench className="size-4 shrink-0 text-muted-foreground"/>}
         <span className="min-w-0 flex-1 truncate">{groupLabel(row)}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}/>
       </button>
       {children.map(child => <GoToAgent key={child} label={"Go to spawned agent " + child} onClick={() => openSession(child)}/>)}
     </div>
     {open && <div data-group={row.id} className="ml-3 flex min-w-0 flex-col gap-3 border-l pl-3">
-      {row.rows.map(item => <ActivityRow key={item.id} row={item} when={when} now={now} goRun={goRun}/>)}
+      {row.rows.map(item => <ActivityRow key={item.id} row={item} when={when} now={now} goRun={goRun} nested/>)}
     </div>}
   </div>;
 }
@@ -210,21 +212,38 @@ export function GoToAgent({ label = "Go to agent", onClick, className }) {
   </button>;
 }
 
-/** One activity row; goRun opens a subagent run, openSession a session spawn_agent started. */
-export function ActivityRow({ row, when, now, goRun, openSession }) {
-  if (row.type === "subagent") return <article data-type="subagent" className="flex min-w-0 flex-col gap-1">
-    <SubagentRun row={row} when={when} now={now} goRun={goRun}/>
+/** An agent's row on its turn spine: a 2px rail in the harness tint that joins the row above it into one turn. */
+function Spine({ row, className, children }) {
+  const tint = harnessTint(peerOf(row.agent)) || "text-agent";
+  return <article data-type={row.type} data-agent={row.agent} data-spine={peerOf(row.agent)} className={cn("relative flex min-w-0 flex-col gap-1 pl-3.5", className)}>
+    <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-current [[data-spine]+[data-spine]>&]:-top-5", tint)}/>
+    {children}
   </article>;
-  if (row.type === "group") return <article data-type="group" data-agent={row.agent} className="flex min-w-0 flex-col gap-1"><p className="font-mono text-xs text-muted-foreground">{row.agent}</p><ToolGroupRun row={row} when={when} now={now} goRun={goRun} openSession={openSession}/></article>;
-  return <article data-type={row.type} data-agent={row.agent} className={cn("flex min-w-0 flex-col gap-1", row.type === "prompt" && "items-end")}>
+}
+
+/** One activity row; goRun opens a subagent run, openSession a session spawn_agent started; nested rows sit inside another row's spine. */
+export function ActivityRow({ row, when, now, goRun, openSession, nested = false }) {
+  const spined = !nested && Boolean(row.agent) && SPINE.has(row.type);
+  const Row = spined ? Spine : "article";
+  const attrs = spined ? { row } : { "data-type": row.type, "data-agent": row.agent };
+  if (row.type === "subagent") return <Row {...attrs} className="flex min-w-0 flex-col gap-1">
+    <SubagentRun row={row} when={when} now={now} goRun={goRun}/>
+  </Row>;
+  // The glyph names the harness: at 2px the Codex and generic agent tints read as grey.
+  const who = row.agent && <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs"><HarnessMark peer={peerOf(row.agent)}/><span className={cn("min-w-0 truncate", harnessTint(peerOf(row.agent)))}>{row.agent}</span></span>;
+  if (row.type === "group") return <Row {...attrs} className="flex min-w-0 flex-col gap-1">
+    <div className="flex text-xs text-muted-foreground">{who}</div>
+    <ToolGroupRun row={row} when={when} now={now} goRun={goRun} openSession={openSession}/>
+  </Row>;
+  return <Row {...attrs} className={cn("flex min-w-0 flex-col gap-1", row.type === "prompt" && "items-end")}>
     <div className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
       {row.type === "prompt" && <span className="font-medium text-foreground">Prompt</span>}
       {row.type === "text" && <span className="font-medium text-foreground">{readableText(row.output).label || row.tool || "Agent"}</span>}
-      {row.type === "text" && row.agent && <span className="font-mono text-xs">{row.agent}</span>}
-      {row.time > 0 && <time dateTime={new Date(row.time * 1000).toISOString()}>{when(row.time * 1000)}</time>}
+      {row.type === "text" && who}
+      {row.time > 0 && <time className="shrink-0" dateTime={new Date(row.time * 1000).toISOString()}>{when(row.time * 1000)}</time>}
     </div>
     <Body item={row}/>
-  </article>;
+  </Row>;
 }
 
 /** "Working now" with each agent running: the session with an open tool call, and its running subagents. */
@@ -236,12 +255,12 @@ export function Working({ rows, now, agents = [] }) {
   const runs = rows.filter(row => row.type === "subagent" && runState(row, now) === "running");
   return <div role="status" className="flex min-w-0 flex-col gap-2 text-sm text-muted-foreground">
     {sessions.length > 0 && <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none"/>Working now
+      <LoaderCircle className="size-4 animate-spin text-live motion-reduce:animate-none"/>Working now
       {sessions.map(item => <span key={item.key} data-agent={item.agent} className="inline-flex items-center gap-1 font-mono text-xs text-foreground"><HarnessMark peer={peerOf(item.agent)} className="size-3.5"/>{item.agent}</span>)}
     </p>}
     {runs.length > 0 && <div className="flex min-w-0 flex-col gap-2">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex min-w-0 items-center gap-2 rounded-xl bg-card px-2.5 py-1.5 text-left text-sm text-foreground shadow-surface">
+        className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm text-foreground">
         <LoaderCircle className="size-4 shrink-0 animate-spin text-live motion-reduce:animate-none"/>
         <span className="min-w-0 flex-1 truncate">{runs.length === 1 ? "1 subagent working" : runs.length + " subagents working"}{" · " + [...new Set(runs.map(run => run.kind || "agent"))].join(", ")}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")}/>

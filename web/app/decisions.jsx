@@ -19,6 +19,8 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
   // Skip closes a prompt unanswered; a suspended run, a build and a run request have no prompt to fall back on, and one
   // answered on the agent machine closes there.
   const skippable = (item.kind === "Approval" || item.kind === "Question") && !item.approval?.owned && !item.onMachine;
+  const skip = skippable && <Button variant="ghost" size="sm" className="w-fit rounded-md text-muted-foreground" disabled={disabled}
+    onClick={() => action("skip", { project, id: item.key }, "Skipped")}>Skip</Button>;
   return <div className="flex min-w-0 flex-col gap-1.5">
     {seen && !seen.has(seenKey) && <button type="button" aria-label="Mark new decision as seen"
       className="w-fit rounded-md border border-primary/60 bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/25"
@@ -36,12 +38,10 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
       : item.kind === "Suspension" ? <SuspensionCard suspension={item.suspension} disabled={disabled}
         resume={() => action("pattern", { project, advanceRun: item.run, advanceConfirmation: item.suspension.id }, "Resumed")}/>
       : item.onMachine ? <p className="rounded-xl border border-primary/50 p-3 text-sm">{item.approval.summary} Answer it on the agent machine.</p>
-      : item.kind === "Approval" ? <LegacyApprovalCard approval={item.approval} now={now} disabled={disabled}
+      : item.kind === "Approval" ? <LegacyApprovalCard approval={item.approval} now={now} disabled={disabled} skip={skip}
         act={payload => action("approve", { project, ...payload }, "Sent")} setMode={setMode && (payload => setMode({ project, ...payload }))}/>
-      : <LegacyQuestionCard body={item.body} disabled={disabled}
+      : <LegacyQuestionCard body={item.body} disabled={disabled} skip={skip}
         onAnswer={body => action("reply", { project, question: item.question, body }, "Reply sent")}/>}
-    {skippable && <Button variant="ghost" size="sm" className="w-fit rounded-md text-muted-foreground" disabled={disabled}
-      onClick={() => action("skip", { project, id: item.key }, "Skipped")}>Skip</Button>}
   </div>;
 }
 
