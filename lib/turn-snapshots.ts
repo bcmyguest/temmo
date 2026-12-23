@@ -8,7 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { listProjects } from "./config.ts";
@@ -86,6 +86,13 @@ export function showsTurns(project: string, cwd: string, env: NodeJS.ProcessEnv)
   }
 }
 
+// git rereads files changed in or after the index's own second, so the copy keeps that second or it would miss such an edit.
+async function copyIndex(from: string, to: string): Promise<void> {
+  const second = Math.floor((await stat(from)).mtimeMs / 1000);
+  await copyFile(from, to);
+  await utimes(to, second, second);
+}
+
 /** The worktree at cwd as a git tree whose new objects go to `objects`, an existing directory; also: object directories it may build on. Throws with a reason the operator can read. */
 export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects: string, { also = [], cancel }: { also?: string[]; cancel?: AbortSignal } = {}): Promise<TurnSnapshot & { root: string }> {
   const at = Date.now();
@@ -114,7 +121,7 @@ export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects:
     await writeFile(path.join(objects, "info", "alternates"), [...also, shared, ""].join("\n"));
     Object.assign(gitEnv, { GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: objects });
     // The copy keeps git's stat cache, so only changed files are read again.
-    await copyFile(path.join(gitDir, "index"), index).catch(() => git(["read-tree", "HEAD"], root));
+    await copyIndex(path.join(gitDir, "index"), index).catch(() => git(["read-tree", "HEAD"], root));
     const listed = (await git(["ls-files", "-z", "--others", "--exclude-standard"], root)).split("\0").filter(Boolean);
     const names = listed.filter(name => !name.endsWith("/"));
     if (names.length > UNTRACKED_MAX) throw new Error(`the worktree holds more than ${UNTRACKED_MAX.toLocaleString("en")} untracked files, too many to record; commit or ignore them to see later turns`);

@@ -95,6 +95,24 @@ test("each turn shows only its own edits, committed, uncommitted and untracked",
   assert.equal(git(tree, "for-each-ref", "--format=%(refname)"), "refs/heads/feat/turns\nrefs/heads/main", "no ref is added");
 });
 
+test("an edit of the same size, in the second the file was staged, is not missed", async (t) => {
+  const { tree, write, begin, end, turns, turn } = await world(t);
+  const second = 1_700_000_000;
+  const stamp = name => utimesSync(name, second, second);
+  // An edit in the same second would carry the same ctime.
+  git(tree, "config", "core.trustctime", "false");
+  write("same.txt", "one\n");
+  stamp(path.join(tree, "same.txt"));
+  git(tree, "add", "same.txt");
+  git(tree, "commit", "-q", "-m", "same");
+  stamp(path.join(git(tree, "rev-parse", "--absolute-git-dir"), "index"));
+  await begin("x");
+  write("same.txt", "two\n");
+  stamp(path.join(tree, "same.txt"));
+  await end();
+  assert.deepEqual(files((await turn((await turns())[0].id)).text), [["same.txt", "update", 1, 1]]);
+});
+
 test("the open turn follows the worktree; a turn cut off before its end offers no diff", async (t) => {
   const { write, begin, turns, turn } = await world(t);
   await begin("first");
