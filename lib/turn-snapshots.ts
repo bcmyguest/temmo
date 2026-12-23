@@ -88,11 +88,11 @@ export function showsTurns(project: string, cwd: string, env: NodeJS.ProcessEnv)
 }
 
 /** The worktree at cwd as a git tree whose new objects go to `objects`; also: object directories it may build on. Throws with a reason the operator can read. */
-export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects: string, also: string[] = []): Promise<TurnSnapshot & { root: string }> {
+export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects: string, { also = [], cancel }: { also?: string[]; cancel?: AbortSignal } = {}): Promise<TurnSnapshot & { root: string }> {
   const at = Date.now();
   const scratch = await mkdtemp(path.join(tmpdir(), "temmo-turn-"));
   const index = path.join(scratch, "index");
-  const signal = AbortSignal.timeout(SNAPSHOT_MS);
+  const signal = AbortSignal.any([AbortSignal.timeout(SNAPSHOT_MS), ...(cancel ? [cancel] : [])]);
   const gitEnv: NodeJS.ProcessEnv = { ...env };
   for (const name of REPO_ENV) delete gitEnv[name];
   gitEnv.LC_ALL = "C";
@@ -100,7 +100,7 @@ export async function snapshotTree(cwd: string, env: NodeJS.ProcessEnv, objects:
     const child = execFile("git", [...QUIET, ...args], { cwd: dir, env: gitEnv, signal, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" },
       (error, stdout, stderr) => {
         if (!error) return done(stdout);
-        fail(new Error(signal.aborted ? "reading the worktree took too long" : /No space left/.test(stderr) ? DISK_FULL : `git could not read the worktree (git ${args[0]} failed)`));
+        fail(new Error(cancel?.aborted ? "the turn was stopped before its start was recorded" : signal.aborted ? "reading the worktree took too long" : /No space left/.test(stderr) ? DISK_FULL : `git could not read the worktree (git ${args[0]} failed)`));
       });
     // The abort itself sends SIGTERM, which a git can ignore.
     signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
@@ -217,9 +217,9 @@ async function addToTotal(stateDir: string, store: string): Promise<void> {
   if (total.bytes > SNAPSHOTS_BYTES || Date.now() - total.at > COUNT_EVERY_MS) await sweepSnapshots(stateDir);
 }
 
-/** Records a turn's start before the harness gets its prompt. unreadable: why this session's files are out of git's reach here. */
-export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt, env, unreadable, key }: {
-  cwd: string; prompt: string; env: NodeJS.ProcessEnv; unreadable?: string; key?: string;
+/** Records a turn's start before the harness gets its prompt. cancel: ends the snapshot at once, unrecorded. unreadable: why this session's files are out of git's reach here. */
+export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt, env, unreadable, key, cancel }: {
+  cwd: string; prompt: string; env: NodeJS.ProcessEnv; unreadable?: string; key?: string; cancel?: AbortSignal;
 }): Promise<void> {
   if (!cwd || !commonDir(cwd)) return;
   const at = Date.now();
@@ -229,7 +229,7 @@ export async function beginTurn(scope: TurnScope, address: string, { cwd, prompt
     const store = randomUUID();
     const objects = turnStore(scope, address, { ...turn, store });
     try {
-      const { root, ...start } = await snapshotTree(cwd, env, objects);
+      const { root, ...start } = await snapshotTree(cwd, env, objects, { cancel });
       Object.assign(turn, { root, start, store });
     } catch (error) {
       turn.missing = reason(error);
