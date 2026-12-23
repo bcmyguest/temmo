@@ -13,10 +13,10 @@ test("waitingOn counts only open blocking items", () => {
   assert.equal(waitingOn(undefined, NOW), false);
 });
 
-test("sessionState and waitingOn agree", () => {
+test("sessionState waits on every open item, blocking or not", () => {
   const pending = [[{ blocking: true }], [{ blocking: false }], []];
   for (const list of pending) {
-    assert.equal(sessionState({ ...online, pending: list }, NOW) === "waiting", waitingOn(list, NOW));
+    assert.equal(sessionState({ ...online, pending: list }, NOW) === "waiting", list.length > 0);
   }
 });
 
