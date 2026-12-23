@@ -14,7 +14,7 @@ The November 22, 2026 rollout enabled Claude and Codex. Cursor and OpenCode stil
 
 | Topic | Decision | Source |
 |---|---|---|
-| Process | A separate `temmo-runner` systemd user unit (`deploy/temmo-runner.service`) | operator |
+| Process | A separate `temmo-runner` systemd user unit, which `temmo setup` installs (`lib/setup-services.ts`) | operator |
 | Language | ESM JS with JSDoc and a `.d.ts` contract. TypeScript is allowed; adapters in `.ts` must use erasable syntax only, so Node runs them without a build step. Rust is a long-term option. | operator |
 | Execution | Durable workflows: DBOS Transact on Postgres by default (`"workflowEngine": "dbos"`), or a SQLite workflow/step log shaped like DBOS with `"workflowEngine": "sqlite"` (see [Durable execution](#durable-execution)) | operator; this page picks the implementation |
 | Codex | Its own `codex app-server` child per runner, launched with `-c thread_unload_delay_secs=0` | review |
@@ -712,7 +712,7 @@ entry points, see [Live OpenShell bootstrap smoke](sandbox-smoke.md).
 | `runner/delivery.ts` | Delivery workflow: reserve, push, confirm, mark or release, expect-reply redelivery |
 | `lib/deliver-push.ts` | Live push paths (socket, `codex queue`, OpenCode HTTP) and the ack tracker, shared with the UI dispatcher |
 | `lib/sessions/registry.ts` | Owned-record read/write and `standsDown` |
-| `deploy/temmo-runner.service` | User unit template; not installed |
+| `deploy/temmo-runner.service` | User unit template for an install by hand; `temmo setup` writes its own |
 | `test/runner*.test.mjs` | Tests with the fake adapter and the in-process bus |
 
 Environment: `TEMMO_APPROVAL_TIMEOUT_MIN` (minutes before an unanswered owned approval is denied; default 30), `TEMMO_RUNNER_SOCKET`, `TEMMO_RUNNER_DB` (default `$TEMMO_STATE_DIR/runner.db`), `TEMMO_RUNNER_HARNESSES` (comma list; `none` loads no adapter; unset loads all four), `TEMMO_RUNNER_ADAPTER_DIR` (directory the adapter modules load from; default `runner/adapters`), `TEMMO_SCHEDULES` (path of `schedules.json`), and the usual `TEMMO_*` project settings, read through `loadProjects`.

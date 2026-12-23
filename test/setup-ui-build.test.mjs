@@ -15,9 +15,12 @@ Module not found: Can't resolve '@/lib/run-row'
 async function setupWithBuild(t, code) {
   const home = tempDir(t, "temmo-setup-ui-");
   let text = "";
-  const run = (_, args) => (args[0]?.endsWith("build-ui.mjs") ? { code, stdout: "", stderr: NEXT_OUTPUT } : { code: 0, stdout: "", stderr: "" });
+  let asked = 0;
+  const run = (cmd, args) => (cmd === "systemctl" && args[1] === "is-active" ? { code: 0, stdout: "active\n", stderr: "" } : args[0]?.endsWith("build-ui.mjs") ? { code, stdout: "", stderr: NEXT_OUTPUT } : { code: 0, stdout: "", stderr: "" });
   const exit = await setup(["--agent", "cursor"], {
     env: { HOME: home, PATH: "/bin", TEMMO_PG_PORT: "1" }, home, root: home, run, out: { write: (s) => { text += s; } },
+    // The real probes would ask the services of the machine that runs the tests; the UI answers from its second probe on.
+    answers: { bus: async () => true, runner: async () => true, ui: async () => ++asked > 1 },
     which: (bin) => (bin === "systemctl" ? "/bin/systemctl" : ""),
   });
   return { exit, text, unit: existsSync(path.join(home, ".config", "systemd", "user", "temmo-ui.service")) };
