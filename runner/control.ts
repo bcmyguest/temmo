@@ -30,6 +30,8 @@ export interface ControlRunner {
   continueBuilder(input: Json): Awaitable<Json>;
   list(): Json;
   start(input: Json): Awaitable<Json>;
+  /** Reads the plan usage of every account that is due (runner/usage-poll.ts); true when one was recorded. */
+  refreshUsage(): Awaitable<boolean>;
   /** Starts waiting in the durable start queue (lib/start-queue.ts), oldest first. */
   queuedStarts(): Awaitable<Json>;
   cancelQueued(id: string): Awaitable<Json>;
@@ -133,6 +135,10 @@ export async function route(runner: ControlRunner, method: string | undefined, u
     }
     if (method === "DELETE") return [200, await runner.releaseTurns()];
     fail(405, "Method not allowed");
+  }
+  if (area === "account-usage" && a === "refresh" && !b) {
+    if (method !== "POST") fail(405, "Method not allowed");
+    return [200, { recorded: await runner.refreshUsage() }];
   }
   if (area === "start-queue" && !b) {
     if (!a && method === "GET") return [200, await runner.queuedStarts()];

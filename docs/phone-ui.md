@@ -455,20 +455,24 @@ A phone post as a plain reply does nothing. Answer the card in the web UI, where
 
 Home lists **Plan usage** under the sessions: one bar per harness and window, with the percent used and the time to its reset. At `usageWarnPercent` (`defaults.json`, default 90) Home also opens with a warning that names the harness, the window, the percent and the reset. A harness that never reported is named under **No usage reported**, and one whose readings have all ended under **No report for the current window**; neither gets a bar.
 
-A bar is the latest report from any session on this host. Two accounts on one harness share it, so it can switch between them; the section says so.
+A bar is the latest reading on this host. Two accounts on one harness share it, so it can switch between them; the section says so.
 
 | Bar | Harness field | Status |
 |---|---|---|
 | Claude, the window that currently limits the account | `rate_limit_event`: `rate_limit_info.utilization`, `rateLimitType`, `resetsAt` (`SDKRateLimitInfo`, `sdk.d.ts:6237`) | Typed. The units are UNVERIFIED in the type: temmo reads `utilization` as a fraction. |
 | Claude, every window at once | `rate_limit_info.unifiedWindows.{five_hour, seven_day, seven_day_overage_included}`, each `utilization` and `resetsAt` | UNVERIFIED: `sdk.d.ts` omits the field. The Claude Code 2.1.353 binary marks it internal and documents both units. When it is absent, the row above applies. |
+| Claude, 5-hour, weekly and each model's week, read while Home is open | The Agent SDK's `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors: true})`: `rate_limits.{five_hour, seven_day, seven_day_opus, seven_day_sonnet, model_scoped}`, each `utilization` and `resets_at` | Typed, marked experimental. `utilization` runs 0 to 100 and `resets_at` is an ISO date, unlike the event above. |
+| Codex, the same windows, read while Home is open | `account/rateLimits/read` on `codex app-server`: `rateLimitsByLimitId`, else `rateLimits` | Read from codex-cli 0.171.0; same shape as the notification below. |
 | Codex, primary and secondary | `account/rateLimits/updated`: `rateLimits.primary` and `.secondary`, each `usedPercent`, `windowDurationMins`, `resetsAt` | UNVERIFIED: not in the repo's schema snapshot. Read from the types `codex app-server generate-ts` writes in codex-cli 0.171.0. A fraction would look like a low percent, so each Codex bar reads "percent unverified" until a real report confirms the unit (`UNVERIFIED` in `web/lib/usage-view.js`). |
 | Cursor, OpenCode, pi | none | No usage field is read. |
 
-- The runner records the latest reading per window in `<state dir>/account-usage.json` (`lib/account-usage.ts`). Nothing polls a harness: a bar moves only when a session the runner owns gets a report. Sessions outside the runner report nothing.
+- The runner records the latest reading per window in `<state dir>/account-usage.json` (`lib/account-usage.ts`). Reports arrive two ways: a session the runner owns gets one, or the runner reads the plan itself.
+- While a Home page is open, the runner reads each Claude and Codex plan every 2 minutes (`runner/usage-poll.ts`), so use outside temmo moves the bars too. The UI server asks at each load and 25-second keepalive of a Home page (`POST /v1/account-usage/refresh`), and the runner paces the reads, one at a time. With no Home open, or in hosted mode, nothing is read. A read sends no prompt and uses none of the plan. Claude answers through an idle open session, else a process that loads no settings, hook, plugin or MCP server and writes no transcript (measured: about 0.8 s and 300 MB). Codex answers through the runner's app-server.
+- A failed read keeps the last reading and its age. It is logged once, and the next tries wait 4, 8, 16, then 30 minutes until one works. An API key has no plan limit, so it records nothing and is asked again after 30 minutes.
 - A reset is read as Unix seconds or milliseconds. A reset more than 32 days out is unknown, and a percent over 150 is unreadable, because both suggest a wrong unit. The runner logs an unreadable percent, and the bar keeps the last reading marked "latest report unreadable" with its age; with no earlier reading in the window, Home names the window without a bar. A Claude `utilization` sent as a percent of 1.5 or less would still pass as a fraction.
 - Recording never waits: when another writer holds the file's lock, the runner logs it and the next report carries the reading. A report leaves the session that carried it alone: an offline session stays offline.
 - Codex names a window by its length (300 minutes is `5-hour`, 10080 is `weekly`). Its updates are sparse, so a field an update leaves out keeps its last value. A second Codex limit adds its `limitName` to the bar's name, or "other limit" without one.
-- A reading older than 30 minutes is marked stale with its age: other devices may have used the plan since. A bar goes away once its reset time has passed, or 24 hours after the reading when no reset was reported.
+- A reading older than 5 minutes, two missed reads, is marked stale with its age. A bar goes away once its reset time has passed, or 24 hours after the reading when no reset was reported.
 - An account is shown by its harness name. The account id, email and plan are never stored. A limit's name or id is kept only when it is a plain word (`LIMIT_NAME`), so an address placed there reaches neither the file nor the page.
 
 ## History

@@ -636,6 +636,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   let pushCost = 0;
   let lastStartAt = 0;
   let closed = false;
+  let usageRefresh = false;
   let landing: Landing = { running: false, receipts: [] };
   // Reviews whose PR this server opened; they stay in review, so without this the button would offer them again.
   const openedReviews = new Set<string>();
@@ -1748,6 +1749,16 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return { warnPercent: usageWarnPercent(env), harnesses: [...new Set([...available, ...Object.keys(recorded)])].map(harness => ({ harness, windows: recorded[harness] ?? [] })) };
   }
 
+  // The runner reads the plans while Home is open: this runs at each load and keepalive of a Home page, and the runner paces the reads.
+  async function refreshUsage() {
+    if (hosted || usageRefresh) return;
+    usageRefresh = true;
+    try {
+      const reply = await runner({ socket: runnerSocket(env) }).refreshUsage();
+      if (reply?.body?.recorded === true && !closed) broadcast();
+    } catch { /* no runner: the last readings stay, with their age */ } finally { usageRefresh = false; }
+  }
+
   // Start places (folder, worktree, openshell) for the project, cached like startable().
   function startPlaces(project: Json) {
     if (hosted) return [];
@@ -2030,6 +2041,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }));
       }
       client.ready = true;
+      if (client.scope === "home") void refreshUsage();
       // A long Home or Sessions list paints its active cards before the rest of the registry.
       if ((client.scope === "home" || client.scope === "sessions") && !client.history) { client.sessionPage = "active"; push(client); client.sessionPage = "all"; }
       push(client);
@@ -2178,6 +2190,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         keepalive = setInterval(() => {
           if (client.authorized && !client.authorized()) return client.disconnect();
           client.write(": keepalive\n\n");
+          if (client.scope === "home") void refreshUsage();
           // A process can exit without a task or job registry write, and a build review shows a branch that can move.
           // Home also picks up merges that move origin/main without changing a task.
           // A local delivery claim can complete without a receipt or registry update.

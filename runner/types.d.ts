@@ -108,6 +108,9 @@ export interface CloseOptions {
   tell?: (text: string) => Promise<void>;
 }
 
+/** An account's plan usage, one entry per window (lib/account-usage.ts). */
+export type { AccountUsageReport } from "../lib/account-usage.ts";
+
 export interface SessionHandle {
   // Known when open() resolves, before any prompt reaches the harness.
   nativeId: string;
@@ -124,6 +127,8 @@ export interface SessionHandle {
   compact?(): Promise<CompactResult>;
   respond(interruptId: string, decision: Decision): Promise<void>;
   contextUsage?(): Promise<ContextUsage | null>;
+  // Reads the account's plan usage through this session without a prompt; null when no plan limit applies. Absent in a sandbox.
+  accountUsage?(): Promise<AccountUsageReport | null>;
   setModel?(model: string): Promise<void>;
   // The commands this session's harness runs from a raw "/name" message; absent when it reads one as chat.
   listCommands?(): Promise<SlashCommand[]>;
@@ -159,6 +164,8 @@ export interface Adapter {
   restart?(record: OwnedRecord, ctx: SessionContext, env: Record<string, string>): Promise<SessionHandle>;
   listModels(env: Record<string, string>): Promise<Model[]>;
   listCommands(cwd: string, env: Record<string, string>): Promise<SlashCommand[]>;
+  // The same read with no session open.
+  accountUsage?(env: Record<string, string>): Promise<AccountUsageReport | null>;
   // Replaces the policy on the existing sandboxes of these projects. The runner calls it once at boot, after a deploy restart.
   // keep: per project, the workdirs of open sessions whose sandbox claims are not restored yet; the sweep keeps them.
   reapplyPolicy?(projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>): Promise<void>;

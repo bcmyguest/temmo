@@ -47,6 +47,23 @@ export function claudeUsage(info: Json, now = Date.now()): AccountUsageReport | 
   return windows.length ? { harness: "claude", windows } : null;
 }
 
+const PLAN_WINDOWS = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
+
+/** The Agent SDK's plan usage answer as a report: percents run 0 to 100 and resets are ISO dates, unlike rate_limit_info. Null when no plan limit applies (an API key). */
+export function claudePlanUsage(answer: Json, now = Date.now()): AccountUsageReport | null {
+  if (!answer?.rate_limits_available || !isRecord(answer.rate_limits)) return null;
+  const { model_scoped: scoped, ...limits } = answer.rate_limits;
+  const plan = PLAN_WINDOWS.map(key => [key, LIMIT_WINDOW_NAMES[key], limits[key]] as const);
+  // A model's window takes the key its rate_limit_event uses, so the two sources fill one bar.
+  const models = (Array.isArray(scoped) ? scoped : []).filter(entry => entry?.display_name && LIMIT_NAME.test(`weekly ${entry.display_name}`)).map(entry => {
+    const name = `weekly ${entry.display_name}`;
+    return [Object.keys(LIMIT_WINDOW_NAMES).find(key => LIMIT_WINDOW_NAMES[key] === name) ?? `model:${entry.display_name}`, name, entry] as const;
+  });
+  const windows = [...plan, ...models].filter(([, , window]) => typeof window?.utilization === "number")
+    .map(([key, name, window]) => ({ key, name, limit: "", percent: percentFrom(window.utilization), resetsAt: resetFrom(Date.parse(window.resets_at), now) }));
+  return windows.length ? { harness: "claude", windows } : null;
+}
+
 function durationName(minutes: unknown): string | null {
   if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return null;
   if (minutes === 7 * DAY_MINUTES) return "weekly";
@@ -63,6 +80,13 @@ export function codexUsage(snapshot: Json, now = Date.now()): AccountUsageReport
     const { usedPercent, windowDurationMins, resetsAt } = snapshot[slot];
     return { key: `${id}:${slot}`, name: durationName(windowDurationMins), limit, percent: percentFrom(usedPercent), resetsAt: resetFrom(resetsAt, now) };
   });
+  return windows.length ? { harness: "codex", windows } : null;
+}
+
+/** Codex's account/rateLimits/read answer as a report: every limit it names, else the plan's own. */
+export function codexPlanUsage(answer: Json, now = Date.now()): AccountUsageReport | null {
+  const named = isRecord(answer?.rateLimitsByLimitId) ? Object.entries<Json>(answer.rateLimitsByLimitId).map(([limitId, snapshot]) => ({ ...snapshot, limitId })) : [];
+  const windows = (named.length ? named : [answer?.rateLimits]).flatMap(snapshot => codexUsage(snapshot, now)?.windows ?? []);
   return windows.length ? { harness: "codex", windows } : null;
 }
 

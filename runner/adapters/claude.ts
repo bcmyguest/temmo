@@ -9,7 +9,7 @@ import { sessionLabel } from "../../lib/config.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { childEnv } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
-import { claudeUsage } from "../../lib/account-usage.ts";
+import { claudePlanUsage, claudeUsage } from "../../lib/account-usage.ts";
 import { classifyLimit } from "../../lib/limits.ts";
 import { claudeCodeModeSettings } from "../../lib/code-mode.ts";
 import { CLAUDE_SUBAGENT_TOOLS } from "../../lib/subagent-guard.ts";
@@ -30,6 +30,9 @@ type Json = any;
 export const OWNED_ENV = "TEMMO_OWNED";
 const ASK_QUESTION = "AskUserQuestion";
 const HANDSHAKE_MS = 60_000;
+const USAGE_MS = 20_000;
+// Loads no settings, hook, plugin or MCP server and writes no transcript, so a usage read leaves nothing behind.
+const USAGE_OPTIONS = { settingSources: [], persistSession: false, strictMcpConfig: true, mcpServers: {} };
 const COMPACT_MS = 5 * 60_000;
 // Where a sandboxed CLI keeps transcripts: claudeSandboxEnv sets HOME to HOME_IN and passes no CLAUDE_CONFIG_DIR.
 const TRANSCRIPTS_IN = `${HOME_IN}/.claude/projects`;
@@ -309,6 +312,7 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
         return null;
       }
     },
+    accountUsage: () => planUsage(q),
     async close() {
       if (closed) return;
       closed = true;
@@ -323,31 +327,47 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
   return { handle, q };
 }
 
-/** Waits for the CLI handshake within handshakeMs, so a missing, unauthenticated or hung CLI fails at open or resume. */
-async function attach(session: Json, label: string, handshakeMs: Json) {
+/** The CLI's answer, or an error once ms pass without one. */
+async function answered(answer: Promise<Json>, ms: number): Promise<Json> {
   let timer;
   try {
-    await Promise.race([
-      session.q.initializationResult(),
+    return await Promise.race([
+      answer,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`no response from the CLI within ${handshakeMs / 1000} s`)), handshakeMs);
+        timer = setTimeout(() => reject(new Error(`no response from the CLI within ${ms / 1000} s`)), ms);
       }),
     ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Waits for the CLI handshake within handshakeMs, so a missing, unauthenticated or hung CLI fails at open or resume. */
+async function attach(session: Json, label: string, handshakeMs: number) {
+  try {
+    await answered(session.q.initializationResult(), handshakeMs);
   } catch (error: Json) {
     await session.handle.close();
     throw new Error(`${label} failed to start: ${error.message}`);
-  } finally {
-    clearTimeout(timer);
   }
   return session.handle;
 }
 
-/** Runs a query with no prompt, reads its initialization result, then closes it. */
+/** The account's plan usage from an open query. A control request, not a prompt: no model runs. */
+async function planUsage(q: Json) {
+  const answer = await answered(q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), USAGE_MS);
+  const report = claudePlanUsage(answer);
+  // Only an API key has no plan limit; a plan without figures is a failed read, so it is tried again soon.
+  if (!report && answer?.rate_limits_available) throw new Error("the CLI returned no plan figures");
+  return report;
+}
+
+/** Runs a query with no prompt, reads its initialization result or the query itself, then closes it. */
 async function probe(query: Json, options: Json, read: Json) {
   const inputs = inputQueue();
   const q = query({ prompt: inputs, options });
   try {
-    return read(await q.initializationResult());
+    return await read(await answered(q.initializationResult(), HANDSHAKE_MS), q);
   } finally {
     inputs.end();
     q.close();
@@ -370,6 +390,8 @@ function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, lo
   let closed = false;
   return {
     ...handle,
+    // A sandboxed CLI may hold another credential, so the host's probe reads the account instead.
+    accountUsage: undefined,
     send: withSelfNote(handle, address),
     syncBack: (opts?: SyncBackOpts) => box.syncBack(log, opts),
     fetchOrigin: (ref: string) => box.fetchOrigin(ref),
@@ -474,6 +496,9 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
     },
     async listCommands(cwd: string, childVars: Json) {
       return probe(query, { cwd, env: childEnv(childVars) }, (init: Json) => commandList(init.commands));
+    },
+    async accountUsage(childVars: Json) {
+      return probe(query, { ...USAGE_OPTIONS, env: childEnv(childVars) }, (_init: Json, q: Json) => planUsage(q));
     },
     restore: (record: Json) => sandbox?.restore(record),
     reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
