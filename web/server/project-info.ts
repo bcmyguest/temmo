@@ -1,0 +1,76 @@
+// What the Project info sheet shows, and the display names the operator gives projects. A name is only a label: topics,
+// paths, task stores and addresses use the project id.
+import { execFile } from "node:child_process";
+import { join } from "node:path";
+import { stateDir } from "../../lib/config.ts";
+import { readJson, updateJson } from "../../lib/store.ts";
+
+export const PROJECT_NAME_MAX = 60;
+const NAMES_FILE = "project-names.json";
+const GIT_TIMEOUT_MS = 5000;
+// Control, bidirectional and other invisible format characters, and the two Unicode line breaks.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const SCP_REMOTE = /^(?:[^@/\s]+@)?([^:/@\s]+:.+)$/;
+
+export type ProjectInfo = { id: string; name: string; root?: string; remote?: string; branch?: string; hosted?: true };
+
+/** A display name as one plain line of at most PROJECT_NAME_MAX characters, or "". */
+export function cleanProjectName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const line = value.replace(/\s+/g, " ").replace(HIDDEN, "").trim();
+  return Array.from(line).slice(0, PROJECT_NAME_MAX).join("").trim();
+}
+
+function namesFile(env: NodeJS.ProcessEnv): string {
+  return join(stateDir(env), NAMES_FILE);
+}
+
+function validNames(value: unknown): Map<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return new Map();
+  return new Map(Object.entries(value).map(([id, name]): [string, string] => [id, cleanProjectName(name)]).filter(([id, name]) => name && name !== id));
+}
+
+/** Display names by project id; empty when the file is missing or damaged. */
+export function projectNames(env: NodeJS.ProcessEnv): Map<string, string> {
+  return validNames(readJson(namesFile(env)));
+}
+
+/** Saves one project's display name and returns it; an empty name, or the id itself, resets to the id. */
+export function setProjectName(env: NodeJS.ProcessEnv, id: string, value: string): string {
+  const name = cleanProjectName(value);
+  const saved = updateJson<Record<string, string>>(namesFile(env), current => {
+    const names = validNames(current);
+    if (name && name !== id) names.set(id, name);
+    else names.delete(id);
+    return Object.fromEntries(names);
+  });
+  return Object.hasOwn(saved, id) ? saved[id] : "";
+}
+
+/** A remote URL without user info, query or fragment; "" when it cannot be read safely. */
+export function publicRemote(remote: string): string {
+  const text = remote.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    try {
+      const url = new URL(text);
+      return url.host || url.protocol === "file:" ? `${url.protocol}//${url.host}${url.pathname}` : "";
+    } catch { return ""; }
+  }
+  if (text.includes("::") || text.includes("://")) return "";
+  return SCP_REMOTE.exec(text)?.[1] ?? text;
+}
+
+function git(root: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+  return new Promise(resolve => {
+    execFile("git", args, { cwd: root, env, timeout: GIT_TIMEOUT_MS, encoding: "utf8" }, (error, stdout) => resolve(error ? "" : stdout.trim()));
+  });
+}
+
+/** One project's sheet; root, remote and branch are read from its clone and are "" when unknown. */
+export async function projectInfo(id: string, root: string, env: NodeJS.ProcessEnv): Promise<ProjectInfo> {
+  const [remote, head] = root ? await Promise.all([
+    git(root, ["config", "--local", "--get", "remote.origin.url"], env),
+    git(root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], env),
+  ]) : ["", ""];
+  return { id, name: projectNames(env).get(id) ?? "", root, remote: publicRemote(remote), branch: head.replace(/^origin\//, "") };
+}
