@@ -145,7 +145,7 @@ function backup(file: string, now: number): string {
  */
 /** Replaces one key of defaults.json, leaving every other key as it was; see writeConcurrency. */
 type KeyWrite = { file: string; backup: string | null };
-function replaceKey(key: "concurrency" | "fallbacks", value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite {
+function replaceKey(key: "concurrency" | "fallbacks" | "previews", value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite {
   const file = path.join(configDir(env), "defaults.json");
   const locked = withLockSync(file, () => {
     let text: string | null = null;
@@ -204,4 +204,10 @@ export function fallbacksView(env: NodeJS.ProcessEnv = process.env) {
     fallbacks: configuredFallbacks(env),
     problems: fallbackProblems(defaults?.fallbacks),
   };
+}
+
+/** Turns dev server previews (docs/previews.md) on or off: replaces only the "previews" key of defaults.json. */
+export function writePreviews(on: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): KeyWrite {
+  if (typeof on !== "boolean") throw new ConcurrencyWriteError(400, "previews must be true or false");
+  return replaceKey("previews", on, env, now);
 }

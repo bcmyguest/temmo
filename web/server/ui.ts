@@ -93,12 +93,14 @@ import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_TABLE, permissionSet
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
 import { A2UI_ACTIVITY, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
 import { prAnswer, prSurfaceOf } from "../lib/a2ui-pr.js";
 import { runTerminalUi } from "./run-terminal.ts";
+import { previewsUi } from "./previews.ts";
+import { CARD_TTL_MS, PREVIEW_ID, PREVIEW_TOOL, previewRequest, previewsEnabled, tailnetAddress } from "../../lib/previews.ts";
 import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal.ts";
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
@@ -118,6 +120,8 @@ export type UiOptions = {
   threadClient?: (cfg: Json) => Json;
   /** The configured projects as they are now; opening a repo watches the new one at once. */
   projectsNow?: () => Json[];
+  /** The address previews bind; tests pass loopback. */
+  previewAddress?: () => string | null;
 };
 /** The land-reviews run the snapshot reports. */
 type Landing = { running: boolean; receipts: Receipt[]; error?: string; finished?: boolean };
@@ -291,6 +295,12 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
     const summary = e.kind === "approval" && e.questions === undefined ? sandboxCardSummary(e.change, e.reason) : null;
     if (!summary) return null;
     e = { ...e, summary };
+  }
+  // A preview card shows the port the tap opens, and lapses by the bus's clock whatever expiry the agent wrote.
+  if (e.tool === PREVIEW_TOOL) {
+    const request = previewRequest(e.port, e.reason);
+    if (e.kind !== "approval" || e.questions !== undefined || !e.session || request.error !== undefined) return null;
+    e = { ...e, summary: `Port ${request.port} | ${request.reason}`, expiresAt: time * 1000 + CARD_TTL_MS };
   }
   const questions = e.questions === undefined ? undefined : cleanQuestions(e.questions);
   if (questions === null) return null;
@@ -588,7 +598,7 @@ function permissionView(project: string, env: NodeJS.ProcessEnv) {
   return { project, key: PERMISSION_DEFAULT_KEY, order: PERMISSION_ORDER, global: set.global, value: set.project, problems: set.problems, harnesses };
 }
 
-export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf, projectsNow }: UiOptions) {
+export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf, projectsNow, previewAddress = tailnetAddress }: UiOptions) {
   if (!configs.length) throw new Error("No temmo project is configured");
   for (const item of configs) if (!item.enabled) throw new Error(item.reason);
   if (allowedOrigin && (!allowedOrigin.startsWith("https://") || new URL(allowedOrigin).origin !== allowedOrigin)) {
@@ -629,6 +639,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
 
+  const previews = previewsUi({ env, hosted, now, broadcast, uiOrigin: allowedOrigin, address: previewAddress, hidden: () => hiddenProjects() as Set<string>,
+    projects: () => [...projects.values()].map(project => project.cfg) });
+
   // Adds a project once; a hub new to this instance gets its listener, and push keeps its topics open.
   function addProject(item: Json) {
     if (projects.has(item.project) || closed) return false;
@@ -668,6 +681,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const tasks = hosted ? null : tasksOf(item.project, env);
     const unwatchTasks = tasks ? tasks.watch(broadcast) : () => {};
     runTerminal.watch(item);
+    previews.recover(item);
     const project = {
       cfg: item, hub: hubs.get(key), watcher, runWatcher, tasks, unwatchTasks, threads,
       operator: { ...item, peer: "operator", session: "" },
@@ -1489,6 +1503,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
     if (approval.tool === LIMIT_TOOL) return answerLimit(project, approval, answer);
     if (approval.tool === SANDBOX_CHANGE_TOOL) return answerSandboxChange(project, id, decision, by);
+    if (approval.tool === PREVIEW_TOOL) return answerPreview(project, id, decision, by);
     if (approval.signed) return answerSigned(project, approval, answer, by);
     await publishDecision(project, id, `reply ${id} ${answer}`, by, value => replyDecision(approval, value));
     return { sent: true, status: approval.questions ? "Answer sent" : decision === "allow" ? "Allow sent" : decision === "always" ? "Allow for this session sent" : "Deny sent" };
@@ -1565,6 +1580,27 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
     await announceChangeDecision(project.operator, { id, session, reason: "allowed", detail: applied.detail, system: true, onPublished: project.hub.record });
     return { status: "Applied", detail: applied.detail };
+  }
+
+  // A preview card (lib/previews.ts): the tap opens the port here. As with a sandbox change, a bus reply opens nothing.
+  async function answerPreview(project: Json, id: string, decision: Json, by: string | undefined) {
+    if (hosted) reject(403, "Previews open on the agent machine");
+    if (decision !== "allow" && decision !== "deny") reject(400, "Decision must be allow or deny");
+    const cards = project.hub.events(project.topic).map((event: Json) => parseEnvelope(event.message))
+      .filter((e: Json) => (e?.kind === "approval" || e?.kind === "approval-view") && e.id === id);
+    if (cards.length !== 1) reject(409, "Two cards share this request id; ask the agent to propose again");
+    const [{ from, session, port, reason: asked }] = cards;
+    const request = previewRequest(port, asked);
+    if (request.error !== undefined) reject(400, request.error);
+    const address = `${from}#${session}`;
+    const { opened, why } = await previews.answer(project.cfg, { id, session: address, port: request.port, reason: request.reason, by: by || "operator" }, decision);
+    const reason = opened ? "allowed" : decision === "deny" ? "denied" : "cancelled";
+    const told = `preview of port ${request.port} ${opened ? "opened" : decision === "deny" ? "denied" : `not opened: ${why}`}`;
+    await publish(project.cfg, project.topic, approvalEnd(project.operator, id, reason, { session, ...(why ? { why } : {}) }),
+      { title: "temmo preview", priority: 1, onPublished: project.hub.record }).catch(() => {});
+    await sendMessage(project.operator, address, told, { system: true, priority: "fyi", onPublished: project.hub.record }).catch(() => {});
+    if (why) return { status: "Refused", why };
+    return { sent: true, status: opened ? "Preview opened" : "Deny sent" };
   }
 
   // A limit card's pick: "Wait for reset" acknowledges; a replacement starts a session (lib/limit-alert.ts chooseLimit). No bus reply: no hook waits.
@@ -1740,6 +1776,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const waitingItemsOf = (kinds: (kind: string) => boolean) => [...waitingByProject.values()].flatMap(({ items }) => items.filter(item => kinds(item.kind)));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
+    // Run requests and previews show in their session's view and in that session's thread, nowhere else.
+    const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -1759,8 +1797,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // Projects auto-joined from a session's repo have no projects.json entry, so Close and Delete do not apply.
       autoProjects: shown.map(item => item.cfg.project).filter(name => !readProjectsFile(env).some(entry => entry?.project === name)),
       view: { harness, session, ...(scope ? { scope } : {}) },
-      // A run request shows in its session's view and in that session's thread, nowhere else (web/server/run-terminal.ts).
-      ...runTerminal.snapshot(project.cfg, [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])]),
+      ...runTerminal.snapshot(project.cfg, viewed),
+      ...previews.snapshot(project.cfg, viewed),
       harnesses: harnesses(project, placed(list), last),
       // Unfinished subagent runs ride on each agent for the composer's @session/run picker.
       agents: list.map(agent => {
@@ -3022,6 +3060,39 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET: whether previews are on. PUT {previews}: replaces only that key of defaults.json, with the checks of fallbacks().
+  async function previewsApi(request: Request) {
+    try {
+      caller(request);
+      if (hosted) reject(403, "Previews are unavailable in hosted mode");
+      const view = () => ({ previews: previewsEnabled(env), tailnet: previewAddress() !== null });
+      if (request.method === "GET") return json(200, view());
+      if (request.method !== "PUT") reject(405, "Method not allowed");
+      assertSameOrigin(request, allowedOrigin);
+      if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+      writePreviews((await payload(request)).previews, env);
+      previews.sweep();
+      return json(200, view());
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
+  // GET /api/preview/<id>: the thread's link. DELETE: the operator closes the preview.
+  function previewApi(request: Request, id: string) {
+    try {
+      caller(request);
+      if (hosted || !PREVIEW_ID.test(id)) reject(404, "Unknown preview");
+      if (request.method === "GET") return previews.link(id);
+      if (request.method !== "DELETE") reject(405, "Method not allowed");
+      assertSameOrigin(request, allowedOrigin);
+      previews.close(id, "You closed it");
+      return json(200, { status: "Preview closed" });
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   /** A project's factory state as the UI shows it: one that only follows defaults.json and that nothing ticks is Off. */
   function shownFactory(cfg: Json, ticked = factoryProjects(env)): FactoryState {
     const state = factoryState(cfg, env);
@@ -3168,6 +3239,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
     fallbacks,
+    previews: previewsApi,
+    preview: previewApi,
     startQueue,
     reviewDiff,
     threadDiff,
@@ -3200,6 +3273,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       for (const hub of hubs.values()) hub.close();
       runTerminal.close();
+      previews.stop();
     },
   };
 }
