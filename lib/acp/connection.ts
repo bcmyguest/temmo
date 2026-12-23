@@ -30,6 +30,8 @@ export interface AcpConnection {
 
 // Bytes of the child's stderr kept for the error that ends the connection; enough for a provider's limit message.
 const STDERR_TAIL_MAX = 4000;
+// How long a child gets to exit on SIGTERM before SIGKILL.
+const KILL_GRACE_MS = 2_000;
 
 /** An ACP JSON-RPC error as an Error that keeps the envelope's code and data (a limit or auth error carries its detail there). */
 export function acpError(error: Json): Error {
@@ -69,6 +71,7 @@ export function connect(argv: string[], { env, cwd, log, onRequest, onNotify, na
   // The last lines the child wrote to stderr, kept for the error that ends the connection (limit text lives here).
   let stderrTail = "";
   const keepStderr = (chunk: string) => { stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL_MAX); };
+  let killTimer: NodeJS.Timeout | null = null;
   let settleExit!: () => void;
   const exited = new Promise<void>((resolve) => { settleExit = resolve; });
   // A sandbox's `exec` client is not the process holding the pipes once it is killed: the remote command inherits
@@ -89,7 +92,7 @@ export function connect(argv: string[], { env, cwd, log, onRequest, onNotify, na
   });
   child.stderr.on("data", (chunk: string) => { keepStderr(chunk); for (const line of chunk.split("\n")) if (line.trim()) log(line.trimEnd()); });
   child.on("error", (error) => fail(error));
-  child.on("exit", (code, signal) => { fail(exitError(what, code, signal, stderrTail)); settleExit(); });
+  child.on("exit", (code, signal) => { if (killTimer) clearTimeout(killTimer); fail(exitError(what, code, signal, stderrTail)); settleExit(); });
 
   function send(message: Json) {
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -128,7 +131,12 @@ export function connect(argv: string[], { env, cwd, log, onRequest, onNotify, na
     notify: (method, params) => send({ method, params }),
     reply: (id, result) => send({ id, result }),
     replyError: (id, code, message) => send({ id, error: { code, message } }),
-    kill: () => { child.kill("SIGTERM"); destroyStreams(); },
+    kill: () => {
+      child.kill("SIGTERM");
+      destroyStreams();
+      // An agent that ignores SIGTERM must not outlive its session.
+      if (!killTimer && child.exitCode === null && child.signalCode === null) killTimer = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS).unref();
+    },
     closed: exited,
     child,
   };

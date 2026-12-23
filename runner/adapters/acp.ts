@@ -60,7 +60,7 @@ export function acpAdapter(agent: AcpAgent) {
       const fullAccess = spec.permission?.force === true;
       if (!fullAccess && current.asks === false) throw new Error(`${name} runs tools without asking, so it has no supervised mode; start it in full-access`);
       // An agent that runs every tool unasked is the operator's choice per runner, as for the other harnesses.
-      if (fullAccess && spec.env?.[ALLOW_HOST_AGENT_ENV] !== "1") throw new Error(`${name} full-access needs ${ALLOW_HOST_AGENT_ENV}=1 on the runner`);
+      if (fullAccess && runnerEnv[ALLOW_HOST_AGENT_ENV] !== "1") throw new Error(`${name} full-access needs ${ALLOW_HOST_AGENT_ENV}=1 on the runner`);
       const env = { ...spec.env, ...current.env, TEMMO_OWNED: name };
       const session: AcpSession = {
         harness: name, title: current.label, sessionId: null, run: null, approvals: new Map(), tools: new Map(), closed: false, ctx,
@@ -68,6 +68,8 @@ export function acpAdapter(agent: AcpAgent) {
         model: undefined, wanted: spec.model, env, cwd: spec.cwd, project: spec.project, mcpConfigured: spec.mcpServers, agent: current,
         // Questions still reach the operator: only a tool approval is answered here.
         autoAllow: () => (fullAccess ? "(full-access)" : ""),
+        // Agents title every MCP call alike (OpenCode: "execute", kind other), so only a specific kind identifies what a grant covers.
+        sessionGrant: (toolCall: Json) => typeof toolCall?.kind === "string" && toolCall.kind !== "" && toolCall.kind !== "other",
       };
       const conn = connect([commandOf(current, env), ...current.args], {
         name, env, cwd: spec.cwd,
@@ -77,7 +79,11 @@ export function acpAdapter(agent: AcpAgent) {
       });
       connections.add(conn);
       ctx.signal.addEventListener("abort", () => conn.kill(), { once: true });
-      void conn.closed.then(() => connections.delete(conn));
+      // A child that dies between turns must show the session offline, or later messages are accepted and lost.
+      void conn.closed.then(() => {
+        connections.delete(conn);
+        if (!session.closed) ctx.exited?.(conn.dead?.message ?? `${current.label} exited`);
+      });
       try {
         session.init = (await conn.request("initialize", {
           protocolVersion: PROTOCOL_VERSION,
@@ -86,14 +92,15 @@ export function acpAdapter(agent: AcpAgent) {
         }, SETUP_TIMEOUT_MS)) ?? {};
         return { conn, session };
       } catch (error) {
+        session.closed = true;
         drop(conn);
         throw error;
       }
     }
 
+    // The connection stays in `connections` until its process is gone, so shutdown waits for it.
     function drop(conn: AcpConnection) {
       conn.kill();
-      connections.delete(conn);
     }
 
     const notice = (session: AcpSession, text: string) => session.ctx.emit({ type: EventType.CUSTOM, name: NOTICE, value: text });
@@ -170,6 +177,7 @@ export function acpAdapter(agent: AcpAgent) {
         await setup();
         return makeHandle(attached);
       } catch (error) {
+        attached.session.closed = true;
         drop(attached.conn);
         throw error;
       }
@@ -195,7 +203,8 @@ export function acpAdapter(agent: AcpAgent) {
       },
 
       async resume(record: Json, ctx: Json, env: Record<string, string>) {
-        const settings = permissionSettings(name, record.permissionMode, record.place, env);
+        // The runner strips TEMMO_* from a session's env, so the host allowance is read from the runner's own.
+        const settings = permissionSettings(name, record.permissionMode, record.place, runnerEnv);
         if (settings.error) throw new Error(settings.error);
         const attached = await attach({
           project: record.project, cwd: record.cwd, permission: settings.settings, env, grants: record.grants,
@@ -214,11 +223,15 @@ export function acpAdapter(agent: AcpAgent) {
           session.sessionId = record.nativeId;
           session.model = record.model;
           session.loading = method === "session/load";
+          let loaded: Json;
           try {
-            adoptConfig(session, await conn.request(method, { sessionId: record.nativeId, cwd: record.cwd, mcpServers: mcpServersOf(session) }, TOOL_TIMEOUT_MS));
+            loaded = await conn.request(method, { sessionId: record.nativeId, cwd: record.cwd, mcpServers: mcpServersOf(session) }, TOOL_TIMEOUT_MS);
           } finally {
             session.loading = false;
           }
+          adoptConfig(session, loaded);
+          // A new process starts in the agent's default mode, so the entry's mode is set again.
+          await applyMode(conn, session, loaded);
         });
       },
 
@@ -229,7 +242,6 @@ export function acpAdapter(agent: AcpAgent) {
       async shutdown() {
         const exits = [...connections].map((conn) => conn.closed);
         for (const conn of connections) conn.kill();
-        connections.clear();
         let timer!: NodeJS.Timeout;
         const cap = new Promise((resolve) => { timer = setTimeout(resolve, SHUTDOWN_EXIT_WAIT_MS); });
         await Promise.race([Promise.allSettled(exits), cap]);

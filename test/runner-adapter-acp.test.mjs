@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { EventType } from "@ag-ui/core";
 import { acpAgentsFile, readAcpAgents } from "../lib/acp-agents.ts";
+import { childEnv } from "../lib/sessions/launch.ts";
 import { acpAdapter } from "../runner/adapters/acp.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, NOTICE, defaultPermission, eventProblem, permissionSettings } from "../runner/contract.ts";
 import { loadAdapters } from "../runner/main.mjs";
@@ -54,7 +55,7 @@ async function until(check, what, ms = 8000) {
 const lines = (t) => (existsSync(t.env.FAKE_ACP_LOG) ? readFileSync(t.env.FAKE_ACP_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const rpcs = (t, method) => lines(t).filter((e) => e.kind === "rpc" && e.method === method);
 const decisions = (t) => lines(t).filter((e) => e.kind === "decision").map((e) => e.response.outcome);
-const optionsFor = (t, extra = {}) => ({ project: "demo", cwd: t.root, permissionMode: "supervised", permission: { force: false }, place: "folder", env: t.env, ...extra });
+const optionsFor = (t, extra = {}) => ({ project: "demo", cwd: t.root, permissionMode: "supervised", permission: { force: false }, place: "folder", env: childEnv(t.env), ...extra });
 const recordFor = (t, handle, extra = {}) => ({ project: "demo", cwd: t.root, place: "folder", permissionMode: "supervised", nativeId: handle.nativeId, address: "gemini#x", ...extra });
 const ofType = (ctx, type) => ctx.events.filter((e) => e.type === type);
 const custom = (ctx, name) => ctx.events.filter((e) => e.type === EventType.CUSTOM && e.name === name);
@@ -204,7 +205,7 @@ test("resume uses session/load and drops the replay when the agent only loads", 
   const first = await s.adapter.open(optionsFor(s), ctxFor());
   await first.close();
   const ctx = ctxFor();
-  const handle = await s.adapter.resume(recordFor(s, first), ctx, s.env);
+  const handle = await s.adapter.resume(recordFor(s, first), ctx, childEnv(s.env));
   t.after(() => handle.close());
   assert.equal(handle.nativeId, "fake-acp-session");
   assert.equal(rpcs(s, "session/load")[0].params.sessionId, "fake-acp-session");
@@ -217,7 +218,7 @@ test("resume uses session/resume when the agent advertises it", async (t) => {
   const s = setup(t, { caps: { sessionCapabilities: { resume: {} } } });
   const first = await s.adapter.open(optionsFor(s), ctxFor());
   await first.close();
-  const handle = await s.adapter.resume(recordFor(s, first), ctxFor(), s.env);
+  const handle = await s.adapter.resume(recordFor(s, first), ctxFor(), childEnv(s.env));
   t.after(() => handle.close());
   assert.equal(rpcs(s, "session/resume").length, 1);
   assert.equal(rpcs(s, "session/load").length, 0);
@@ -228,7 +229,7 @@ test("an agent with neither load nor resume continues in a fresh session, and sa
   const first = await s.adapter.open(optionsFor(s), ctxFor());
   await first.close();
   const ctx = ctxFor();
-  const handle = await s.adapter.resume(recordFor(s, first), ctx, s.env);
+  const handle = await s.adapter.resume(recordFor(s, first), ctx, childEnv(s.env));
   t.after(() => handle.close());
   // Each fake process numbers its own sessions, so the id is the same text; what matters is that session/new ran again.
   assert.equal(rpcs(s, "session/new").length, 2);
@@ -392,4 +393,80 @@ test("the runner loads one adapter per configured agent and knows its permission
   const bad = await loadAdapters([], { env: s.env, log: (m) => logs.push(m), acp: true });
   assert.deepEqual([...bad.keys()], []);
   assert.ok(logs.some((l) => /cursor: the name is reserved/.test(l)));
+});
+
+test("a resumed session gets the entry's mode again", async (t) => {
+  const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "plan", name: "Plan" }] };
+  const s = setup(t, { variant: { modes, caps: { loadSession: true } }, entry: { mode: "plan" } });
+  const first = await s.adapter.open(optionsFor(s), ctxFor());
+  await first.close();
+  const ctx = ctxFor();
+  const handle = await s.adapter.resume(recordFor(s, first), ctx, childEnv(s.env));
+  t.after(() => handle.close());
+  assert.equal(rpcs(s, "session/load").length, 1);
+  assert.deepEqual(rpcs(s, "session/set_mode").map((r) => r.params.modeId), ["plan", "plan"]);
+  await run(handle, ctx, "after");
+  const methods = lines(s).filter((e) => e.kind === "rpc").map((e) => e.method);
+  assert.ok(methods.lastIndexOf("session/set_mode") < methods.lastIndexOf("session/prompt"), "the mode is set before the resumed prompt");
+  assert.equal(custom(ctx, NOTICE).length, 0);
+});
+
+test("full-access opens and resumes with the env the runner passes, which carries no allowance", async (t) => {
+  const s = setup(t, { entry: { asks: false }, extraEnv: { TEMMO_ALLOW_HOST_AGENT: "1" } });
+  assert.equal(childEnv(s.env).TEMMO_ALLOW_HOST_AGENT, undefined);
+  const first = await s.adapter.open(optionsFor(s, { permissionMode: "full-access", permission: { force: true } }), ctxFor());
+  await first.close();
+  const handle = await s.adapter.resume(recordFor(s, first, { permissionMode: "full-access" }), ctxFor(), childEnv(s.env));
+  await handle.close();
+  const refused = setup(t);
+  const granting = { ...childEnv(refused.env), TEMMO_ALLOW_HOST_AGENT: "1" };
+  await assert.rejects(refused.adapter.resume(recordFor(refused, first, { permissionMode: "full-access" }), ctxFor(), granting), /TEMMO_ALLOW_HOST_AGENT=1/, "a session's env cannot grant the allowance");
+});
+
+test("a yes for the session on a generic tool title covers no other call", async (t) => {
+  const s = setup(t, { variant: {} });
+  const ctx = ctxFor();
+  const handle = await s.adapter.open(optionsFor(s, { grants: ["title:execute"] }), ctx);
+  t.after(() => handle.close());
+  await handle.send({ text: "generic 2" });
+  for (const i of [0, 1]) {
+    const card = await until(() => custom(ctx, APPROVAL_REQUESTED)[i], `approval card ${i}`);
+    assert.ok(card.value.summary.includes(`tools.t${i}()`), card.value.summary);
+    await handle.respond(card.value.interruptId, { behavior: "allow", scope: "session" });
+  }
+  await until(() => finished(ctx), "the run to finish");
+  assert.deepEqual(decisions(s).map((o) => o.optionId), ["allow-once", "allow-once"], "allow_always is never sent, so the agent keeps no grant either");
+  assert.deepEqual(ctx.grants, []);
+});
+
+test("an agent that ignores SIGTERM is killed, and shutdown waits for it", async (t) => {
+  const s = setup(t, { variant: { deaf: true } });
+  const handle = await s.adapter.open(optionsFor(s), ctxFor());
+  const { pid } = lines(s).find((e) => e.kind === "argv");
+  await handle.close();
+  assert.doesNotThrow(() => process.kill(pid, 0), "still alive right after SIGTERM");
+  await s.adapter.shutdown();
+  assert.throws(() => process.kill(pid, 0), /ESRCH/);
+});
+
+test("a process that dies between turns reports the exit; a close or a refused start does not", async (t) => {
+  const s = setup(t, { variant: {} });
+  const exits = [];
+  const ctx = { ...ctxFor(), exited: (reason) => exits.push(reason) };
+  const handle = await s.adapter.open(optionsFor(s), ctx);
+  await run(handle, ctx, "one");
+  // The fake agent this test started, by the pid it logged.
+  process.kill(lines(s).find((e) => e.kind === "argv").pid, "SIGKILL");
+  await until(() => exits.length, "the exit to be reported");
+  assert.match(exits[0], /gemini exited \(SIGKILL\)/);
+  await assert.rejects(handle.send({ text: "two" }), /exited/);
+
+  const quiet = setup(t, { variant: {} });
+  const closing = { ...ctxFor(), exited: (reason) => exits.push(reason) };
+  const closed = await quiet.adapter.open(optionsFor(quiet), closing);
+  await closed.close();
+  const failing = setup(t, { variant: { newError: { code: -32000, message: "Authentication required" } } });
+  await assert.rejects(failing.adapter.open(optionsFor(failing), closing), /Authentication required/);
+  await Promise.all([quiet.adapter.shutdown(), failing.adapter.shutdown()]);
+  assert.equal(exits.length, 1);
 });

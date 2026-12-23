@@ -33,6 +33,8 @@ export interface AcpSession {
   model?: string;
   // Why a tool call needs no card ("temmo tool"), or "" to ask.
   autoAllow?: (toolCallName: string, request: Json) => string;
+  /** Whether a "for this session" yes may be kept for this tool call; absent means yes. */
+  sessionGrant?: (toolCall: Json) => boolean;
   // A run's trace recorder and its export, for an adapter that keeps one.
   newTrace?: (session: AcpSession) => Json;
   exportRun?: (run: Json, status: string) => void;
@@ -138,6 +140,8 @@ function askPermission(session: AcpSession, conn: AcpConnection, message: Json):
   const toolCallName = toolCall.title || toolCall.kind || "tool";
   const question = permissionQuestion(request);
   const key = grantKey(toolCall);
+  // Where a title does not name one tool, a session grant would cover tools the operator never saw.
+  const grantable = session.sessionGrant?.(toolCall) ?? true;
   const why = question ? "" : session.autoAllow?.(toolCallName, request) ?? "";
   if (why) {
     const optionId = selectPermissionOptionId(request, "accept");
@@ -147,7 +151,7 @@ function askPermission(session: AcpSession, conn: AcpConnection, message: Json):
       return;
     }
   }
-  if (!question && session.grants.has(key)) {
+  if (!question && grantable && session.grants.has(key)) {
     const optionId = selectPermissionOptionId(request, "acceptForSession");
     if (optionId) {
       conn.reply(message.id, { outcome: { outcome: "selected", optionId } });
@@ -156,7 +160,7 @@ function askPermission(session: AcpSession, conn: AcpConnection, message: Json):
     }
   }
   const interruptId = randomUUID();
-  session.approvals.set(interruptId, { rpcId: message.id, conn, request, question, key });
+  session.approvals.set(interruptId, { rpcId: message.id, conn, request, question, key, grantable });
   if (question) {
     session.ctx.emit({
       type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
@@ -181,7 +185,7 @@ function chosenOption(session: AcpSession, approval: Json, decision: Json) {
     if (picked) return { optionId: picked, reason: "answered" };
     return { optionId: approval.question.skipOptionId ?? selectPermissionOptionId(approval.request, "decline"), reason: "denied" };
   }
-  const always = allow && decision.scope === "session";
+  const always = allow && decision.scope === "session" && approval.grantable;
   const optionId = selectPermissionOptionId(approval.request, always ? "acceptForSession" : allow ? "accept" : "decline");
   // Keep the grant only when the agent actually granted the session. `selectPermissionOptionId` falls back to
   // allow_once when the request offers no allow_always, and recording the key then made temmo answer the call itself

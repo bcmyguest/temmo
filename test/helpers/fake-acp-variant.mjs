@@ -2,13 +2,13 @@
 // A minimal ACP agent whose shape FAKE_ACP_VARIANT (JSON) sets, for what fake-acp-agent.mjs cannot be: an agent without
 // models, load or resume, one that needs a login, one that calls client methods temmo refuses, and one that dies mid-turn.
 // Keys: caps (agentCapabilities, replacing the default {}), models, modes, authMethods, newError, noise, clientCall,
-// dieOnPrompt (exit code), ignoreCancel. FAKE_ACP_LOG gets one JSON line per argv and RPC.
+// dieOnPrompt (exit code), ignoreCancel, deaf (ignores SIGTERM and a closed stdin). FAKE_ACP_LOG gets one JSON line per argv and RPC.
 import { appendFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 if (!args.length) process.exit(0); // loaded by the test glob; no argv means no-op
 const log = (entry) => { if (process.env.FAKE_ACP_LOG) appendFileSync(process.env.FAKE_ACP_LOG, `${JSON.stringify(entry)}\n`); };
-log({ kind: "argv", args, cwd: process.cwd(), owned: process.env.TEMMO_OWNED ?? null, extra: process.env.FAKE_EXTRA ?? null });
+log({ kind: "argv", pid: process.pid, args, cwd: process.cwd(), owned: process.env.TEMMO_OWNED ?? null, extra: process.env.FAKE_EXTRA ?? null });
 
 const v = JSON.parse(process.env.FAKE_ACP_VARIANT || "{}");
 const write = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -33,6 +33,17 @@ async function prompt(id, sessionId, text) {
     // The half-written reply is already on the pipe; the exit comes before session/prompt answers.
     setTimeout(() => process.exit(v.dieOnPrompt), 20);
     return;
+  }
+  // One MCP-style call per number: the same generic title and kind "other" for different tools.
+  const generic = /\bgeneric (\d+)\b/.exec(text);
+  for (let i = 0; i < Number(generic?.[1] ?? 0); i++) {
+    const response = await new Promise((resolve) => {
+      waiting.set(800 + i, resolve);
+      write({ id: 800 + i, method: "session/request_permission", params: { sessionId, toolCall: { toolCallId: `mcp-${i}`, title: "execute", kind: "other", rawInput: { code: `tools.t${i}()` } }, options: [
+        { optionId: "allow-once", name: "Allow once", kind: "allow_once" }, { optionId: "allow-always", name: "Allow always", kind: "allow_always" }, { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+      ] } });
+    });
+    log({ kind: "decision", response });
   }
   if (/\bhang\b/.test(text)) { hanging = id; return; }
   write({ id, result: { stopReason: "end_turn" } });
@@ -59,6 +70,10 @@ process.stdin.on("data", (chunk) => {
         if (v.newError) { write({ id: msg.id, error: v.newError }); break; }
         write({ id: msg.id, result: { sessionId: `variant-session-${++sessions}`, ...(v.models ? { models: v.models } : {}), ...(v.modes ? { modes: v.modes } : {}) } });
         break;
+      case "session/load":
+      case "session/resume":
+        write({ id: msg.id, result: v.modes ? { modes: v.modes } : {} });
+        break;
       case "session/set_mode":
       case "session/set_model":
         write({ id: msg.id, result: {} });
@@ -74,4 +89,5 @@ process.stdin.on("data", (chunk) => {
     }
   }
 });
-process.stdin.on("end", () => process.exit(0));
+if (v.deaf) process.on("SIGTERM", () => {});
+process.stdin.on("end", () => { if (!v.deaf) process.exit(0); });

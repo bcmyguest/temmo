@@ -512,17 +512,19 @@ The shared client is `lib/acp/connection.ts` (child process, JSON-RPC framing, e
 |---|---|---|
 | Open, prompt, text, tool rows, `RUN_FINISHED` | as Cursor | `test/runner-adapter-acp.test.mjs` (fake agents) |
 | Bus MCP server | sent in `session/new`, load and resume as a stdio server with `type: "stdio"`, `TEMMO_PEER=<name>`; http and sse servers only when `mcpCapabilities` advertises them | same test; Copilot CLI 1.0.112 dropped a stdio server without `type`, and OpenCode 2.2.6, Grok 2.0.25, Cursor CLI 2026.12.15 and Copilot 1.0.129 accept one with it (probe 2026-12-23, `session/new` only) |
-| Approvals and questions | `session/request_permission` becomes a card; "for this session" picks `allow_always` and is kept in the owned record | same test |
+| Approvals and questions | `session/request_permission` becomes a card. "For this session" picks `allow_always` and is kept in the owned record only for a call with a specific `kind` (`execute`, `edit`, ...). A call with no kind or kind `other` is answered `allow_once` and asks again: agents title every MCP call alike, so a title names no one tool | same test |
 | Permission modes | `supervised` (default): a card per request. `full-access`: the runner allows every tool request itself, questions still ask; needs `TEMMO_ALLOW_HOST_AGENT=1` | same test |
 | Resume | `session/resume`, else `session/load` (replay dropped), else a fresh `session/new` under a new native id with the notice "`<label>` cannot reload a session; it continues with a fresh context" | same test |
 | Models | the `model` config option, else the unstable `models` list and `session/set_model`; `listModels` returns `[]` because an agent lists models only inside a session. An agent with neither refuses a named model | same test |
+| Mode | the entry's `mode` is set after `session/new`, `session/load` and `session/resume`; an agent that does not list it runs in its default mode with a notice | same test |
+| Close | SIGTERM, then SIGKILL after 2 s; `shutdown` waits up to 5 s for every child | same test |
 | Cancel | `session/cancel`; the run ends `cancelled` when the prompt answers so. An agent that ignores it keeps the run open until the session closes | same test |
-| Process death | a running turn ends `RUN_ERROR` with the exit code and the stderr tail; the next send rejects | same test |
+| Process death | a running turn ends `RUN_ERROR` with the exit code and the stderr tail; in a turn or between turns the adapter calls `ctx.exited`, so the session shows offline and its input waits for a restart. The Cursor adapter does not do this yet | same test |
 | Login | not driven. `session/new` fails with the agent's error and its `authMethods` descriptions; the operator logs in with the agent's CLI | same test |
 | Places | `folder`, `worktree`. No OpenShell: a sandbox needs an install and login recipe per agent | |
 | Images, steer, compact, slash commands, context usage, live mode change | not built | |
 
-Known limits, measured on real agents (2026-12-23): OpenCode 2.2.6 sent no permission request for a shell command or a file write, and no tried OpenCode setting made it ask, so `supervised` is only as strict as the agent and such an agent needs `"asks": false`; MCP tools can appear seconds after `session/new` (Copilot), so a first prompt may find no bus tool; MCP tool titles differ per agent, so temmo's own tools ask until allowed for the session, and on OpenCode that one grant (`title:execute`) covers every MCP tool.
+Known limits, measured on real agents (2026-12-23): OpenCode 2.2.6 sent no permission request for a shell command or a file write, and no tried OpenCode setting made it ask, so `supervised` is only as strict as the agent and such an agent needs `"asks": false`; MCP tools can appear seconds after `session/new` (Copilot), so a first prompt may find no bus tool; MCP tool titles differ per agent, so temmo's own tools ask until allowed for the session, and each MCP call asks again, because no session grant is kept for a call of kind `other`.
 
 ## OpenShell
 
