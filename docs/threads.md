@@ -67,7 +67,7 @@ The stored status holds only what the operator sets: `active`, `snoozed`, `settl
 | else any `working` | `working` |
 | else | the stored status |
 
-A snoozed or archived thread whose session asks a question shows `waiting` again, so a blocked agent never hides.
+A snoozed or archived thread whose session asks a question shows `waiting` again, so a blocked agent never hides. An AFK hold has nothing to answer, so the thread keeps its stored status and its row says **AFK hold**.
 
 The sidebar's **Waiting on you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too, a view-only terminal approval too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
 

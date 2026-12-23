@@ -33,6 +33,8 @@ export const STATE_TEXT = {
   idle: "text-muted-foreground",
   offline: "text-muted-foreground",
 };
+// The states a project row names after its running and idle counts.
+const QUIET = ["afk", "failed", "offline"];
 const FIRST_WORDS = 6;
 // Levels of spawned sessions a thread counts below its own.
 const THREAD_DEPTH = 3;
@@ -115,6 +117,12 @@ export function listedGroups(tree, now = Date.now()) {
 /** A project's sessions for its sidebar row: running counts live turns, inactive the online sessions without one. */
 export function sessionCounts(agents, now = Date.now()) {
   return { running: agents.filter(agent => isWorking(agent, now)).length, inactive: agents.filter(agent => sessionState(agent, now) === "idle").length };
+}
+
+/** The project's sessions sessionCounts leaves out, by state, so its row adds up; a session waiting on the operator shows in the waiting count. */
+export function quietCounts(agents, now = Date.now()) {
+  const states = agents.map(agent => sessionState(agent, now));
+  return Object.fromEntries(QUIET.map(state => [state, states.filter(item => item === state).length]).filter(([, count]) => count > 0));
 }
 
 /**

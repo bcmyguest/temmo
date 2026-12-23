@@ -32,6 +32,8 @@ type Data = {
   decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
   // Sessions per project, as {running, inactive}: a live turn counts as running (web/lib/session-state.js sessionCounts).
   projectCounts?: Record<string, { running: number; inactive: number }>;
+  // The held, failed and offline sessions projectCounts leaves out (quietCounts).
+  projectQuiet?: Record<string, { afk?: number; failed?: number; offline?: number }>;
   // The one attention count (open approvals, unanswered questions and builds to review), the same on the switcher, Home and Waiting on you.
   attention?: number;
   // This project's count: the Waiting on you header and the tab badge show it.
@@ -72,7 +74,7 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
 /** The project picker: the current project's full name, its waiting count, and every project with what is running in it. */
 function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
   const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
-  const rows = projectRows(data.projects, data.projectCounts);
+  const rows = projectRows(data.projects, data.projectCounts, data.projectQuiet);
   const name = current || "All projects";
   return <Menu presentation="auto">
     <MenuTrigger aria-label={name + (waiting > 0 ? `, ${waiting} waiting on you` : "")} className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent data-open:bg-sidebar-accent max-md:min-h-11">
@@ -90,7 +92,7 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
             tools/smoke-ui.mjs). */}
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="break-all" data-project-id={row.id}>{row.id}</span>
-          {(row.running > 0 || row.inactive > 0 || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
+          {(projectSummary(row) || row.paused) && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>
             {[projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ")}
           </span>}
         </div>
@@ -201,6 +203,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
   const busy = workingCount(sessions, all, now);
+  const held = sessions.some(agent => !agent.gone && sessionState(agent, now) === "afk");
   const [shut, setShut] = useState(false);
   // A run row opens the run's transcript as the chat (hash subagent=<run id>).
   const openRun: OpenSession = (session, run) => run
@@ -227,6 +230,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
       </span>}
       {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
       {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot state="working" silent/>{busy} working</span>}
+      {held && <span data-held className="flex items-center gap-1.5"><Dot state="afk" silent/><StateText state="afk"/></span>}
       </button>
       {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled}/>}
       {sessions.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}
@@ -263,7 +267,7 @@ function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children 
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:py-2">
         <ChevronRight aria-hidden className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
-        <span className={cn(id === "waiting" && "text-primary")}>{label}</span>{/* An AFK hold is a row with nothing to answer, so its group can hold rows and no count. */}
+        <span className={cn(id === "waiting" && "text-primary")}>{label}</span>
         {count !== 0 && <span className="tabular-nums">{count ?? rows}</span>}
       </button>
     </h3>
@@ -422,7 +426,7 @@ export function ThreadSidebar(props: SidebarProps) {
     </div>}
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3">
       {home ? <ul className="flex flex-col">
-        {projectRows(data.projects, data.projectCounts).map(row => {
+        {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {
           const factory = data.factories?.[row.id];
           const summary = projectSummary(row);
           return <li key={row.id} className="flex min-w-0 items-center gap-1">
