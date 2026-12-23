@@ -4,6 +4,8 @@ import path from "node:path";
 import { appDir } from "./names.ts";
 
 export interface AcpAgent { name: string; label: string; command: string; args: string[]; env: Record<string, string>; mode?: string }
+/** What the registry holds: the agents, and one line per refused entry or refused file. */
+export interface AcpAgentsRead { agents: AcpAgent[]; problems: string[] }
 
 export const ACP_AGENTS_FILE = "acp-agents.json";
 export const BUILT_IN_HARNESSES: readonly string[] = ["claude", "codex", "cursor", "opencode", "pi"];
@@ -63,7 +65,7 @@ function parseAgent(raw: unknown, taken: Set<string>): AcpAgent | string {
 }
 
 /** The configured agents, and one line per refused entry or refused file. A missing file is no agents and no problem. */
-export function readAcpAgents(env: NodeJS.ProcessEnv = process.env): { agents: AcpAgent[]; problems: string[] } {
+export function readAcpAgents(env: NodeJS.ProcessEnv = process.env): AcpAgentsRead {
   const file = acpAgentsFile(env);
   let body: string;
   try {
