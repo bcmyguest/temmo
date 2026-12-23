@@ -75,7 +75,7 @@ for (const width of WIDTHS) {
     await actions.waitFor();
     await settled(actions);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, "composer-actions-" + name + ".png") });
-    for (const text of ["/compact", "/mode", "/afk", "Not available for claude", "/clear"]) assert.ok(await actions.getByText(text, { exact: true }).first().isVisible(), text);
+    for (const text of ["/compact", "/mode", "/afk", "Not available for Claude Code", "/clear"]) assert.ok(await actions.getByText(text, { exact: true }).first().isVisible(), text);
     assert.equal(await actions.getByRole("menuitem", { name: /^\/clear/ }).getAttribute("aria-disabled"), "true");
     if (name === "360") { await fits(page, actions, 360); await tall(actions); await fits(page, page.getByRole("button", { name: "Actions: slash commands for this session" }), 360); }
     const mode = actions.getByRole("menuitem", { name: /^\/mode / });

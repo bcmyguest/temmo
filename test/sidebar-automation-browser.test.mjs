@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 // Screenshots go where the operator asked when set, else nowhere.
@@ -50,7 +50,7 @@ test("run threads leave My threads for one collapsed Automation row each, and a 
   await members.getByText("Reviewer").waitFor();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  await fromChat(page, "Threads");
   await runA.waitFor();
   const target = await trigger.evaluate(node => node.getBoundingClientRect().height);
   assert.ok(target >= 44, "the run row keeps a 44px tap target on a phone, got " + target);

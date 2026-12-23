@@ -10,6 +10,31 @@ export const REDACTED = "[redacted]";
 /** Shorter values are ignored: masking "ok" or "1234" would rewrite ordinary text. */
 export const MIN_SECRET_LENGTH = 8;
 
+// Token shapes worth masking wherever they appear; a value cut short by a line limit still matches its prefix.
+const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED],
+  [/\b(?:AKIA|ASIA)[A-Z0-9]{8,}/g, REDACTED],
+  [/\beyJ[\w-]{8,}(?:\.[\w-]*){0,2}/g, REDACTED],
+  [/(:\/\/)[^\s/@]+@/g, `$1${REDACTED}@`],
+  [/\b(authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token|digest)\s+|bearer\s+)[^\s"'\\]{8,}/gi, `$1${REDACTED}`],
+  [/((?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)\\?["']?\s*[=:]\s*\\?["']?)[^\s"'\\&,;]{8,}/gi, `$1${REDACTED}`],
+  [/(\s--?(?:token|secret|password|api-key)\s+["']?)[^\s"']{8,}/gi, `$1${REDACTED}`],
+  [/(\s(?:-u|--user)\s+["']?[^\s:"']+:)[^\s"']+/g, `$1${REDACTED}`],
+  // In a sentence only a value with a digit counts, so "the password is required" stays readable.
+  [/(\b(?:token|secret|passw(?:or)?d|passphrase|api[ _-]?key) is\s+["'`]?)(?=[^\s"'`,;]*\d)[^\s"'`,;]{8,}/gi, `$1${REDACTED}`],
+  [/(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b(?:\\\n|[^\n|;&]){0,300}?\s-p)(?:'[^'\n]+'|"[^"\n]+"|[^\s"']+)/g, `$1${REDACTED}`],
+  [/(\b(?:set-)?cookie\\?["']?\s*:\s*\\?["']?)(?=[^\s=;"']{1,256}=)[^\r\n"'\\]{8,}/gi, `$1${REDACTED}`],
+  [/(\b[A-Z][A-Z0-9_]*_AUTH\\?["']?\s*[=:]\s*\\?["']?)(?![/~.[])(?=[^\s"'\\&,;]*\d|[^\s"'\\&,;]{16})[^\s"'\\&,;]{8,}/g, `$1${REDACTED}`],
+  // A bare _auth counts only with base64 padding, so code such as this._auth=provider stays.
+  [/((?:\bnpm_config_|\/:|(?<![a-z0-9])(?=_auth\s*=\s*["']?[a-z0-9+/]{6,}=))_auth\s*=\s*["']?)[^\s"'\\&,;]{8,}/gi, `$1${REDACTED}`],
+  [/(\bMYSQL_PWD=)(?:'[^'\n]+'|"[^"\n]+"|[^\s"';&|]+)/g, `$1${REDACTED}`],
+  // An unquoted sshpass or redis-cli password needs a digit or a command after it, so prose about the flag stays.
+  [/(\bsshpass(?:\s+-v)?\s+-p\s*)(?:'[^'\n]+'|"[^"\n]+"|(?=[^\s"']*\d|[^\s"']+\s+(?:ssh|scp|sftp|rsync)\s)[^\s"']+)/g, `$1${REDACTED}`],
+  [/(\bredis-cli(?:\s+--?[\w-]{1,40}(?:\s+[^\s-]\S{0,200})?){0,10}?\s+-a\s+)(?:'[^'\n]+'|"[^"\n]+"|(?=[^\s"']*\d)[^\s"']+)/g, `$1${REDACTED}`],
+  // Last: it would mask a name such as npm_config__auth or hf_api_key and hide its value from the rows above.
+  [/\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|sk-|tk_|AIza)[\w-]{6,}/g, REDACTED],
+];
+
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL/;
 // A variable naming a file, path or directory holds a location, not the secret: its value is not a seed.
 const LOCATION_NAME = /_(FILE|PATH|DIR)$/;
@@ -40,6 +65,11 @@ export function redactSecrets(text: string, seeds: readonly string[]): string {
     if (seed.length >= MIN_SECRET_LENGTH && out.includes(seed)) out = out.split(seed).join(REDACTED);
   }
   return out;
+}
+
+/** text with the seeds and anything shaped like a credential masked: for text that leaves the harness it was written in. */
+export function maskSecrets(text: string, seeds: readonly string[]): string {
+  return SECRET_SHAPES.reduce((out, [shape, mask]) => out.replace(shape, mask), redactSecrets(text, seeds));
 }
 
 /** A line writer that masks each line with the seeds current at the time of the write. */

@@ -20,6 +20,7 @@ const dependencies = {
   "@/lib/utils": { cn: (...names) => names.filter(Boolean).join(" ") },
   "@/lib/mentions": { withMentions: body => body },
   "./chat-image": { ChatImage: () => null },
+  "./agent-mark": { HarnessMark: () => null },
   "./cards": { QuestionCard: card("question"), ApprovalCard: card("approval") },
   "./quote": { Quote: () => null },
   "./chat-shared": { Avatar: () => null, ago: () => "now", clock: { format: () => "" }, short: id => id.slice(0, 15) },

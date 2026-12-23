@@ -378,7 +378,7 @@ function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, lo
       closed = true;
       await handle.close();
       await stopped();
-      await box.close(log, opts);
+      return box.close(log, opts);
     },
   };
 }

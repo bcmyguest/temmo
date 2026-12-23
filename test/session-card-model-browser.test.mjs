@@ -47,7 +47,7 @@ test("Home names each session's model, and a listed one gets a context percentag
       const card = page.locator(`[data-session="${ids[name]}"]`);
       await card.getByRole("button", { name: "Actions for " + ids[name] }).click();
       await page.getByRole("menuitem", { name: "Show session details" }).click();
-      assert.equal(await card.locator("[data-context]").innerText(), "Context " + text);
+      assert.equal(await card.locator("[data-context]").innerText(), "· context " + text);
     }
     if (shots) {
       mkdirSync(shots, { recursive: true });

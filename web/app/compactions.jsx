@@ -1,6 +1,7 @@
 "use client";
 import { Badge } from "@/components/ui/badge";
 import { axisPercent, clearText, compactionText, headroom, mapAxis, modelText, tokenCount } from "@/lib/compaction-view";
+import { HARNESS_LABELS } from "@/lib/new-session";
 import { Avatar, ago } from "./chat-shared";
 
 const MARK = { auto: "bg-foreground", manual: "bg-muted-foreground", failed: "bg-destructive", clear: "bg-sky-500", model: "bg-emerald-500" };
@@ -33,7 +34,7 @@ export function CompactionMap({ agents, now }) {
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         <Avatar address={agent.id} className="size-6 text-xs"/>
         <span className="min-w-0 truncate font-mono text-xs">{short(agent.id)}</span>
-        <Badge variant="outline">{agent.peer}</Badge>
+        <Badge variant="outline">{HARNESS_LABELS[agent.peer] || agent.peer}</Badge>
         {agent.model && <span className="min-w-0 truncate text-xs text-muted-foreground">{agent.model}</span>}
       </header>
       <p className="text-xs text-muted-foreground">{contextLine(agent)}</p>

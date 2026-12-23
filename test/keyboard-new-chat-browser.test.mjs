@@ -6,7 +6,7 @@ import { phoneFixture } from "../tools/smoke-ui.mjs";
 
 const LAYOUTS = [
   { width: 1280, stops: ["temmo", "decision-first, 2 waiting on you", "Decisions, 2 waiting on you", "Tasks1 open", "P1Mobile layoutopen", "New thread in decision-first"] },
-  { width: 390, stops: ["New thread in decision-first"] },
+  { width: 390, stops: ["Back, 2 waiting on you", "New thread in decision-first"] },
 ];
 
 // The focused element's name and whether an outline or a spread box-shadow in the opaque accent colour rings it.
@@ -43,6 +43,7 @@ for (const { width, stops } of LAYOUTS) {
     const page = await browser.newPage({ viewport: { width, height: 844 } });
     await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");
     await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+    await page.getByRole("button", { name: /2 waiting on you$/ }).first().waitFor();
     for (const stop of stops) {
       await page.keyboard.press("Tab");
       const state = await page.evaluate(focused);
@@ -98,8 +99,11 @@ test("on a phone, opening Threads by keyboard moves focus into the list and Spac
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).focus();
+  await page.getByRole("button", { name: "Chat actions" }).focus();
   await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Threads", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menu").waitFor({ state: "detached" });
   await assert.doesNotReject(() => until(async () => (await page.evaluate(focused)).name === "temmo"), "focus lands on the list's first control");
   for (const stop of ["decision-first, 2 waiting on you", "Tasks1 open", "P1Mobile layoutopen", "New thread in decision-first"]) {
     await page.keyboard.press("Tab");

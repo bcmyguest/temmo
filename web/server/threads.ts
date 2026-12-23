@@ -110,9 +110,23 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
     }
   }
 
+  // A thread whose lead was replaced (runner/handoff.ts) follows its new session, also when no caller waited for the move.
+  // The replaced session ends only after its move is final.
+  async function followMoves(): Promise<void> {
+    const next = new Map(listOwned(cfg).flatMap(record => (record.replacedBy && record.status === "ended" ? [[record.address, record.replacedBy as string]] : [])) as [string, string][]);
+    if (!next.size) return;
+    for (const thread of await client.list(cfg.project, { archived: true })) {
+      for (let from = leadOf(thread), to = next.get(from); to; from = to, to = next.get(from)) {
+        next.delete(from);
+        await join(from, to).catch(() => {});
+      }
+    }
+  }
+
   async function syncNow(): Promise<void> {
     if (!available) return;
     try {
+      await followMoves();
       // Sessions of a thread without a worktree go too: the sync gives the thread their folder.
       const known = new Set(threads.filter(thread => thread.worktree).flatMap(thread => thread.sessions));
       const base = root();
@@ -169,6 +183,24 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
       // A start never fails because the thread store is down; the next sync assigns the session.
       return null;
     }
+  }
+
+  // False when no thread holds the replaced session.
+  async function join(from: string, session: string): Promise<boolean> {
+    const thread = (await client.list(cfg.project, { archived: true })).find((item: Json) => item.sessions?.includes(from));
+    if (!thread) return false;
+    await client.moveSession(thread.id, session);
+    if (leadOf(thread) === from) await client.update(thread.id, { leadSession: session });
+    return true;
+  }
+
+  /** Puts the session that took over from another one in its thread, as lead when the old one led; a store failure leaves it to the next sync. */
+  async function succeed(from: string, session: string): Promise<void> {
+    if (!available) return;
+    try {
+      if (!await join(from, session)) return sync();
+      await refresh();
+    } catch { sync(); }
   }
 
   async function handle(input: Json, { operator = "operator" }: { operator?: string } = {}): Promise<Json> {
@@ -228,5 +260,5 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
 
   // channels: the bus client a thread-channel post resolves its listeners with, or null when the store has none.
   const channels = client.channel && client.setListening && client.messages && client.listeners ? client as ChannelClient : null;
-  return { list: listFor, refresh, sync, startIn, claim, handle, channels, close: () => clearTimeout(timer) };
+  return { list: listFor, refresh, sync, startIn, claim, succeed, handle, channels, close: () => clearTimeout(timer) };
 }

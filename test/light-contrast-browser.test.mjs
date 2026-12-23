@@ -71,6 +71,7 @@ test("dark theme: the Working chip and a mention keep their live and primary col
   await same(mention, { color: "var(--primary)", fill: tint("primary", 15) });
   await mention.hover();
   await same(mention, { color: "var(--primary)", fill: tint("primary", 25) });
+  await page.setViewportSize({ width: 1440, height: 900 }); // A narrower header beside its panel hides the chip.
   await page.locator(`[data-session="${fixture.threads[0].sessions[0]}"]`).first().click();
   const chip = page.locator('[data-chip="working"]').first();
   await chip.waitFor();
@@ -94,6 +95,7 @@ for (const width of [360, 1024]) {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${width}-mention.png` });
     const measured = { mention: await mention.evaluate(contrast) };
     if (width >= 768) {
+      await page.setViewportSize({ width: 1440, height: 900 }); // A narrower header beside its panel hides the chip.
       await page.locator(`[data-session="${fixture.threads[0].sessions[0]}"]`).first().click();
       const chip = page.locator('[data-chip="working"]').first();
       await chip.waitFor();

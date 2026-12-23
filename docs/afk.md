@@ -79,7 +79,7 @@ The scope travels in the mode record (`"mode":"auto","scope":"risky"`); a missin
 | Cursor | `/afk on` | Plugin command `commands/afk.md` ([commands format](https://cursor.com/docs/reference/plugins)) |
 | Codex | `$temmo afk on` | Codex plugins carry skills, MCP servers, apps, and hooks but no commands, so the `temmo` skill covers it ([build plugins](https://developers.openai.com/codex/plugins/build)) |
 | OpenCode 2 | ask the agent to set AFK on | the installer adds `skills/` to `opencode.json` `skills`, so the `temmo` skill covers it |
-| Phone UI | the AFK control in the thread sidebar's footer, which shows the current state (**Present**, **Away**, **Away, auto risky**), why, and whether you hold it (**Automatic**, **Hold present**, **Hold away**, the away setting and the idle minutes), **Actions** › **/afk** in any chat (**auto** opens its scopes), or `/afk on\|off\|quiet` or `/afk auto [risky\|all\|choices]` typed in any chat | publishes to every project; see [Phone UI](phone-ui.md) |
+| Phone UI | the AFK control in the header of every screen, which shows the current state (**Present**, **Away**, **Away, auto risky**), why, and whether you hold it (**Automatic**, **Hold present**, **Hold away**, the away setting and the idle minutes), **Actions** › **/afk** in any chat (**auto** opens its scopes), or `/afk on\|off\|quiet` or `/afk auto [risky\|all\|choices]` typed in any chat | publishes to every project; see [Phone UI](phone-ui.md) |
 
 ## How the mode travels
 
