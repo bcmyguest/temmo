@@ -53,10 +53,15 @@ function windowFromText(text: unknown): string | null {
   return WINDOW_TEXT.find(([pattern]) => pattern.test(String(text ?? "")))?.[1] ?? null;
 }
 
-function resetMs(value: unknown, now = Date.now()): number | null {
+/** An epoch number in seconds or milliseconds, as milliseconds; null for anything else. */
+export function epochMs(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
-  const ms = value > MS_THRESHOLD ? value : value * 1000;
-  return Math.max(ms, now + MIN_WINDOW_MS);
+  return value > MS_THRESHOLD ? value : value * 1000;
+}
+
+function resetMs(value: unknown, now = Date.now()): number | null {
+  const ms = epochMs(value);
+  return ms === null ? null : Math.max(ms, now + MIN_WINDOW_MS);
 }
 
 // Overage that is allowed or in use: the request runs on overage credit, so the plan window did not block it (sdk.d.ts:6243-6246).

@@ -47,7 +47,8 @@ import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, projectRo
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
 import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../lib/turn-usage.ts";
-import { TURN_USAGE } from "./contract.ts";
+import { ACCOUNT_USAGE, TURN_USAGE } from "./contract.ts";
+import { recordAccountUsage } from "../lib/account-usage.ts";
 import { parseCodeMode, resolveCodeMode } from "../lib/code-mode.ts";
 import { openTasks } from "../lib/tasks.ts";
 import { describeFinish, finishMemberBranch, landFinishRequest } from "../lib/land-member.ts";
@@ -446,7 +447,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     try { recordRunnerConstraints(cfg, address, { [source]: lines }); } catch (error: Json) { log(`${address}: pad constraint write failed: ${error.message}`); }
   }
 
+  // Records the account's plan usage, which is host-wide; a failed write never breaks the turn.
+  function recordUsage(s: Json, e: Json) {
+    const problem = eventProblem(e);
+    if (problem) return log(`${s.record.harness}: dropped event (${problem})`);
+    for (const { key, percent } of e.value.windows) if (percent === null) log(`${s.record.harness}: account usage: unreadable percent for ${key}`);
+    try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${s.record.harness}: account usage write failed: ${error.message}`); }
+  }
+
   function onEvent(s: Json, e: Json) {
+    // Any session may carry an account report, so it says nothing about this one: it leaves the stall stamp and the down mark alone.
+    if (e?.type === EventType.CUSTOM && isEvent(e.name, ACCOUNT_USAGE)) return stopped ? undefined : recordUsage(s, e);
     // Any adapter event proves the harness is still producing; the stall watchdog reads this stamp.
     s.lastActivityAt = now();
     // A session released after its start was cancelled stays ended; its harness's late run events must not reopen it.

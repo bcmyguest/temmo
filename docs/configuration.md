@@ -26,6 +26,8 @@ The runner's built-in `factories` schedule (`runner/factory-ticks.mjs`, every 10
 4. `claudePermissionMode` (built-in `auto`), for Claude only; a Claude start with code mode on skips this step;
 5. `supervised`.
 
+`"usageWarnPercent"` is the percent of a plan window at which Home warns, before a limit card would open: 1 to 100, default 90; anything else falls back to 90. See [Plan usage](phone-ui.md#plan-usage).
+
 `"otlpEndpoint"` is the OTLP/HTTP traces URL every Cursor run reports to (default `http://localhost:6006/v1/traces`, the local Phoenix); `"off"` or `false` turns the traces off. With no `defaults.json` nothing is exported. See [Cursor traces](code-mode.md#cursor-traces).
 
 The [session-end reflector](harness-improvement.md) is on by default: `"reflect": false` stops its sweep, `"reflectModel": "harness:model"` picks the cheap model that writes the lessons (default Cursor DeepSeek), and `"reflectEveryMinutes": N` sets the sweep interval (default 15, max 1440).
