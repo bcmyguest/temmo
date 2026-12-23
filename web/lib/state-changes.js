@@ -20,9 +20,16 @@ function keyed(list) {
   return rows;
 }
 
+const nests = (name, value) => NESTED.has(name) && value !== null && typeof value === "object" && !Array.isArray(value);
+const slashed = name => name.includes("/");
+
+/** What a path cannot name: which fields are nested, and any field with "/" in its name. When it changes, the state is sent whole. */
+const shapeOf = state => JSON.stringify(Object.entries(state).filter(([name, value]) => slashed(name) || nests(name, value)).map(([name, value]) => slashed(name) ? [name, value] : name));
+
 function* fields(state) {
   for (const [name, value] of Object.entries(state)) {
-    if (!NESTED.has(name) || !value) yield [name, value];
+    if (slashed(name)) continue;
+    if (!nests(name, value)) yield [name, value];
     else for (const [inner, item] of Object.entries(value)) yield [name + "/" + inner, item];
   }
 }
@@ -30,6 +37,7 @@ function* fields(state) {
 /** A state as text per field and per row, to compare the next state with; it holds no reference to the state. */
 export function indexState(state) {
   const index = new Map();
+  index.shape = shapeOf(state);
   for (const [path, value] of fields(state)) {
     if (value === undefined) continue;
     const rows = keyed(value);
@@ -51,6 +59,7 @@ function rowChanges(before, after, list) {
 
 /** What turns the state behind `before` into `state`, whose index is `after`; null when nothing changed. */
 export function stateChanges(before, after, state) {
+  if (before.shape !== after.shape) return { state };
   const values = new Map(fields(state));
   const set = {}, rows = {}, drop = [...before.keys()].filter(path => !after.has(path));
   for (const [path, now] of after) {
@@ -74,13 +83,15 @@ function applyRows(list, { put = [], gone = [], order }) {
 }
 
 /** The state after `changes`; unchanged rows and fields keep their identity, and `state` itself is not changed. */
-export function applyChanges(state, { set = {}, rows = {}, drop = [] }) {
+export function applyChanges(state, { state: whole, set = {}, rows = {}, drop = [] }) {
+  if (whole) return whole;
   const next = { ...state };
   const copied = new Set();
   // The object that holds a path's field, copied once, and the field's name in it.
   const at = path => {
-    const [outer, inner] = path.split("/");
-    if (inner === undefined) return [next, outer];
+    const cut = path.indexOf("/");
+    if (cut < 0) return [next, path];
+    const outer = path.slice(0, cut), inner = path.slice(cut + 1);
     if (!copied.has(outer)) { copied.add(outer); next[outer] = { ...next[outer] }; }
     return [next[outer], inner];
   };

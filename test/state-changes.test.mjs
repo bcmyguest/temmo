@@ -92,6 +92,21 @@ test("any sequence of added, changed, moved and removed rows and fields rebuilds
   }
 });
 
+for (const [name, before, after, whole] of [
+  ["tasks goes from null to {}", { tasks: null }, { tasks: {} }, true],
+  ["tasks goes from rows to null", { tasks: { tasks: [row("t")] } }, { tasks: null }, true],
+  ["tasks becomes an array", { tasks: { tasks: [row("t")] } }, { tasks: [row("t")] }, true],
+  ["tasks is an array and a row changes", { tasks: [row("t"), row("u")] }, { tasks: [row("t", { n: 1 }), row("u")] }, false],
+  ["a field with / in its name changes", { mode: "off", "tasks/x": 1, tasks: { x: 1 } }, { mode: "off", "tasks/x": 2, tasks: { x: 1 } }, true],
+  ["a field with / in its name appears", { tasks: { x: 1 } }, { tasks: { x: 1 }, "tasks/x": 1 }, true],
+  ["a nested field with / in its name changes", { tasks: { "a/b": [row("t")] } }, { tasks: { "a/b": [row("u")] } }, false],
+]) test(`${name}: the page holds the exact state`, () => {
+  const changes = changesOf(before, after);
+  assert.equal("state" in changes, whole, "sent whole");
+  assert.deepEqual(applyChanges(before, changes), after);
+  assert.equal(stateChanges(indexState(after), indexState(copy(after)), after), null, "an equal state sends nothing");
+});
+
 test("Home: one renamed session sends one row, a removed one disappears on the same connection", async t => {
   const { ui, writeSession, stateDir } = await payloadFixture(t);
   const page = open(t, ui, "view=home");
