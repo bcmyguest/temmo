@@ -247,3 +247,34 @@ test("the first Back closes a chat's Diff sheet and the second leaves the chat",
   await header.getByRole("button", { name: /^Back/ }).tap();
   await page.waitForFunction(() => location.hash === "#home");
 });
+
+test("New thread in the thread list leaves no empty Back step", browserTest, async t => {
+  const { fixture, lead } = await longChat(t);
+  const page = await openChat(t, fixture, lead, 412);
+  await page.goto(fixture.url + "/#home");
+  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
+  await page.getByRole("button", { name: "Chat actions" }).tap();
+  await page.getByRole("menuitem", { name: "Threads", exact: true }).tap();
+  await page.getByRole("complementary", { name: "Projects and threads" }).getByRole("button", { name: "New thread in " + fixture.project }).tap();
+  await page.getByRole("textbox", { name: "Prompt", exact: true }).waitFor();
+  await page.waitForFunction(() => !history.state?.threads);
+  await page.goBack();
+  await page.waitForFunction(() => location.hash === "#home");
+});
+
+test("closing the panel is one step back in a browser without the Navigation API", browserTest, async t => {
+  const { fixture, lead } = await longChat(t);
+  const page = await openChat(t, fixture, lead, 412);
+  await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+  await page.goto(fixture.url + "/?again#" + new URLSearchParams({ project: fixture.project, level: "session", harness: "claude", session: lead, tab: "activity" }));
+  await page.getByRole("button", { name: "Session actions for " + lead }).tap();
+  await page.getByRole("menuitem", { name: "Open panel", exact: true }).tap();
+  const sheet = page.getByRole("dialog", { name: "Thread panel" });
+  await sheet.waitFor();
+  assert.equal(await page.evaluate(() => window.navigation), undefined);
+  await page.getByRole("menu").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  await page.goBack();
+  await page.waitForFunction(() => location.hash === "#home");
+});

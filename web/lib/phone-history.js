@@ -3,6 +3,9 @@ import { parseSelection, selectionHash } from "./selection.js";
 
 const CHATS = ["project", "session", "thread"];
 
+// The chat the last panel opened over, for browsers without the Navigation API.
+let below = "";
+
 const current = () => location.hash.slice(1);
 
 /** True for a project, session or thread chat; a session level without a session is the session list. */
@@ -31,7 +34,9 @@ export function goPhone(to) {
   if (history.state?.threads && to === current()) { history.back(); return; }
   const entry = window.navigation?.currentEntry?.index;
   const url = entry > 0 ? window.navigation.entries()[entry - 1]?.url || "" : "";
-  for (const [step, hash] of phoneSteps(current(), to, url.split("#")[1] || "")) {
+  const steps = phoneSteps(current(), to, window.navigation ? url.split("#")[1] || "" : below);
+  if (steps.at(-1)[0] === "push") below = chatUnder(to);
+  for (const [step, hash] of steps) {
     if (step === "back") history.back();
     else if (step === "replace") location.replace("#" + hash);
     else location.hash = hash;

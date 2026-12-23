@@ -454,7 +454,9 @@ export function Console({ account }) {
     setStartThread(thread); setCreating(id); setComposerDraft("");
     const away = id !== project || level !== "project";
     composeFrom.current = away && id === project ? selected : null;
-    if (away) navigate({ project: id, level: "project" }); else setNavOpen(false);
+    if (away) { navigate({ project: id, level: "project" }); return; }
+    setNavOpen(false);
+    if (history.state?.threads) history.back();
   };
   // Starting in another project: the composer reopens there with the prompt typed so far, so nothing is retyped.
   const switchProject = (id, draft) => {
@@ -535,7 +537,7 @@ export function Console({ account }) {
   // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
   // A chat has no bottom bar on a phone, so its menu holds the bar's sections.
   const sections = <>
-    <DropdownMenuItem className="md:hidden" onSelect={openList}><PanelLeft/>Threads</DropdownMenuItem>
+    <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(openList)}><PanelLeft/>Threads</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "inbox" })}><Inbox/>Decisions{allDecisions.length > 0 && <span className="ml-auto text-xs font-medium text-primary">{allDecisions.length} waiting on you</span>}</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "tasks" })}><ListTodo/>Tasks</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "pull-requests" })}><GitPullRequest/>PRs</DropdownMenuItem>
