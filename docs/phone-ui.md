@@ -321,7 +321,7 @@ The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/a
 
 **Approve and land** sends `POST /api/pr-land {project, number, headSha}` and runs in that project's checkout. Each repository keeps the same rules: a build review accepted at that exact commit, green checks, and a merge pinned to the commit shown. Only that project's own task reviews count, except in Temmo's own checkout, where every project's do. A repository with no checks cannot land from here.
 
-**Merge now** shows when auto-merge is off or refuses the PR. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click.
+**Merge now** shows only while auto-merge is off; with it on, the auto-merge rules decide both ways to land. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. When auto-merge is on and refuses an approved PR with green checks, for its risk, the card says to merge it on GitHub or turn auto-merge off. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click. A refusal shows in that PR's card and scrolls into view.
 
 `GET /api/land` lists the open PRs into Temmo's `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
 
