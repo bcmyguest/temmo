@@ -1633,7 +1633,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return stdout;
   }
 
-  function snapshot({ project, harness, session, scope, thread, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+  function snapshot({ project, harness, session, scope, thread, activity, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
     const last = lastMessages(project);
     const list = agents(project, last);
     // A session whose worktree was deleted has no card to answer on, so it does not count as waiting either.
@@ -1742,7 +1742,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
       patterns: hosted ? [] : patternRows(project.cfg, env),
       templates: teamTemplates(),
-      runs: (scope === "home" || scope === "sessions" ? slimRuns(runs) : runs).slice(0, 20),
+      runs: (scope || thread || activity ? slimRuns(runs.slice(0, 20)) : runs.slice(0, 20)),
       tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
         hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
         project.tasks ? (task, sessions) => builderAssignment(project.cfg.project, task, sessions, env) : undefined,
@@ -1811,7 +1811,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
   function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.history, client.operator, client.sessionPage]);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.history, client.operator, client.sessionPage]);
     const current = views?.get(key) ?? snapshot(client);
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
@@ -1821,7 +1821,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     pushSurfaces(client, current);
     const state = JSON.stringify(buildEvent(EventType.STATE_SNAPSHOT, { snapshot: current }));
     if (state !== client.last) {
-      if (!client.last) client.write(`event: state\ndata: ${JSON.stringify(current)}\n\n`);
+      if (!client.last && client.legacy) client.write(`event: state\ndata: ${JSON.stringify(current)}\n\n`);
       client.last = state;
       client.write(`data: ${state}\n\n`);
     }
@@ -1883,7 +1883,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // thread=<id> makes the feed that thread's channel posts (docs/threads.md "Thread view").
     const thread = url.searchParams.get("thread") || "";
     if (thread && !THREAD_ID.test(thread)) reject(400, "Unknown thread");
-    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
+    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", legacy: url.searchParams.get("frames") !== "agui", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
   }
 
   // GET /api/land: the open PRs into main with their checks, and the last deploy result.
