@@ -38,6 +38,9 @@ async function until(read, what) {
 async function setup(t, { on = true, address = () => "127.0.0.1", hosted = false, now, extraEnv = {}, owned = false } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
+  // Closing a UI server writes to the state dir, and hooks run in order, so this one goes before the dir's removal.
+  const servers = [];
+  t.after(() => { for (const server of servers) server.close(); });
   const config = tempDir(t, "temmo-preview-config-");
   const stateDir = tempDir(t, "temmo-preview-state-");
   mkdirSync(join(config, "temmo"), { recursive: true });
@@ -51,9 +54,12 @@ async function setup(t, { on = true, address = () => "127.0.0.1", hosted = false
   await recordSession(agent, { id, cwd: process.cwd(), harness: "claude", event: owned ? "owned" : "SessionStart", proc: { pid: owned ? process.pid : proc.pid, start: processStart(owned ? process.pid : proc.pid) } });
   const ownedRecord = (status) => writeOwned(agent, { label: agent.session, address: `alice#${agent.session}`, nativeId: id, status, place: "worktree" });
   if (owned) ownedRecord("idle");
-  const make = () => createUi({ cfg: loadConfig(env("operator")), allowedOrigin: origin, env: env("operator"), auth, hosted, previewAddress: address, ...(now ? { now } : {}) });
+  const make = () => {
+    const server = createUi({ cfg: loadConfig(env("operator")), allowedOrigin: origin, env: env("operator"), auth, hosted, previewAddress: address, ...(now ? { now } : {}) });
+    servers.push(server);
+    return server;
+  };
   const ui = make();
-  t.after(() => ui.close());
   const tap = (cardId, decision = "allow", headers = {}) => ui.handle(new Request(origin + "/api/approve", {
     method: "POST", headers: { origin, "content-type": "application/json", ...SIGNED_IN, ...headers }, body: JSON.stringify({ project: "demo", id: cardId, decision }),
   }), "approve");
@@ -241,7 +247,6 @@ test("a preview left open by a dead UI server is closed at the next start", asyn
   assert.equal(state().status, "closed", "a clean stop closes it too");
   writeFileSync(file, JSON.stringify({ ...open, server: { pid: process.pid, start: "0" } }));
   const next = make();
-  t.after(() => next.close());
   const response = await link(id, "GET", {}, next);
   assert.equal(response.status, 410);
   assert.match(await response.text(), /restarted/);
@@ -348,7 +353,6 @@ test("the closed page escapes the reason", async (t) => {
   await link(id, "DELETE");
   writeFileSync(join(stateDir, "demo", "previews", `${id}.json`), JSON.stringify({ ...state(), why: "<img src=x>" }));
   const next = make();
-  t.after(() => next.close());
   const html = await (await link(id, "GET", {}, next)).text();
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&#60;img/);
