@@ -639,8 +639,10 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 | Group | Items |
 |---|---|
 | Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
+
+**Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).
 

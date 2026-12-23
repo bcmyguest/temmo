@@ -83,6 +83,7 @@ import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { createHostedUi } from "./hosted.ts";
+import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { sendToThread } from "../../lib/thread-channels.ts";
@@ -3190,6 +3191,30 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET ?project=<id>: one project's name, id, clone, remote and default branch; POST { project, name } sets its display
+  // name, with the checks of the other operator writes. Hosted mode answers the id alone and refuses the edit.
+  async function projectInfoApi(request: Request) {
+    try {
+      caller(request);
+      if (request.method !== "GET" && request.method !== "POST") reject(405, "Method not allowed");
+      let id = new URL(request.url).searchParams.get("project") ?? "";
+      if (request.method === "POST") {
+        assertSameOrigin(request, allowedOrigin);
+        if (hosted) reject(403, "Project names are edited on the host machine");
+        if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+        const body = await payload(request);
+        id = String(body.project ?? "");
+        if (!projects.has(id)) reject(404, "Unknown project");
+        if (typeof body.name !== "string") reject(400, "name is text");
+        setProjectName(env, id, body.name);
+      }
+      const project = projects.get(id) ?? reject(404, "Unknown project");
+      return json(200, hosted ? { id, name: "", hosted: true } : await projectInfo(id, taskRoot(project), env));
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET [?project=<name>]: the permissionDefault settings (defaults.json, each projects.json entry) and what each harness resolves to.
   async function permissionDefaultApi(request: Request) {
     try {
@@ -3271,6 +3296,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     factoryStatus: factoryStatusApi,
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
+    projectInfo: projectInfoApi,
     fallbacks,
     previews: previewsApi,
     preview: previewApi,

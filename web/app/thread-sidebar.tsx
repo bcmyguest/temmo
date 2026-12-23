@@ -43,7 +43,7 @@ export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
-  openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openSettings?: () => void; signOut?: () => void; account?: string;
+  openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openInfo?: (project: string) => void; openSettings?: () => void; signOut?: () => void; account?: string;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   openFactory?: (project: string) => void;
@@ -304,7 +304,7 @@ export function SidebarMenu({ placement, ...props }: SidebarProps & { placement?
 }
 
 /** The app menu: project views, decisions, schedules, harness lessons, the project's factory, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
+function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, openInfo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
   const factory = data.factories?.[current];
@@ -338,6 +338,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
         {ready && openFactory && factory && <MenuItem className={ITEM} disabled={disabled} onSelect={() => openFactory(current)}>
           <span className="flex-1">Factory</span><span className="text-xs text-muted-foreground">{stateLabel(factory.state).toLowerCase()}</span>
         </MenuItem>}
+        {openInfo && <MenuItem className={ITEM} onSelect={() => openInfo(current)}><span className="flex-1">Project info</span></MenuItem>}
         {managed && <MenuSub>
           <MenuSubTrigger className={ITEM}><span className="flex-1">Project actions</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
           <MenuSubContent className={MENU}>
