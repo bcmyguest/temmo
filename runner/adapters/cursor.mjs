@@ -722,7 +722,7 @@ export default function cursorAdapter(config = {}) {
     session.sandbox = null;
     const log = session.ctx.log;
     if (!name) return true;
-    if (session.cwd) await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
+    session.landed = !session.cwd || await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
     const known = sandboxes.get(name);
     if (known) {
       known.refs = Math.max(0, (known.refs ?? 1) - 1);
@@ -796,6 +796,7 @@ export default function cursorAdapter(config = {}) {
         conn.kill();
         connections.delete(conn);
         await closeSandbox(session);
+        return session.landed;
       },
     };
   }

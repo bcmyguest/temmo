@@ -479,7 +479,7 @@ function boxedHandle(handle: Json, box: CliBox, log: (line: string) => void, add
       if (closed) return;
       closed = true;
       await handle.close();
-      await box.close(log, opts);
+      return box.close(log, opts);
     },
   };
 }
