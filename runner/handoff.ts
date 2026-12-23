@@ -41,6 +41,8 @@ export type HandoffSeams = {
   brief: (s: Json) => Promise<string>;
   notice: (s: Json, text: string) => Promise<void>;
   startWake: (project: string, address: string, messages: Json[]) => Promise<string | null>;
+  /** Queues one direct message on a live session. */
+  deliver: (s: Json, message: Json) => Promise<void>;
   /** The secret values this host knows, masked in what the new session reads. */
   seeds: () => string[];
 };
@@ -51,7 +53,7 @@ const MAX_HOPS = 20;
 
 const fail: (status: number, message: string) => never = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
-export function createHandoff({ env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, brief, notice, startWake, seeds }: HandoffSeams) {
+export function createHandoff({ env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, brief, notice, startWake, deliver, seeds }: HandoffSeams) {
   // Why this session cannot move now, or "".
   function refusal(s: Json): string {
     const r = s.record;
@@ -248,10 +250,16 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
     return lost;
   }
 
-  /** Direct messages to a session replaced before this runner booted go to its ended successor; false when that one is live or gone. */
+  /** Direct messages to a session replaced before this runner booted go to its successor; false when that one is gone. */
   async function passOn(record: Json, messages: Json[]): Promise<boolean> {
     const to = heirOf(record);
-    if (!to || !hasEnded(to)) return false;
+    if (!to) return false;
+    if (!hasEnded(to)) {
+      const s = sessions.get(to.address);
+      if (!s) return false;
+      for (const message of messages) await deliver(s, message);
+      return true;
+    }
     const due = messages.filter((message) => message.priority !== "fyi");
     if (due.length) await startWake(to.project, to.address, due);
     return true;

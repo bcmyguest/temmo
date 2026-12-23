@@ -1,5 +1,6 @@
 // The operator moves a solo thread to another harness or model (runner/handoff.ts): one session writes the worktree at a
 // time, a failed start leaves the old session answering, and input queued during the move reaches the new session once.
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -249,6 +250,73 @@ test("a runner restart mid-move leaves the old thread usable, and one after the 
   await third.boot();
   t.after(() => third.stop());
   await until(() => record(old).status === "ended", "the replaced session to close");
+});
+
+// Marks the session's workflow as one that passed the restart limit, which boot ends (reconcileGhostRuns).
+const killWorkflow = (ctx, record) => {
+  const db = new DatabaseSync(ctx.db);
+  db.prepare("UPDATE workflows SET status = ? WHERE id = ?").run("MAX_RECOVERY_ATTEMPTS_EXCEEDED", record.workflowId);
+  db.close();
+};
+const reboot = async (t, ctx) => {
+  const [codex, claude] = ["codex", "claude"].map((harness) => createFakeAdapter({ harness }));
+  const { runner } = makeRunner(ctx, [codex, claude]);
+  t.after(() => runner.stop());
+  await runner.boot();
+  return { runner, codex, claude };
+};
+const hears = async ({ runner, codex, claude }, text) => {
+  await until(() => { void runner.pump(); return [...sends(codex), ...sends(claude)].some((sent) => sent.includes(text)); }, "the message");
+  return [sends(codex), sends(claude)].map((all) => all.filter((sent) => sent.includes(text)).length);
+};
+
+test("boot ends a replaced thread whose workflow died, and its messages still reach the new session", async (t) => {
+  const { ctx, begin, idle, handoff, record, runner, live } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  const { session } = await handoff(old);
+  await until(() => record(old).status === "ended", "the old session to end");
+  await idle(session);
+  await runner.stop();
+  // The runner stopped between the claim and the close, and the old workflow is past the restart limit.
+  writeOwned(ctx.cfg, { ...record(old), status: "idle" });
+  killWorkflow(ctx, record(old));
+  const next = await reboot(t, ctx);
+  assert.equal(record(old).status, "ended");
+  assert.equal(record(old).replacedBy, session);
+  assert.deepEqual(live(), [session]);
+  await sendMessage({ ...ctx.cfg, peer: "operator" }, old, "still there?");
+  assert.deepEqual(await hears(next, "still there?"), [0, 1]);
+});
+
+test("boot ends an unclaimed thread whose workflow died mid-move, and a message reopens it alone", async (t) => {
+  const { ctx, codex, claude, runner, begin, idle, handoff, record, live } = await withRunner(t);
+  claude.open = (_options, { signal }) => new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("stopped"))); });
+  const old = await begin();
+  await idle(old);
+  handoff(old).catch(() => {});
+  await until(() => count(codex, "close") === 1, "the old handle to close");
+  await runner.stop();
+  killWorkflow(ctx, record(old));
+  const next = await reboot(t, ctx);
+  assert.equal(record(old).status, "ended");
+  assert.equal(record(old).replacedBy, undefined);
+  assert.deepEqual(live(), []);
+  await sendMessage({ ...ctx.cfg, peer: "operator" }, old, "still there?");
+  assert.deepEqual(await hears(next, "still there?"), [1, 0]);
+});
+
+test("boot does not set a replaced thread back to idle while it closes", async (t) => {
+  const { ctx, begin, idle, record, runner } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  await runner.stop();
+  writeOwned(ctx.cfg, { ...record(old), status: "running", run: null, replacedBy: "claude#0123456789abcdef" });
+  const next = await reboot(t, ctx);
+  await until(() => record(old).status === "ended", "the replaced session to close");
+  await next.runner.stop();
+  assert.equal(record(old).status, "ended");
+  assert.equal(record(old).cut, undefined, "no ghost cut on a session that only closes");
 });
 
 test("the control route moves a session", async (t) => {
