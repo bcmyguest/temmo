@@ -40,6 +40,8 @@ export type HandoffSeams = {
   /** The prompt the thread started with, or "". */
   brief: (s: Json) => Promise<string>;
   notice: (s: Json, text: string) => Promise<void>;
+  /** Sends the operator what a close left in the sandbox. */
+  tellKept: (s: Json) => (text: string) => Promise<void>;
   startWake: (project: string, address: string, messages: Json[]) => Promise<string | null>;
   /** Queues one direct message on a live session. */
   deliver: (s: Json, message: Json) => Promise<void>;
@@ -53,7 +55,7 @@ const MAX_HOPS = 20;
 
 const fail: (status: number, message: string) => never = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
-export function createHandoff({ env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, brief, notice, startWake, deliver, seeds }: HandoffSeams) {
+export function createHandoff({ env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, brief, notice, tellKept, startWake, deliver, seeds }: HandoffSeams) {
   // Why this session cannot move now, or "".
   function refusal(s: Json): string {
     const r = s.record;
@@ -104,7 +106,7 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
     s.live = null;
     delete r.down;
     save(s);
-    const landed = await live?.close();
+    const landed = await live?.close({ tell: tellKept(s) });
     if (stalled && !exited) {
       r.cut = { runId: stalled, at: Date.now(), reason: HANDOFF_CUT };
       save(s);

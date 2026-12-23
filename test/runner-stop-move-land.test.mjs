@@ -42,7 +42,7 @@ async function lab(t, place) {
     return {
       ...handle,
       send: async (input) => { await gates.send.pass(); return send(input); },
-      close: async (opts) => { await gates.close.pass(); return close(opts); },
+      close: async (opts) => { await gates.close.pass(opts); return close(opts); },
       ...(place === "openshell" ? { syncBack: async () => { await gates.land.pass(); return 0; } } : {}),
     };
   };
@@ -84,7 +84,7 @@ async function lab(t, place) {
     await runner.send(address, { text });
     await until(() => sends(adapter).some((sent) => sent.includes(text)) && runner.get(address).status === "idle", `an answer to ${text}`);
   };
-  return { runner, codex, claude, gates, session, move, stalled, live, answers };
+  return { fake, runner, codex, claude, gates, session, move, stalled, live, answers };
 }
 
 test("a restart that cuts a sandboxed turn holds the session for no landing", async (t) => {
@@ -198,4 +198,13 @@ test("input held by a move that fails starts slowly on the old session, and Stop
   await until(() => count(codex, "interrupt") === 1 && runner.get(session).status === "idle", "the stopped turn to end");
   assert.deepEqual(live(), [session]);
   await answers(codex, session, "go on");
+});
+
+test("a move tells the operator about work the old sandbox kept, as a close does", async (t) => {
+  const { codex, fake, gates, move } = await lab(t, "openshell");
+  gates.close.pass = async (opts) => { await opts?.tell?.("Kept /sandbox/work/demo in sandbox codex-demo"); };
+  const moved = await move();
+  assert.ok(moved.session);
+  assert.equal(count(codex, "close"), 1);
+  await until(() => fake.state.publishes.some((p) => JSON.stringify(p).includes("Kept /sandbox/work/demo")), "the kept-work notice");
 });

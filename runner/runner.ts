@@ -709,6 +709,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     },
     seeds: () => secretSeeds(env, [autoDefaults(env)?.tokenFile], projects.map((p) => (p as { token?: unknown }).token)),
     brief: async (s) => (await startInput(s))?.prompt ?? "",
+    tellKept: (s) => tellKept(s),
     notice: (s, text) => enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: NOTICE, value: text })),
   });
 
@@ -854,13 +855,15 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     });
   }
 
+  // Tells the operator that a close left work in the sandbox (CloseOptions.tell).
+  const tellKept = (s: Json) => (text: string) => sendMessage(s.cfg, "all", text).then(() => {}, (error: Json) => log(`${s.record.address}: kept-work notice failed: ${error.message}`));
+
   async function endSession(s: Json, reason: Json) {
     delete s.record.down;
     delete s.record.closing;
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
-    const tell = (text: string) => sendMessage(s.cfg, "all", text).then(() => {}, (error: Json) => log(`${s.record.address}: kept-work notice failed: ${error.message}`));
-    if (s.live) await s.live.close({ tell }).catch(() => {});
-    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell })).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
+    if (s.live) await s.live.close({ tell: tellKept(s) }).catch(() => {});
+    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell: tellKept(s) })).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
     s.live = null;
     const wasLive = s.record.status !== "ended";
     s.record.status = "ended";
