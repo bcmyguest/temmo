@@ -63,6 +63,7 @@ test("the operator turns previews on, opens a proposed port from its thread and 
   fixture.inject(broadcastTopic(fixture.project), JSON.stringify({ v: 1, kind: "approval", from: "claude", session: label, harness: "claude", id, tool: "open_preview",
     summary: "x", port: proc.port, reason: "The settings form with the new validation messages", expiresAt: Date.now() + 120_000 }));
   for (const { page } of pages) await page.getByRole("button", { name: "Open preview" }).first().waitFor(wait);
+  for (const { page } of pages) await page.getByText("Close earlier preview tabs before opening one from another session.").waitFor(wait);
   await shoot("proposed");
   await phone.getByRole("button", { name: "Open preview" }).first().click();
   const link = phone.getByRole("link", { name: "Open preview" });

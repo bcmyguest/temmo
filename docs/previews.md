@@ -73,20 +73,33 @@ Also refused: ports below 1024, temmo's UI and bus, Postgres, the OpenCode servi
 - With [GitHub sign-in](github-sign-in.md) off, any local process can turn previews on and tap **Open preview**, so in that mode the setting is no barrier. [Run in terminal](run-in-terminal.md#limits) has the same limit.
 - An unsandboxed agent runs as the operator's user: it can already bind the tailnet address itself, or edit `defaults.json`. These controls bind agents that use temmo's tools and sandboxed agents.
 - The gateway's cookie is sent to every other HTTP service on this machine's tailnet address, because cookies ignore ports. A service there could replay it while the preview is open.
-- A tab left on a closed preview keeps running its script. It can send blind `no-cors` GETs to the preview opened next if it finds the port, and the browser hides the replies except for scripts, styles and images it can embed.
+- A tab left on a closed preview keeps running its script. It can send blind `no-cors` GETs to the preview opened next if it finds the port, and the browser hides the replies except for scripts, styles and images it can embed. Close earlier preview tabs before opening a preview from a different session.
 - The peer check accepts all of `100.64.0.0/10`, so it admits every device the tailnet policy lets through, and a carrier-grade NAT peer in that range.
 - The listening check inside a sandbox trusts the sandbox, which answers with its own `/proc/net/tcp`. A sandbox port is not checked again after opening.
-- A process can put any id in its own environment. That lets a session disown its server or offer it to another session, but not claim a server it did not start.
+- A process can put any id in its own environment. That lets a session disown its server or offer it to another session. A session cannot offer a server that lacks its id, with the exception below.
+- A long-lived process started from a session's shell, such as a tmux server, passes that session's id to everything it starts later. If session A started the tmux server, A can offer a dev server the operator runs in one of its panes. The operator still has to tap **Open preview**.
 - An OpenCode service started from another agent's shell passes that agent's id to every session it serves, so their ports are refused until it restarts.
 - Anyone who can post to the bus can block one open by posting a second card with the same id.
 - Sender names on the bus are claimed. A sandboxed agent can propose a port of another session, but the card names that session and the port must be that session's own.
 - Sessions of one project share a sandbox per harness, so any of them can propose a port another one opened there.
 - A preview shows whatever the dev server serves, including a page dressed as temmo. Check the address before typing a secret.
 
+## Before turning this on
+
+The tests run on loopback with a fake `openshell`. Check these on the live machine first; none has been checked yet.
+
+- [ ] Console sign-in ([GitHub sign-in](github-sign-in.md)) is on. With it off, this setting protects nothing.
+- [ ] The phone loads a preview through the tailnet address. The tailnet policy and the host firewall both apply to its random port.
+- [ ] The installed phone app opens the plain-HTTP link in the browser.
+- [ ] A device off the tailnet, or one using the LAN address, gets no connection or a 403.
+- [ ] In each harness in use, a phone-started thread offers its own server and is refused another thread's.
+- [ ] Opening a second preview closes the first. The first tab no longer loads on reload, and its link in temmo shows the closed page.
+- [ ] Hot reload works.
+- [ ] A real sandbox preview opens. Its forward ends on **Close**, and also when a killed UI server restarts.
+- [ ] A preview closes on **Close**, on session end, after an hour, and when the setting is turned off.
+
 ## Code and tests
 
 `lib/previews.ts` holds the ownership rules and the proposal, `lib/surfaces/preview-ops.ts` the `propose_preview` tool, `web/server/previews.ts` the lifetime, `web/server/preview-gateway.ts` the proxy and `web/app/previews.tsx` the UI. `test/previews.test.mjs` and `test/preview-ui.test.mjs` cover them on loopback with a fake `openshell`; `test/previews-browser.test.mjs` runs the whole flow in Chromium.
 
 The ids above were checked against live Claude, OpenCode and Cursor (Grok Build) shells and a local Codex 0.171.0 app-server. Pi's comes from its documentation, and the Cursor CLI's from its source.
-
-The tests stand in for these, which only a live check proves: a phone reaching a random port on this machine's tailnet address (tailnet policy and the host firewall both apply), a real `openshell` forward, and the installed app opening the plain-HTTP link in the browser.
