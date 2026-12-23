@@ -40,7 +40,11 @@ Run `npm ci && npm run build` in the checkout before `systemctl --user restart t
 
 ## Live updates
 
-The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Chat, thread, Home and Sessions streams list pattern runs without their handoff log and definition; only Teams, on the plain project stream, carries them. The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
+The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Tasks and Pull requests read `view=board`. It and every other view list pattern runs without their handoff log and definition, patterns without their team.dot text and handoffs, and no team templates; only Teams, on the plain project stream, carries them. Every view lists all of the project's runs, patterns, threads, sessions and tasks, because the page computes its counts from them.
+
+The page asks for `rows=1`. It then gets the full `STATE_SNAPSHOT` once per connection, and after that `temmo.state-changes` events that hold only the changed fields and, for lists whose rows have ids, only the changed rows and the keys of removed ones (`web/lib/state-changes.js`). A change that these cannot express, such as `tasks` turning from null into an object, carries the full state. Each event carries a frame number, and every 25 s a `temmo.state-frame` event names the newest one. A page that finds a gap reconnects and starts from a full state, so a lost event leaves a stale row for at most 25 s plus the 3 s reconnect delay. A page without `rows=1`, such as one opened before a deploy, gets a full `STATE_SNAPSHOT` on every change.
+
+The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
 
 On a phone, drag the list down from its top, or up from its bottom, past 70 px to refresh: the app reconnects its stream like **Retry** and shows the same toasts. The gesture uses touch events only and is ignored while text is selected or the focused composer holds a draft; the page keeps `overscroll-none`, so the browser's own reload never fires.
 
@@ -454,7 +458,7 @@ The session header shows a model picker for runner-owned Claude sessions. While 
 **Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
-or its whole task count when nothing waits, and its board reads the same project stream as the chat, so the
+or its whole task count when nothing waits, and its board reads the project stream (`view=board`), so the
 store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
