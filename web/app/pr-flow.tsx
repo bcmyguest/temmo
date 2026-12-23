@@ -1,8 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { parseSelection } from "@/lib/selection.js";
 import { api } from "./chat-api";
+import { DiffReview, type ReviewFile } from "./diff-review";
+import { Counts } from "./tool-diff";
 import { PrCollisionMatrix, type CollisionMatrix } from "./pr-collision-matrix";
 
 export type Gate = { merge: boolean; reason?: string };
@@ -11,7 +14,6 @@ export type PrRow = {
   task: string | null; approved: boolean; checks: string; gate: Gate; project: string; repo: string;
 };
 type Repo = { project: string; repo?: string; base?: string; error?: string };
-type DiffFile = { path: string; added: number; removed: number; folded: boolean; patch?: string };
 type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix };
 
 const CHECK_LABEL = { success: "Checks green", pending: "Checks pending", failure: "Checks failing", none: "No checks" } satisfies Record<string, string>;
@@ -85,8 +87,8 @@ export function PrFlow() {
         <div className="text-sm break-words">
           <span>{pr.task ? `Task ${pr.task}` : "No linked task"}</span> · <span>{pr.approved ? "Approved" : "Not approved"}</span> · <span>{CHECK_LABEL[pr.checks as keyof typeof CHECK_LABEL] ?? pr.checks}</span>
         </div>
-        <div className="text-sm"><span>+{pr.additions}</span> <span>-{pr.deletions}</span></div>
-        <Diff project={pr.project} number={pr.number} />
+        <div className="text-sm"><Counts added={pr.additions} removed={pr.deletions}/></div>
+        <Diff project={pr.project} number={pr.number} url={pr.url} />
         <Button type="button" variant="outline" className="min-h-11" disabled={!pr.gate.merge || busy} onClick={() => void approveAndLand(pr)}>Approve and land</Button>
         {/* With auto-merge off the button above is dead; a direct merge is the way to land it now. The server still
             refuses unless the head is approved and its checks are green. */}
@@ -102,9 +104,9 @@ export function PrFlow() {
   </section>;
 }
 
-/** The read-only diff of one PR, loaded when opened. Files over the server's fold limit show their counts only. */
-function Diff({ project, number }: { project: string; number: number }) {
-  const [files, setFiles] = useState<DiffFile[] | null>(null);
+/** The read-only diff of one PR, loaded when opened. A file over the server's fold limit arrives without its lines. */
+function Diff({ project, number, url }: { project: string; number: number; url: string }) {
+  const [files, setFiles] = useState<ReviewFile[] | null>(null);
   const [error, setError] = useState("");
   async function open(event: React.SyntheticEvent<HTMLDetailsElement>) {
     if (!event.currentTarget.open || files || error) return;
@@ -117,16 +119,12 @@ function Diff({ project, number }: { project: string; number: number }) {
       setError((err as Error).message);
     }
   }
-  return <details onToggle={(event) => void open(event)} className="text-sm">
-    <summary className="cursor-pointer min-h-11 flex items-center">Diff</summary>
+  return <details onToggle={(event) => void open(event)} className="group/diff text-sm">
+    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+      <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open/diff:rotate-90 motion-reduce:transition-none"/>Diff
+    </summary>
     {error && <p role="alert" className="break-words">{error}</p>}
     {files && files.length === 0 && <p>No changed files.</p>}
-    {files?.map(file => <details key={file.path} className="border-t py-1">
-      <summary className="cursor-pointer break-all">{file.path} <span>+{file.added}</span> <span>-{file.removed}</span></summary>
-      {file.folded
-        ? <p className="text-muted-foreground">Large file: its lines are folded.</p>
-        : <pre className="overflow-x-auto whitespace-pre text-xs">{(file.patch ?? "").split("\n").map((line, index) =>
-            <div key={index} className={line.startsWith("+") ? "text-emerald-600" : line.startsWith("-") ? "text-red-600" : undefined}>{line}</div>)}</pre>}
-    </details>)}
+    {files && files.length > 0 && <DiffReview files={files} url={url + "/files"}/>}
   </details>;
 }
