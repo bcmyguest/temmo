@@ -58,6 +58,7 @@ export function acpAdapter(agent: AcpAgent) {
     async function attach(spec: Json, ctx: Json): Promise<Attached> {
       const current = entry();
       const fullAccess = spec.permission?.force === true;
+      if (!fullAccess && current.asks === false) throw new Error(`${name} runs tools without asking, so it has no supervised mode; start it in full-access`);
       // An agent that runs every tool unasked is the operator's choice per runner, as for the other harnesses.
       if (fullAccess && spec.env?.[ALLOW_HOST_AGENT_ENV] !== "1") throw new Error(`${name} full-access needs ${ALLOW_HOST_AGENT_ENV}=1 on the runner`);
       const env = { ...spec.env, ...current.env, TEMMO_OWNED: name };
@@ -103,7 +104,7 @@ export function acpAdapter(agent: AcpAgent) {
       const all = [...(extra.some((s) => s.name === "temmo") ? [] : [busMcpServer(name, session.env, session.project)]), ...extra];
       const kept = supportedMcpServers(all, session.init?.agentCapabilities?.mcpCapabilities);
       for (const server of all) if (!kept.includes(server)) session.ctx.log(`${name}: MCP server ${server.name} dropped; the agent does not advertise ${server.type}`);
-      // Copilot CLI 1.0.112 silently drops a stdio server without `type` (probe 2026-12-23); the ACP schema's stdio variant has none, and OpenCode 2.2.6 takes both.
+      // Copilot CLI 1.0.112 dropped a stdio server without `type`; OpenCode, Grok, Cursor and Copilot 1.0.129 accept it with one (probe 2026-12-23).
       return kept.map((server) => (server.type ? server : { type: "stdio", ...server }));
     }
 
@@ -176,7 +177,7 @@ export function acpAdapter(agent: AcpAgent) {
 
     return {
       harness: name,
-      capabilities: ACP_CAPABILITIES,
+      capabilities: agent.asks === false ? { ...ACP_CAPABILITIES, permissionModes: ["full-access"] } : ACP_CAPABILITIES,
 
       /** Whether the registry still names the agent and its command resolves; nothing is run. */
       async available(env: Record<string, string> = {}) {

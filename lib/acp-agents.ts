@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { appDir } from "./names.ts";
 
-export interface AcpAgent { name: string; label: string; command: string; args: string[]; env: Record<string, string>; mode?: string }
+export interface AcpAgent { name: string; label: string; command: string; args: string[]; env: Record<string, string>; mode?: string; asks?: false }
 /** What the registry holds: the agents, and one line per refused entry or refused file. */
 export interface AcpAgentsRead { agents: AcpAgent[]; problems: string[] }
 
@@ -58,9 +58,12 @@ function parseAgent(raw: unknown, taken: Set<string>): AcpAgent | string {
   }
   if (entry.label !== undefined && !text(entry.label)) return `${name}: label must be a non-empty string`;
   if (entry.mode !== undefined && !text(entry.mode)) return `${name}: mode must be a non-empty string`;
+  if (entry.asks !== undefined && typeof entry.asks !== "boolean") return `${name}: asks must be true or false`;
   return {
     name, label: typeof entry.label === "string" ? entry.label.slice(0, 60) : name, command, args: [...args], env: { ...(env as Record<string, string>) },
     ...(typeof entry.mode === "string" ? { mode: entry.mode } : {}),
+    // asks: false marks an agent that runs tools without a permission request, so supervised would supervise nothing.
+    ...(entry.asks === false ? { asks: false as const } : {}),
   };
 }
 

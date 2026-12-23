@@ -102,7 +102,9 @@ export function approvalTimeoutMs(env: NodeJS.ProcessEnv = process.env): number 
  * allowance the other harnesses' full-access gets.
  */
 export function permissionSettings(harness: string, mode: string, place: string = "folder", env: NodeJS.ProcessEnv = process.env): { error: string; settings?: undefined } | { settings: Json; error?: undefined } {
-  const table = Object.hasOwn(PERMISSION_TABLE, harness) ? PERMISSION_TABLE[harness] : acpAgent(harness, env) ? ACP_PERMISSION : undefined;
+  const agent = Object.hasOwn(PERMISSION_TABLE, harness) ? undefined : acpAgent(harness, env);
+  if (agent?.asks === false && mode === "supervised") return { error: `${harness} runs tools without asking, so it has no supervised mode; start it in full-access` };
+  const table = Object.hasOwn(PERMISSION_TABLE, harness) ? PERMISSION_TABLE[harness] : agent ? ACP_PERMISSION : undefined;
   const settings = table && Object.hasOwn(table, mode) ? table[mode] : undefined;
   if (!settings) return { error: `${harness} has no permission mode ${mode}` };
   if (settings.requiresPlace && settings.requiresPlace !== place && env[ALLOW_HOST_AGENT_ENV] !== "1") {

@@ -502,6 +502,7 @@ Cursor help, `agent 2026.11.22-e9042b2` (read locally; nothing run against an ac
 | `name` | Required, `^[a-z][a-z0-9-]{0,23}$`, not a built-in harness nor `acp`, `all`, `operator`, `runner`, `other`. It is the harness name, the address prefix and the peer name. |
 | `command` | Required: a bare name on the runner's PATH, or an absolute path. Run without a shell. |
 | `args`, `env`, `label`, `mode` | Optional: argv, extra child env (no secrets), display name, and an ACP mode id set after `session/new`. |
+| `asks` | Optional, default `true`. Set `false` for an agent that runs tools without a permission request (OpenCode 2.2.6 in the probe). Such an agent has no `supervised` mode: the adapter lists only `full-access`, and a start or mode change to `supervised` is refused. A start that names no mode is refused too, because the default is `supervised`. The runner cannot detect this; the operator records it. |
 
 The file names commands the runner executes, so only the operator writes it, by hand. `lib/acp-agents.ts` reads it and ignores it whole unless it is a regular file owned by the runner's user, not a symlink, with no group or other write bit, in a directory with the same properties. No temmo route, MCP tool, control action or CLI command writes it (`test/acp-agents.test.mjs`). A start names an agent by name only; the command is read from the file at every open and resume. A refused entry is logged at runner start and the others load. The runner registers adapters at start, so a new agent appears after the next runner restart; an edited command applies to the next session.
 
@@ -510,7 +511,7 @@ The shared client is `lib/acp/connection.ts` (child process, JSON-RPC framing, e
 | Capability | Rule | Evidence |
 |---|---|---|
 | Open, prompt, text, tool rows, `RUN_FINISHED` | as Cursor | `test/runner-adapter-acp.test.mjs` (fake agents) |
-| Bus MCP server | sent in `session/new`, load and resume as a stdio server with `type: "stdio"`, `TEMMO_PEER=<name>`; http and sse servers only when `mcpCapabilities` advertises them | same test; Copilot CLI 1.0.112 drops a stdio server without `type` (probe 2026-12-23) |
+| Bus MCP server | sent in `session/new`, load and resume as a stdio server with `type: "stdio"`, `TEMMO_PEER=<name>`; http and sse servers only when `mcpCapabilities` advertises them | same test; Copilot CLI 1.0.112 dropped a stdio server without `type`, and OpenCode 2.2.6, Grok 2.0.25, Cursor CLI 2026.12.15 and Copilot 1.0.129 accept one with it (probe 2026-12-23, `session/new` only) |
 | Approvals and questions | `session/request_permission` becomes a card; "for this session" picks `allow_always` and is kept in the owned record | same test |
 | Permission modes | `supervised` (default): a card per request. `full-access`: the runner allows every tool request itself, questions still ask; needs `TEMMO_ALLOW_HOST_AGENT=1` | same test |
 | Resume | `session/resume`, else `session/load` (replay dropped), else a fresh `session/new` under a new native id with the notice "`<label>` cannot reload a session; it continues with a fresh context" | same test |
@@ -521,7 +522,7 @@ The shared client is `lib/acp/connection.ts` (child process, JSON-RPC framing, e
 | Places | `folder`, `worktree`. No OpenShell: a sandbox needs an install and login recipe per agent | |
 | Images, steer, compact, slash commands, context usage, live mode change | not built | |
 
-Known limits, measured on real agents (2026-12-23): OpenCode 2.2.6 sent no permission request for a shell command or a file write, so `supervised` is only as strict as the agent; MCP tools can appear seconds after `session/new` (Copilot), so a first prompt may find no bus tool; MCP tool titles differ per agent, so temmo's own tools ask until allowed for the session, and on OpenCode that one grant (`title:execute`) covers every MCP tool.
+Known limits, measured on real agents (2026-12-23): OpenCode 2.2.6 sent no permission request for a shell command or a file write, and no tried OpenCode setting made it ask, so `supervised` is only as strict as the agent and such an agent needs `"asks": false`; MCP tools can appear seconds after `session/new` (Copilot), so a first prompt may find no bus tool; MCP tool titles differ per agent, so temmo's own tools ask until allowed for the session, and on OpenCode that one grant (`title:execute`) covers every MCP tool.
 
 ## OpenShell
 

@@ -22,11 +22,19 @@ test("an entry with a name, a command and args is an agent; label and env defaul
   const env = registry(t, { agents: [
     { name: "gemini", command: "gemini", args: ["--experimental-acp"] },
     { name: "copilot", label: "Copilot CLI", command: "/usr/bin/copilot", args: ["--acp"], env: { NO_COLOR: "1" }, mode: "plan" },
+    { name: "opencode-acp", command: "opencode", args: ["acp"], asks: false },
+    { name: "asking", command: "agent", asks: true },
+    { name: "vague", command: "agent", asks: "no" },
   ] });
   assert.equal(acpAgentsFile(env), path.join(env.XDG_CONFIG_HOME, "temmo", ACP_AGENTS_FILE));
   const { agents, problems } = readAcpAgents(env);
-  assert.deepEqual(problems, []);
-  assert.deepEqual(agents, [
+  assert.deepEqual(problems.length, 1);
+  assert.match(problems[0], /vague: asks must be true or false/);
+  assert.deepEqual(agents.slice(2), [
+    { name: "opencode-acp", label: "opencode-acp", command: "opencode", args: ["acp"], env: {}, asks: false },
+    { name: "asking", label: "asking", command: "agent", args: [], env: {} },
+  ]);
+  assert.deepEqual(agents.slice(0, 2), [
     { name: "gemini", label: "gemini", command: "gemini", args: ["--experimental-acp"], env: {} },
     { name: "copilot", label: "Copilot CLI", command: "/usr/bin/copilot", args: ["--acp"], env: { NO_COLOR: "1" }, mode: "plan" },
   ]);

@@ -163,6 +163,17 @@ test("full-access is refused without the host allowance; with it the runner allo
   assert.equal(card.value.reason, "question");
 });
 
+test("an agent the registry marks as not asking has no supervised mode", async (t) => {
+  const s = setup(t, { entry: { asks: false }, extraEnv: { TEMMO_ALLOW_HOST_AGENT: "1" } });
+  assert.deepEqual(s.adapter.capabilities.permissionModes, ["full-access"]);
+  assert.match(permissionSettings("gemini", "supervised", "folder", s.env).error, /no supervised mode; start it in full-access/);
+  assert.equal(permissionSettings("gemini", "full-access", "folder", s.env).settings.force, true);
+  await assert.rejects(s.adapter.open(optionsFor(s), ctxFor()), /no supervised mode/);
+  assert.equal(lines(s).length, 0, "no process started");
+  const handle = await s.adapter.open(optionsFor(s, { permissionMode: "full-access", permission: { force: true } }), ctxFor());
+  await handle.close();
+});
+
 test("interrupt cancels the run and its open card; an agent that ignores cancel is ended by close", async (t) => {
   const s = setup(t, { variant: {} });
   const ctx = ctxFor();
