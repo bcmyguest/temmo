@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { MESSAGE_MAX_BYTES, loadConfig, sessionLabel } from "../lib/config.ts";
-import { closeTerminalCards, decideApproval } from "../lib/approvals.ts";
+import { closeTerminalCards, decideApproval, decideQuestion } from "../lib/approvals.ts";
 import { currentModeKnown } from "../lib/mode.ts";
 import { createUi } from "../web/server/ui.ts";
 import { IN_TERMINAL_STALE } from "../web/lib/a2ui.js";
@@ -26,6 +26,15 @@ const BASH = { tool_name: "Bash", tool_input: { command: "make deploy" } };
 const setMode = (fake, mode) => fake.inject(ALL, JSON.stringify({ v: 1, kind: "mode", from: "operator", mode, ts: Date.now() }));
 const envelopes = (fake, kind) => fake.state.publishes.map(p => { try { return { ...parseWireEnvelope(p.message), raw: p.message, title: p.title }; } catch { return null; } })
   .filter(m => m?.kind === kind);
+
+async function published(fake, kind) {
+  for (let i = 0; i < 200; i++) {
+    const found = envelopes(fake, kind)[0];
+    if (found) return found;
+    await delay(10);
+  }
+  throw new Error(`no ${kind} envelope published`);
+}
 
 async function setup(t, extra = {}) {
   const fake = await startFakeNtfy();
@@ -114,6 +123,32 @@ test("a recorded mode survives a failed read, so AFK on stays on for a headless 
   assert.ok(Date.now() - started >= 900, "AFK on waited for the phone, not the terminal");
   assert.equal(envelopes(fake, "approval-view").length, 0);
   assert.equal(envelopes(fake, "approval").length, 1);
+});
+
+test("AFK off: a one-prompt run has no terminal, so its permission prompt takes the phone's answer", async (t) => {
+  const { fake, cfg } = await setup(t);
+  setMode(fake, "off");
+  const asked = decideApproval(cfg, { host: "claude", key: "permissionrequest", input: BASH, headless: true, dialogOpen: true });
+  const card = await published(fake, "approval");
+  // A second "off" must not end the wait: AFK does not decide whether this run has a terminal.
+  setMode(fake, "off");
+  fake.injectVerified(ALL, `reply ${card.id} yes`);
+  assert.equal((await asked).hookSpecificOutput.decision.behavior, "allow");
+  assert.equal(envelopes(fake, "approval-view").length, 0, "no card that says to answer in the terminal");
+});
+
+test("AFK off: a one-prompt run's question goes to the phone with its options", async (t) => {
+  const { fake, cfg } = await setup(t, { TEMMO_APPROVAL_S: "1" });
+  setMode(fake, "off");
+  assert.deepEqual(await decideQuestion(cfg, { host: "claude", input: { ...ASK, tool_use_id: "q-1" }, headless: true, dialogOpen: true }), {});
+  assert.equal(envelopes(fake, "approval")[0].questions[0].question, "Which framework?");
+  assert.equal(envelopes(fake, "approval-view").length, 0);
+});
+
+test("AFK off: a one-prompt Cursor run never waits, as its hook runs before every shell command", async (t) => {
+  const { fake, cfg } = await setup(t);
+  assert.deepEqual(await decideApproval(cfg, { host: "cursor", key: "beforeshellexecution", input: { command: "ls" }, mode: () => ({ mode: "off", ts: 0 }), headless: true }), { permission: "ask" });
+  assert.equal(envelopes(fake, "approval").length, 0);
 });
 
 test("the next tool result with the same tool and summary closes the card; Stop closes the rest", async (t) => {
