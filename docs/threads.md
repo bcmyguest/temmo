@@ -63,13 +63,13 @@ The stored status holds only what the operator sets: `active`, `snoozed`, `settl
 
 | Session states in the thread | Shown status |
 |---|---|
-| any `waiting` or `afk` | `waiting` (waiting on the operator) |
+| any `waiting` | `waiting` (waiting on the operator) |
 | else any `working` | `working` |
 | else | the stored status |
 
 A snoozed or archived thread whose session asks a question shows `waiting` again, so a blocked agent never hides.
 
-The sidebar's **Waiting on you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` or `afk` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too, a view-only terminal approval too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
+The sidebar's **Waiting on you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too, a view-only terminal approval too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
 
 ## Assignment
 
@@ -146,7 +146,7 @@ Each thread row and the thread header show where the thread runs (`threadPlace`)
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
 
-The sidebar's Menu holds Archive inactive…: it archives every thread not already archived whose `updated_at` is older than 24 h and whose sessions are all offline, ended or gone (`inactiveThreads` in `web/lib/thread-groups.ts`). A confirm shows the count first.
+The sidebar's Menu holds Archive inactive…: it archives every thread not already archived whose `updated_at` is older than 24 h and whose sessions are all offline, ended or gone (`inactiveThreads` in `web/lib/thread-groups.ts`). It skips pinned threads, threads with a failed session and threads with an open question. A confirm shows the count first.
 
 ### Unread
 
