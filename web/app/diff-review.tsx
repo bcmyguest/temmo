@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DIFF_MAX_LINES } from "@/lib/tool-diff";
 import { parseDiff, type DiffEntry } from "../../lib/diff-files";
+import { NotedPatch, type Notes } from "./diff-notes";
 import { Counts, PatchBody } from "./tool-diff";
 
 export { parseDiff };
@@ -52,7 +53,7 @@ function emptyNote(file: ReviewFile) {
   return "Only the file's mode changed.";
 }
 
-function FileBody({ file, split, url }: { file: ReviewFile; split: boolean; url?: string }) {
+function FileBody({ file, split, url, notes }: { file: ReviewFile; split: boolean; url?: string; notes?: Notes }) {
   const [anyway, setAnyway] = useState(false);
   const changed = file.added + file.removed;
   if (file.binary) return <Note><p>Binary file changed.</p></Note>;
@@ -65,11 +66,12 @@ function FileBody({ file, split, url }: { file: ReviewFile; split: boolean; url?
     <p>Large file: {changed} changed lines, folded to keep the page fast.</p>
     <Button type="button" variant="outline" size="sm" className="max-md:min-h-11" onClick={() => setAnyway(true)}>Show anyway</Button>
   </Note>;
+  if (notes) return <NotedPatch path={file.path} patch={file.patch} split={split} notes={notes}/>;
   return <PatchBody patch={file.patch} split={split}/>;
 }
 
-function FileCard({ file, open, setOpen, split, url }: {
-  file: ReviewFile; open: boolean; setOpen: (open: boolean) => void; split: boolean; url?: string;
+function FileCard({ file, open, setOpen, split, url, notes }: {
+  file: ReviewFile; open: boolean; setOpen: (open: boolean) => void; split: boolean; url?: string; notes?: Notes;
 }) {
   const cut = nameAt(file.path);
   return <details data-diff-file={file.path} open={open} onToggle={event => { if (event.currentTarget.open !== open) setOpen(!open); }}
@@ -85,7 +87,7 @@ function FileCard({ file, open, setOpen, split, url }: {
     </summary>
     {open && <>
       {file.from && <p className="border-b px-2.5 py-1 break-all text-muted-foreground">from <span className="font-mono">{file.from}</span></p>}
-      <FileBody file={file} split={split} url={url}/>
+      <FileBody file={file} split={split} url={url} notes={notes}/>
     </>}
   </details>;
 }
@@ -106,8 +108,8 @@ function JumpList({ files, jump }: { files: ReviewFile[]; jump: (index: number) 
   })}</ul>;
 }
 
-/** The files of one diff. children continue the header's "N files changed"; url is where a file the server folded can be read. */
-export function DiffReview({ files, url, children }: { files: ReviewFile[]; url?: string; children?: ReactNode }) {
+/** The files of one diff; notes lets the operator write on their lines. children continue the header's "N files changed"; url is where a file the server folded can be read. */
+export function DiffReview({ files, url, notes, children }: { files: ReviewFile[]; url?: string; notes?: Notes; children?: ReactNode }) {
   const { ref, width } = useWidth();
   const [listed, setListed] = useState(false);
   // Files the operator opened or closed; the rest follow OPEN_FILES.
@@ -162,7 +164,7 @@ export function DiffReview({ files, url, children }: { files: ReviewFile[]; url?
         className="sticky top-0 max-h-[calc(100dvh-8rem)] shrink-0 overflow-y-auto pr-2 text-xs"><JumpList files={files} jump={jump}/></nav>}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {files.map(file => <FileCard key={keyOf(file)} file={file} open={toggled[keyOf(file)] ?? files.length <= OPEN_FILES}
-          setOpen={open => toggle(file, open)} split={split} url={url}/>)}
+          setOpen={open => toggle(file, open)} split={split} url={url} notes={notes}/>)}
       </div>
     </div>
   </div>;

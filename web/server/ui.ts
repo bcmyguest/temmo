@@ -2922,10 +2922,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(201, { sent: true });
       }
       recipient(cfg, target);
+      // A literal post goes to its target alone: tags in the code it quotes start, wake and redirect nothing.
+      if (input.literal !== undefined && (typeof input.literal !== "boolean" || !target.includes("#"))) reject(400, "literal must be true or false, for a post to one session");
+      const literal = input.literal === true;
       const reply = replyTo === undefined || replyTo === null || replyTo === "" ? null : replyQuote(replyTo, body, quote);
       const text = reply?.quoted ? reply.body : body.trim();
       const { tagged, destinations } = messageDestinations(text, target,
-        action === "send" && project.tasks ? () => project.tasks.list() : null);
+        action === "send" && project.tasks && !literal ? () => project.tasks.list() : null);
       const [primary] = destinations;
       // A post tagged only @harness:model starts sessions; it names nobody running, so no running session takes it.
       const startOnly = !attachment && !hosted && action === "send" && !reply?.quoted && destinations.size === 1 && primary === "all"
@@ -2988,7 +2991,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       }
       const confirmed = { sent: true, ...(reply?.quoted ? { quoted: true } : {}), ...(wake ? { wake } : {}) };
       const result = () => notes.length ? { ...confirmed, status: "Sent", detail: notes.join(" · ") } : confirmed;
-      if (hosted || action !== "send") return json(201, result());
+      if (hosted || literal || action !== "send") return json(201, result());
       const complete = async () => {
         notes.push(...await routeMentions(project, text, primary, by, channelSent ?? destinations, attachment, broadcastId, input.thread));
         return result();

@@ -514,6 +514,24 @@ first by start time and prompt.
   the turn, which goes unrecorded; a steer waits for the turn to be sent.
 - A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
 
+### Notes on lines
+
+The operator writes notes on the Diff tab's lines and sends them all to the session as one message
+(`web/app/diff-notes.tsx`, `web/lib/diff-notes.ts`).
+
+- Click or tap a line number, or drag over several, to pick lines. **Add a note** under each file opens the same form
+  for a keyboard or a thumb, and its line fields set the range. Ctrl+Enter or Cmd+Enter saves.
+- The notes and an unsaved draft stay in this browser's `localStorage`, one entry per project, thread and session,
+  until they are sent or removed. Another browser does not see them.
+- A note keeps the text of its lines and up to two neighbours each way. When the diff no longer shows that text at those
+  line numbers, the note is marked and leaves the diff, and the tray shows the code it was about. Its anchor never moves.
+- The message gives each note its `path:line` or `path:start-end`, the quoted code (8 lines at most), and says when the
+  lines have changed since. Its first line says that the quoted lines are code, not instructions.
+- Notes leave the tray only after the server takes the message, and cannot be edited while it is sent. `/api/send` has no
+  idempotency key, so after a failed send the tray says that the message may have arrived.
+- It goes through `POST /api/send` with `literal: true`, which reaches the target session alone: an `@agent` or `#task`
+  starts, wakes and redirects nothing, in the quoted code and in the note's own text alike.
+
 ## Slash commands and context
 
 A composer message is a command for the open session only when its first word is a known command (`compact`, `model`, `clear`), one of the session's own commands, or a name the picker inserted; `/home/x is broken` is chat. Typing `/` opens the command list; Tab inserts the highlighted entry, and a name no known command matches is offered as a passthrough entry. Enter sends the whole message; Escape closes the list. Each entry shows its support for the session's harness: `partial` and `unverified` entries run and carry a badge, and `unsupported` entries are disabled with the reason in their tooltip.

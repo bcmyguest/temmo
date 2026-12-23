@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import type { Thread } from "@/lib/thread-groups";
 import type { TurnCaveat, TurnRow } from "../../lib/turn-rows";
 import { api } from "./chat-api";
+import { NotesTray, useNotes, type NotesAgent } from "./diff-notes";
 import { DiffReview, parseDiff } from "./diff-review";
 
 // Edits usually arrive in bursts; waiting this long after the newest one reads the worktree once per burst.
@@ -101,11 +102,9 @@ function CreatePr({ project, thread }: { project: string; thread: Thread }) {
 }
 
 /** revision: the thread sessions' newest file-changing activity (web/lib/diff-revision.js); a change refreshes the diff. */
-export function DiffView({ project, thread, revision = "", session = "" }: { project: string; thread?: Thread; revision?: string; session?: string }) {
+export function DiffView({ project, thread, revision = "", session = "", agent }: { project: string; thread?: Thread; revision?: string; session?: string; agent?: NotesAgent }) {
   const [state, setState] = useState<DiffState>({ loading: true });
   const [manual, setManual] = useState(0);
-  const text = state.loaded?.text ?? "";
-  const files = useMemo(() => parseDiff(text), [text]);
   const id = thread?.id || "";
   const { rows, error: turnsError } = useTurns(project, id, session, revision);
   const turns = rows ?? [];
@@ -114,6 +113,10 @@ export function DiffView({ project, thread, revision = "", session = "" }: { pro
   const turn = turns.find(item => item.id === turnId);
   const unrecorded = turn?.state === "unrecorded";
   const subject = [project, id, session, turnId].join("\0");
+  // A diff read for another pick never shows under this one.
+  const loaded = state.loaded?.subject === subject ? state.loaded : undefined;
+  const text = loaded?.text ?? "";
+  const files = useMemo(() => parseDiff(text), [text]);
   // The thread and Refresh count the last effect ran for, and the newest request whose answer has been applied.
   const last = useRef({ id: "", manual: 0, sent: 0, applied: 0 });
   useEffect(() => {
@@ -134,9 +137,8 @@ export function DiffView({ project, thread, revision = "", session = "" }: { pro
     }, same && !forced ? REFRESH_DELAY_MS : 0);
     return () => clearTimeout(timer);
   }, [project, id, revision, manual, session, turnId, unrecorded, subject]);
+  const notes = useNotes([project, id, session], files, turn, Boolean(loaded));
   if (!thread) return <Empty>This session belongs to no thread, so there is no branch to diff.</Empty>;
-  // A diff read for another pick never shows under this one.
-  const loaded = state.loaded?.subject === subject ? state.loaded : undefined;
   const { error } = state;
   const loading = state.loading || (Boolean(state.loaded) && !loaded);
   const refresh = <Button type="button" variant="ghost" size="sm" className="max-md:min-h-11" disabled={loading} onClick={() => setManual(count => count + 1)}>
@@ -146,23 +148,23 @@ export function DiffView({ project, thread, revision = "", session = "" }: { pro
     {turnsError && <p role="alert" className="text-xs text-destructive">The turns could not be listed: {turnsError}</p>}
     {!turnsError && rows?.length === 0 && <p className="text-xs text-muted-foreground">No turn of this session is recorded yet, so only the whole branch can be shown.</p>}
   </div>;
-  if (unrecorded) return <div className="flex min-w-0 flex-col gap-2 p-3">{picker}
-    <div className="flex flex-col items-start gap-2 py-4 text-sm">
-      <p>There is no diff for this turn: {turn.reason}.</p>
-      <p className="text-muted-foreground">The whole branch shows every change that reached this worktree.</p>
-      <Button type="button" variant="outline" className="max-md:min-h-11" onClick={() => setPicked({ session, turn: "" })}>Show the whole branch</Button>
-    </div>
+  const frame = (content: ReactNode) => <div className="flex min-w-0 flex-col gap-2 p-3" aria-busy={loading}>
+    {picker}
+    {content}
+    {agent && <NotesTray key={session} notes={notes} agent={agent}/>}
   </div>;
-  if (!loaded) return <div className="flex min-w-0 flex-col gap-2 p-3">{picker}
-    {loading ? <Empty>Loading the diff…</Empty>
-      : <div className="flex flex-col items-start gap-2 py-4 text-sm"><p role="alert" className="text-destructive">{error}</p>{refresh}</div>}
-  </div>;
+  if (unrecorded) return frame(<div className="flex flex-col items-start gap-2 py-4 text-sm">
+    <p>There is no diff for this turn: {turn.reason}.</p>
+    <p className="text-muted-foreground">The whole branch shows every change that reached this worktree.</p>
+    <Button type="button" variant="outline" className="max-md:min-h-11" onClick={() => setPicked({ session, turn: "" })}>Show the whole branch</Button>
+  </div>);
+  if (!loaded) return frame(loading ? <Empty>Loading the diff…</Empty>
+    : <div className="flex flex-col items-start gap-2 py-4 text-sm"><p role="alert" className="text-destructive">{error}</p>{refresh}</div>);
   // An ended turn cannot change any more.
   const stale = loaded.revision !== revision && turn?.state !== "ended";
   const base = loaded.base || thread.baseRef || "the base branch";
   const status = loading ? "Refreshing…" : stale ? "The session changed files since this diff" : "Updated " + clock(loaded.at);
-  return <div className="flex min-w-0 flex-col gap-2 p-3" aria-busy={loading}>
-    {picker}
+  return frame(<>
     <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <span role="status" data-diff-state={loading ? "refreshing" : stale ? "stale" : "current"} className={cn("min-w-0 flex-1", stale && !loading && "font-medium text-foreground")}>{status}</span>
       {refresh}
@@ -173,13 +175,13 @@ export function DiffView({ project, thread, revision = "", session = "" }: { pro
     {loaded.caveats.length > 0 && <ul className="flex flex-col gap-1 text-xs">{loaded.caveats.map(name => <li key={name}>{CAVEATS[name]}</li>)}</ul>}
     {!files.length && <Empty>{turn ? "This turn changed no files." : <>Nothing has changed against {base} yet.</>}</Empty>}
     {files.length > 0 && <div className={cn("min-w-0 transition-opacity motion-reduce:transition-none", (stale || error) && "opacity-70")}>
-      <DiffReview files={files}>
+      <DiffReview files={files} notes={agent && notes}>
         {turn ? <> {turn.endAt ? `in the turn from ${minute(turn.at)} to ${minute(turn.endAt)}` : `since this turn began at ${minute(turn.at)}; its end is not recorded`}</>
           : <>{" "}against <span className="font-mono">{base}</span></>}
         {loaded.head && <> at <span className="font-mono" title={loaded.head}>{loaded.head.slice(0, 7)}</span></>}
       </DiffReview>
     </div>}
-  </div>;
+  </>);
 }
 
 export function Empty({ children }: { children: ReactNode }) {
