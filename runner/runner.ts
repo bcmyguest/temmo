@@ -447,7 +447,16 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     try { recordRunnerConstraints(cfg, address, { [source]: lines }); } catch (error: Json) { log(`${address}: pad constraint write failed: ${error.message}`); }
   }
 
+  // Records the account's plan usage, which is host-wide; a failed write never breaks the turn.
+  function recordUsage(s: Json, e: Json) {
+    const problem = eventProblem(e);
+    if (problem) return log(`${s.record.harness}: dropped event (${problem})`);
+    try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${s.record.harness}: account usage write failed: ${error.message}`); }
+  }
+
   function onEvent(s: Json, e: Json) {
+    // Any session may carry an account report, so it says nothing about this one: it leaves the stall stamp and the down mark alone.
+    if (e?.type === EventType.CUSTOM && isEvent(e.name, ACCOUNT_USAGE)) return stopped ? undefined : recordUsage(s, e);
     // Any adapter event proves the harness is still producing; the stall watchdog reads this stamp.
     s.lastActivityAt = now();
     // A session released after its start was cancelled stays ended; its harness's late run events must not reopen it.
@@ -468,11 +477,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // Token use is accumulated for the turn in progress and never published.
     if (e.type === EventType.CUSTOM && isEvent(e.name, TURN_USAGE)) {
       if (r.run || s.compacting) addSample(s.turnUsage ??= new Map(), e.value);
-      return;
-    }
-    // The account's plan usage is host-wide; a failed write never breaks the turn.
-    if (e.type === EventType.CUSTOM && isEvent(e.name, ACCOUNT_USAGE)) {
-      try { recordAccountUsage(s.cfg.stateDir, e.value, now()); } catch (error: Json) { log(`${r.harness}: account usage write failed: ${error.message}`); }
       return;
     }
     // The latest context token count rides here from adapters that report it (Codex); piece 5 reads it at turn end.
