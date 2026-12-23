@@ -86,7 +86,8 @@ export function commentsMessage(number: number, comments: ReviewComment[], note:
     const access = comment.write === null ? "write access to this repo unknown" : comment.write ? "can write to this repo" : "cannot write to this repo";
     const facts = [`${comment.reply ? "reply " : ""}by ${comment.author}, ${access}`, comment.old && "line numbers from before the change",
       comment.outdated && "these lines changed after the comment was written"].filter(Boolean);
-    const anchor = comment.path + (comment.end ? ":" + comment.start + (comment.end > (comment.start ?? 0) ? "-" + comment.end : "") : "");
+    // Quoted, so a file name cannot forge the facts that follow it.
+    const anchor = JSON.stringify(comment.path) + (comment.end ? ":" + comment.start + (comment.end > (comment.start ?? 0) ? "-" + comment.end : "") : "");
     return [`${anchor} (${facts.join("; ")})`, ...comment.text.split(LINE_ENDS).map(line => "> " + line), ...(comment.cut ? ["> … cut here; the rest is at " + comment.url] : [])].join("\n");
   });
   const head = `${comments.length === 1 ? "A review comment" : comments.length + " review comments"} on PR #${number}. `

@@ -35,6 +35,9 @@ const MINUTE_MS = 60_000;
 // The runner needs a moment past the tick to schedule the next one; the cap keeps the delay within what setTimeout holds.
 const TICK_GRACE_MS = 5_000;
 const REFRESH_MAX_MS = 60 * MINUTE_MS;
+// CONCURRENCY_DEFAULTS in lib/concurrency.ts.
+const DEFAULT_CAP = 1;
+const DEFAULT_LANES = 3;
 const STEP = "grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11";
 // Selection shows as a filled, outlined, bolder segment: neutral, so the accent keeps meaning "waiting on you".
 const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:border-foreground/40 data-[checked]:bg-background data-[checked]:font-semibold data-[checked]:text-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
@@ -61,6 +64,9 @@ export function FactoryLine({ project, status, disabled, open }: { project: stri
 
 const refreshIn = (tick: NonNullable<FactoryStatus["tick"]>) => "at" in tick
   ? Math.min(Math.max(tick.at - Date.now() + TICK_GRACE_MS, MINUTE_MS / 2), REFRESH_MAX_MS) : MINUTE_MS;
+/** The status with the limits just saved; null went back to the default. */
+const withLimits = (status: FactoryStatus, { factoryRuns = status.runs.cap, lanes = status.lanes }: LimitChange): FactoryStatus =>
+  ({ ...status, runs: { ...status.runs, cap: factoryRuns ?? DEFAULT_CAP }, lanes: lanes ?? DEFAULT_LANES });
 const settingsOf = ({ plan, lanes, runs }: FactoryStatus) => JSON.stringify([plan, lanes, runs.cap]);
 
 /** GET /api/factory-status?project=<id>, or POST /api/factory with a change; both answer the status. */
@@ -107,6 +113,11 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
     setError("");
     const refused = limits ? await saveLimits(limits) : "";
     if (refused) { setBusy(false); setError("Not saved: " + refused); return false; }
+    // Counted as the form's own even when the rest is refused, so the next read does not call them someone else's.
+    if (limits) {
+      setStatus(last => last && withLimits(last, limits));
+      setFilled(last => ({ ...last, from: last.from && withLimits(last.from, limits) }));
+    }
     const result = await ask(project, change);
     setBusy(false);
     if (result.ok) {
@@ -212,8 +223,8 @@ export function FactoryForm({ status, busy, error, save, stale = false, reload }
       </fieldset>}
       <div className="flex flex-col gap-1">
         <div className="grid grid-cols-2 gap-3">
-          <Limit label="Run limit" fallback={1} value={cap} set={setCap}/>
-          <Limit label="Lanes per run" fallback={3} value={lanes} set={setLanes}/>
+          <Limit label="Run limit" fallback={DEFAULT_CAP} value={cap} set={setCap}/>
+          <Limit label="Lanes per run" fallback={DEFAULT_LANES} value={lanes} set={setLanes}/>
         </div>
         <p className="text-xs text-muted-foreground">Both apply to every project. Empty uses the default. A factory run already started keeps its lanes.</p>
       </div>

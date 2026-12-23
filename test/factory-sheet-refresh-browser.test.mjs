@@ -49,6 +49,20 @@ test("a due tick shows a stopped runner, then a factory turned off and settings 
   await changed.waitFor({ state: "detached" });
   assert.deepEqual([await lanes.inputValue(), await sheet.getByRole("textbox", { name: "Run limit" }).inputValue(), await save.isDisabled()], ["3", "2", false]);
 
+  // The limits save and the rest is refused: the next read returns the operator's own limits.
+  await page.route("**/api/concurrency", route => route.fulfill({ json: { limits: { factoryRuns: 2, lanes: 3 }, set: [], problems: [] } }));
+  await page.route("**/api/factory", route => route.fulfill({ status: 409, json: { error: "the plan is locked" } }));
+  await sheet.getByRole("button", { name: "Increase lanes per run" }).click();
+  await save.click();
+  await sheet.getByRole("alert").filter({ hasText: "Run limit and lanes saved. The rest was not saved: the plan is locked" }).waitFor();
+  status = { ...status, lanes: 4, today: { ...status.today, runs: 1 } };
+  await page.clock.runFor(2 * MIN);
+  await sheet.getByText("1 of 12 today").waitFor();
+  assert.deepEqual([await changed.count(), await lanes.inputValue(), await save.isDisabled()], [0, "4", false], "a half-saved form is not told its own limits changed elsewhere");
+  await page.route("**/api/factory", route => route.fulfill({ json: { factory: status } }));
+  await Promise.all([page.waitForResponse("**/api/factory"), save.click()]);
+  await sheet.getByRole("alert").waitFor({ state: "detached" });
+
   const { tick, ...off } = status;
   status = { ...off, state: "off", ticks: false, starts: false, lanes: 5 };
   await page.clock.runFor(2 * MIN);
