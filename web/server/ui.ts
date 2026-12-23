@@ -3588,8 +3588,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       for (const hub of hubs.values()) hub.close();
       runTerminal.close();
       // A worker still open would write its index into a state directory the caller removes next.
-      return Promise.all([...searches.values()].map(search => search.close())).then(() => {});
       previews.stop();
+      return Promise.all([...searches.values()].map(search => search.close())).then(() => {});
     },
   };
 }

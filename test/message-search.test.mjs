@@ -97,7 +97,7 @@ test("secrets are masked in snippets and cannot be searched for", async t => {
   const first = open();
   put(activityTopic("demo"), row("text", { output: `needle ${SEED} token=abcdef123456 https://me:pw@host/x Bearer zyxwvut98765` }));
   const [hit] = await first.find("needle");
-  assert.equal(textOf(hit), "needle [redacted] token=*** https://***@host/x Bearer ***");
+  assert.equal(textOf(hit), "needle [redacted] token=*** https://[redacted]@host/x Bearer ***");
   for (const secret of ["hunter2", "abcdef123456", "zyxwvut98765", "pw"]) assert.deepEqual(await first.find(secret), []);
   await first.search.close();
   // A secret learned later is masked in what was indexed before it.
@@ -114,6 +114,7 @@ test("a credential no seed names is masked by its shape, and plain words around 
     "run --token abcd1234efgh now": "run --token *** now",
     '{"token":"abcdefghijkl","n":1}': '{"token":"***","n":1}',
     "push with ghp_abcdefghijklmnopqrstuvwxyz0123456789": "push with ***",
+    [["push with npm", "abcdefghijklmnopqrstuvwxyz0123456789"].join("_")]: "push with [redacted]",
     "the token: a basic idea, --token names a flag": "the token: a basic idea, --token names a flag",
   };
   const ids = Object.fromEntries(Object.keys(cases).map(text => [put(activityTopic("demo"), row("text", { output: "needle " + text })), text]));

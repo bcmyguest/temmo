@@ -11,7 +11,7 @@ import { operatorPrompt } from "../../lib/machine-prompt.ts";
 import { TOPIC_PREFIX } from "../../lib/names.ts";
 import { readReply } from "../../lib/operator.ts";
 import { parseQuestionText } from "../../lib/questions.ts";
-import { maskCredentials, redactSecrets } from "../../lib/redact.ts";
+import { maskCredentials, maskSecrets, redactSecrets } from "../../lib/redact.ts";
 import { ECHO_WINDOW_S } from "../lib/operator-messages.js";
 import { ftsQuery, snippetParts, type SearchRequest } from "./search.ts";
 
@@ -52,7 +52,7 @@ const NOT_ECHO = `NOT (m.bus = 0 AND EXISTS (SELECT 1 FROM messages s WHERE s.bu
 const message = (parsed: Partial<Row>): Row => ({ id: "", thread: "", session: "", shared: 0, bus: 1, sender: "", recipient: "", question: "", body: "", ...parsed });
 const addressOf = (name: string, session: unknown) => session ? `${name}#${session}` : name;
 const sessionOf = (address: string) => address.includes("#") ? address : "";
-const mask = (text: string) => maskCredentials(redactSecrets(stripControl(text), seeds)).trim();
+const mask = (text: string) => maskSecrets(maskCredentials(redactSecrets(stripControl(text), seeds)), []).trim();
 
 /** The history's statements. Preparing them reads the file, so a lock held on it throws here. */
 function openSource() {

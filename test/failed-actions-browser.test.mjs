@@ -97,7 +97,7 @@ test("a failed stop leaves with its turn, so its Retry never reaches the next on
   await page.getByRole("menuitem", { name: "Stop turn", exact: true }).click();
   await failures(page).getByRole("button", { name: "Retry: Turn not stopped" }).waitFor();
   await page.evaluate(() => { location.hash = "#level=inbox"; });
-  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  await page.getByRole("region", { name: "Decisions" }).waitFor();
   say({ type: "stop", input: "turn ended" });
   await page.goBack();
   await failures(page).waitFor({ state: "detached" });
@@ -126,7 +126,7 @@ test("a failure that arrives after the operator moved on is still shown, with th
   await page.getByRole("button", { name: /^Send · / }).click();
   await posted;
   await page.evaluate(() => { location.hash = "#level=inbox"; });
-  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  await page.getByRole("region", { name: "Decisions" }).waitFor();
   release.resolve();
   await failures(page).filter({ hasText: fixture.project }).getByText("Messaging service unavailable", { exact: true }).waitFor();
 });
