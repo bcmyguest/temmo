@@ -59,9 +59,12 @@ export function modelLabel(choice) {
 /**
  * The model menu, grouped by harness: every startable harness with a loaded model list, in the order given. A query
  * filters across groups by the model name, its harness label and its harness id; an empty query lists everything.
+ * The listed picks in `first` lead: each one's harness moves up to it, and it heads that harness's models.
  */
-export function modelGroups({ startable = [], models = {}, query = "", limit = 300 } = {}) {
-  const all = startable.flatMap(harness => modelsOf(models, harness).map(model => ({ harness, model })));
+export function modelGroups({ startable = [], models = {}, query = "", limit = 300, first = [] } = {}) {
+  const listed = startable.flatMap(harness => modelsOf(models, harness).map(model => ({ harness, model })));
+  const leads = first.flatMap(pick => listed.find(item => item.harness === pick.harness && item.model === pick.model) ?? []);
+  const all = [...new Set([...leads, ...listed])];
   const text = String(query || "").trim();
   const ranked = text ? fuzzyRank(text, all, item => [item.model, HARNESS_LABELS[item.harness], item.harness], limit) : all.slice(0, limit);
   const groups = [];

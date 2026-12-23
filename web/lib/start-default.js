@@ -15,11 +15,14 @@ export function startDefaultDraft({ startable = [], models = {}, setting = {} })
 }
 
 /**
- * What the new-agent dialogue opens on: the configured harness and model when that harness can start here and lists
- * the model (or has not loaded yet), else the first startable harness with its first listed model. The harness is
- * carried by this choice, so the picker needs no @tag typed into the prompt.
+ * What the new-agent dialogue opens on: the newest of the project's `recent` picks whose harness can start here and
+ * lists the model, else the configured harness and model when that harness can start here and lists the model (or has
+ * not loaded yet), else the first startable harness with its first listed model. The harness is carried by this choice,
+ * so the picker needs no @tag typed into the prompt.
  */
-export function initialChoice({ startable = [], models = {}, setting = {} }) {
+export function initialChoice({ startable = [], models = {}, setting = {}, recent = [] }) {
+  const last = recent.find(pick => startable.includes(pick.harness) && modelsOf(models, pick.harness).includes(pick.model));
+  if (last) return last;
   const first = harness => modelsOf(models, harness)[0] || "";
   const harness = typeof setting?.harness === "string" ? setting.harness : "";
   const model = typeof setting?.model === "string" ? setting.model : "";
