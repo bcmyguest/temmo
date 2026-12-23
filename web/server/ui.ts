@@ -2189,7 +2189,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
       }
     };
-    archiving = pass().finally(() => { archiving = null; archivedAt = Date.now(); });
+    archiving = pass().catch(error => {
+      console.error(maskCredentials(`temmo-ui: fetching thread posts for search failed: ${(error as Error).message}`));
+    }).finally(() => { archiving = null; archivedAt = Date.now(); });
     return archiving;
   }
 

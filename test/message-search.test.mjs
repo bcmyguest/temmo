@@ -6,6 +6,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { activityTopic, broadcastTopic, inboxTopic, loadConfig, threadTopic } from "../lib/config.ts";
 import { historyFile, openHistory } from "../web/server/history.ts";
 import { createSearch, ftsQuery } from "../web/server/search.ts";
@@ -160,6 +161,59 @@ test("a locked index is kept and used once the lock is gone", async t => {
   assert.equal(statSync(file).ino, ino);
 });
 
+test("a history locked for 7 s at the start is indexed once the lock is gone, with no search asked", async t => {
+  const { cfg, file, open, put } = store(t);
+  put(broadcastTopic("demo"), msg("operator", "all", "needle"));
+  const writer = new DatabaseSync(historyFile(cfg));
+  writer.exec("BEGIN EXCLUSIVE");
+  const lines = t.mock.method(process.stderr, "write", () => true).mock;
+  open().search.start();
+  await delay(7000);
+  writer.exec("COMMIT");
+  writer.close();
+  const indexed = () => {
+    if (!existsSync(file)) return 0;
+    const db = new DatabaseSync(file, { readOnly: true });
+    try { return db.prepare("SELECT count(*) AS n FROM messages").get().n; } catch { return 0; } finally { db.close(); }
+  };
+  for (const until = Date.now() + 30_000; !indexed() && Date.now() < until; await delay(100));
+  const logged = lines.calls.map(call => String(call.arguments[0])).join("");
+  lines.restore();
+  assert.equal(indexed(), 1);
+  assert.match(logged, /search index [0-9a-f]{64}\.search\.sqlite: database is locked; next try in 2 s/);
+  assert.doesNotMatch(logged, /worker died/);
+});
+
+test("the retry line names files without their folder", async t => {
+  const { cfg, file, open } = store(t);
+  // A folder in the index's place makes opening it fail with a message that holds the whole path.
+  mkdirSync(file);
+  const lines = t.mock.method(process.stderr, "write", () => true).mock;
+  open().search.start();
+  const logged = () => lines.calls.map(call => String(call.arguments[0])).join("");
+  for (const until = Date.now() + 20_000; !logged().includes("next try") && Date.now() < until; await delay(50));
+  const text = logged();
+  lines.restore();
+  assert.match(text, /search index [0-9a-f]{64}\.search\.sqlite: EISDIR.*next try in 2 s/);
+  assert.ok(!text.includes(cfg.stateDir), text);
+});
+
+test("a dead search worker is logged once, and the next search starts another", async t => {
+  const { open, put } = store(t);
+  put(broadcastTopic("demo"), msg("operator", "all", "needle"));
+  const { find } = open();
+  const lines = t.mock.method(process.stderr, "write", () => true).mock;
+  // A crash fires "error", then "exit".
+  const post = t.mock.method(Worker.prototype, "postMessage", function () { this.emit("error", new Error("boom")); void this.terminate(); });
+  await assert.rejects(find("needle"), /boom/);
+  await delay(500);
+  post.mock.restore();
+  const logged = lines.calls.map(call => String(call.arguments[0])).filter(line => line.includes("search worker died"));
+  lines.restore();
+  assert.deepEqual(logged, ["temmo-ui: search worker died: boom; the next search starts it again\n"]);
+  assert.equal((await find("needle")).length, 1);
+});
+
 test("a full disk leaves what is indexed searchable, is tried less and less often, and heals", async t => {
   const { file, open, put } = store(t);
   put(broadcastTopic("demo"), msg("operator", "all", "needle one"));
@@ -305,6 +359,27 @@ test("a search answers at once while the bus hangs", async t => {
   }
   assert.equal(hits[0].thread.title, "Work");
   assert.ok(slowest < 2000, `the slowest answer took ${slowest} ms`);
+});
+
+test("a failure while fetching thread posts is logged and leaves search working", async t => {
+  const bus = await startFakeNtfy();
+  let ui;
+  t.after(async () => { await ui?.close(); await bus.close(); });
+  const env = { ...peerEnv(bus, { peer: "operator" }), XDG_CONFIG_HOME: tempDir(t, "temmo-xdg-") };
+  // A thread without a usable id makes naming its topic throw.
+  const threads = [{ id: 7, project: "demo", title: "Work", status: "active", sessions: [], updatedAt: 1, lastPostAt: 1 }];
+  ui = createUi({ projects: [loadConfig(env)], env, threadClient: () => ({ list: async () => threads, sync: async () => ({}), get: async () => threads[0] }) });
+  const lines = t.mock.method(process.stderr, "write", () => true).mock;
+  const failed = () => lines.calls.some(call => String(call.arguments[0]).includes("fetching thread posts for search failed"));
+  let status = 0;
+  for (const until = Date.now() + 20_000; !failed() && Date.now() < until; await delay(200)) {
+    const reply = await ui.handle(new Request(base + "/api/search", { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ query: "needle" }) }), "search");
+    status = reply.status;
+  }
+  const logged = failed();
+  lines.restore();
+  assert.ok(logged);
+  assert.equal(status, 200);
 });
 
 test("the hash carries the message a result opens, at the levels that show a chat", () => {

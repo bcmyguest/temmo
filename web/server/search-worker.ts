@@ -2,6 +2,7 @@
 // It reads the UI's event history and keeps a full-text copy of the messages beside it. The file is a cache:
 // deleting it, or changing what INDEX_VERSION names, rebuilds it from the history.
 import { closeSync, openSync, rmSync, statSync } from "node:fs";
+import { basename, dirname, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { projectEvent, readWireRecord } from "../../lib/agui.ts";
@@ -39,9 +40,7 @@ type Json = any;
 type Row = { id: string; thread: string; session: string; shared: 0 | 1; bus: 0 | 1; sender: string; recipient: string; question: string; body: string };
 
 const { source, file, seeds, stamp } = workerData as { source: string; file: string; seeds: string[]; stamp: string };
-const history = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
-const readEvents = history.prepare("SELECT rowid AS seq, topic, time, payload FROM events WHERE rowid > ? ORDER BY rowid LIMIT ?");
-const lastEvent = history.prepare("SELECT COALESCE(MAX(rowid), 0) AS seq FROM events");
+let reading: ReturnType<typeof openSource> | null = null;
 let opened: ReturnType<typeof prepareIndex> | null = null;
 let retryAt = 0;
 let retryMs = IDLE_MS;
@@ -55,8 +54,24 @@ const addressOf = (name: string, session: unknown) => session ? `${name}#${sessi
 const sessionOf = (address: string) => address.includes("#") ? address : "";
 const mask = (text: string) => maskCredentials(redactSecrets(stripControl(text), seeds)).trim();
 
+/** The history's statements. Preparing them reads the file, so a lock held on it throws here. */
+function openSource() {
+  const db = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
+  try {
+    return {
+      readEvents: db.prepare("SELECT rowid AS seq, topic, time, payload FROM events WHERE rowid > ? ORDER BY rowid LIMIT ?"),
+      lastEvent: db.prepare("SELECT COALESCE(MAX(rowid), 0) AS seq FROM events"),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 /** Runs work on the index. A damaged file is deleted and rebuilt, since the history holds all of it; any other error leaves it alone. */
 function withIndex<T>(work: () => T): T {
+  // Outside the try: a damaged history is no reason to delete the index.
+  reading ??= openSource();
   try {
     opened ??= prepareIndex();
     return work();
@@ -67,6 +82,11 @@ function withIndex<T>(work: () => T): T {
     opened = prepareIndex();
     return work();
   }
+}
+
+function fromHistory() {
+  if (!reading) throw new Error("the history is not open");
+  return reading;
 }
 
 function current() {
@@ -81,7 +101,7 @@ function prepareIndex() {
     db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;");
     const version = `${INDEX_VERSION}:${stamp}:${statSync(source).ino}`;
     const meta = db.prepare("SELECT value FROM meta WHERE key = ?");
-    const behind = Number(lastEvent.get()?.seq) < Number(meta.get("cursor")?.value ?? 0);
+    const behind = Number(fromHistory().lastEvent.get()?.seq) < Number(meta.get("cursor")?.value ?? 0);
     if (meta.get("version")?.value !== version || behind) {
       db.exec(`
         BEGIN IMMEDIATE;
@@ -155,7 +175,7 @@ function rowOf(project: string, thread: string, event: Json): Row | null {
 function step(): boolean {
   const { db, cursor, advance } = current();
   const from = Number(cursor.get()?.value ?? 0);
-  const events = readEvents.all(from, BATCH) as { seq: number; topic: string; time: number; payload: string }[];
+  const events = fromHistory().readEvents.all(from, BATCH) as { seq: number; topic: string; time: number; payload: string }[];
   if (!events.length) return false;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -220,7 +240,9 @@ function catchUp(): boolean {
   } catch (error) {
     retryAt = Date.now() + retryMs;
     retryMs = Math.min(retryMs * 4, RETRY_MAX_MS);
-    console.error(maskCredentials(`temmo-ui: search index: ${(error as Error).message}; next try in ${Math.round((retryAt - Date.now()) / 1000)} s`));
+    // A file error's message holds the whole path; the log needs the file's name only.
+    const reason = (error as Error).message.replaceAll(dirname(file) + sep, "");
+    console.error(maskCredentials(`temmo-ui: search index ${basename(file)}: ${reason}; next try in ${Math.round((retryAt - Date.now()) / 1000)} s`));
     return false;
   }
 }
@@ -230,7 +252,7 @@ function answer(request: SearchRequest): Json {
   catchUp();
   return withIndex(() => {
     const result = request.type === "search" ? search(request.query, request.projects) : around(request);
-    return { ...result, pending: Math.max(0, Number(lastEvent.get()?.seq) - Number(current().cursor.get()?.value ?? 0)) };
+    return { ...result, pending: Math.max(0, Number(fromHistory().lastEvent.get()?.seq) - Number(current().cursor.get()?.value ?? 0)) };
   });
 }
 

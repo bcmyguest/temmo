@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import { Worker } from "node:worker_threads";
+import { maskCredentials } from "../../lib/redact.ts";
 import { historyFile } from "./history.ts";
 
 export type SearchRequest =
@@ -71,8 +72,14 @@ export function createSearch(cfg: { stateDir: string; url: string; token?: strin
       if (error) job?.reject(new Error(error)); else job?.resolve(result as never);
       ask();
     });
-    started.on("error", error => { if (worker === started) fail(error); });
-    started.on("exit", () => { if (worker === started) fail(new Error("search stopped")); });
+    // A crash fires both events, and close() neither: died() clears the worker, so one death logs one line.
+    const died = (error: Error) => {
+      if (worker !== started) return;
+      console.error(maskCredentials(`temmo-ui: search worker died: ${error.message}; the next search starts it again`));
+      fail(error);
+    };
+    started.on("error", died);
+    started.on("exit", () => died(new Error("search stopped")));
     started.unref();
     return worker = started;
   }
