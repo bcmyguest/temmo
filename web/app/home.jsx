@@ -21,7 +21,7 @@ const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", s
 const CHIP = {
   waiting: "border-primary/50 bg-primary/10 text-primary",
   afk: "border-border bg-secondary text-secondary-foreground",
-  working: "border-live/45 bg-live/10 text-foreground",
+  working: "border-live/45 bg-live/10 text-foreground dark:text-live",
   idle: "border-border bg-muted text-muted-foreground",
   offline: "border-dashed border-border bg-transparent text-muted-foreground",
 };

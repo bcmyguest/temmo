@@ -44,7 +44,7 @@ const textLines = (text: string) => text.split("\n");
 export function RunChip({ request, waiting }: { request: RunRequest; waiting?: boolean }) {
   const label = waiting ? "waiting" : decidedLabel(request);
   return <Badge variant={label === "failed" ? "destructive" : "outline"} className={cn("h-5 shrink-0 px-2 text-xs font-medium",
-    label === "waiting" ? "border-primary/40 bg-primary/10 text-primary" : label === "running" ? "border-live/45 bg-live/10 text-foreground" : label !== "failed" && "text-muted-foreground")}>{label}</Badge>;
+    label === "waiting" ? "border-primary/40 bg-primary/10 text-primary" : label === "running" ? "border-live/45 bg-live/10 text-foreground dark:text-live" : label !== "failed" && "text-muted-foreground")}>{label}</Badge>;
 }
 
 /** cwd on one line, cut from the start so the folder names nearest the script stay in view. */
