@@ -72,10 +72,6 @@ async function userMessage(input: UserInput, priority?: Json) {
   return { type: "user", message: { role: "user", content }, parent_tool_use_id: null, ...(priority ? { priority } : {}) };
 }
 
-const commandList = (commands: Json[]) => commands.map((c: Json) => ({
-  name: c.name, ...(c.description ? { description: c.description } : {}), ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}),
-}));
-
 /** Starts one session's query and message pump; attach() awaits the handshake before the handle is used. */
 function startSession({ query, ctx, nativeId, address, cwd, model, permission, env, resume, codeMode, managed, launch, lean, allowFullAccess }: Json) {
   // An owned record keeps its address across a pad restart, which gives the conversation a new native id; run events
@@ -287,7 +283,6 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
       inputs.push({ type: "user", message: { role: "user", content: "/compact" }, parent_tool_use_id: null });
       return boundary;
     },
-    listCommands: async () => commandList(await q.supportedCommands()),
     async respond(interruptId: string, decision: Decision) {
       respond(interruptId, decision);
     },
@@ -447,7 +442,7 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
 
   return {
     harness: "claude",
-    capabilities: { steer: true, images: true, resume: "transcript", permissionModes: PERMISSION_MODES, commands: true, ...(sandbox ? { places: ["folder", "worktree", "openshell"] } : {}) },
+    capabilities: { steer: true, images: true, resume: "transcript", permissionModes: PERMISSION_MODES, ...(sandbox ? { places: ["folder", "worktree", "openshell"] } : {}) },
     async available(childVars: Json) {
       const path = findExecutable("claude", childEnv(childVars).PATH);
       return path ? { ok: true, detail: path } : { ok: false, detail: "claude is not on PATH" };
@@ -470,7 +465,9 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
       return probe(query, { env: childEnv(childVars) }, (init: Json) => init.models.map((m: Json) => ({ id: m.value, label: m.displayName })));
     },
     async listCommands(cwd: string, childVars: Json) {
-      return probe(query, { cwd, env: childEnv(childVars) }, (init: Json) => commandList(init.commands));
+      return probe(query, { cwd, env: childEnv(childVars) }, (init: Json) => init.commands.map((c: Json) => ({
+        name: c.name, ...(c.description ? { description: c.description } : {}), ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}),
+      })));
     },
     restore: (record: Json) => sandbox?.restore(record),
     reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),

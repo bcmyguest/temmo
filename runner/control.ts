@@ -41,8 +41,6 @@ export interface ControlRunner {
   closeChild(target: string, parent: unknown): Awaitable<Json>;
   restart(target: string): Awaitable<Json>;
   compact(target: string): Awaitable<Json>;
-  sessionCommands(target: string): Awaitable<Json>;
-  runCommand(target: string, input: { name: unknown; args?: unknown }): Awaitable<Json>;
   setModel(target: string, model: unknown): Awaitable<Json>;
   setMode(target: string, mode: unknown): Awaitable<Json>;
   respond(target: string, id: string, answer: { decision: unknown; answers?: unknown; scope?: "session" }): Awaitable<Json>;
@@ -157,9 +155,7 @@ export async function route(runner: ControlRunner, method: string | undefined, u
     fail(405, "Method not allowed");
   }
   if (action === "context" && method === "GET") return [200, { context: await runner.context(target) }];
-  if (action === "commands" && method === "GET") return [200, { commands: await runner.sessionCommands(target) }];
   if (method !== "POST") fail(405, "Method not allowed");
-  if (action === "command") return [202, await runner.runCommand(target, { name: input.name, args: input.args })];
   if (action === "send") return [202, await runner.send(target, { text: input.text, steer: input.steer === true })];
   if (action === "send-now") return [202, await sendQueuedNow(runner, target, input)];
   if (action === "close-child") return [200, await runner.closeChild(target, input.parent)];

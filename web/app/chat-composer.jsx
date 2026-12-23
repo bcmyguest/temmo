@@ -16,7 +16,6 @@ import { patternMentionTargets } from "@/lib/mentions";
 import { quoteText } from "@/lib/quote";
 import { isLive } from "@/lib/session-state";
 import { drafts } from "@/lib/view-memory";
-import { api } from "./chat-api";
 import { AttachImageButton, ImageDraft, ImagePicker } from "./chat-image";
 import { ComposerActions } from "./composer-actions";
 import { Avatar, Dot, HARNESS_NAMES, SessionName, seen, short } from "./chat-shared";
@@ -35,21 +34,6 @@ export function useModels(project) {
     return () => { live = false; };
   }, [project]);
   return models;
-}
-
-const NO_COMMANDS = [];
-
-// The open session's own slash commands, asked for once a "/" is typed; empty until they arrive or when it has none.
-function useCommands(project, target, wanted) {
-  const [listed, setListed] = useState({});
-  const key = project + " " + target;
-  const asked = useRef(new Set());
-  useEffect(() => {
-    if (!wanted || !target || asked.current.has(key)) return;
-    asked.current.add(key);
-    api("commands", { project, target }).then(({ commands }) => setListed(current => ({ ...current, [key]: commands })), () => asked.current.delete(key));
-  }, [key, wanted]);
-  return listed[key] || NO_COMMANDS;
 }
 
 export const modelsOf = (models, harness) => Array.isArray(models[harness]) ? models[harness].filter(id => typeof id === "string" && id) : [];
@@ -101,8 +85,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const picking = showPicker && matches.length > 0;
   const chosen = Math.min(activeIndex, matches.length - 1);
   // "/comp" while typing a command for the selected session: its names with support from web/lib/slash-commands.js.
-  const own = useCommands(routing.project, routing.target, Boolean(harness && routing.session && draft.startsWith("/")));
-  const typedCommand = harness && /^\/[a-z0-9:_-]*$/i.test(draft) ? draft.slice(1) : null;
+  const typedCommand = harness && /^\/[a-z0-9-]*$/i.test(draft) ? draft.slice(1) : null;
   // "/permission a": the values the argument being typed takes; teams are team.dot teams, models the harness's list.
   const argData = {
     teams: (routing.patterns || []).filter(pattern => pattern.teamFile && !pattern.invalid).map(pattern => ({ name: pattern.name, description: pattern.description })),
@@ -112,7 +95,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const argMatch = harness && typedCommand === null ? matchArgs(harness, draft, argData) : null;
   const values = argMatch?.options || [];
   // An unsupported command keeps its disabled row while its arguments are typed.
-  const commands = typedCommand !== null ? matchCommands(harness, typedCommand, own) : argMatch?.command.status === "unsupported" ? [argMatch.command] : [];
+  const commands = typedCommand !== null ? matchCommands(harness, typedCommand) : argMatch?.command.status === "unsupported" ? [argMatch.command] : [];
   const entries = values.length ? values : commands;
   const commandPicking = entries.length > 0 && !picking && commandsOpen;
   const commandChosen = Math.min(activeIndex, entries.length - 1);
@@ -121,7 +104,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   const quoted = Boolean(replying?.id && !usableReplyId(replying.id));
   const image = images[0];
   const canSend = Boolean(text || image);
-  const command = !image && routing.session && commandFor(text, picked.current, own) !== null;
+  const command = !image && routing.session && commandFor(text, picked.current) !== null;
   const route = { ...routing, agents, teams, startable, models, quoted, text: quoted ? quotedReply(text, replying) : text };
   const destination = command ? "Command for " + short(routing.target) : composerDestination(route);
   const recipients = command ? [routing.target] : composerRecipients(route);

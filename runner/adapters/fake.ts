@@ -11,7 +11,7 @@ import type { Decision, SessionContext, UserInput } from "../types.d.ts";
 type Json = any;
 
 /** A fake Adapter; calls records every adapter call for assertions. */
-export function createFakeAdapter({ harness = "codex", capabilities = {}, openError = null, compact = true, fetchOrigin = false, commands = null }: Json = {}) {
+export function createFakeAdapter({ harness = "codex", capabilities = {}, openError = null, compact = true, fetchOrigin = false } = {}) {
   const calls: Json[] = [];
   let runs = 0;
 
@@ -108,7 +108,6 @@ export function createFakeAdapter({ harness = "codex", capabilities = {}, openEr
           return { sha: "0".repeat(40), count: 1 };
         },
       } : {}),
-      ...(commands ? { listCommands: async () => commands } : {}),
       resumeData: () => ({ fake: true }),
       crash(reason = "the fake harness process exited") {
         calls.push({ op: "crash", nativeId });
@@ -126,7 +125,7 @@ export function createFakeAdapter({ harness = "codex", capabilities = {}, openEr
   const adapter = {
     harness,
     calls,
-    capabilities: { steer: true, images: false, resume: "transcript", permissionModes: PERMISSION_MODES, ...(commands ? { commands: true } : {}), ...capabilities },
+    capabilities: { steer: true, images: false, resume: "transcript", permissionModes: PERMISSION_MODES, ...capabilities },
     async available() { return { ok: true }; },
     async open(options: Json, ctx: SessionContext) {
       calls.push({ op: "open", options });
@@ -138,7 +137,7 @@ export function createFakeAdapter({ harness = "codex", capabilities = {}, openEr
       return makeHandle(record.nativeId, ctx);
     },
     async listModels() { return [{ id: "fake-1", default: true }]; },
-    async listCommands(cwd: string) { return commands ?? [{ name: "/fake", description: `in ${cwd}` }]; },
+    async listCommands(cwd: string) { return [{ name: "/fake", description: `in ${cwd}` }]; },
     async shutdown() { calls.push({ op: "shutdown" }); },
   };
   return adapter;
