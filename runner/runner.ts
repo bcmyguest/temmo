@@ -1590,7 +1590,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (!configs.has(project)) fail(400, "Unknown project");
     const spawned = spawn === true;
     const depth = spawned ? spawnDepth(configs.get(project), parent) : 0;
-    if (isProjectPaused(configs.get(project))) fail(409, PROJECT_PAUSED);
+    // A pause holds new work; a role of a run already going is that run finishing.
+    if (!patternRun && isProjectPaused(configs.get(project))) fail(409, PROJECT_PAUSED);
     const adapter = adapterOf(harness);
     const place = spawned && SPAWN_IN_OPENSHELL.has(harness) ? "openshell" : named ?? defaultPlace(harness);
     // Full access is granted only inside the container, so a missing OpenShell refuses the spawn instead of a host fallback.
@@ -2081,7 +2082,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function startPattern({ project, name, task }: Json = {}, { parent }: Json = {}) {
     const cfg = patternConfig(project);
-    if (isProjectPaused(cfg)) fail(409, PROJECT_PAUSED);
+    if (!parent && isProjectPaused(cfg)) fail(409, PROJECT_PAUSED);
     // concurrency.teamRuns caps top-level runs; a child run started by a call role belongs to its parent's run.
     const { teamRuns } = concurrencyLimits(env);
     if (!parent && teamRuns !== null) {

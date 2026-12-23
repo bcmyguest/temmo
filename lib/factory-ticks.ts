@@ -1,4 +1,4 @@
-// The built-in "factories" schedule: one factory tick per project whose factory switch is on, so a repo opened from
+// The built-in "factories" schedule: one factory tick per project whose factory switch is on or scheduled, so a repo opened from
 // the UI needs no hand-written schedules.json entry. A project a schedules.json entry already ticks is left to it.
 import path from "node:path";
 import { factorySwitch } from "./factory-switch.ts";
@@ -17,10 +17,10 @@ export function scheduledFactoryRoots(entries: Json[]): Set<string> {
     .map((entry) => path.resolve(String(entry.cwd))));
 }
 
-/** The projects the built-in schedule ticks: switch explicitly on, an absolute root, not ticked by a schedules.json entry. */
+/** The projects the built-in schedule ticks: switch explicitly on or scheduled, an absolute root, not ticked by a schedules.json entry. */
 export function factoryProjects(projects: Json[], entries: Json[], switchOf: (cfg: Json) => string | undefined = (cfg) => factorySwitch(cfg)): Json[] {
   const scheduled = scheduledFactoryRoots(entries);
-  return projects.filter((cfg) => typeof cfg?.root === "string" && path.isAbsolute(cfg.root) && !scheduled.has(path.resolve(cfg.root)) && switchOf(cfg) === "on");
+  return projects.filter((cfg) => typeof cfg?.root === "string" && path.isAbsolute(cfg.root) && !scheduled.has(path.resolve(cfg.root)) && ["on", "scheduled"].includes(switchOf(cfg) ?? ""));
 }
 
 /** The schedule entry: runs runner/factory-ticks.mjs from the checkout this runner runs. */
