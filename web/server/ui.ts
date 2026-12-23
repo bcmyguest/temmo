@@ -2162,8 +2162,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       cancel: close,
     });
     // Next gzips this stream and flushes each write; "no-transform" here would turn that off.
+    // Closing the connection with the stream lets the server stop at once: Node keeps an idle one for about 6 s.
     return new Response(body, {
-      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "Connection": "close", "X-Accel-Buffering": "no" },
     });
   }
 
