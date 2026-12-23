@@ -79,7 +79,7 @@ export function useStream({ requested, route, account, onReady }) {
       let checked = false;
       // Every frame of this stream also builds the cached view, so a switch back shows the newest one.
       const view = streamViews.connect(requested);
-      subscription = subscribeUiEvents(() => fetch("/api/events?frames=agui&" + requested, {
+      subscription = subscribeUiEvents(() => fetch("/api/events?frames=agui&rows=1&" + requested, {
         headers: { Accept: "text/event-stream" }, signal: controller.signal,
       }), {
         next({ event, data }) {

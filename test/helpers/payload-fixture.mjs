@@ -49,5 +49,5 @@ export async function payloadFixture(t) {
   const client = cfg => ({ list: async () => cfg.project === "demo" ? threads : [], sync: async () => ({}) });
   const ui = createUi({ projects: cfgs, env: env("demo"), threadClient: client });
   t.after(() => ui.close());
-  return { ui, writeSession, writeRun };
+  return { ui, stateDir, writeSession, writeRun };
 }

@@ -16,6 +16,7 @@ import { AUTO_SCOPES, DEFAULT_MODE, MODES, latestMode, operatorPrompt, projectRe
 import { DEFAULT_AWAY, explainMode, isIdleMinutes, AWAY_MODES } from "../../lib/mode-record.ts";
 import { buildEvent, encodeEnvelope, envelopeToEvent, projectEvent, readWireRecord } from "../../lib/agui.ts";
 import { ACTIVITY_BATCH, STREAM_ERROR } from "../lib/ui-events.js";
+import { STATE_CHANGES, STATE_FRAME, indexState, stateChanges } from "../lib/state-changes.js";
 import { execFile } from "node:child_process";
 import { mkdirSync, watch } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
@@ -1963,13 +1964,27 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     client.hasReview = current.tasks.tasks.some(task => task.review && !task.review.decision);
     client.hasRunningJobs = current.agents.some(agent => agent.runningJobs) || current.sessions?.some((agent: Json) => agent.runningJobs);
     pushSurfaces(client, current);
+    if (client.rows) pushChanges(client, current);
+    else pushState(client, current);
+    pushActivity(client);
+  }
+
+  // A page that asked for rows=1 gets the full state once, then numbered frames with only what changed since the one before.
+  function pushChanges(client: Json, current: Json) {
+    const index = indexState(current);
+    const changes = client.index && stateChanges(client.index, index, current);
+    if (!client.index) client.send(buildEvent(EventType.STATE_SNAPSHOT, { snapshot: current }));
+    else if (changes) client.send(buildEvent(EventType.CUSTOM, { name: STATE_CHANGES, value: { frame: ++client.frame, ...changes } }));
+    client.index = index;
+  }
+
+  function pushState(client: Json, current: Json) {
     const state = JSON.stringify(buildEvent(EventType.STATE_SNAPSHOT, { snapshot: current }));
     if (state !== client.last) {
       if (!client.last && client.legacy) client.write(`event: state\ndata: ${JSON.stringify(current)}\n\n`);
       client.last = state;
       client.write(`data: ${state}\n\n`);
     }
-    pushActivity(client);
   }
 
   async function load(client: Json) {
@@ -2028,7 +2043,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // thread=<id> makes the feed that thread's channel posts (docs/threads.md "Thread view").
     const thread = url.searchParams.get("thread") || "";
     if (thread && !THREAD_ID.test(thread)) reject(400, "Unknown thread");
-    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", board: mode === "board", legacy: url.searchParams.get("frames") !== "agui", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
+    return { project, harness: scope === "home" ? "" : harness, session: scope === "home" ? "" : session, activity: mode === "activity", board: mode === "board", legacy: url.searchParams.get("frames") !== "agui", rows: url.searchParams.get("frames") === "agui" && url.searchParams.get("rows") === "1", scope, thread, history: url.searchParams.get("history") === "1", progress: scope === "home" && url.searchParams.get("progress") === "1" };
   }
 
   // GET /api/land: the open PRs into main with their checks, and the last deploy result.
@@ -2134,7 +2149,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const body = new ReadableStream({
       start(controller) {
         client = {
-          ...selected, ready: false, last: "", surfaces: new Map(), operator: auth?.user(request)?.login || "operator",
+          ...selected, ready: false, last: "", index: null, frame: 0, surfaces: new Map(), operator: auth?.user(request)?.login || "operator",
           ...(hosted ? {
             authorized: () => Boolean((auth as Auth).user(request)),
             disconnect() { if (clients.has(client)) client.end(); },
@@ -2156,6 +2171,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           // Home also picks up merges that move origin/main without changing a task.
           // A local delivery claim can complete without a receipt or registry update.
           if (client.ready && (client.hasQueuedMessages || client.hasRunningJobs || client.hasOpenTasks || client.hasReview || (!hosted && client.scope === "home")) && clients.has(client)) push(client);
+          // Names the newest frame, so a page that missed it reconnects now instead of at the next change.
+          if (client.index && clients.has(client)) client.send(buildEvent(EventType.CUSTOM, { name: STATE_FRAME, value: { frame: client.frame } }));
         }, KEEPALIVE_MS);
         keepalive.unref?.();
         // An aborted request also ends the body, so a reader of the stream sees it finish instead of waiting forever.
