@@ -16,7 +16,7 @@ const held = { id: "claude#0000000000000004", online: true, afkHold: true };
 
 test("threadStatus: waiting beats working beats the stored status", () => {
   assert.equal(threadStatus("snoozed", [idle, working, waiting], NOW), "waiting");
-  assert.equal(threadStatus("active", [held], NOW), "waiting");
+  assert.equal(threadStatus("active", [held], NOW), "active", "a hold has nothing to answer");
   assert.equal(threadStatus("settled", [idle, working], NOW), "working");
   assert.equal(threadStatus("settled", [idle], NOW), "settled");
   assert.equal(threadStatus(undefined, [], NOW), "active");
