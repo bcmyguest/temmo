@@ -14,6 +14,8 @@ const NOT_A_WORKTREE = "worktree is not one of this project's worktrees";
 const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 /** Most untracked files one diff lists. */
 const UNTRACKED_MAX = 200;
+/** Diff flags that hold whatever the user's git config says (diff.noprefix, color.ui, diff.submodule), so lib/diff-files.ts can read it. */
+export const PLAIN_DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"];
 const given = (value: unknown) => value !== undefined && value !== null && value !== "";
 
 /** One record of `git worktree list --porcelain`; branch is the full ref ("refs/heads/x") or null when detached. */
@@ -246,7 +248,7 @@ export async function untrackedDiff(gitFile: string, tree: string, env: NodeJS.P
     const stat = await lstat(join(tree, name)).catch(() => null);
     if (!stat || !(stat.isFile() || stat.isSymbolicLink()) || stat.size > fileBytes) continue;
     // --no-index exits 1 when the paths differ, which a new file always does.
-    const diff = await gitText(gitFile, ["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", name], tree, env, fileBytes * 2 + 4096, [0, 1]);
+    const diff = await gitText(gitFile, ["diff", "--no-index", ...PLAIN_DIFF, "--", "/dev/null", name], tree, env, fileBytes * 2 + 4096, [0, 1]);
     if (!diff) continue;
     bytes += Buffer.byteLength(diff);
     if (bytes > totalBytes) break;

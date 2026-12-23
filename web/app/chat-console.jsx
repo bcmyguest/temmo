@@ -65,6 +65,7 @@ import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
 import { ConcurrencyLimits } from "./concurrency";
 import { OpenRepo } from "./open-repo";
+import { ProjectInfo } from "./project-info";
 import { FallbacksSettings } from "./settings";
 import { PlanUsage, UsageWarning } from "./plan-usage";
 import { shortName } from "@/lib/thread-groups";
@@ -153,6 +154,7 @@ export function Console({ account }) {
   // The project whose factory sheet is open, "" when closed.
   const [factoryOpen, setFactoryOpen] = useState("");
   const [openRepoOpen, setOpenRepoOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
   const [notice, setNotice] = useState("");
@@ -514,7 +516,7 @@ export function Console({ account }) {
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
     stop: session => action("interrupt", { target: session }, "Interrupt requested"),
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
-    openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
+    openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
     controls: <>
       <AfkToggle mode={data.mode || "off"} scope={data.afkScope} afk={data.afk} now={now} disabled={!ready || working} set={(change, done) => action("afk", change, done)}/>
@@ -572,6 +574,13 @@ export function Console({ account }) {
         <div className="px-4 pt-4"><SheetTitle className="break-all">Factory in {factoryOpen}</SheetTitle>
         <SheetDescription>When it starts work, and how much</SheetDescription></div>
         <div className="pt-3">{factoryOpen && <FactoryControl key={factoryOpen} project={factoryOpen}/>}</div>
+      </SheetContent>
+    </Sheet>
+    <Sheet open={Boolean(infoOpen)} onOpenChange={open => !open && setInfoOpen("")}>
+      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
+        <div className="px-4 pt-4"><SheetTitle>Project info</SheetTitle>
+        <SheetDescription>What it is called and where its code is</SheetDescription></div>
+        <div className="pt-3">{infoOpen && <ProjectInfo key={infoOpen} project={infoOpen}/>}</div>
       </SheetContent>
     </Sheet>
     <Sheet open={openRepoOpen} onOpenChange={setOpenRepoOpen}>
@@ -810,7 +819,8 @@ export function Console({ account }) {
         }}/>
       </ChatRuntimeProvider>}
     </main>
-    {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} diffRevision={panelDiffRevision}
+    {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} session={selected.session} diffRevision={panelDiffRevision}
+      agent={{ name: sessionName, send: (body, sendAnyway) => action("send", { target: selected.session, body, literal: true, ...(sendAnyway ? { sendAnyway } : {}) }, "Notes sent") }}
       tabs={level === "session" ? undefined : ["tasks"]} tasks={<TaskBoard key={"panel:" + project} {...boardProps} taskId=""/>}
       activity={ready ? <SubagentList rows={rows} session={selected.session} run={selected.run} when={at => ago(at, now)} now={now}
         childRuns={(agent?.subagents || []).filter(run => run.child)} openChild={child => openSession({ harness: child.kind, session: child.id })}

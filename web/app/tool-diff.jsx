@@ -40,15 +40,20 @@ function useWide() {
   return wide;
 }
 
-/** One file's patch, highlighted in the page's theme; plain text while the highlighter loads or when it fails. */
-export function PatchBody({ patch, split = false, lineNumbers = true }) {
+/**
+ * One file's patch, highlighted in the page's theme; plain text while the highlighter loads or when it fails. onPick makes
+ * its line numbers pick lines; the rest goes to PatchDiff.
+ * @param {{ patch: string, split?: boolean, lineNumbers?: boolean, onPick?: (range: import("@/lib/diff-notes").PickedRange | null) => void } & Record<string, unknown>} props
+ */
+export function PatchBody({ patch, split = false, lineNumbers = true, onPick, ...lines }) {
   const { resolvedTheme } = useTheme();
   const themeType = resolvedTheme === "light" ? "light" : "dark";
-  const options = useMemo(() => ({ ...BASE, disableLineNumbers: !lineNumbers, diffStyle: split ? "split" : "unified", themeType }), [split, lineNumbers, themeType]);
+  const options = useMemo(() => ({ ...BASE, disableLineNumbers: !lineNumbers, diffStyle: split ? "split" : "unified", themeType,
+    ...(onPick ? { enableLineSelection: true, controlledSelection: true, onLineSelectionEnd: onPick } : {}) }), [split, lineNumbers, themeType, onPick]);
   const plain = <pre className="overflow-x-auto px-2.5 py-1.5 font-mono text-xs">{patch}</pre>;
   return <DiffBoundary fallback={plain}>
     <Suspense fallback={plain}>
-      <div className="min-w-0 [&_pre]:text-xs"><PatchDiff patch={patch} options={options} disableWorkerPool/></div>
+      <div className="min-w-0 [&_pre]:text-xs"><PatchDiff patch={patch} options={options} {...lines} disableWorkerPool/></div>
     </Suspense>
   </DiffBoundary>;
 }

@@ -50,6 +50,7 @@ export function createHostedUi({ auth, projects, stateDir, origin, createUi }: H
     events: (request: Request) => call(request, "events"),
     handle: (request: Request, action: Json) => call(request, "handle", action),
     file: (name: string, request: Request) => call(request, "file", name),
+    projectInfo: (request: Request) => call(request, "projectInfo"),
     push: unavailable,
     schedules: unavailable,
     lessons: unavailable,

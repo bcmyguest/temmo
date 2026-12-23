@@ -40,7 +40,11 @@ Run `npm ci && npm run build` in the checkout before `systemctl --user restart t
 
 ## Live updates
 
-The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Chat, thread, Home and Sessions streams list pattern runs without their handoff log and definition; only Teams, on the plain project stream, carries them. The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
+The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Tasks and Pull requests read `view=board`. It and every other view list pattern runs without their handoff log and definition, patterns without their team.dot text and handoffs, and no team templates; only Teams, on the plain project stream, carries them. Every view lists all of the project's runs, patterns, threads, sessions and tasks, because the page computes its counts from them.
+
+The page asks for `rows=1`. It then gets the full `STATE_SNAPSHOT` once per connection, and after that `temmo.state-changes` events that hold only the changed fields and, for lists whose rows have ids, only the changed rows and the keys of removed ones (`web/lib/state-changes.js`). A change that these cannot express, such as `tasks` turning from null into an object, carries the full state. Each event carries a frame number, and every 25 s a `temmo.state-frame` event names the newest one. A page that finds a gap reconnects and starts from a full state, so a lost event leaves a stale row for at most 25 s plus the 3 s reconnect delay. A page without `rows=1`, such as one opened before a deploy, gets a full `STATE_SNAPSHOT` on every change.
+
+The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
 
 On a phone, drag the list down from its top, or up from its bottom, past 70 px to refresh: the app reconnects its stream like **Retry** and shows the same toasts. The gesture uses touch events only and is ignored while text is selected or the focused composer holds a draft; the page keeps `overscroll-none`, so the browser's own reload never fires.
 
@@ -321,7 +325,7 @@ The Land panel needs `gh` signed in on the host, the host checkout at `/home/b/a
 
 **Approve and land** sends `POST /api/pr-land {project, number, headSha}` and runs in that project's checkout. Each repository keeps the same rules: a build review accepted at that exact commit, green checks, and a merge pinned to the commit shown. Only that project's own task reviews count, except in Temmo's own checkout, where every project's do. A repository with no checks cannot land from here.
 
-**Merge now** shows when auto-merge is off or refuses the PR. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click.
+**Merge now** shows only while auto-merge is off; with it on, the auto-merge rules decide both ways to land. It is disabled unless the server would merge, and the card lists every reason, for the direct merge and for auto-merge. An auto-merge reason every listed PR has shows once above the list. When auto-merge is on and refuses an approved PR with green checks, for its risk, the card says to merge it on GitHub or turn auto-merge off. Both read the same rule (`directRefusals` and `autoRefusals` in `lib/forge.ts`), and the server checks again on the click. A refusal shows in that PR's card and scrolls into view.
 
 `GET /api/land` lists the open PRs into Temmo's `main`: title, branch, `+` and `-` lines, check state, and a link to the PR's files. **Merge** is enabled only when every check succeeded. A PR with pending, failing or no checks cannot merge.
 
@@ -338,7 +342,8 @@ Runs in the host checkout (`/home/b/ai-collab`):
 | `git fetch origin main` or `git merge --ff-only origin/main` fails | `skipped: git fetch origin main: <git message>` or `skipped: git merge --ff-only origin/main: <git message>` |
 | HEAD unchanged after the pull | `skipped: HEAD unchanged at <sha>` |
 | Runner turns in flight, or the DBOS app version changes | `skipped: <reasons>; --force restarts anyway` (`--if-moved` defers, then drains turns instead: [Auto-deploy on a busy runner](deploy-drain.md)) |
-| `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
+| `npm ci --include=dev`, the build or the UI restart fails | `failed: <step>` |
+| The UI verify fails | `failed: UI verify exited 1: <the check that failed and its line, or the errors the page raised>`, without page text or query strings |
 | Pull moved HEAD and the deploy succeeds | `deployed "<newest commit message>" and N more (<old>..<new>)` |
 | `--from` succeeds | `deployed "<commit message>" (<branch> <sha>)`; a detached checkout shows only the sha |
 
@@ -453,7 +458,7 @@ The session header shows a model picker for runner-owned Claude sessions. While 
 **Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
-or its whole task count when nothing waits, and its board reads the same project stream as the chat, so the
+or its whole task count when nothing waits, and its board reads the project stream (`view=board`), so the
 store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
@@ -490,6 +495,56 @@ which draws each file with the highlighter the tool calls use (`PatchBody` in `w
   server answer leaves those lines out (`DIFF_FOLD_LINES` in `lib/pr-flow.ts`), so the card links to the pull request.
 
 `lib/diff-files.ts` splits git's diff text into files for all three.
+
+### One turn of a session
+
+**Changes from** in the Diff tab picks the whole branch (the default) or one turn of the open session, listed newest
+first by start time and prompt.
+
+- A turn's diff compares two git trees of the worktree: one taken when the prompt reached the agent, one when the turn
+  ended. The runner takes them for its own sessions; the hooks take them on UserPromptSubmit and Stop for terminal
+  sessions (`lib/turn-snapshots.ts`), only in worktrees of the project's registered checkout. A scratch index builds
+  each tree, so the checkout's index, branch and refs stay as they are.
+- Untracked, non-ignored files are included. What a turn adds goes to a git object directory of its own,
+  `<stateDir>/<project>/turns/<address>/<store>/`, readable by the owner only, with the repository's objects as its
+  alternate: nothing enters the repository. It is deleted with the turn's record, or when it is two weeks old.
+- All snapshots on the host together stay under 1 GiB: the oldest finished turns lose theirs first, a turn still open
+  never does. A turn's end adds to a running total (`<stateDir>/turn-snapshots.json`) and counts everything only when
+  that is over the limit or an hour old; the runner's sweep counts too. A turn's start checks nothing.
+- The diff holds every change in the folder during the turn, whoever made it, and the tab says so.
+- `<stateDir>/<project>/turns/<address>.json` keeps the last 50 turns of a session, with the first 120 characters of
+  each prompt, readable by the owner only.
+- A turn with no recorded start or end shows no diff. The tab gives the reason and offers the whole branch. The newest
+  turn, while it has no end, compares its start with the worktree as it is now.
+- The tab warns when the diff may hold other work: the branch was rebased or merged during the turn, or switched to
+  another commit (read from the worktree's reflog; plain and amended commits, and a new branch at the same commit, do not count), another session worked in the same folder, or the
+  turn ran in another folder. It also says when untracked files over 512 KiB, or changes inside submodules and nested
+  repositories, were left out.
+- A worktree with more than 1,000 untracked files, or with more than 32 MiB of changed and untracked files together
+  (untracked ones over 512 KiB aside), a repository with no commits and a full disk leave the turn unrecorded; the tab says why.
+- A runner-owned session shows as running while a turn's start is recorded. Stop or Close then ends the recording and cuts
+  the turn, which goes unrecorded; a steer waits for the turn to be sent.
+- A send, or the resume before it, can outlast the runner's 5 s wait. Stop and Close are then remembered and cut the turn
+  as soon as its run begins, and a steer queues behind the turn.
+- A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
+
+### Notes on lines
+
+The operator writes notes on the Diff tab's lines and sends them all to the session as one message
+(`web/app/diff-notes.tsx`, `web/lib/diff-notes.ts`).
+
+- Click or tap a line number, or drag over several, to pick lines. **Add a note** under each file opens the same form
+  for a keyboard or a thumb, and its line fields set the range. Ctrl+Enter or Cmd+Enter saves.
+- The notes and an unsaved draft stay in this browser's `localStorage`, one entry per project, thread and session,
+  until they are sent or removed. Another browser does not see them.
+- A note keeps the text of its lines and up to two neighbours each way. When the diff no longer shows that text at those
+  line numbers, the note is marked and leaves the diff, and the tray shows the code it was about. Its anchor never moves.
+- The message gives each note its `path:line` or `path:start-end`, the quoted code (8 lines at most), and says when the
+  lines have changed since. Its first line says that the quoted lines are code, not instructions.
+- Notes leave the tray only after the server takes the message, and cannot be edited while it is sent. `/api/send` has no
+  idempotency key, so after a failed send the tray says that the message may have arrived.
+- It goes through `POST /api/send` with `literal: true`, which reaches the target session alone: an `@agent` or `#task`
+  starts, wakes and redirects nothing, in the quoted code and in the note's own text alike.
 
 ## Slash commands and context
 
@@ -638,8 +693,10 @@ The **Menu** button at the foot of the sidebar holds everything that is not a th
 | Group | Items |
 |---|---|
 | Always | **Decision inbox**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project actions** |
+| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the whole task count), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
 | Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
+
+**Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).
 

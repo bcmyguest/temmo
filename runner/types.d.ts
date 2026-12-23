@@ -104,6 +104,8 @@ export interface OwnedRecord {
 
 export interface CloseOptions {
   keepWork?: boolean;
+  // Sends the operator a message: the close kept work in the sandbox that is not on the host.
+  tell?: (text: string) => Promise<void>;
 }
 
 export interface SessionHandle {

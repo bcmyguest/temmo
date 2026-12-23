@@ -15,7 +15,7 @@ import {
   ensureSandbox, execArgv, fileHash, forwardPort, HOME_IN, opencodeSandboxName, refreshSandboxPolicies, SANDBOX, sandboxFileHash, sandboxLabels, uploadSecret, uploadTree, uploadVerifiedSecret, WORK,
 } from "../../lib/sandbox.ts";
 import {
-  claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, sweepWork, syncBackWork, uploadClone, workdirName,
+  claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, setAsideWork, sweepWork, syncBackWork, uploadClone, workdirName,
 } from "../../lib/sandbox-claims.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -265,13 +265,15 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
   }
 
   // Uploads a session's worktree as a clone under /sandbox/work; a resume keeps the one already there.
-  async function stageWork(box: Box, cwd: string, keepExisting: boolean) {
+  async function stageWork(box: Box, cwd: string, keepExisting: boolean, log: (line: string) => void) {
     const workdir = `${WORK}/${basename(cwd)}`;
     if (box.uploaded.has(cwd)) return workdir;
     const present = keepExisting && (await exec(box.name, ["test", "-d", workdir])).code === 0;
     if (!present) {
-      if (existsSync(join(cwd, ".git"))) await uploadClone({ openshell, env, sandbox: box.name, cwd, remote: WORK });
-      else await uploadTree({ openshell, env, sandbox: box.name, local: cwd, remote: WORK });
+      if (existsSync(join(cwd, ".git"))) {
+        await setAsideWork({ env, exec, sandbox: box.name, cwd, log, label: LABEL });
+        await uploadClone({ openshell, env, sandbox: box.name, cwd, remote: WORK });
+      } else await uploadTree({ openshell, env, sandbox: box.name, local: cwd, remote: WORK });
     }
     await linkDeps({ openshell, env, exec, sandbox: box.name, cwd, workdir });
     box.uploaded.add(cwd);
@@ -279,8 +281,8 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
   }
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
-  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: (line: string) => void, keepWork = false) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork,
+  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: (line: string) => void, opts: CloseOptions = {}) => releaseClaim({
+    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { const box = boxes.get(name); if (box) await stopBox(box); },
   });
@@ -296,7 +298,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
         if (closed) return;
         closed = true;
         await handle.close();
-        await releaseClaimFor(box.name, id, box.project, cwd, ctx.log, opts?.keepWork === true);
+        await releaseClaimFor(box.name, id, box.project, cwd, ctx.log, opts);
       },
     };
   }
@@ -316,7 +318,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
         const home = options.env?.HOME || env.HOME || homedir();
         box = await boxFor(options.project, home, ctx.log);
         await ensureLogin(box, home);
-        const workdir = await stageWork(box, options.cwd, false);
+        const workdir = await stageWork(box, options.cwd, false, ctx.log);
         // The server runs in the sandbox, so the session is created in the sandbox's copy of the worktree.
         return wrap(await box.inner.open({ ...options, cwd: workdir }, ctx), box, id, options.cwd, ctx);
       } catch (error) {
@@ -334,7 +336,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
       const home = runEnv.HOME || env.HOME || homedir();
       const box = await boxFor(record.project, home, ctx.log);
       await ensureLogin(box, home);
-      await stageWork(box, record.cwd, true);
+      await stageWork(box, record.cwd, true, ctx.log);
       return wrap(await box.inner.resume(record, ctx), box, id, record.cwd, ctx);
     },
     /**
@@ -366,9 +368,9 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
       ledger.claim(opencodeSandboxName(record.project), record.address, workdirName(record.cwd || ""));
     },
     /** Ends a restored record that never resumed: lands its work and deletes the sandbox when no other session holds it. */
-    async release(record: Json) {
+    async release(record: Json, log: (line: string) => void = () => {}, opts?: CloseOptions) {
       if (!claimableRecord(record)) return true;
-      return releaseClaimFor(opencodeSandboxName(record.project), record.address, record.project, record.cwd, () => {});
+      return releaseClaimFor(opencodeSandboxName(record.project), record.address, record.project, record.cwd, log, opts);
     },
     // Stops every server and forward; the sandboxes stay, so their sessions resume after a restart.
     async shutdown() {

@@ -50,6 +50,7 @@ export const SYNC_TIMEOUT_MS = 600_000;
 export const UPLOAD_TIMEOUT_MS = 900_000;
 // openshell refuses uploads with "sandbox is not ready" while a sandbox comes up after a gateway restart (2026-12-04).
 const NOT_READY = /sandbox is not ready/i;
+const FAILED_PHASE = /error|fail/i;
 const NOT_READY_WAIT_MS = 180_000;
 const NOT_READY_POLL_MS = 2_000;
 // run_code's shared sandbox and its per-call read sandboxes (lib/code-run.ts) sit outside the cap.
@@ -121,6 +122,26 @@ export function stateCommand(name: string, phase: string): string[] | null {
   if (/stop|exited|terminated/i.test(phase)) return ["start", name];
   return null;
 }
+
+/** What the operator reads about a sandbox the gateway left in Error; `why` is one line. */
+export function failedSandboxNote(name: string, why: string): string {
+  return `sandbox ${name} is in an error state${why}. Its files are kept; do not delete it before its work has landed`;
+}
+
+/**
+ * Brings a sandbox in Error back with its files. openshell 0.1.9 refuses to start one from Error, but a stop moves it to
+ * Stopped. The stop's own failure is not final: the start decides.
+ */
+async function restartFailedSandbox(openshell: string, name: string, env?: Env): Promise<void> {
+  await runTool(openshell, ["sandbox", "stop", name], { env });
+  const started = await runTool(openshell, ["sandbox", "start", name], { env });
+  if (started.code === 0) return;
+  const detail = oneLine(started.stderr) || `exit ${started.code}`;
+  throw new Error(failedSandboxNote(name, ` and could not be restarted (${detail})`));
+}
+
+/** Tool output folded onto one line, for a log line or an error the operator reads. */
+export const oneLine = (text: string) => text.replace(/[\s│×]+/g, " ").trim();
 
 /** Argv that runs a command in a sandbox; env pairs come first, then `--workdir`, then the command. */
 export function execArgv({ openshell, sandbox, workdir, env = {}, command }: { openshell: string; sandbox: string; workdir?: string; env?: Record<string, string>; command: string[] }): string[] {
@@ -238,7 +259,7 @@ function registeredRoot(env: Env | undefined, project: string): string {
 
 /**
  * Lists sandboxes once, then creates the named one when it is missing, starts or resumes it when its
- * phase says so. Throws an Error whose message the operator can act on; never prints a secret.
+ * phase says so, and restarts it when it is in Error. Throws an Error whose message the operator can act on; never prints a secret.
  * legacyName is the sandbox's name from before the rename: while no sandbox has the new name, an existing legacy one
  * is used instead. Resolves the name of the sandbox it made ready; callers use that name.
  */
@@ -251,15 +272,17 @@ export async function ensureSandbox({ openshell, env, name: wanted, legacyName, 
   if (legacy) { name = String(legacyName); found = legacy; }
   const foundProject = labelValue(labelsOf(found), "project");
   if (found && foundProject && labels[PROJECT_LABEL] && foundProject !== labels[PROJECT_LABEL]) throw new Error(`sandbox ${name} belongs to project ${foundProject}; it is not reused`);
-  // A sandbox in Error never becomes ready; a caller whose sandbox holds no work (run_code) replaces it.
-  if (found && recreateBroken && /error|fail/i.test(sandboxPhase(found))) {
+  const failed = found !== undefined && FAILED_PHASE.test(sandboxPhase(found));
+  // A caller whose sandbox holds no work (run_code) replaces one in Error; every other sandbox is restarted with its files.
+  if (failed && recreateBroken) {
     await must(openshell, ["sandbox", "delete", name], { env, timeoutMs: SYNC_TIMEOUT_MS, what: "sandbox delete" });
     found = undefined;
     name = wanted;
   }
   if (found) {
     const step = stateCommand(name, sandboxPhase(found));
-    if (step) await must(openshell, ["sandbox", ...step], { env, what: `sandbox ${step[0]}` });
+    if (failed) await restartFailedSandbox(openshell, name, env);
+    else if (step) await must(openshell, ["sandbox", ...step], { env, what: `sandbox ${step[0]}` });
     // Create applies --policy once. A sandbox kept from an older run gets the policy this process wrote.
     if (policy) await setSandboxPolicy({ openshell, env, name, policy });
     return name;
