@@ -520,6 +520,8 @@ first by start time and prompt.
   (untracked ones over 512 KiB aside), a repository with no commits and a full disk leave the turn unrecorded; the tab says why.
 - A runner-owned session shows as running while a turn's start is recorded. Stop or Close then ends the recording and cuts
   the turn, which goes unrecorded; a steer waits for the turn to be sent.
+- A send, or the resume before it, can outlast the runner's 5 s wait. Stop and Close are then remembered and cut the turn
+  as soon as its run begins, and a steer queues behind the turn.
 - A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
 
 ### Notes on lines
