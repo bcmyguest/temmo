@@ -256,7 +256,7 @@ export function TaskQuestionCard({ task, decide, skip, compose, fullId, asked })
   const q = task.question;
   return <li className={cn(WAITING_CARD, "border-primary/50")}>
     <TaskMetadata task={task} fullId={fullId}/>
-    <button type="button" onClick={() => compose(task.id)} className="w-full text-left font-medium leading-snug wrap-break-word hover:underline">{task.title}</button>
+    <button type="button" onClick={() => compose(task.id)} className="w-full text-left max-md:min-h-11 font-medium leading-snug wrap-break-word hover:underline">{task.title}</button>
     <p className="wrap-anywhere">{q.text}</p>
     {asked}
     {q.options?.length > 0 && <div role="group" aria-label="Choices" className="grid gap-2">

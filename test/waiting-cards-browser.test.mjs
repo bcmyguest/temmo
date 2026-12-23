@@ -1,10 +1,11 @@
-// Waiting cards in a browser at phone and desktop width: Return opens and closes its note, controls are 44 px on a phone, and an answer lands.
+// Waiting cards in a browser at phone and desktop width: Return opens and closes its note, controls are 44 px on a phone, and an answer and a return note land.
 // TEMMO_SHOT_DIR=<dir> also writes the Agenda and Decisions pages in both themes.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { taskStoreFile } from "../lib/tasks.ts";
 import { longAgenda } from "./helpers/long-agenda.mjs";
 import { scaled } from "./helpers/time.mjs";
 
@@ -66,8 +67,20 @@ test("waiting cards share one row of controls on a phone and a desktop", browser
   }
 
   const page = await open(browser, tasks, 1024, "light");
+  await page.getByRole("button", { name: /^Show \d+ more/ }).first().click();
   const card = page.getByRole("listitem").filter({ hasText: "diff-cache" }).last();
   await card.getByRole("textbox", { name: /^Answer for/ }).fill("By commit");
   await card.getByRole("button", { name: "Answer", exact: true }).click();
   await page.getByRole("textbox", { name: "Answer for Pin the review diff cache to the submitted commit" }).waitFor({ state: "detached", timeout: scaled(15_000) });
+
+  const review = page.getByRole("listitem").filter({ hasText: "sidebar-width" }).last();
+  await review.getByRole("button", { name: "Return", exact: true }).click();
+  const send = review.getByRole("button", { name: "Send", exact: true });
+  assert.equal(await send.isDisabled(), true, "a return needs a note");
+  await page.keyboard.type("Keep the width per project.");
+  await send.click();
+  await review.waitFor({ state: "detached", timeout: scaled(15_000) });
+  const home = dirname(fixture.stateDir), store = taskStoreFile(fixture.project, { HOME: home, XDG_DATA_HOME: join(home, "data") });
+  const { decision } = JSON.parse(readFileSync(store, "utf8")).tasks.find(task => task.id === "sidebar-width").review;
+  assert.deepEqual([decision.action, decision.note], ["return", "Keep the width per project."]);
 });
