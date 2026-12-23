@@ -52,7 +52,7 @@ After a deploy, an open page shows an "Update available" toast when it reconnect
 
 **Switching screens is instant.** The console keeps the last view it saw of each of the newest six `/api/events` streams — the state snapshot, the activity rows and the A2UI surfaces (`web/lib/stream-views.js`) — and remembers them for as long as the tab is open. Switching back to a project, a session timeline, Subagents, Raw activity or Home renders that view at once, then the reconnected stream replaces it with the current state; the newest state always wins. Reading a view makes it the most recent, so a screen the operator keeps returning to is never the one dropped. A screen that was never loaded still waits for its first state frame, with the previous project list beside it so the sidebar never empties.
 
-A project, session or thread chat opens at its newest message and follows it. Every other view opens at its top and never scrolls by itself; Home and Sessions return to where this tab last left them.
+A project, session or thread chat opens at its newest message and follows it. Every other view opens at its top the first time and never scrolls by itself; after that it returns to where this tab last left it, on Back and after a reload. Tasks also keeps its view and status filter. The browser's `sessionStorage` holds these places (`web/lib/view-memory.js`, `web/lib/keep-scroll.js`), and signing out removes them.
 
 ## Home
 
