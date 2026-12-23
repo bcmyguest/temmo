@@ -16,7 +16,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -123,7 +123,9 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     });
   }
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
-  const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : []) : undefined;
+  // holdThreads: the store lists no threads until releaseThreads(), so the list reaches a page after its chat is ready.
+  let held = holdThreads;
+  const threadClient = withThreads || attention ? item => memoryThreads(item.project === cfg.project ? threadList : [], () => held) : undefined;
   const ui = installUi(createUi({ projects, env, start, models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }), previewAddress }));
   const next = createRequire(import.meta.url)("next");
@@ -135,6 +137,12 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
     url: `http://127.0.0.1:${server.address().port}`,
     project: cfg.project, address, sessions, configHome: env.XDG_CONFIG_HOME, threads: threadList, stateDir: cfg.stateDir,
     inject: (topic, message) => fake.inject(topic, message),
+    // A registry write makes the server list the threads again.
+    releaseThreads() {
+      held = false;
+      const file = join(cfg.stateDir, cfg.project, "registry", address + ".json");
+      writeState(file, JSON.parse(readFileSync(file, "utf8")));
+    },
     messageDeliveries: (body, urgent = false) => fake.state.publishes.flatMap(post => {
       const message = parseEnvelope(post.message);
       return message?.kind === "msg" && message.body === body && Boolean(message.urgent) === urgent ? [[post.topic, message.toSession]] : [];
@@ -172,11 +180,11 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
 }
 
 /** A thread store held in memory: the fixture's threads, read-only apart from what the UI asks. */
-function memoryThreads(list) {
+function memoryThreads(list, held = () => false) {
   const find = id => list.find(thread => thread.id === id) || list[0];
   const settings = new Map();
   return {
-    list: async () => list, sync: async () => ({}), get: async id => find(id), create: async () => list[0], update: async id => find(id),
+    list: async () => held() ? [] : list, sync: async () => ({}), get: async id => find(id), create: async () => list[0], update: async id => find(id),
     moveSession: async id => find(id), attachPr: async id => find(id), detachPr: async id => find(id),
     // Thread channels (docs/threads.md): listening settings kept in memory, keyed "thread session".
     channel: async id => {
