@@ -74,7 +74,11 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen, chats included: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the header has no back button and the sidebar no Menu there (`web/app/phone-nav.tsx`). The bar is in the page flow, so the composer always sits above it.
+The sidebar (a drawer on phones) lists the projects. Its Decisions button, under the project switcher, opens the Decision inbox with the waiting count beside it. Below 768 px a bottom bar sits under every screen except a project, session or thread chat: **Threads** (the list), **Decisions** (the inbox, with its count), **Tasks** (the current project's board; absent on Home and in the inbox) and **Menu** (the app menu), so the sidebar has no Menu there (`web/app/phone-nav.tsx`).
+
+A chat on a phone uses the whole height, so its composer takes the bar's place above the phone's safe area. Its header holds a back arrow with the count of things waiting on you, a title, one short subtitle and one **…** menu. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then the bar's sections (**Threads**, **Decisions** with its count, **Tasks**, **PRs**, **Menu**).
+
+The arrow and the phone's back gesture take the same step (`web/lib/phone-history.js`): the previous screen, the thread list when the chat was opened from it, and Home when a link or a notification opened the chat. A panel is a step over its chat, so the first Back closes the sheet and the second leaves the chat.
 
 Inside a project, pick a level:
 
@@ -85,7 +89,7 @@ Inside a project, pick a level:
 
 The hash records the view: `level=session&session=<addr>&tab=activity|subagents|raw`. `tab=activity` is the timeline and the default; old `tab=chat` links open it too.
 
-Tapping a message's sender avatar or name, or an `@peer#session` tag, opens that session's timeline; an `@harness` tag opens the session list. Tapping a completion or live row opens its session. The operator's own messages stay plain.
+Tapping a message's sender name (or its avatar in the project and thread chats), or an `@peer#session` tag, opens that session's timeline; an `@harness` tag opens the session list. Tapping a completion or live row opens its session. The operator's own messages stay plain.
 
 **Session names** appear next to `harness#label` in the mention picker, the sidebar and the cards. Claude Code: the `session_title` field of its SessionStart and UserPromptSubmit hook input (in the Claude 2.1.330 hook schema). Codex: the thread's newest `thread_name` in `$CODEX_HOME/session_index.jsonl`. OpenCode: the session `title` from `ctx.session.get`, read when the plugin first sees the session. Hooks record it in the local registry at SessionStart, UserPromptSubmit and Stop (`lib/sessions/registry.ts`). Cursor gives none; the UI falls back to the folder name and the first six words of the session's earliest prompt still in the activity history.
 
@@ -136,6 +140,8 @@ On 2026-11-21 the `ai-collab-temmo--activity` topic held only `tool_result` rows
 The line above the box names where a post goes: **Everyone in <project>**, or **Direct to <name>** with the session's short name. Hover it for the raw address.
 
 Type `@` or tap **Mention** to tag a session or harness in a post. A tagged session also gets the post in its direct chat. A tagged harness (`@codex`) gets it in each of its running sessions; with none running, the UI starts one at the project's default start place (defaults.json `startPlace`, OpenShell when the project offers it; see [Configuration](configuration.md)) with the post as its first prompt, at most one start per 10 seconds. A tag posted in a thread's composer starts in the thread's worktree and joins that thread, so it never opens a new one ([Threads](threads.md)). The picker matches fuzzily on address, session name, harness and model, and lists `harness:model` options: `@codex:gpt-5-codex` always starts a new session with that model, if the harness lists it (else the toast says `unknown model`). A post whose tags are **all** `harness:model` starts those sessions and reaches nobody already running: its envelope carries `startOnly`, so no hook, waiter or runner delivers it to a running session (a post that also tags a plain harness, a session or a team is an ordinary post). The toast says what each tag did. Tap a session in the sidebar (the menu on a phone) to chat directly. For a locally registered session, pending direct messages appear in **Queued messages** above the composer. **Edit** updates the text, **Cancel** removes the message from delivery and marks it **Canceled** in the thread. **Send now** marks the message urgent, requests a poll at the next hook, and attempts to wake an idle session. These actions use the shared local inbox state and are available until a delivery path claims the message. Tap **Reply from the composer** under a question to answer an MCP question on the broadcast topic. Mention options, the session picker, and the sidebar show when each session and harness last sent a `msg` envelope (`3m ago`, `never`), computed from history the server already holds.
+
+The composer's **Attach image**, **Mention** and **Actions** are icons; **Send now** gains its label while the agent works.
 
 In a session chat, **Actions** opens the slash commands this session's harness supports (a bottom sheet on a phone, 44 px rows). A command that takes arguments opens a submenu of its values, so `/mode` lists the modes the approval card's mode menu lists (`web/lib/approval-mode.js` `cardModes`: the harness's runner modes, full-access only in OpenShell, from the snapshot's `runnerMode`) and `/team-permission` lists teams, then modes; tapping a value sends the whole command. **/afk** lists on, quiet, off and auto and sends `/afk <mode>`, which sets AFK mode for every project; **auto** opens a submenu of its scopes (risky, all, choices) and sends `/afk auto <scope>`. Commands the harness lacks are listed, disabled, under **Not available for <harness>** with the reason from `web/lib/slash-commands.js`. A session outside the runner also lists its runner-only commands there (`/mode`; `/permission` on Codex, OpenCode and pi; `/model` on Claude, pi and Cursor), because the server refuses them. In OpenShell `/mode` and `/permission` list only the values that set full-access. Below 640 px the **Mention** button shows only its icon so the row fits at 360 px. The `/mode` row shows a badge with the routed session's live mode, and its submenu checks that mode; the `/mode` and `/permission` typeahead marks the same value **now** (`markCurrent` in `web/lib/slash-commands.js`). Each agent's menu follows the agent the composer routes to. A terminal session's live mode is unknown to the UI, so nothing is marked there. Source: `web/app/composer-actions.tsx`, `web/lib/composer-actions.js`.
 
@@ -617,18 +623,19 @@ A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary,
 
 **Elevation** has three tiers. Flat (border, no fill, no shadow): rows inside a card or a turn, and banners. `shadow-surface`: cards on the page and incoming bubbles. `shadow-raised`: the composer, menus, popovers, sheets and the pull-to-refresh pill.
 
-**Turn spine.** In a chat, one agent's consecutive activity rows share a 2px rail in the harness tint (`Spine` in `web/app/activity.jsx`). At that width the Codex tint reads as grey, so the row's header also carries the harness glyph. Rows nested in a tool group or subagent run have no rail of their own.
+**Turn spine.** In a chat, one agent's consecutive activity rows share a 2px rail in the harness tint (`Spine` in `web/app/activity.jsx`). At that width the Codex tint reads as grey, so the row's header also carries the harness glyph. Rows nested in a tool group or subagent run have no rail of their own. A turn names its agent once, by short id with the time, and ends at the final reply, a message from someone else, a card or a marker row (`markTurns` in `web/lib/chat-turns.js`).
+
+**Tool rows.** One tool use is one flat row: icon, tool, argument, and +/- counts for an edit. A finished command shows its last output line under it. More than three uses in a row fold into one **Ran N tools** row. Your own message is **You** and its time above a bubble at the right edge; an address shows only for another recipient.
 
 ## Project views: the menu
 
 The sidebar (**Projects and threads**, `web/app/thread-sidebar.tsx`) lists projects on Home and a project's threads once
-one is picked. On a computer it sits left of the main column; on a phone it fills the screen, and the **Threads** button
-in the main column's header opens it. A picked project adds **New thread in <project>** at the top of its thread list, a
-44 px tap target on a phone.
-On a phone the main column's header repeats it as a **+** button after **Threads**.
+one is picked. On a computer it sits left of the main column; on a phone it fills the screen, and **Threads** in the
+bottom bar or in a chat's **…** menu opens it. A picked project adds **New thread in <project>** at the top of its thread
+list, a 44 px tap target on a phone.
 
 From a project page load, Tab reaches **New thread** in 3 stops on a computer (wordmark, project switcher, New thread)
-and 2 on a phone (Threads, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
+and 2 on a phone (Back, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
 in the accent (`--ring` is `--primary`). When a phone swaps the thread list and the chat, focus moves to the first
 control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the Menu's keyboard
 behaviour.
