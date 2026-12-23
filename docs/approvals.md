@@ -113,7 +113,7 @@ When the resolved mode turns away with such a card open, the UI server sends one
 
 The version comes from `AI_AGENT` in the hook's environment (`dialogOverHook` in `lib/approvals.ts`). The behaviour was measured on 2.1.353, for permission prompts and `AskUserQuestion`; no earlier version was tested, and a dialog hidden behind a waiting hook would lock out an operator at the terminal. Codex was not measured.
 
-A one-prompt run (`claude -p`, `codex exec`) has no terminal, so it never gets this card: its prompt goes to the phone as in mode `on`, with answer buttons, and waits up to `TEMMO_APPROVAL_S` for them. Cursor is the exception, because its hook runs before every shell command. To have such a run refuse at once instead, start it with `--permission-mode dontAsk`.
+A one-prompt run (`claude -p`, `codex exec`) has no terminal, so it never gets this card: its prompt goes to the phone as in mode `on`, with answer buttons, and waits up to `TEMMO_APPROVAL_S` for them. Cursor is the exception, because its hook runs before every shell command. To have a Claude run refuse at once instead, start it with `--permission-mode dontAsk`.
 
 Only a mode read as `off` publishes that card. A read that failed is not off: the hook asks the phone like it would in mode `on`, so a headless session whose mode fetch fails never tells the UI the operator is at the terminal while AFK is on. The card's hint follows the live mode from the broadcast history rather than the mode at publish time, so a card that outlives a change never says "AFK is off" while AFK is on (or the reverse for a hook whose read failed).
 
