@@ -67,7 +67,7 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
     if (s.unstopped) return `the turn before the last restart of ${r.address} may still write to the folder; move it after its next turn ends`;
     // A stalled turn is offline with its run open: the move cuts it, as a restart does.
     if (r.down && r.run) return "";
-    if (r.status === "running") return `${r.address} is in a turn; stop it or wait for it to end`;
+    if (r.status === "running" && !s.landing) return `${r.address} is in a turn; stop it or wait for it to end`;
     return s.turning ? `${r.address} is finishing its turn; try again in a moment` : "";
   }
 

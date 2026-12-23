@@ -592,7 +592,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         r.status = "idle";
         r.run = null;
         r.lastTurnAt = now();
-        holdForLanding(s);
+        // A cut turn never reaches landTurn, which would end the hold.
+        if (cut.cut) settleLanding(s);
+        else holdForLanding(s);
         recordTurnUsage(s);
         for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
         save(s);
