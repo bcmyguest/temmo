@@ -5,11 +5,14 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { sessionLabel } from "../lib/config.ts";
+import { processStart } from "../lib/process.ts";
 import { writeState } from "../lib/state.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
 
 const SHOTS = process.env.TEMMO_SHOTS_DIR || "";
-const NEXT = "codex#0123456789abcdef";
+const NATIVE = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e";
+const NEXT = `codex#${sessionLabel(NATIVE)}`;
 const VIEWS = [["360", 360, 740, true], ["1024", 1024, 768, false]];
 
 test("the session menu moves a thread to another model", { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 240_000 }, async (t) => {
@@ -26,7 +29,7 @@ test("the session menu moves a thread to another model", { skip: process.env.TEM
   };
   owned(fixture.address, { model: "claude-haiku-5-5" });
   owned(NEXT);
-  writeState(join(fixture.stateDir, fixture.project, "registry", NEXT + ".json"), { id: NEXT, sessionId: "next", cwd: "/tmp", harness: "codex", seenAt: Date.now() });
+  writeState(join(fixture.stateDir, fixture.project, "registry", NEXT + ".json"), { id: NEXT, sessionId: NATIVE, cwd: "/tmp", harness: "codex", seenAt: Date.now(), pid: process.pid, pidStart: processStart(process.pid) });
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   t.after(() => browser.close());
@@ -71,6 +74,22 @@ test("the session menu moves a thread to another model", { skip: process.env.TEM
     await move.click();
     await page.waitForFunction(next => decodeURIComponent(location.hash).includes(next), NEXT);
     assert.deepEqual(moves.at(-1), [fixture.address, options[0]]);
+    await page.close();
+  }
+  // Codex keeps commands in the folder in accept-edits; the form says so before a move that drops the limit.
+  owned(NEXT, { permissionMode: "accept-edits" });
+  for (const [name, width, height] of VIEWS) for (const scheme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
+    await page.addInitScript(theme => localStorage.setItem("theme", theme), scheme);
+    await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "session", harness: "codex", session: NEXT }));
+    await page.getByRole("button", { name: "Session actions for " + NEXT }).click();
+    await page.getByRole("menuitem", { name: /Move to another model/ }).click();
+    const choice = page.getByLabel("Model to move to");
+    await choice.selectOption("codex:gpt-5.1-codex-mini");
+    assert.equal(await page.locator("[data-move-unboxed]").count(), 0);
+    await choice.selectOption("claude:claude-opus-5-5");
+    await page.locator("[data-move-unboxed]").waitFor();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/move-unboxed-${name}-${scheme}.png`, animations: "disabled" });
     await page.close();
   }
   // A healthy running turn blocks the move and says why.

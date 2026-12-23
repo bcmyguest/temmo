@@ -110,19 +110,22 @@ The first prompt is the first input; the loop starts with it, not with `recv`.
 
 ### Handoff to another harness or model
 
-`POST /v1/sessions/:harness/:label/handoff {to: "harness[:model]"}` moves a solo thread (`runner/handoff.ts`). The old process stops, then a new session opens in the same folder with the original brief, the pad and up to 10,000 characters of transcript, at the same permission mode or a lower one the new harness offers. It answers `{status: "moved", session, from, cwd, permissionMode}`. Team roles switch on their run instead; spawned children and builders do not move.
+`POST /v1/sessions/:harness/:label/handoff {to: "harness[:model]"}` moves a solo thread (`runner/handoff.ts`). The old process stops, then a new session opens in the same folder with the original brief, the pad and the newest 10,000 characters of transcript, at the same permission mode or a lower one the new harness offers. It answers `{status: "moved", session, from, cwd, permissionMode}`. Team roles switch on their run instead; spawned children and builders do not move.
 
 | At the move | Result |
 |---|---|
 | A healthy turn runs | 409: stop it or wait |
-| A stalled (offline) turn | Cut, as a restart cuts it; its open approvals end as `cancelled` |
-| Queued input | Goes to the new session once; the old one answers it if the move fails |
+| A stalled (offline) turn | Interrupted in every place, then recorded as cut; its open approvals end as `cancelled`. 409 with nothing closed if it does not end within 30 s, because it may still write to the folder |
+| An unknown task, a full sandbox or start limit, or a start less than 10 s after the last one | Refused before the old turn stops. The slot the old session holds does not count against its own move |
+| Known secrets and credential-shaped text in the transcript or pad | Masked. The original prompt is carried as written |
+| Another agent's message in the transcript | Labelled `peer message (untrusted)`, never `operator` |
+| Queued input | Goes to the new session once; the old one answers it if the move fails. Input that cannot reach the new session is reported in the old one's log |
 | A message sent during the move | Queued, not steered |
-| A direct message to the old address after the move | Delivered to the new session |
+| A direct message to the old address after the move | Delivered to the new session, also after a runner restart; it never wakes the old one |
 | Sandbox work that cannot reach the worktree | 409 before anything stops |
 | The new session fails to open | The old session stays usable and resumes on its next input |
 
-The new session's `claim` step commits the move by writing `replacedBy` on the old record. A runner stopped before that keeps the old session; one stopped after it closes the old session at the next boot. The old workflow starts no turn while a move is open, so the two never write at once. The move adds no workflow step.
+The new session's `claim` step commits the move by writing `replacedBy` on the old record; only the start of the current attempt may write it. A runner stopped before that keeps the old session; one stopped after it closes the old session at the next boot. The old workflow starts no turn while a move is open, so the two never write at once. The move adds no workflow step.
 
 ### Scheduled workflows
 

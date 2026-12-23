@@ -403,9 +403,10 @@ export function Console({ account }) {
     const at = requested;
     setWorking(true);
     try {
-      const { session } = await api("handoff", { project, target: from, switchTo: to });
+      const { session, detail } = await api("handoff", { project, target: from, switchTo: to });
       if (at !== route.current) return;
       setMoving("");
+      if (!session) return setNotice(detail);
       setNotice(`Moved to ${to}`);
       navigate({ project, level: "session", harness: peerOf(session), session });
     } catch (err) { if (at === route.current) setNotice(err.message); }
@@ -727,7 +728,7 @@ export function Console({ account }) {
           <span className="min-w-0 flex-1">Offline · {agent.offlineReason}. Messages wait until it restarts.</span>
           <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Restart requested")}><RotateCw/>Restart</Button>
         </div>}
-        {agent?.moveFrom && moving === agent.id && <MoveModel key={agent.id} from={agent.moveFrom} models={models} busy={working} move={to => moveThread(agent.id, to)} close={closeMove}/>}
+        {agent?.moveFrom && moving === agent.id && <MoveModel key={agent.id} from={agent.moveFrom} mode={agent.runnerMode} models={models} busy={working} move={to => moveThread(agent.id, to)} close={closeMove}/>}
         {agent?.wake?.status && <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
           Wake · {agent.wake.status}{agent.wake.detail && " · " + agent.wake.detail}
           {agent.wake.status === "failed" && !agent.online && <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Wake requested")}>Retry wake</Button>}
