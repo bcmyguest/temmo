@@ -44,7 +44,7 @@ export function PrFlow() {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [busy, setBusy] = useState(false);
   const sharedId = useId();
-  const [result, setResult] = useState<{ text: string; failed?: boolean }>({ text: "" });
+  const [result, setResult] = useState<{ text: string; failedAt?: string }>({ text: "" });
   const load = useCallback(async (): Promise<Flow> => {
     try {
       const response = await fetch("/api/pr-flow?" + (project ? new URLSearchParams({ project }) : "all=1"));
@@ -75,7 +75,7 @@ export function PrFlow() {
       const body = await api("pr-land", { project: pr.project, number: pr.number, headSha: pr.headSha, ...(direct ? { direct: true } : {}) });
       setResult({ text: `#${pr.number}: ${body.status}. ${body.detail}` });
     } catch (error) {
-      setResult({ text: `#${pr.number}: ${(error as Error).message}`, failed: true });
+      setResult({ text: `#${pr.number}: ${(error as Error).message}`, failedAt: keyOf(pr) });
     } finally {
       setBusy(false);
       await reload();
@@ -89,9 +89,11 @@ export function PrFlow() {
   return <section aria-label="PR flow" className={SECTION}>
     {flow.error && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
     {flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
+    {/* The PR may have left the list since the click, and its card with it. */}
+    {result.failedAt && !flow.prs.some(pr => keyOf(pr) === result.failedAt) && <Problem text={result.text}/>}
     {shared.length > 0 && <p id={sharedId} className="text-xs text-muted-foreground break-words">Cannot auto-merge: {shared.join("; ")}</p>}
     {flow.prs.length > 0 && <ul className="space-y-3">{flow.prs.map(pr =>
-      <li key={pr.repo + pr.number} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card px-3 py-2.5 text-sm shadow-surface">
+      <li key={keyOf(pr)} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card px-3 py-2.5 text-sm shadow-surface">
         {flow.repos.length > 1 && <div className="text-xs text-muted-foreground break-all">{pr.repo}</div>}
         <a href={pr.url} className="flex w-fit max-w-full items-center rounded-sm font-medium underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11"><span className="min-w-0 break-words">#{pr.number} {pr.title}</span></a>
         <div className="font-mono text-xs text-muted-foreground break-all">{pr.branch}</div>
@@ -101,15 +103,18 @@ export function PrFlow() {
         <div className="text-xs"><Counts added={pr.additions} removed={pr.deletions}/></div>
         <Diff pr={pr} base={flow.repos.find(repo => repo.project === pr.project)?.base}/>
         <Actions pr={pr} shared={shared} sharedId={sharedId} busy={busy} land={direct => void approveAndLand(pr, direct)}/>
+        {result.failedAt === keyOf(pr) && <Problem text={result.text}/>}
       </li>)}</ul>}
     {flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
     {failed.length > 0 && <details className="text-sm">
       <summary className="flex min-h-11 cursor-pointer items-center">{failed.length === 1 ? `PRs not listed for ${failed[0].project}` : `PRs not listed for ${failed.length} projects`}</summary>
       <ul className="space-y-1">{failed.map(repo => <li key={repo.project} className="break-words">{repo.project}: {repo.error}</li>)}</ul>
     </details>}
-    {result.failed ? <Problem text={result.text}/> : <p role="status" className="text-sm break-words">{result.text}</p>}
+    <p role="status" className="text-sm break-words">{!result.failedAt && result.text}</p>
   </section>;
 }
+
+const keyOf = (pr: PrRow) => pr.repo + "#" + pr.number;
 
 /** A failure, in the console's red box. */
 function Problem({ text, children }: { text: string; children?: ReactNode }) {

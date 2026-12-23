@@ -61,7 +61,9 @@ test("Merge now is live only on the PR the server would merge, and a failure rea
     await card("Fix the queue").getByText("Diff", { exact: true }).click();
 
     await card("Fix the queue").getByRole("button", { name: "Merge now" }).click();
-    await list.getByRole("alert").filter({ hasText: "the head moved" }).waitFor();
+    await card("Fix the queue").getByRole("alert").filter({ hasText: "the head moved" }).waitFor();
+    assert.equal(await list.getByRole("alert").count(), 1, "the refusal shows once, in its card");
+    await shot("prs-refused");
     assert.deepEqual(landed, [{ project: fixture.project, number: 7, headSha: SHA, direct: true }]);
 
     answer = { enabled: false, repos: [], prs: [], error: "gh pr list failed: HTTP 502" };
