@@ -108,7 +108,7 @@ When the resolved mode turns away with such a card open, the UI server sends one
 
 | Harness | After you turn away |
 |---|---|
-| Claude Code 2.1.353 and later | The card gains its answer buttons. Claude draws the dialog while its hook still runs, so the hook stays (`waits: true` on the card) and returns the phone's answer, which closes the dialog. An answer in the terminal takes effect at once and ends the hook within a second or so. |
+| Claude Code 2.1.353 and later | The card gains its answer buttons. Claude draws the dialog while its hook still runs, so the hook stays (`waits: true` on the card) and returns the phone's answer, which closes the dialog. An answer in the terminal takes effect at once and ends the hook within a second or so. A phone answer that arrives after that, or after Claude died, is refused and never shows as allowed. |
 | Claude Code before 2.1.353 or of unknown version, Codex | The card stays view-only; the push reads "Waits in the terminal". The hook has returned `{}`, so nothing would read an answer. |
 
 The version comes from `AI_AGENT` in the hook's environment (`dialogOverHook` in `lib/approvals.ts`). The behaviour was measured on 2.1.353, for permission prompts and `AskUserQuestion`; no earlier version was tested, and a dialog hidden behind a waiting hook would lock out an operator at the terminal. Codex was not measured.
@@ -122,7 +122,18 @@ A later hook event of the same session publishes `approval-end` with reason `ter
 | `PostToolUse`, `PostToolUseFailure` | the oldest open card with the same tool and summary |
 | `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd` | every open card of the session |
 
-`PreToolUse` and `Notification` close nothing: both can fire while the prompt still shows. A denied prompt whose tool reports no failure stays open until the turn ends. A card no event closes expires after 11 hours, within the 12-hour timeout of Claude's `PermissionRequest` hook. Cursor and OpenCode publish no view-only card.
+`PreToolUse` and `Notification` close nothing: both can fire while the prompt still shows. Some endings fire no event:
+
+| Ending | What closes the card |
+|---|---|
+| Esc, **No**, or a closed terminal (Claude Code) | Claude stops the waiting hook with SIGTERM; the hook closes the card with reason `cancelled`. |
+| **No** with typed feedback (Claude Code) | No event and no signal. The waiting hook reads the call's result in the session transcript (`watchCall` in `lib/transcript.ts`) and closes its own card, so an identical later call keeps its card. |
+| The session process dies (`kill -9`, crash) | The waiting hook watches the harness process, not its own parent, which is a shell. The UI server on the same machine also closes any card whose recorded process has died (`tendTerminalPrompts` in `web/server/ui.ts`). Reason `cancelled`. |
+| **Skip** in the UI | Reason `skipped`, in any mode. It dismisses the card only: a waiting hook returns no decision and the terminal dialog stays open and usable. The phone can no longer answer that prompt. |
+
+Without a waiting hook, a denied prompt whose tool reports no failure stays open until the turn ends or the card expires, and a deny followed by an identical call closes the older of the two cards first.
+
+A card whose hook waits lives 11 hours, within the 12-hour timeout of Claude's `PermissionRequest` hook. A card no hook waits on lives one idle period plus `TEMMO_APPROVAL_S`, 19 minutes by default: with less, a card raised by the last prompt you typed would expire before you count as away, and never be pushed. The UI server cannot check a process on another machine, so those cards wait for an event, a Skip or their expiry. Cursor and OpenCode publish no view-only card.
 
 **Trust.** Only an operator-verified reply approves; any bus client can still post a reply, which grants nothing. To allow one exact call that auto mode or a rule blocked, an agent calls `request_approval` and the UI signs it. See [Security model](security.md#signed-approvals).
 

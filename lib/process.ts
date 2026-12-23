@@ -28,11 +28,11 @@ const MATCHERS: Record<string, (view: ProcessView) => boolean> = {
   pi: ({ names, script }) => names.includes("pi") || script.includes("/@mariozechner/pi-coding-agent/"),
 };
 
-function stat(pid: number): { ppid: number; start: string } | null {
+function stat(pid: number): { state: string; ppid: number; start: string } | null {
   try {
     const text = readFileSync(`/proc/${pid}/stat`, "utf8");
     const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
-    return { ppid: Number(fields[1]), start: fields[19] };
+    return { state: fields[0], ppid: Number(fields[1]), start: fields[19] };
   } catch {
     return null;
   }
@@ -81,8 +81,11 @@ export function processStart(pid: number): string | null {
   return stat(pid)?.start ?? null;
 }
 
+/** Whether this exact process still runs; a killed one its parent has not reaped yet (state Z) does not. */
 export function isRunning(proc: { pid?: unknown; start?: unknown } | null | undefined): boolean {
-  return Boolean(proc && Number.isInteger(proc.pid) && stat(proc.pid as number)?.start === proc.start);
+  if (!proc || !Number.isInteger(proc.pid)) return false;
+  const now = stat(proc.pid as number);
+  return now?.start === proc.start && now?.state !== "Z";
 }
 
 /**

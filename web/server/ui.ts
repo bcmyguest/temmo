@@ -43,7 +43,7 @@ import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
-import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, parseChoice, replyDecision } from "../../lib/approvals.ts";
+import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
@@ -696,7 +696,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   // New approvals, choice cards, questions, and direct messages to the operator become one push each. Prompts
-  // open in a terminal go out through notifyTerminalPrompts instead.
+  // open in a terminal go out through tendTerminalPrompts instead.
   function notifyActions(project: Json, topic: Json, added: Json) {
     const name = project.cfg.project;
     if (hiddenProjects().has(name)) return;
@@ -732,19 +732,44 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   const pushedTerminal = new Set<string>();
+  const endedTerminal = new Set<string>();
+  const closingTerminal = new Set<string>();
 
-  // Each prompt still open in a terminal becomes one push while the operator is away, however old it is. Read on the tick, not
-  // per event: a reconnected stream replays a card before the end that closed it.
-  function notifyTerminalPrompts(mode: string) {
-    if (!notifier || mode === "off" || !buzzes(readAlertLevel(env), "question")) return;
-    for (const { cfg, hub, topic } of projects.values()) {
+  // The config of the session that sent an entry, for its state files on this machine; null for any other sender.
+  function senderConfig(project: Json, sender: string): Json {
+    if (!PARENT.test(sender)) return null;
+    const [peer, session] = sender.split("#");
+    return { ...project.cfg, peer, session };
+  }
+
+  // Whether the process behind a terminal card has died, as far as this machine can tell.
+  function promptDied(project: Json, { sender, approval }: Json) {
+    const cfg = approval.terminal && senderConfig(project, sender);
+    return Boolean(cfg) && terminalCardDead(cfg, approval.id);
+  }
+
+  // Each prompt still open in a terminal: closed when its process died, else one push while the operator is away, however
+  // old it is. Read on the tick, not per event: a reconnected stream replays a card before the end that closed it.
+  function tendTerminalPrompts(mode: string) {
+    const pushes = notifier && mode !== "off" && buzzes(readAlertLevel(env), "question");
+    for (const project of projects.values()) {
+      const { cfg, hub, topic } = project;
       const events = [...hub.held(topic), ...hub.events(topic)];
-      const cards = events.map(entry).filter((item: Json) => item?.approval?.terminal && !pushedTerminal.has(item.approval.id) && !(item.approval.expiresAt < Date.now()));
-      if (!cards.length || hiddenProjects().has(cfg.project)) continue;
+      const cards = events.map(entry).filter((item: Json) => item?.approval?.terminal && !endedTerminal.has(item.approval.id) && !(item.approval.expiresAt < Date.now()));
+      if (!cards.length) continue;
       const { ends, replies } = outcomes(events);
-      for (const { sender, approval } of cards) {
+      const hidden = hiddenProjects().has(cfg.project);
+      for (const item of cards) {
+        const { sender, approval } = item;
         const { id, harness, tool, summary, questions } = approval;
-        if (ends.has(id) || replies.has(id)) continue;
+        if (ends.has(id)) { endedTerminal.add(id); continue; }
+        if (promptDied(project, item)) {
+          if (closingTerminal.has(id)) continue;
+          closingTerminal.add(id);
+          closeDeadCard(senderConfig(project, sender), id, publish, hub.record).catch(() => {}).finally(() => closingTerminal.delete(id));
+          continue;
+        }
+        if (!pushes || hidden || replies.has(id) || pushedTerminal.has(id)) continue;
         pushedTerminal.add(id);
         const text = questions ? questions[0].question : summary;
         const fields = inTerminal(approval, mode) ? { kind: "terminal", text: questions ? text : `${tool}: ${text}` } : { kind: questions ? "choice" : "approval", tool, text };
@@ -1415,14 +1440,16 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     return () => (mode ??= explainMode(modeRecord([project])).mode.mode);
   }
 
-  function findApproval(project: Json, id: Json) {
+  // skipping: a Skip answers nothing, so it may close a card only the terminal can answer.
+  function findApproval(project: Json, id: Json, { skipping = false } = {}) {
     if (typeof id !== "string" || !APPROVAL_ID.test(id)) reject(400, "Invalid approval");
     const events = channel(project);
     const item = events.map(entry).find((e: Json) => e?.kind === "Approval" && e.approval.id === id);
     if (!item) reject(404, "Unknown approval");
-    if (inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
+    if (!skipping && inTerminal(item.approval, projectModeReader(project)())) reject(409, "Answer this in the terminal");
     const { ends } = outcomes(events);
     if (ends.has(id) || (item.approval.expiresAt && item.approval.expiresAt < Date.now())) reject(409, "This request has closed");
+    if (!skipping && promptDied(project, item)) reject(409, "This request has closed");
     return item.approval;
   }
 
@@ -1548,7 +1575,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
 
   /**
    * Skip: closes an open decision without answering it. An approval, choice, question or limit card gets an approval-end with reason
-   * "skipped" and no reply, so a waiting hook returns no decision and the harness's own prompt stays in charge. A task question is
+   * "skipped" and no reply, so a waiting hook returns no decision and the harness's own prompt stays in charge; a view-only
+   * terminal card is dismissed the same way. A task question is
    * cleared with a progress line. A runner-owned approval has no terminal prompt to fall back on, so it cannot be skipped.
    */
   async function skipDecision(project: Json, { id, taskId }: { id?: Json; taskId?: Json }, by: string | undefined) {
@@ -1578,7 +1606,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (!hasApproval && !items.some((e: Json) => e?.kind === "Question" && e.question === id)) return { status: "Skipped" };
     await resolveDecision(project, id, async (_events: Json, replies: Json) => {
       if (hasApproval) {
-        const approval = findApproval(project, id);
+        const approval = findApproval(project, id, { skipping: true });
         if (approval.owned) reject(409, "A runner session has no terminal prompt; answer this request");
         if (replies.some((value: Json) => replyDecision(approval, value))) reject(409, "This request has closed");
         if (approval.tool === LIMIT_TOOL) {
@@ -3098,7 +3126,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const nowMode = `${mode.mode} ${mode.scope}`;
     if (shownMode && shownMode !== nowMode) broadcast();
     shownMode = nowMode;
-    notifyTerminalPrompts(mode.mode);
+    tendTerminalPrompts(mode.mode);
     if (!clients.size) return;
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }

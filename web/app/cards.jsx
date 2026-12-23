@@ -74,8 +74,8 @@ export function ApprovalCard({ skip, ...props }) {
   const { surfaces, submit } = useContext(SurfaceContext);
   const surfaced = Boolean(surfaces[approvalSurfaceId(props.approval.id)] && submit);
   const modeMenu = surfaced && open && <CardModeMenu {...props}/>;
-  // A view-only card closes in the terminal, and a runner session has no terminal prompt to fall back on.
-  const skippable = skip && open && !props.approval.terminal && !props.approval.owned;
+  // A runner session has no terminal prompt to fall back on.
+  const skippable = skip && open && !props.approval.owned;
   // A choice reads as a question; the chat message header above it already names the agent.
   const count = props.approval.questions?.length ?? 0;
   const kind = count > 1 ? count + " questions" : count ? "Question" : "Approval";

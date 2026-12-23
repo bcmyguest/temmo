@@ -19,7 +19,10 @@ import { cleanQuestions, fitApprovalEnvelope, text, type CleanQuestion } from ".
 import { publish, sendMessage, streamEvents, type Cfg } from "./messaging.ts";
 import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
-import { autoAnswers, autoRefusesApprovals, currentModeKnown, storedMode } from "./mode.ts";
+import { autoAnswers, autoRefusesApprovals, currentModeKnown, projectMode, storedMode } from "./mode.ts";
+import { DEFAULT_AWAY } from "./mode-record.ts";
+import { isRunning } from "./process.ts";
+import { watchCall } from "./transcript.ts";
 import { AUTO_ANSWER, recordAutoQuestions } from "./questions.ts";
 import { approvalEnd, parseChoice, waitForOperatorReply } from "./operator.ts";
 import { sendReceipts } from "./receipts.ts";
@@ -37,8 +40,8 @@ export const TERMINAL_HOSTS = new Set(["claude", "codex"]);
 const TOOL_END_KEYS = new Set(["posttooluse", "posttoolusefailure"]);
 const TURN_END_KEYS = new Set(["stop", "stopfailure", "userpromptsubmit", "sessionend"]);
 const TERMINAL_OPEN_MAX = 20;
-// A terminal prompt waits as long as its operator, so its card outlives any idle period; the PermissionRequest hook timeout in hooks.json is longer.
-const TERMINAL_CARD_MS = 11 * 60 * 60_000;
+// A card whose hook waits lives as long as the hook may; the PermissionRequest hook timeout in hooks.json is longer.
+const WAITING_CARD_MS = 11 * 60 * 60_000;
 const DIALOG_POLL_MS = 1000;
 // The first Claude Code measured to draw its dialog while the PermissionRequest hook runs, and to take the hook's late answer.
 const DIALOG_OVER_HOOK = [2, 1, 353];
@@ -69,8 +72,10 @@ export type ApprovalRequest = { tool: string; summary: string; input: Json; ques
 // message: the deny reason the agent reads, when it is not the operator's.
 export type Decision = { behavior: "allow" | "deny"; answers?: Record<string, string>; scope?: "once" | "session"; switchTo?: string; message?: string };
 type HookDecision = { behavior: string; message?: string; updatedInput?: Json; updatedPermissions?: Json[] };
-type TerminalCard = { id: string; tool: string; summary: string; expiresAt: number };
-export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead; dialogOpen?: boolean };
+type Proc = { pid: number; start: string };
+// proc: the harness process showing the prompt, when this machine can name it.
+type TerminalCard = { id: string; tool: string; summary: string; expiresAt: number; proc?: Proc };
+export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead; dialogOpen?: boolean; proc?: Proc | null };
 type SavedRead = (cfg: Cfg) => string | undefined;
 
 /** Whether the harness shows its dialog while the hook still runs. An unmeasured version counts as no: a waiting hook would hide the prompt. */
@@ -160,7 +165,7 @@ function terminalFile(cfg: Cfg): string {
   return statePath(cfg).replace(/\.json$/, ".terminal.json");
 }
 
-// This session's open view-only cards: [{id, tool, summary, expiresAt}].
+// This session's open view-only cards.
 function openTerminalCards(cfg: Cfg): TerminalCard[] {
   try {
     const list = JSON.parse(readFileSync(terminalFile(cfg), "utf8")).open;
@@ -184,37 +189,58 @@ async function updateTerminalCards(cfg: Cfg, change: (open: TerminalCard[]) => T
 
 const endMessage = (cfg: Cfg, id: string, reason: string) => approvalEnd(cfg, id, reason, cfg.session ? { session: cfg.session } : {});
 
+// The life of a card no hook waits on: long enough that one raised by the last prompt typed still shows, and is pushed, when the operator goes idle.
+function viewOnlyMs(cfg: Cfg): number {
+  return (projectMode(cfg)?.away ?? DEFAULT_AWAY).idle * 60_000 + cfg.approvalS * 1000;
+}
+
 // Mode off: the card shows in the UI without answer buttons; the terminal prompt answers it. waits: this hook stays for a phone answer.
-async function publishTerminalCard(cfg: Cfg, host: string, req: ApprovalRequest, { now, send, waits = false }: { now: () => number; send: Send; waits?: boolean }): Promise<TerminalCard | null> {
+async function publishTerminalCard(cfg: Cfg, host: string, req: ApprovalRequest, { now, send, waits = false, proc }: { now: () => number; send: Send; waits?: boolean; proc?: Proc | null }): Promise<TerminalCard | null> {
   if (!TERMINAL_HOSTS.has(host) || !cfg.session) return null;
   const id = randomBytes(6).toString("hex");
-  const expiresAt = now() + TERMINAL_CARD_MS;
+  const expiresAt = now() + (waits ? WAITING_CARD_MS : viewOnlyMs(cfg));
   const message = approvalMessage(cfg, host, req, { id, expiresAt, view: true, waits });
   if (!message) return null;
   const sender = `${cfg.peer}#${cfg.session}`;
   const title = (req.questions ? `Question in the terminal for ${sender}: ${req.summary}` : `${req.tool} waits in the terminal for ${sender}: ${req.summary}`).slice(0, 200);
   await send(cfg, broadcastTopic(cfg.project), message, { title, priority: alertPriority(readAlertLevel(), "question", 2), click: deepLink({ project: cfg.project }), signal: AbortSignal.timeout(END_TIMEOUT_MS) });
   const t = now();
-  const card = { id, tool: req.tool, summary: req.summary, expiresAt };
+  const card = { id, tool: req.tool, summary: req.summary, expiresAt, ...(proc ? { proc: { pid: proc.pid, start: proc.start } } : {}) };
   await updateTerminalCards(cfg, (open) => [...open.filter((c) => c.expiresAt > t), card]);
   return card;
 }
 
+/** Whether the process showing this session's terminal card has died; false when this machine holds no record of it. */
+export function terminalCardDead(cfg: Cfg, id: string): boolean {
+  const proc = openTerminalCards(cfg).find((c) => c.id === id)?.proc;
+  return Boolean(proc) && !isRunning(proc);
+}
+
+/** Closes a card whose process died; published first, so a failed publish leaves it for the next try. */
+export async function closeDeadCard(cfg: Cfg, id: string, send: Send = publish, onPublished?: Json): Promise<void> {
+  await send(cfg, broadcastTopic(cfg.project), endMessage(cfg, id, "cancelled"), { title: "temmo approval cancelled", priority: 1, signal: AbortSignal.timeout(END_TIMEOUT_MS), onPublished });
+  await updateTerminalCards(cfg, (open) => open.filter((c) => c.id !== id));
+}
+
 // The phone's answer to a prompt whose dialog is already open; null once the terminal answered it or the harness left.
-async function answerOverDialog(cfg: Cfg, req: ApprovalRequest, card: TerminalCard, { now, stream, send, signal, t0 }: { now: () => number; stream: Stream; send: Send; signal?: AbortSignal; t0: number }): Promise<Decision | null> {
+async function answerOverDialog(cfg: Cfg, req: ApprovalRequest, card: TerminalCard, { now, stream, send, signal, t0, transcript }: { now: () => number; stream: Stream; send: Send; signal?: AbortSignal; t0: number; transcript: unknown }): Promise<Decision | null> {
   const over = new AbortController();
-  const harness = process.ppid;
-  // Claude does not stop the hook when the terminal answers, so the closed card ends the wait.
-  const watch = setInterval(() => { if (process.ppid !== harness || !openTerminalCards(cfg).some((c) => c.id === card.id)) over.abort(); }, DIALOG_POLL_MS);
+  const callEnded = watchCall(transcript, { tool: req.tool, input: req.input, since: t0 });
+  // Why nothing would read an answer any more, or "". Claude's death does not stop the hook, nor does every terminal answer.
+  let why = "";
+  const check = () => (why ||= signal?.aborted || (card.proc && !isRunning(card.proc)) ? "cancelled" : callEnded?.() ? "terminal" : "");
+  const watch = setInterval(() => { if (check() || !openTerminalCards(cfg).some((c) => c.id === card.id)) over.abort(); }, DIALOG_POLL_MS);
   const outcome = await waitForOperatorReply({
     cfg, topic: broadcastTopic(cfg.project), id: card.id, deadline: Date.now() + card.expiresAt - now(), signal: signal ? AbortSignal.any([signal, over.signal]) : over.signal,
     mode: "stream", since: String(Math.floor(t0 / 1000)), questions: req.questions, stream, read: (reply) => reply.verified ? replyDecision(req, reply.answer) : null,
   }).finally(() => clearInterval(watch));
   const mine = await updateTerminalCards(cfg, (open) => open.filter((c) => c.id !== card.id));
   if (!mine.length) return null;
-  const decision = outcome.status === "reply" ? outcome.value : null;
-  if (outcome.status === "reply") sendReceipts(cfg, [outcome.messageId]);
-  await endCard(cfg, req, card.id, decision, outcome.status, send);
+  // Read again: the answer may have come after the prompt closed and before the next poll.
+  const closed = check();
+  const decision = !closed && outcome.status === "reply" ? outcome.value : null;
+  if (decision) sendReceipts(cfg, [(outcome as { messageId: string }).messageId]);
+  await endCard(cfg, req, card.id, decision, closed || outcome.status, send);
   return decision;
 }
 
@@ -320,7 +346,7 @@ async function phoneRound(cfg: Cfg, host: string, req: ApprovalRequest, { now, s
  */
 export async function decideApproval(cfg: Cfg, {
   host, key, input = {}, signal, now = Date.now, stream = streamEvents, send = publish,
-  mode = host === "cursor" ? storedMode : currentModeKnown, saved = savedPermission, dialogOpen = false,
+  mode = host === "cursor" ? storedMode : currentModeKnown, saved = savedPermission, dialogOpen = false, proc,
 }: ApprovalOptions = {}) {
   const none = approvalOutput(host, null);
   const req = approvalRequest(host, key, input);
@@ -332,9 +358,9 @@ export async function decideApproval(cfg: Cfg, {
   const base = await Promise.resolve(mode(cfg)).catch(() => null);
   if (base?.mode === "off") {
     const t0 = now();
-    const card = await publishTerminalCard(cfg, host as string, req, { now, send, waits: dialogOpen }).catch(() => null);
+    const card = await publishTerminalCard(cfg, host as string, req, { now, send, waits: dialogOpen, proc }).catch(() => null);
     if (!card || !dialogOpen) return none;
-    return approvalOutput(host, await answerOverDialog(cfg, req, card, { now, stream, send, signal, t0 }), req);
+    return approvalOutput(host, await answerOverDialog(cfg, req, card, { now, stream, send, signal, t0, transcript: input.transcript_path }), req);
   }
   const declined = await autoDecline(cfg, base, req);
   if (declined) return approvalOutput(host, { behavior: "deny", message: declined }, req);
@@ -354,7 +380,7 @@ export async function decideApproval(cfg: Cfg, {
  * as off publishes that card: an unreadable mode still asks the phone, so it never claims the operator is present.
  */
 export async function decideQuestion(cfg: Cfg, {
-  host = "claude", input = {}, signal, now = Date.now, stream = streamEvents, send = publish, mode = currentModeKnown, dialogOpen = false,
+  host = "claude", input = {}, signal, now = Date.now, stream = streamEvents, send = publish, mode = currentModeKnown, dialogOpen = false, proc,
 }: ApprovalOptions = {}) {
   const req = approvalRequest(host, "permissionrequest", input);
   if (!cfg.enabled || !req?.questions || cfg.approvalS <= 0) return {};
@@ -363,7 +389,7 @@ export async function decideQuestion(cfg: Cfg, {
   if (base?.mode === "off" && dialogOpen) return {};
   await markAsked(cfg, input.tool_use_id).catch(() => {});
   if (base?.mode === "off") {
-    await publishTerminalCard(cfg, host, req, { now, send }).catch(() => {});
+    await publishTerminalCard(cfg, host, req, { now, send, proc }).catch(() => {});
     return {};
   }
   // AFK auto mode: the agent picks its own option; the reason reaches it as the tool's result.
