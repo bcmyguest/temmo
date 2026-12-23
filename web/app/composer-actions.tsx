@@ -3,9 +3,10 @@
 import { Check, ChevronRight, SquareSlash } from "lucide-react";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { composerActions } from "@/lib/composer-actions";
+import { HARNESS_LABELS } from "@/lib/new-session";
 import { cn } from "@/lib/utils";
 
-const TRIGGER = "inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-open:bg-muted sm:h-7 [&_svg]:size-4 sm:[&_svg]:size-3.5";
+const TRIGGER = "inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-open:bg-muted sm:size-8 [&_svg]:size-4";
 const MENU = "z-50 max-h-(--available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-raised outline-none";
 const ITEM = "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:-outline-offset-2 data-disabled:cursor-not-allowed data-highlighted:bg-accent";
 
@@ -24,7 +25,7 @@ function Label({ name, summary, mono = true }: { name: string; summary?: string;
 // A status tag beside a command the harness supports only in part, or has not been checked against.
 function Status({ status }: { status: string }) {
   if (status !== "partial" && status !== "unverified") return null;
-  return <span className="shrink-0 rounded-md border px-1.5 text-xs text-primary">{status}</span>;
+  return <span className="shrink-0 rounded-md border px-1.5 text-xs text-muted-foreground">{status}</span>;
 }
 
 // One level of argument values: an item that runs its command, or a submenu for the next argument.
@@ -52,7 +53,7 @@ export function ComposerActions({ harness, data, target, disabled, run }: {
   const unsupported = entries.filter(entry => entry.status === "unsupported");
   return <Menu presentation="auto">
     <MenuTrigger className={TRIGGER} disabled={disabled} aria-label="Actions: slash commands for this session" title="Slash commands for this session">
-      <SquareSlash aria-hidden/>Actions
+      <SquareSlash aria-hidden/>
     </MenuTrigger>
     <MenuContent align="start" className={MENU}>
       <MenuGroup>
@@ -75,7 +76,7 @@ export function ComposerActions({ harness, data, target, disabled, run }: {
       {unsupported.length > 0 && <>
         <MenuSeparator className="my-1 h-px bg-border"/>
         <MenuGroup>
-          <MenuGroupLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Not available for {harness}</MenuGroupLabel>
+          <MenuGroupLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Not available for {HARNESS_LABELS[harness as keyof typeof HARNESS_LABELS] || harness}</MenuGroupLabel>
           {unsupported.map(entry => <MenuItem key={entry.name} className={cn(ITEM, "items-start")} disabled>
             <span className="flex min-w-0 flex-1 flex-col opacity-70"><span className="font-mono text-xs">/{entry.name}</span>
               <span className="text-xs text-muted-foreground wrap-anywhere">{entry.reason}</span></span>

@@ -5,7 +5,6 @@ import { Avatar as BaseAvatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { isLive } from "@/lib/session-state";
 
-export const HARNESS_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Grok", opencode: "OpenCode" };
 export const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function ago(ms, now) {
@@ -35,6 +34,11 @@ export function Avatar({ address, className, by }) {
   const label = by ? by.slice(0, 2).toUpperCase() : peer === "operator" ? "You" : peer === "system" ? "Sys" : peer.slice(0, 2).toUpperCase();
   const fallback = !by && hasLogo(peer) ? <HarnessLogo peer={peer} className="size-[55%]"/> : label;
   return <BaseAvatar title={address} className={cn("size-8 shrink-0 rounded-md text-xs font-medium [&_[data-slot=avatar-fallback]]:rounded-md [&_[data-slot=avatar-fallback]]:bg-muted", !tint && "[&_[data-slot=avatar-fallback]]:text-muted-foreground", className)}><AvatarFallback data-harness={tint ? peer : undefined} className={tint}>{fallback}</AvatarFallback></BaseAvatar>;
+}
+
+/** The harness rail beside a row; a continued row joins the one above it into one turn. */
+export function SpineRail({ agent, continued }) {
+  return <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-current", continued && "-top-2", harnessTint(peerOf(agent)) || "text-agent")}/>;
 }
 
 export function Dot({ online }) {

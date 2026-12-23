@@ -5,12 +5,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
-  commitUncommitted, DEPS, destroyOwnedSandboxes, downloadTree, execArgv, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, uploadTree, whenSandboxReady, WORK,
+  commitUncommitted, DEPS, destroyOwnedSandboxes, downloadTree, execArgv, failedSandboxNote, oneLine, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, uploadTree, whenSandboxReady, WORK,
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
 
 export type Log = (line: string) => void;
+/** Sends the operator a message. */
+export type Tell = (text: string) => void | Promise<void>;
 export type Exec = (name: string, command: string[]) => Promise<Run>;
 /** How a landing prefixes its log lines and trails its commit of loose work. */
 export type Landing = { label: string; trailer: string };
@@ -29,6 +31,10 @@ const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
 // How many of the host's newest commits request_pr checks against the sandbox clone when it lacks the host's HEAD.
 const HOST_ONLY_SCAN = 50;
+// How many commits a keep reason names.
+const MISSING_LISTED = 3;
+// What openshell 0.1.9 answers for a command in a sandbox the gateway could not start.
+const IN_ERROR = /phase: (error|failed)/i;
 
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
@@ -197,42 +203,114 @@ async function removeWork(a: { exec: Exec; sandbox: string; name: string; log: L
   return out.code === 0;
 }
 
-// Lists each folder under WORK as name, clean|dirty|nogit|error, HEAD. Dot folders (.fetched, .fetch) are not sessions.
-const LIST_WORK = 'export GIT_EXEC_PATH="$2" LD_LIBRARY_PATH="$3"; for d in "$1"/*/; do d="${d%/}"; [ -d "$d" ] && [ ! -L "$d" ] || continue; n="${d##*/}";'
-  + ' if [ ! -e "$d/.git" ]; then printf "%s\tnogit\t\n" "$n"; continue; fi;'
-  + ' s=$("$4" -C "$d" status --porcelain 2>/dev/null) || { printf "%s\terror\t\n" "$n"; continue; };'
-  + ' h=$("$4" -C "$d" rev-parse --verify -q HEAD 2>/dev/null) || h=""; if [ -n "$s" ]; then c=dirty; else c=clean; fi; printf "%s\t%s\t%s\n" "$n" "$c" "$h"; done';
+// Lists what is directly under WORK, but temmo's own .fetched and .fetch, as five NUL-ended fields: name, state, HEAD, "sha label" lines for the
+// commits it holds, and notes. A name may hold a tab or a newline, so neither separates fields. "$5" limits the listing to one name.
+const LIST_WORK = String.raw`export GIT_EXEC_PATH="$2" LD_LIBRARY_PATH="$3"; [ -d "$1" ] || exit 0; [ -r "$1" ] && R=$(cd "$1" && pwd -P) || exit 1
+G="$4"; put() { printf '%s\0%s\0%s\0%s\0%s\0' "$n" "$1" "$2" "$3" "$4"; }
+place() { case "$1" in "$R"/*/*) echo outside ;; "$R"/*) echo linked ;; *) echo outside ;; esac; }
+for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+  n="${"$"}{d##*/}"; [ -e "$d" ] || [ -L "$d" ] || continue
+  [ -z "$5" ] || [ "$n" = "$5" ] || continue
+  case "$n" in .fetched | .fetch) continue ;; esac
+  if [ -L "$d" ] || [ ! -d "$d" ]; then put loose; continue; fi
+  if [ ! -e "$d/.git" ]; then put nogit; continue; fi
+  s=$("$G" -C "$d" status --porcelain 2>/dev/null) && c=$("$G" -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+    && r=$("$G" -C "$d" for-each-ref --format='%(objectname) %(refname)' 2>/dev/null) && t=$("$G" -C "$d" stash list --format='%H %gd' 2>/dev/null) \
+    && w=$("$G" -C "$d" worktree list --porcelain 2>/dev/null) && m=$("$G" -C "$d" ls-files -s 2>/dev/null) || { put error; continue; }
+  h=$("$G" -C "$d" rev-parse --verify -q HEAD 2>/dev/null) || h=""
+  if [ -n "$s" ]; then s=dirty; else s=clean; fi
+  l=$("$G" -C "$d" reflog show --format=%gs HEAD 2>/dev/null | sed -n 's/^checkout: moving from \([0-9a-f]\{40,64\}\) to .*/\1 a detached HEAD/p')
+  w=$(printf '%s\n' "$w" | sed -n 's/^HEAD \(.*\)/\1 a linked worktree/p')
+  x=""; [ -z "$(ls -A "$c/modules" 2>/dev/null)" ] || x=submodule
+  x="$x $(printf '%s\n' "$m" | grep '^160000' | while read -r _ _ _ p; do case "$p" in \"*) echo submodule ;; *) [ ! -e "$d/$p/.git" ] || echo submodule ;; esac; done)"
+  if [ -f "$d/.git" ]; then case "$c" in "$R"/*) ;; *) x="$x outside" ;; esac; fi
+  if [ -L "$d/.git" ]; then x="$x outside"; fi
+  if [ -d "$d/.git" ]; then for g in "$c"/worktrees/*/gitdir; do
+    [ -f "$g" ] || continue; g=$(cat "$g"); g="${"$"}{g%/.git}"
+    case "$g" in /*) [ ! -e "$g" ] || x="$x $(place "$g")" ;; *) x="$x outside" ;; esac
+  done; fi
+  put "$s" "$h" "$(printf '%s\n' "$r" "$t" "$w" "$l")" "$(echo $x)"
+done`;
+const LISTED_FIELDS = 5;
+const LINKED = "a worktree beside it uses its repository";
+const NOTES = { submodule: "holds a submodule's own repository", outside: `has a linked worktree outside ${WORK}` } as const;
+
+/** One thing directly under WORK: why it must stay ("" when it may go), and whether a worktree beside it uses its repository. */
+export type WorkCopy = { name: string; keep: string; linked: boolean };
+/** A closing session's own folder: its loose work landed on cwd, so changes there do not keep it. */
+export type LandedCopy = { name: string; cwd: string };
+type WorkQuery = { env: Env; exec: Exec; sandbox: string; owned?: Set<string>; hostRepo: string; landed?: LandedCopy; only?: string };
+
+/** A folder name on one line, for a log or a message. */
+const shownName = (name: string) => (/[\p{Cc}]/u.test(name) ? JSON.stringify(name) : name);
 
 /**
- * The folders under WORK that no live claim owns, each with why it must stay ("" when it may go): a folder may go only
- * when its clone is clean (no changed tracked files and no untracked ones; ignored files do not count) and its HEAD is a
- * commit the host repo has. A failed listing is an error, so a caller never takes it for an empty WORK.
+ * What is under WORK that no live claim owns. Something may go only when it is a clone that is clean (no changed tracked files and
+ * no untracked ones; ignored files do not count) and the host has its HEAD, every ref, every stash, and each detached HEAD it left
+ * behind. A submodule or a worktree outside WORK keeps it unchecked. Commits dropped by a reset, an amend, a rebase or a deleted
+ * branch do not count. A failed or cut-off listing is an error, so a caller never takes it for an empty WORK.
  */
-export async function unclaimedWork(a: {
-  env: Env; exec: Exec; sandbox: string; owned: Set<string>; hostRepo: string;
-}): Promise<{ work: { name: string; keep: string }[] } | { error: string }> {
-  const listed = await a.exec(a.sandbox, ["sh", "-c", LIST_WORK, "sh", WORK, `${TOOLS}/git-core`, `${TOOLS}/lib`, `${TOOLS}/git-core/git`]);
+export async function unclaimedWork(a: WorkQuery): Promise<{ work: WorkCopy[] } | { error: string }> {
+  const listed = await a.exec(a.sandbox, ["sh", "-c", LIST_WORK, "sh", WORK, `${TOOLS}/git-core`, `${TOOLS}/lib`, `${TOOLS}/git-core/git`, a.only ?? ""]);
   if (listed.code !== 0) return { error: listed.stderr.trim() || `exit ${listed.code}` };
-  const work: { name: string; keep: string }[] = [];
-  for (const line of listed.stdout.split("\n").filter(Boolean)) {
-    const [name, state, head = ""] = line.split("\t");
-    if (!workdirName(name) || a.owned.has(name)) continue;
-    work.push({ name, keep: await keepReason(a, state, head) });
+  const fields = listed.stdout.split("\0");
+  if (fields.pop() !== "" || fields.length % LISTED_FIELDS) return { error: "the listing was cut off" };
+  const work: WorkCopy[] = [];
+  for (let i = 0; i < fields.length; i += LISTED_FIELDS) {
+    const [name, state, head, tips, notes] = fields.slice(i, i + LISTED_FIELDS);
+    if (a.owned?.has(name)) continue;
+    const landed = a.landed?.name === name ? a.landed : null;
+    const found = landed && state === "dirty" ? "clean" : state;
+    work.push({ name, keep: await keepReason(a.env, landed ? landed.cwd : a.hostRepo, found, head, tips, notes.split(" ")), linked: notes.includes("linked") });
   }
   return { work };
 }
 
-async function keepReason(a: { env: Env; hostRepo: string }, state: string, head: string): Promise<string> {
-  if (state !== "clean") return state === "dirty" ? "uncommitted changes" : state === "nogit" ? "not a git clone" : "git status failed";
+async function keepReason(env: Env, hostRepo: string, state: string, head: string, tips: string, notes: string[]): Promise<string> {
+  switch (state) {
+    case "clean": break;
+    case "dirty": return "uncommitted changes";
+    case "nogit": return "not a git clone";
+    case "loose": return "not a folder";
+    default: return "git status failed";
+  }
+  if (notes.includes("submodule")) return NOTES.submodule;
+  if (notes.includes("outside")) return NOTES.outside;
   if (!/^[0-9a-f]{40,64}$/.test(head)) return "no HEAD commit";
-  if (!a.hostRepo) return "no host repo to check its HEAD against";
-  const known = await runTool("git", ["-C", a.hostRepo, "cat-file", "-e", `${head}^{commit}`], { env: a.env, timeoutMs: GIT_TIMEOUT_MS });
-  return known.code !== 0 ? `HEAD ${head.slice(0, 8)} is not in ${a.hostRepo}` : "";
+  if (!hostRepo) return "no host repo to check its commits against";
+  const held = new Map([[head, "HEAD"]]);
+  for (const line of tips.split("\n")) {
+    const [sha, ...label] = line.split(" ");
+    if (/[1-9a-f]/.test(sha) && !held.has(sha)) held.set(sha, label.join(" ").replace(/^refs\/heads\//, "branch ").replace(/^refs\/tags\//, "tag ").replace(/^refs\//, ""));
+  }
+  const known = await runTool("git", ["-C", hostRepo, "cat-file", "--batch-check"], { env, timeoutMs: GIT_TIMEOUT_MS, stdin: `${[...held.keys()].join("\n")}\n` });
+  const answers = known.stdout.split("\n").filter(Boolean);
+  if (known.code !== 0 || answers.length !== held.size) return `its commits could not be checked against ${hostRepo}`;
+  const missing = answers.filter((line) => line.endsWith(" missing")).map((line) => line.split(" ")[0]);
+  if (!missing.length) return "";
+  const listed = missing.slice(0, MISSING_LISTED).map((sha) => `${held.get(sha)} ${sha.slice(0, 8)}`).join(", ");
+  return `${listed}${missing.length > MISSING_LISTED ? ` and ${missing.length - MISSING_LISTED} more` : ""} ${missing.length > 1 ? "are" : "is"} not in ${hostRepo}`;
 }
 
 /**
- * Deletes the folders under WORK that no live claim owns, left by sessions whose release never removed them. A folder
- * goes only when its clone is clean (no changed tracked files and no untracked ones; ignored files do not count) and its HEAD is a commit the host repo has; the rest are kept and logged.
+ * Renames a copy a fresh open is about to upload over when it still holds work the host lacks: openshell replaces the folder it
+ * uploads to. landed: this process landed the copy's loose work, so changes there do not count. Throws when it cannot tell.
+ */
+export async function setAsideWork(a: { env: Env; exec: Exec; sandbox: string; cwd: string; landed?: boolean; log: Log; label: string }): Promise<void> {
+  const name = basename(a.cwd);
+  const found = await unclaimedWork({ env: a.env, exec: a.exec, sandbox: a.sandbox, hostRepo: a.cwd, only: name, landed: a.landed ? { name, cwd: a.cwd } : undefined });
+  if ("error" in found) throw new Error(`could not check ${WORK}/${name} in ${a.sandbox} before replacing it: ${oneLine(found.error)}`);
+  const keep = found.work[0]?.keep;
+  if (!keep) return;
+  const aside = `${name}.kept-${new Date().toISOString().replace(/[-:.]/g, "")}`;
+  const moved = await a.exec(a.sandbox, ["mv", `${WORK}/${name}`, `${WORK}/${aside}`]);
+  if (moved.code !== 0) throw new Error(`could not set aside ${WORK}/${name} in ${a.sandbox}: ${oneLine(moved.stderr)}`);
+  a.log(`${a.label}: moved an earlier ${WORK}/${name} in ${a.sandbox} to ${WORK}/${aside}: ${keep}`);
+}
+
+/**
+ * Deletes the folders under WORK that no live claim owns, left by sessions whose release never removed them, when unclaimedWork
+ * says they may go and no worktree beside them uses their repository; the rest are kept and logged.
  */
 export async function sweepWork(a: {
   env: Env; exec: Exec; sandbox: string; owned: Set<string>; hostRepo: string; log: Log; label: string;
@@ -241,15 +319,54 @@ export async function sweepWork(a: {
   const kept: string[] = [];
   const copies = await unclaimedWork(a);
   if ("error" in copies) {
-    a.log(`${a.label}: could not list ${WORK} in ${a.sandbox}: ${copies.error}`);
+    const failed = IN_ERROR.test(copies.error);
+    a.log(`${a.label}: ${failed ? failedSandboxNote(a.sandbox, "; the next session that uses it restarts it") : `could not list ${WORK} in ${a.sandbox}: ${copies.error}`}`);
     return { removed, kept };
   }
-  for (const { name, keep } of copies.work) {
-    if (keep) { kept.push(name); a.log(`${a.label}: kept ${WORK}/${name} in ${a.sandbox}: ${keep}`); continue; }
+  for (const { name, keep, linked } of copies.work) {
+    if (!keep && !workdirName(name)) continue;
+    if (keep || linked) { kept.push(name); a.log(`${a.label}: kept ${WORK}/${shownName(name)} in ${a.sandbox}: ${keep || LINKED}`); continue; }
     if (await removeWork({ exec: a.exec, sandbox: a.sandbox, name, log: a.log, label: a.label })) removed.push(name);
   }
   if (removed.length || kept.length) a.log(`${a.label}: swept ${a.sandbox}: removed ${removed.length}, kept ${kept.length} unclaimed folder(s)`);
   return { removed, kept };
+}
+
+/** Why a sandbox no session claims must stay, or "" when it may go, per unclaimedWork. One whose copies cannot be listed stays, since its work cannot be told. */
+export async function unlandedWork(a: WorkQuery): Promise<string> {
+  const copies = await unclaimedWork(a).catch((error: Error) => ({ error: error.message }));
+  if ("error" in copies) return `could not list its work copies: ${oneLine(copies.error)}`;
+  return copies.work.filter((copy) => copy.keep).map((copy) => `${shownName(copy.name)} (${copy.keep})`).join(", ");
+}
+
+/** The session's own folder for a close's checks; null when a landing copied all of it (a host folder with no git) or there is none. */
+export function ownCopy(cwd: string): LandedCopy | null {
+  return cwd && existsSync(join(cwd, ".git")) ? { name: basename(cwd), cwd } : null;
+}
+
+const heldNote = (sandbox: string, name: string, why: string) => `Kept ${WORK}/${name} in sandbox ${sandbox}: it holds work that is not on the host (${why}). Copy it out before you delete the sandbox.`;
+
+/**
+ * Whether the sandbox must stay after its last session closed, per unlandedWork; logs why, and tells the operator when the
+ * session's own folder is a reason. A landing copies only HEAD and loose work, so a landed folder's other commits are checked too.
+ * When only other folders keep the sandbox, the session's landed one goes, unless mayRemove, asked last, says it is still in use.
+ */
+export async function keepAfterClose(a: {
+  env: Env; exec: Exec; sandbox: string; project: string; cwd: string; own: LandedCopy | null; landed: boolean; mayRemove: () => boolean; log: Log; label: string; tell?: Tell;
+}): Promise<boolean> {
+  const copied = a.landed && !a.own && a.cwd ? new Set([basename(a.cwd)]) : undefined;
+  const query = { env: a.env, exec: a.exec, sandbox: a.sandbox, owned: copied, hostRepo: projectRoot(a.env, a.project), ...(a.landed && a.own ? { landed: a.own } : {}) };
+  const copies = await unclaimedWork(query).catch((error: Error) => ({ error: error.message }));
+  const held = "error" in copies ? [] : copies.work.filter((copy) => copy.keep);
+  const why = "error" in copies ? `could not list its work copies: ${oneLine(copies.error)}` : held.map((copy) => `${shownName(copy.name)} (${copy.keep})`).join(", ");
+  if (!why) return false;
+  a.log(`${a.label}: kept sandbox ${a.sandbox}: ${a.landed ? "" : "this session's work did not land; "}${why}`);
+  const mine = held.find((copy) => copy.name === basename(a.cwd));
+  if (mine) await a.tell?.(heldNote(a.sandbox, mine.name, mine.keep));
+  const work = a.landed && a.own ? workdirName(a.own.cwd) : "";
+  const done = work && !("error" in copies) && copies.work.some((copy) => copy.name === work && !copy.keep && !copy.linked);
+  if (done && a.mayRemove()) await removeWork({ exec: a.exec, sandbox: a.sandbox, name: work, log: a.log, label: a.label });
+  return true;
 }
 
 /** The host repo of a registered project, whose objects every one of its worktrees shares; "" when none is registered. */
@@ -481,9 +598,9 @@ export async function syncBackWork(a: {
 }
 
 /**
- * Lands the session's work, drops its claim, and deletes its copy from the sandbox once it landed and no other claim owns it;
- * with the last claim it runs stopBox and deletes the sandbox. A copy whose landing failed stays, and so does one whose
- * session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
+ * Lands the session's work, drops its claim, and deletes its copy from the sandbox once the host has all of it and no other claim
+ * owns it; with the last claim it runs stopBox and deletes the sandbox, unless keepAfterClose says it must stay. A copy whose landing
+ * failed stays, and so does one whose session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
  */
 export async function releaseClaim(a: {
   openshell: string; env: Env; ledger: ClaimLedger;
@@ -493,20 +610,40 @@ export async function releaseClaim(a: {
   forgetWork?: (cwd: string) => void;
   stopBox?: () => Promise<void>;
   keepWork?: boolean;
+  tell?: Tell;
 }): Promise<boolean> {
   if (!a.ledger.holds(a.name, a.id)) return true;
+  const exec = a.exec ?? makeExec(a.openshell, a.env);
+  const label = a.landing.label;
+  // Read before the landing: a download into a host folder with no git may bring a .git along.
+  const own = ownCopy(a.cwd);
   let ok = true;
-  if (a.cwd) ok = await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.name, cwd: a.cwd, log: a.log, label: a.landing.label, trailer: a.landing.trailer });
+  if (a.cwd) ok = await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.name, cwd: a.cwd, log: a.log, label, trailer: a.landing.trailer });
   a.forgetWork?.(a.cwd);
   const last = a.ledger.drop(a.name, a.id);
   // The last claim deletes the whole sandbox below; before that, a landed copy no other session uses goes now.
   const work = workdirName(a.cwd);
-  if (!last && ok && !a.keepWork && work && !a.ledger.workdirs(a.name).has(work)) {
-    await removeWork({ exec: a.exec ?? makeExec(a.openshell, a.env), sandbox: a.name, name: work, log: a.log, label: a.landing.label });
+  if (!last) {
+    if (ok && !a.keepWork && work && !a.ledger.workdirs(a.name).has(work)) await removeLanded({ ...a, exec, label, own, work });
+    return ok;
   }
-  if (!last) return ok;
   if (a.stopBox) await a.stopBox();
+  if (await keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) })) return ok;
   const out = await destroyOwnedSandboxes({ openshell: a.openshell, env: a.env, project: a.project, kind: "session", owner: a.owner, log: a.log });
-  if (!out.ok) a.log(`${a.landing.label}: could not delete sandbox ${a.name}: ${out.detail}`);
+  if (!out.ok) a.log(`${label}: could not delete sandbox ${a.name}: ${out.detail}`);
   return ok && out.ok;
+}
+
+// Deletes a landed copy from a sandbox other sessions still use, unless it holds a commit the host lacks; then the operator is told.
+async function removeLanded(a: { env: Env; exec: Exec; name: string; work: string; own: LandedCopy | null; log: Log; label: string; tell?: Tell }): Promise<void> {
+  if (a.own) {
+    const found = await unclaimedWork({ env: a.env, exec: a.exec, sandbox: a.name, hostRepo: a.own.cwd, landed: a.own, only: a.work }).catch((error: Error) => ({ error: error.message }));
+    const why = "error" in found ? `could not check it: ${oneLine(found.error)}` : found.work.map((copy) => copy.keep || (copy.linked ? LINKED : "")).join("");
+    if (why) {
+      a.log(`${a.label}: kept ${WORK}/${a.work} in ${a.name}: ${why}`);
+      if (why !== LINKED) await a.tell?.(heldNote(a.name, a.work, why));
+      return;
+    }
+  }
+  await removeWork({ exec: a.exec, sandbox: a.name, name: a.work, log: a.log, label: a.label });
 }

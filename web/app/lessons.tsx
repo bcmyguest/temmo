@@ -17,7 +17,7 @@ function LessonItem({ lesson, openTask }: { lesson: Lesson; openTask: (task: str
       <span className={recurring ? "font-medium text-foreground" : undefined}>{seen}</span>
       <span>last {day(lastSeen(lesson))}</span>
       {lesson.promoted && <button type="button" onClick={() => openTask(lesson.promoted as string)}
-        className="cursor-pointer rounded-sm text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         proposed as task {lesson.promoted}
       </button>}
     </span>

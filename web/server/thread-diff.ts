@@ -2,19 +2,26 @@
 // The key is the worktree's HEAD commit and index mtime, read from files, plus the browser's activity revision: a session's
 // uncommitted edits move neither, so the revision (web/lib/diff-revision.js) names the newest file-changing tool call it saw.
 import { execFile } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
-import { gitRunner, parseWorktreeList, refInputError, untrackedDiff } from "../../lib/sessions/git-refs.ts";
+import { PLAIN_DIFF, gitRunner, parseWorktreeList, refInputError, untrackedDiff } from "../../lib/sessions/git-refs.ts";
+import type { TurnCaveat, TurnRow } from "../../lib/turn-rows.ts";
+import { overlaps, readTurns, snapshotTree, turnStore, turnsFile, type TurnRecord, type TurnScope, type TurnSnapshot } from "../../lib/turn-snapshots.ts";
 
 const SHA = /^[0-9a-f]{40,64}$/;
 const CACHE_MAX = 32;
+// HEAD moves that bring in no commit but the one just made (git reflog).
+const OWN_COMMIT = /^commit(?: \((?:initial|amend)\))?: /;
+const REFLOG_MAX = 1000;
+const GONE = "This turn's snapshot is no longer available. The whole branch still shows its changes.";
 const THREAD_BASES = ["origin/HEAD", "main"];
 const DIFF_MAX_BYTES = 4 * 1024 * 1024;
 const UNTRACKED_FILE_BYTES = 512 * 1024;
 const runFile = promisify(execFile);
 
-export type ThreadDiff = { text: string; head: string; base: string; at: number };
+export type ThreadDiff = { text: string; head: string; base: string; at: number; caveats?: TurnCaveat[] };
 
 // The git directory of a checkout or linked worktree, whose .git is a "gitdir: <path>" file.
 async function gitDir(tree: string): Promise<string> {
@@ -87,13 +94,17 @@ function fail(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
 }
 
+async function requireWorktree(run: ReturnType<typeof gitRunner>, root: string, tree: string) {
+  const listed = parseWorktreeList((await run(["worktree", "list", "--porcelain"], root)).stdout).map(row => row.path);
+  if (!listed.includes(tree)) fail(409, "The thread's worktree is not part of the project checkout");
+}
+
 /** Worktree vs merge-base, uncommitted edits and untracked files included. The worktree must be listed for root. */
 export async function readThreadDiff({ gitFile, env, root, tree, baseRef, head }: {
   gitFile: string; env: NodeJS.ProcessEnv; root: string; tree: string; baseRef?: string; head: string;
 }): Promise<ThreadDiff> {
   const run = gitRunner(gitFile, env);
-  const listed = parseWorktreeList((await run(["worktree", "list", "--porcelain"], root)).stdout).map(row => row.path);
-  if (!listed.includes(tree)) fail(409, "The thread's worktree is not part of the project checkout");
+  await requireWorktree(run, root, tree);
   let base = "", resolved = "";
   for (const ref of [baseRef, ...THREAD_BASES]) {
     if (!ref || refInputError(ref, "base")) continue;
@@ -101,8 +112,85 @@ export async function readThreadDiff({ gitFile, env, root, tree, baseRef, head }
     if (merged.code === 0 && merged.stdout.trim()) { base = merged.stdout.trim(); resolved = ref; break; }
   }
   if (!base) fail(409, "No base ref resolves for this thread");
-  const { stdout } = await runFile(gitFile, ["diff", "--no-ext-diff", "--no-textconv", base, "--"],
+  const { stdout } = await runFile(gitFile, ["diff", ...PLAIN_DIFF, base, "--"],
     { cwd: tree, env, timeout: 10_000, maxBuffer: DIFF_MAX_BYTES }).catch(() => fail(422, "The thread diff is unavailable or larger than 4 MiB"));
   const added = await untrackedDiff(gitFile, tree, env, { fileBytes: UNTRACKED_FILE_BYTES, totalBytes: DIFF_MAX_BYTES - Buffer.byteLength(stdout) });
   return { text: stdout + added, head, base: resolved, at: Date.now() };
+}
+
+/** A session's recorded turns, newest first. */
+export function turnRows(turns: TurnRecord[]): TurnRow[] {
+  return turns.map((turn, index): TurnRow => {
+    const row = { id: turn.id, at: turn.at, prompt: turn.prompt };
+    if (turn.missing || !turn.start) return { ...row, state: "unrecorded", reason: turn.missing || "its start was not recorded" };
+    if (turn.end) return { ...row, endAt: turn.end.at, state: "ended" };
+    return index === turns.length - 1 ? { ...row, state: "open" } : { ...row, state: "unrecorded", reason: "it was cut off before it ended" };
+  }).reverse();
+}
+
+// Other sessions' turns that can overlap this one: a file untouched since the turn began holds none.
+async function otherSessions(scope: TurnScope, address: string, since: number): Promise<TurnRecord[][]> {
+  const own = turnsFile(scope, address);
+  const dir = join(own, "..");
+  const files = (await readdir(dir).catch(() => [])).filter(name => name.endsWith(".json") && name !== basename(own));
+  const recent = await Promise.all(files.map(async name => ((await stat(join(dir, name)).catch(() => null))?.mtimeMs ?? 0) >= since ? readTurns(scope, name.slice(0, -5)) : []));
+  return recent.filter(turns => turns.length);
+}
+
+/** One turn's changes: its start snapshot against its end, or against the worktree now while the turn is open. */
+export async function readTurnDiff({ gitFile, env, root, tree, baseRef, scope, address, turn }: {
+  gitFile: string; env: NodeJS.ProcessEnv; root: string; tree: string; baseRef?: string; scope: TurnScope; address: string; turn: TurnRecord & { start: TurnSnapshot };
+}): Promise<ThreadDiff> {
+  const run = gitRunner(gitFile, env);
+  await requireWorktree(run, root, turn.root);
+  const store = turnStore(scope, address, turn);
+  // An open turn's end is read now, into a directory that goes with this request.
+  const scratch = turn.end || !store ? "" : await mkdtemp(join(tmpdir(), "temmo-turn-"));
+  try {
+    const { start } = turn;
+    const end = turn.end ?? (store ? await snapshotTree(turn.root, env, scratch, { also: [store] }).catch(error => fail(422, `The worktree could not be read: ${error.message}`)) : start);
+    const storeEnv = { ...env, GIT_OBJECT_DIRECTORY: scratch || store };
+    const read = gitRunner(gitFile, storeEnv);
+    for (const { tree: sha } of [start, end]) {
+      if (!store || (await read(["cat-file", "-e", `${sha}^{tree}`], turn.root)).code !== 0) fail(410, GONE);
+    }
+    // A file too large to record at either end would read as added or deleted.
+    const skipped = [...new Set([...(start.skipped ?? []), ...(end.skipped ?? [])])];
+    // git exits with a code when an object is missing: the repository dropped commits the snapshot was built on.
+    const { stdout: text } = await runFile(gitFile, ["diff", ...PLAIN_DIFF, start.tree, end.tree, "--", ".", ...skipped.map(name => `:(exclude,literal)${name}`)],
+      { cwd: turn.root, env: storeEnv, timeout: 10_000, killSignal: "SIGKILL", maxBuffer: DIFF_MAX_BYTES })
+      .catch(error => (typeof error.code === "number" ? fail(410, GONE) : fail(422, "The turn's diff is unavailable or larger than 4 MiB")));
+    const caveats: TurnCaveat[] = [];
+    if (start.head !== end.head && await branchMoved(run, turn.root, [baseRef, ...THREAD_BASES], start.head, end)) caveats.push("moved");
+    if (overlaps(turn, await otherSessions(scope, address, turn.at))) caveats.push("shared");
+    if (skipped.length) caveats.push("skipped");
+    if (turn.root !== tree) caveats.push("elsewhere");
+    if (start.nested || end.nested || (await read(["cat-file", "-e", `${end.tree}:.gitmodules`], turn.root)).code === 0) caveats.push("submodules");
+    return { text, head: end.head, base: "", at: end.at, caveats };
+  } finally {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+// True when the worktree's reflog shows that HEAD went from start to end by plain commits alone.
+async function onlyCommitted(run: ReturnType<typeof gitRunner>, cwd: string, start: string, end: TurnSnapshot): Promise<boolean> {
+  const { stdout } = await run(["log", "-g", "-n", String(REFLOG_MAX), "--no-show-signature", "--no-color", "--date=unix", "--format=%H %gd %gs", "HEAD"], cwd);
+  const moves = stdout.split("\n").map(line => /^([0-9a-f]+) HEAD@\{(\d+)\} (.*)$/.exec(line)).filter(move => move !== null)
+    .filter(([, , at]) => Number(at) * 1000 <= end.at);
+  const last = moves.findIndex(([, sha]) => sha === end.head);
+  const first = moves.findIndex(([, sha], index) => index > last && sha === start);
+  return last >= 0 && first > last && moves.slice(last, first).every(([, , , action]) => OWN_COMMIT.test(action));
+}
+
+// True when commits the turn did not write may have come in: HEAD moved by more than commits, and either the start is no
+// ancestor of the end (rebase, reset, checkout) or the branch now forks from its base at another commit (merge, pull).
+async function branchMoved(run: ReturnType<typeof gitRunner>, cwd: string, bases: (string | undefined)[], start: string, end: TurnSnapshot): Promise<boolean> {
+  if (await onlyCommitted(run, cwd, start, end)) return false;
+  if ((await run(["merge-base", "--is-ancestor", start, end.head], cwd)).code !== 0) return true;
+  for (const ref of bases) {
+    if (!ref || refInputError(ref, "base")) continue;
+    const [before, after] = await Promise.all([start, end.head].map(head => run(["merge-base", "--end-of-options", ref, head], cwd)));
+    if (before.code === 0 && after.code === 0) return before.stdout !== after.stdout;
+  }
+  return false;
 }
