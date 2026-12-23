@@ -1767,6 +1767,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   function snapshot({ project, harness, session, scope, thread, activity, board, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; board?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+    // Every other page's stream leaves out pattern.dot, pattern.handoffs, templates, run.handoffs and run.definition.
     const teamsPage = !(scope || thread || activity || board);
     const last = lastMessages(project);
     const list = agents(project, last);
