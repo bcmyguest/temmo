@@ -112,6 +112,7 @@ import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
+import { SENT_FILE, isPicks, prComments } from "./pr-comments.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
 type Json = any;
 type Push = ReturnType<typeof createPush>;
@@ -141,7 +142,7 @@ const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 const HANDOFF_TIMEOUT_MS = 300_000;
 // Longer than the runner's one-minute model probe.
 const CHECK_TIMEOUT_MS = 90_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -2320,6 +2321,57 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // A thread's PR comments: its open PRs, the checkout gh runs in and the record of what was sent.
+  function commentsScope(name: unknown, id: unknown) {
+    if (hosted) reject(403, "Review comments are unavailable in hosted mode");
+    const project = projectFor(name);
+    if (typeof id !== "string" || !THREAD_ID.test(id)) reject(400, "Invalid thread id");
+    const thread = project.threads?.list().find((item: Json) => item.id === id);
+    if (!thread) reject(404, "Thread unavailable");
+    const cwd = taskRoot(project);
+    if (!cwd) reject(409, "The project checkout is unavailable");
+    const file = findExecutable("gh", env.PATH);
+    if (!file) reject(409, "gh, the GitHub command line, is not installed on this machine");
+    const numbers: number[] = (thread.prs ?? []).filter((pr: Json) => pr.state === "open" || pr.state === "draft").map((pr: Json) => pr.number);
+    return { project, thread, numbers, where: { file, cwd, env }, comments: prComments(join(project.cfg.stateDir, project.cfg.project, SENT_FILE)) };
+  }
+
+  // GET: the unresolved review comments of a thread's open PRs. Read from GitHub on each request; nothing polls it.
+  async function prCommentsApi(request: Request) {
+    try {
+      caller(request);
+      const query = new URL(request.url).searchParams;
+      const { comments, where, numbers } = commentsScope(query.get("project"), query.get("thread"));
+      return json(200, { prs: await comments.list(where, numbers) });
+    } catch (err: Json) {
+      return json(err.status || 502, { error: err.message });
+    }
+  }
+
+  // Sends the comments the operator picked to one session of the PR's thread. Nothing in a comment is read as a tag, so it starts and redirects nothing.
+  async function sendPrComments(input: Json, by: string | undefined) {
+    const { project, thread, numbers, where, comments } = commentsScope(input.project, input.thread);
+    const { target, number, note, sendAnyway } = input;
+    recipient(project.cfg, target, true);
+    if (!isPicks(input.comments) || typeof note !== "string" || (sendAnyway !== undefined && typeof sendAnyway !== "boolean")) reject(400, "Pick the comments to send");
+    if (!thread.sessions?.includes(target)) reject(409, "That session is not in this thread");
+    if (!numbers.includes(number)) reject(409, "That pull request is not open in this thread");
+    const composed = await comments.compose(where, number, input.comments, note).catch((err: Error) => reject(502, err.message));
+    if ("changed" in composed) reject(409, "A picked comment was edited, resolved or deleted. Refresh and read it again.");
+    if ("over" in composed) reject(400, `The message is ${composed.over} characters too long. Pick fewer comments or shorten the note.`);
+    const session = listSessions(project.cfg).find(item => item.id === target);
+    if (!sendAnyway && session && await hasDraft(session, { env })) return { sent: false, draftHeld: true };
+    try {
+      await sendMessage(project.operator, target, composed.text, { onPublished: project.hub.record, operatorThread: true, ...(by ? { by } : {}) });
+    } catch (err: Json) {
+      if (err.message.includes("-byte wire limit")) reject(400, "The message is too long. Pick fewer comments or shorten the note.");
+      throw err;
+    }
+    const wake = wakeAgent(project, target, session);
+    try { comments.mark(input.comments, target); } catch { return { sent: true, wake, unmarked: true }; }
+    return { sent: true, wake };
+  }
+
   // Branches or worktrees of the project checkout for the start toolbar, filtered and capped here; "#123" adds that PR's head.
   async function refs(request: Request) {
     try {
@@ -2414,6 +2466,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         }
         return json(201, { status: opened.created ? "PR opened" : "PR exists", detail: opened.url, url: opened.url });
       }
+      if (action === "pr-comments") return json(200, await sendPrComments(input, by));
       if (action === "afk" && (input.clear === true || input.away !== undefined)) {
         const { mode: awayMode, scope: awayScope, idle } = input.away ?? {};
         if (input.away !== undefined && (!AWAY_MODES.includes(awayMode) || !isIdleMinutes(idle) || (awayScope !== undefined && (awayMode !== "auto" || !AUTO_SCOPES.includes(awayScope))))) reject(400, "Away needs a mode (on, quiet or auto with its scope) and idle minutes from 1 to 240");
@@ -3378,6 +3431,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     startQueue,
     reviewDiff,
     threadDiff,
+    prComments: prCommentsApi,
     refs,
     file,
     handle,

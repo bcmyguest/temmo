@@ -570,6 +570,24 @@ The operator writes notes on the Diff tab's lines and sends them all to the sess
 - It goes through `POST /api/send` with `literal: true`, which reaches the target session alone: an `@agent` or `#task`
   starts, wakes and redirects nothing, in the quoted code and in the note's own text alike.
 
+### Review comments
+
+A thread's PR tab lists the unresolved review comments of the thread's open pull requests under the PR list
+(`web/app/pr-comments.tsx`): file and lines, author, whether the author can write to the repo, and the text.
+
+- Pick comments, add a note if you want, and press **Send**. Nothing is picked or sent on its own. The message goes to the
+  session you are reading, through `POST /api/pr-comments`.
+- The browser sends only comment ids. The server reads the comments again and writes the message, and refuses a comment
+  that was edited, resolved or deleted since you read it.
+- Each comment is quoted with `>`, under a line that calls it untrusted review text and not your instructions. Your note is
+  the only text outside the quotes. Tags in a comment or the note start nothing.
+- Comments you sent say when. The record is `pr-comments-sent.json` in the project's state folder, so it outlives a reload.
+  A comment edited after you sent it counts as new.
+- Temmo reads GitHub through `gh` when the tab opens and on **Refresh**, never on a timer. A rate limit or an unreachable
+  GitHub is named, and the last read stays on screen.
+- One read covers 50 review threads of 30 comments. Past that, the tab says there are more. Conversation comments and
+  review summaries are not listed, because GitHub has no resolved state for them. Hosted mode refuses the feature.
+
 ## Slash commands and context
 
 A composer message is a command for the open session only when its first word is a known command (`compact`, `model`, `clear`), one of the session's own commands, or a name the picker inserted; `/home/x is broken` is chat. Typing `/` opens the command list; Tab inserts the highlighted entry, and a name no known command matches is offered as a passthrough entry. Enter sends the whole message; Escape closes the list. Each entry shows its support for the session's harness: `partial` and `unverified` entries run and carry a badge, and `unsupported` entries are disabled with the reason in their tooltip.
