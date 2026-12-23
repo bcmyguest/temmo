@@ -53,10 +53,15 @@ for (const [size, options] of Object.entries({
   assert.ok((await projects.boundingBox()).y >= (await list.boundingBox()).y + (await list.boundingBox()).height, "projects sit below the threads");
   if (phone) assert.ok((await list.locator("[data-fleet-thread]").first().boundingBox()).height >= 44);
 
-  // Opening an unread thread reads it, here and in the count.
+  // Opening an unread thread reads it, here and in the count. Its project's list shows every thread, and Back returns to the unread ones.
+  await count.click();
   await list.getByRole("button", { name: /Unread change 1 / }).click();
   await main.getByRole("heading", { level: 1, name: /Unread change 1 / }).waitFor();
   assert.match(page.url(), /thread=th_/);
+  if (!phone) await sidebar.getByRole("heading", { name: "My threads" }).waitFor();
+  await page.goBack();
+  await list.locator('[data-unread-count][aria-pressed="true"]').waitFor();
+  await count.click();
   await page.goto(fixture.url + "/#home");
   await main.locator(`[data-unread-count="${UNREAD - 1}"]`).waitFor();
 

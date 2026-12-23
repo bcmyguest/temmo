@@ -146,8 +146,10 @@ export function Console({ account }) {
   const [pull, setPull] = useState(0);
   // Threads this browser opened, id to the time it opened them: they read at once, before the server's next list.
   const [opened, setOpened] = useState({});
-  // True while the thread list holds only the unread ones; the count that turns it on sits in the list and on Home.
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  // The thread list that holds only its unread ones: a project, "" for every project, or null. The count that turns it on sits in the list and on Home.
+  const [unreadIn, setUnreadIn] = useState(null);
+  const listProject = selected.project || "";
+  const unreadOnly = unreadIn === listProject, setUnreadOnly = on => setUnreadIn(on ? listProject : null);
   const pullFrom = useRef(null);
   const pullRef = useRef(0);
   const [pullSide, setPullSide] = useState("top");
