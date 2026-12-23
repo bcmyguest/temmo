@@ -516,7 +516,7 @@ The shared client is `lib/acp/connection.ts` (child process, JSON-RPC framing, e
 | Permission modes | `supervised` (default): a card per request. `full-access`: the runner allows every tool request itself, questions still ask; needs `TEMMO_ALLOW_HOST_AGENT=1` | same test |
 | Resume | `session/resume`, else `session/load` (replay dropped), else a fresh `session/new` under a new native id with the notice "`<label>` cannot reload a session; it continues with a fresh context" | same test |
 | Models | the `model` config option, else the unstable `models` list and `session/set_model`; `listModels` returns `[]` because an agent lists models only inside a session. An agent with neither refuses a named model | same test |
-| Mode | the entry's `mode` is set after `session/new`, `session/load` and `session/resume`; an agent that does not list it runs in its default mode with a notice | same test |
+| Mode | the entry's `mode` is set after `session/new`, `session/load` and `session/resume`; an agent that does not list it is refused at start and at resume, with the mode, the modes it offers and the registry file in the error: the mode may be what limits the agent | same test |
 | Close | SIGTERM, then SIGKILL after 2 s; `shutdown` waits up to 5 s for every child | same test |
 | Cancel | `session/cancel`; the run ends `cancelled` when the prompt answers so. An agent that ignores it keeps the run open until the session closes | same test |
 | Process death | a running turn ends `RUN_ERROR` with the exit code and the stderr tail; in a turn or between turns the adapter calls `ctx.exited`, so the session shows offline and its input waits for a restart. The Cursor adapter does not do this yet | same test |

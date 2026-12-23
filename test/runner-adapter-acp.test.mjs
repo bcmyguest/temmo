@@ -267,7 +267,7 @@ test("an agent that lists no models has an empty picker and refuses a named mode
   await assert.rejects(s.adapter.open(optionsFor(s, { model: "gpt-5" }), ctxFor()), /Gemini CLI offers no model gpt-5/);
 });
 
-test("the entry's mode is set when the agent lists it, and reported when it does not", async (t) => {
+test("the entry's mode is set when the agent lists it; a start or a resume without it is refused", async (t) => {
   const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "plan", name: "Plan" }] };
   const s = setup(t, { variant: { modes }, entry: { mode: "plan" } });
   const ctx = ctxFor();
@@ -276,12 +276,22 @@ test("the entry's mode is set when the agent lists it, and reported when it does
   assert.deepEqual(rpcs(s, "session/set_mode")[0].params, { sessionId: "variant-session-1", modeId: "plan" });
   assert.equal(custom(ctx, NOTICE).length, 0);
 
+  // The mode may be what limits the agent, so no session runs without it.
   const none = setup(t, { variant: {}, entry: { mode: "plan" } });
-  const noneCtx = ctxFor();
-  const plain = await none.adapter.open(optionsFor(none), noneCtx);
-  t.after(() => plain.close());
-  assert.equal(rpcs(none, "session/set_mode").length, 0);
-  assert.deepEqual(custom(noneCtx, NOTICE).map((e) => e.value), ["Gemini CLI has no mode plan; the session runs in its default mode"]);
+  await assert.rejects(none.adapter.open(optionsFor(none), ctxFor()), (error) => {
+    assert.equal(error.message, `Gemini CLI has no mode plan (it offers no modes); change or remove "mode" for gemini in ${acpAgentsFile(none.env)}`);
+    return true;
+  });
+  assert.equal(rpcs(none, "session/prompt").length, 0);
+
+  // The same on resume: the entry now names a mode the agent does not offer.
+  const later = setup(t, { variant: { modes, caps: { loadSession: true } }, entry: { mode: "plan" } });
+  const first = await later.adapter.open(optionsFor(later), ctxFor());
+  await first.close();
+  writeFileSync(acpAgentsFile(later.env), JSON.stringify({ agents: [{ ...later.agent, mode: "ghost" }] }), { mode: 0o600 });
+  await assert.rejects(later.adapter.resume(recordFor(later, first), ctxFor(), childEnv(later.env)), /Gemini CLI has no mode ghost \(it offers default, plan\); change or remove "mode" for gemini in .*acp-agents\.json/);
+  await Promise.all([none.adapter.shutdown(), later.adapter.shutdown()]);
+  for (const s2 of [none, later]) for (const e of lines(s2).filter((l) => l.kind === "argv")) assert.throws(() => process.kill(e.pid, 0), /ESRCH/, "no process is left");
 });
 
 test("an http MCP server is sent only to an agent that advertises http", async (t) => {

@@ -1,7 +1,7 @@
 // General ACP adapter: one child per owned session for any agent the operator named in the registry (lib/acp-agents.ts).
 import { fileURLToPath } from "node:url";
 import { EventType } from "@ag-ui/core";
-import { ACP_AGENTS_FILE, acpAgent, type AcpAgent } from "../../lib/acp-agents.ts";
+import { ACP_AGENTS_FILE, acpAgent, acpAgentsFile, type AcpAgent } from "../../lib/acp-agents.ts";
 import { connect, type AcpConnection } from "../../lib/acp/connection.ts";
 import {
   acpMcpServers, adoptConfig, cancelApprovals, cancelRun, handleNotify, handleRequest, modelsOf, respond, resumeMethod, setModel, startRun,
@@ -141,15 +141,21 @@ export function acpAdapter(agent: AcpAgent) {
       }
     }
 
-    // The entry's mode through the `mode` config option, else session/set_mode; an agent without that mode keeps its default.
+    // The entry's mode through the `mode` config option, else session/set_mode. The mode may be what limits the agent, so a session never runs without it.
     async function applyMode(conn: AcpConnection, session: AcpSession, created: Json): Promise<void> {
       const mode = session.agent.mode;
       if (!mode) return;
       const option = (session.configOptions ?? []).find((o: Json) => o?.type === "select" && (o.category === "mode" || o.id === "mode"));
-      const listed = (created?.modes?.availableModes ?? []).some((m: Json) => m?.id === mode);
+      // A select option lists values, or groups of values.
+      const offered: string[] = option
+        ? (option.options ?? []).flatMap((o: Json) => (Array.isArray(o?.options) ? o.options : [o])).map((o: Json) => o?.value)
+        : (created?.modes?.availableModes ?? []).map((m: Json) => m?.id);
+      const modes = offered.filter((id) => typeof id === "string" && id);
+      if (!modes.includes(mode)) {
+        throw new Error(`${session.title} has no mode ${mode} (it offers ${modes.length ? modes.join(", ") : "no modes"}); change or remove "mode" for ${name} in ${acpAgentsFile(runnerEnv)}`);
+      }
       if (option) adoptConfig(session, await conn.request("session/set_config_option", { sessionId: session.sessionId, configId: option.id, value: mode }, TOOL_TIMEOUT_MS));
-      else if (listed) await conn.request("session/set_mode", { sessionId: session.sessionId, modeId: mode }, TOOL_TIMEOUT_MS);
-      else notice(session, `${session.title} has no mode ${mode}; the session runs in its default mode`);
+      else await conn.request("session/set_mode", { sessionId: session.sessionId, modeId: mode }, TOOL_TIMEOUT_MS);
     }
 
     function makeHandle({ conn, session }: Attached) {
