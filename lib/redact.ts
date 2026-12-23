@@ -21,6 +21,11 @@ const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
   [/((?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)\\?["']?\s*[=:]\s*\\?["']?)[^\s"'\\&,;]{8,}/gi, `$1${REDACTED}`],
   [/(\s--?(?:token|secret|password|api-key)\s+["']?)[^\s"']{8,}/gi, `$1${REDACTED}`],
   [/(\s(?:-u|--user)\s+["']?[^\s:"']+:)[^\s"']+/g, `$1${REDACTED}`],
+  // In a sentence only a value with a digit counts, so "the password is required" stays readable.
+  [/(\b(?:token|secret|passw(?:or)?d|passphrase|api[ _-]?key) is\s+["'`]?)(?=[^\s"'`,;]*\d)[^\s"'`,;]{8,}/gi, `$1${REDACTED}`],
+  [/(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b(?:\\\n|[^\n|;&]){0,300}?\s-p)(?:'[^'\n]+'|"[^"\n]+"|[^\s"']+)/g, `$1${REDACTED}`],
+  [/(\b(?:set-)?cookie\\?["']?\s*:\s*\\?["']?)(?=[^\s=;"']+=)[^\r\n"'\\]{8,}/gi, `$1${REDACTED}`],
+  [/(\b[A-Z][A-Z0-9_]*_AUTH\\?["']?\s*[=:]\s*\\?["']?)(?![/~.[])(?=[^\s"'\\&,;]*\d|[^\s"'\\&,;]{16})[^\s"'\\&,;]{8,}/g, `$1${REDACTED}`],
 ];
 
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL/;
