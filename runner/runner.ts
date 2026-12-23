@@ -77,7 +77,7 @@ import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
-import { localModel, MODEL_PROBE_MS, modelProblem } from "./model-health.ts";
+import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem } from "./model-health.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -826,13 +826,20 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   // A harness that exited, or went silent past stallMs, shows offline with the reason; its input waits for restart().
-  function harnessDown(s: Json, reason: string, gone: boolean) {
+  function harnessDown(s: Json, reason: string, gone: boolean, cause = {}) {
     if (stopped || s.released || s.closing || s.record.status === "ended") return;
     if (gone) s.live = null;
-    s.record.down = { reason, at: now() };
+    s.record.down = { reason, at: now(), ...cause };
     save(s);
     log(`${s.record.address}: offline: ${reason}`);
   }
+
+  const modelDown = (s: Json, problem: string) => harnessDown(s, `model ${s.record.model} ${problem}`, false, { model: true });
+
+  const silentFor = (s: Json) => {
+    const minutes = Math.max(1, Math.floor((now() - s.lastActivityAt) / 60_000));
+    return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  };
 
   // Resolves when restart() clears the offline mark; rejects when the session's workflow is cancelled.
   function restarted(s: Json): Promise<void> {
@@ -1666,30 +1673,35 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // Stalled-turn watchdog: a running session silent past stallMs tells its parent once per stall, or the operator's
   // project channel when it has none; a new adapter event re-arms it. A channel post wakes no session unless it @mentions one.
+  // A loopback model is probed once from MODEL_FIRST_PROBE_MS on, and only a failed probe is reported that early.
   function noticeStalledTurns() {
     for (const s of sessions.values()) {
-      if (s.record.status !== "running" || s.landing) continue;
-      const idle = now() - s.lastActivityAt;
-      if (idle <= stallMs || s.stallNotifiedAt === s.lastActivityAt) continue;
-      s.stallNotifiedAt = s.lastActivityAt;
-      const minutes = Math.max(1, Math.floor(idle / 60_000));
-      const silent = `no harness activity for ${minutes} minute${minutes === 1 ? "" : "s"}`;
-      harnessDown(s, silent, false);
+      if (s.record.status !== "running" || s.handoff || s.landing || s.stallNotifiedAt === s.lastActivityAt) continue;
+      const at = s.lastActivityAt;
+      const idle = now() - Math.max(at, s.checkedAt ?? 0);
+      const early = idle <= stallMs;
+      if (idle <= (early ? MODEL_FIRST_PROBE_MS : stallMs) || (early && s.probedAt === at)) continue;
+      s.probedAt = at;
+      const local = localModel(env, s.record.harness, s.record.model);
+      if (early && !local) continue;
       const notify = (cause = "") => {
-        const stalled = `${s.record.address} has had no activity for ${minutes} minute${minutes === 1 ? "" : "s"}; ${cause || "its turn may be stalled."}`;
+        s.stallNotifiedAt = at;
+        const stalled = `${s.record.address} has had no activity for ${silentFor(s)}; ${cause || "its turn may be stalled."}`;
         const sent = s.record.parent
           ? sendMessage(s.cfg, s.record.parent, `${REPORT_PREFIX} ${stalled}`)
           : publish(s.cfg, broadcastTopic(s.cfg.project), `${stalled} Stop it with: temmo interrupt ${s.record.address}`, { title: "temmo: stalled turn" });
         void sent.catch((error: Json) => log(`stall notice failed: ${error.message}`));
       };
-      const local = localModel(env, s.record.harness, s.record.model);
+      if (!early) {
+        s.stallNotifiedAt = at;
+        harnessDown(s, `no harness activity for ${silentFor(s)}`, false);
+      }
       if (!local) { notify(); continue; }
-      const at = s.lastActivityAt;
       void modelProblem(local, modelProbeMs).then(problem => {
         // Activity during the probe means the turn recovered.
-        if (stopped || s.lastActivityAt !== at || s.record.status !== "running") return;
-        if (!problem) return notify();
-        harnessDown(s, `model ${s.record.model} ${problem}`, false);
+        if (stopped || s.handoff || s.lastActivityAt !== at || s.record.status !== "running" || (early && s.stallNotifiedAt === at)) return;
+        if (!problem) return early ? undefined : notify();
+        modelDown(s, problem);
         notify(`its model ${s.record.model} ${problem}. Restart that model server or switch the session's model.`);
       });
     }
@@ -2443,6 +2455,31 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return { status: "restarted" };
   }
 
+  /** Checks a session marked offline again: a model that answers clears the mark its failed probe set; silence stays marked. */
+  async function check(address: string) {
+    const s = find(address);
+    if (s.record.status === "ended") fail(409, "The owned session has ended");
+    if (s.handoff) fail(409, `${address} is moving to another model`);
+    const { down } = s.record;
+    if (!down) return { status: "online" };
+    if (!s.live || s.record.status !== "running") return { status: "offline", detail: down.reason };
+    const local = localModel(env, s.record.harness, s.record.model);
+    const problem = local && await modelProblem(local, modelProbeMs);
+    // An event, a restart or a move during the probe settled it first.
+    if (s.record.down !== down) return s.record.down ? { status: "offline", detail: s.record.down.reason } : { status: "online" };
+    if (problem) modelDown(s, problem);
+    else if (!down.model) harnessDown(s, `no harness activity for ${silentFor(s)}`, false);
+    else {
+      delete s.record.down;
+      s.checkedAt = now();
+      delete s.probedAt;
+      delete s.stallNotifiedAt;
+      save(s);
+      return { status: "online", detail: `model ${s.record.model} answers again` };
+    }
+    return { status: "offline", detail: s.record.down.reason };
+  }
+
   async function interrupt(address: string) {
     const s = find(address);
     const stopping = await stopStarting(s);
@@ -3091,7 +3128,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, handoff: moves.handoff, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, check, handoff: moves.handoff, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.
     schedules: async () => ({ schedules: (await durable.schedules()).map((s: Json) => ({ ...s, ...entryOf(s.name) })), configError: scheduleErrors }),

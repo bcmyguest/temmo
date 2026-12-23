@@ -3,6 +3,8 @@ import { hostOpencodeConfig } from "./adapters/opencode-sandbox.ts";
 
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 export const MODEL_PROBE_MS = 60_000;
+/** How long a turn on a loopback model is silent before its server is probed. */
+export const MODEL_FIRST_PROBE_MS = 180_000;
 
 /** The chat endpoint of a provider/model an OpenCode session runs on this host; null for a hosted or unknown one, which is never called. */
 export function localModel(env: NodeJS.ProcessEnv, harness: string, model?: string): { url: string; model: string; key?: string } | null {

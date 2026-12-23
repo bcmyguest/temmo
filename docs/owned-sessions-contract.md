@@ -127,6 +127,10 @@ The first prompt is the first input; the loop starts with it, not with `recv`.
 
 The new session's `claim` step commits the move by writing `replacedBy` on the old record; only the start of the current attempt may write it. A runner stopped before that keeps the old session; one stopped after it closes the old session at the next boot. The old workflow starts no turn while a move is open, so the two never write at once. The move adds no workflow step.
 
+### Check a session marked offline
+
+`POST /v1/sessions/:harness/:label/check` answers `{status: "online" | "offline", detail?}`. A model that answers clears a mark its failed probe set, and the silence counts again from the check. Any other mark stays, with its silence updated; no turn is cut and no hosted model is called.
+
 ### Scheduled workflows
 
 `scheduled(name, {everyMs}, fn)` in `lib/durable.ts` registers a DBOS-style scheduled workflow (DBOS `@DBOS.scheduled`). Each tick is a workflow named `scheduled:<name>` with id `<name>@<scheduledTime ISO>`, and `fn(scheduledTime, actualTime, wf)` runs in it. Ticks align to the Unix epoch: a 30-minute schedule fires at :00 and :30 UTC. Cron is not supported.
