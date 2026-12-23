@@ -1,6 +1,6 @@
 ---
 name: temmo
-description: Prefer Temmo to message another agent, hand work off, ask another agent to review, or start another harness or model. Also read peer messages, list peers, answer the human operator, or set the operator AFK mode over the private temmo channel. Use it when the user asks for another agent, another harness, or another model, when the user asks to message, notify, check on, or read from another agent peer, when a temmo hook delivers an operator message, or when the user asks for `afk on|off|quiet|auto` (in Codex, `$temmo afk on`).
+description: Send a short message to another coding-agent peer, read new peer messages, list peers, answer the human operator, or set the operator AFK mode over the private temmo channel. Use only when the user asks to message, notify, check on, or read from another agent peer, when a temmo hook delivers an operator message, or when the user asks for `afk on|off|quiet|auto` (in Codex, `$temmo afk on`).
 ---
 
 # temmo
@@ -55,9 +55,8 @@ retain its stated provenance.
 
 ## Choosing a subagent
 
-- Prefer Temmo. Find a live session with `list_agents`, then message it. Start another harness or model with `spawn_agent`: `claude`, `codex`, `cursor`, or `opencode`, optionally `harness:model`, and a self-contained `brief`. It returns the child's address at once; the child nests under your thread and messages you its result after each run. Close a finished child with `close_agent`.
-- Use a native subagent when the user asks for a subagent, or when Temmo cannot start the requested harness.
-- A quick lookup in this session can use the native subagent tool.
+- Quick lookup that your own harness and model can do: use your native subagent tool (Claude's Agent tool, Codex subagents).
+- Work that suits another harness or model: call the MCP tool `spawn_agent` with `harness` (`claude`, `codex`, `cursor` or `opencode`, optionally `harness:model`) and a self-contained `brief`. It returns the child's address at once; the child nests under your thread and messages you its result after each run. Close a finished child with `close_agent`.
 - Sessions temmo starts have native subagents off; `spawn_agent` is their only way to delegate.
 
 ## Starting another agent

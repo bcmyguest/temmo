@@ -19,9 +19,7 @@ const MAX_DEPTH = 8;
 const MATCHERS: Record<string, (view: ProcessView) => boolean> = {
   claude: ({ names, script }) => names.some(n => n === "claude" || n === "claude.exe") || script.includes("/@anthropic-ai/claude-code/"),
   codex: ({ names, script }) => names.includes("codex") || script.includes("/@openai/codex/"),
-  cursor: ({ argv, names }) =>
-    // Grok Build runs the same harness adapter, and its process is `grok` (or under .grok/runtime), not cursor-agent.
-    argv.some(arg => arg.includes("/cursor-agent/") || arg.includes("/.grok/")) || names.some(n => n === "grok"),
+  cursor: ({ argv }) => argv.some(arg => arg.includes("/cursor-agent/")),
   // The OpenCode server process that runs the plugin; its argv[0] is "opencode" (verified on 2.2.5).
   opencode: ({ names }) => names.includes("opencode"),
   // pi runs as `node …/bin/pi` or through its pi-coding-agent package path.
