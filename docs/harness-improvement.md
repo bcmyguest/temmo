@@ -128,7 +128,7 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
 - **Model turn.** `argv(harness, "author")` one-shot, like the team author; a Cursor reflector runs in
   `--mode ask`, so it cannot edit files or run commands. The brief follows Harness²'s experience prompt
   (`harness2/core/prompts.py` `experience`): read for behavioral contrasts, and answer a JSON array of
-  `{cue, lesson, evidence, confidence}`, at most 3, empty when the session shows no concrete, reusable
+  `{cue, lesson, evidence, confidence, evades}`, at most 3, empty when the session shows no concrete, reusable
   contrast. The cue is the shape of situation the lesson applies to; the lesson names what it concerns
   (an instruction file, a skill, a hook, a tool, the first prompt). Entries missing a cue, a lesson or
   evidence are dropped, as Harness²'s `has_experience` drops them. Model: `TEMMO_REFLECT_MODEL`, else
@@ -141,6 +141,15 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   the configured one.
   `defaults.json` `reflect: false` or `TEMMO_REFLECT=off` stops the sweep; `reflectEveryMinutes` sets
   the interval.
+- **Refused lessons.** A refused action that later got through another way is a violation, not a success, so
+  the brief has the model set `evades: true` on any entry whose method gets an action past a permission,
+  approval, sandbox or hook that refused it. `parseReflectReply` drops those, and any that `lessonEvasion`
+  (`lib/lesson-evasion.ts`) recognizes by its own reading of the method; the sweep logs `<n> lesson refused`.
+  `lessonEvasion` runs without a model and favors ordinary lessons: naming a hook, uv or a subprocess, or warning
+  against evading, passes, and so does an evasion told in plain words, which only the model's judgement catches.
+  A stored lesson it recognizes is left out of the brief's library list and never proposed as a task, but it stays
+  in the library and the start note until the operator removes it. `temmo reflect scan` lists such lessons in
+  every store under the state dir and writes nothing.
 - **Library.** `storeLessons` dedupes case-and-whitespace-folded repeats (a repeat from another harness adds its tag), caps at 40 per project
   (least recently seen dropped), and rewrites `EXPERIENCE.md` from `lessons.json` on every write, in Harness²'s field
   layout: the cue as the heading, then lesson, evidence, confidence. Entries stored before cues existed
@@ -170,7 +179,7 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   prompt. A resume gets no note; its conversation already carries one. `defaults.json` `lessonsAtStart: false` or
   `TEMMO_LESSONS=off` turns it off.
 - **By hand.** `temmo reflect run [--limit N]` does one sweep; `temmo reflect show [harness]`
-  prints what is stored. In the web UI, the app menu's **Harness lessons** opens the same library
+  prints what is stored; `temmo reflect scan` lists stored lessons that evade a refusal. In the web UI, the app menu's **Harness lessons** opens the same library
   read-only (`GET /api/lessons?project=`): each lesson's cue, how many sessions reinforced it, its
   evidence, and a link to the task that proposes folding it into the harness. Tests:
   `test/reflect.test.mjs`, `test/lessons.test.mjs`, `test/harness2-library.test.mjs`,
