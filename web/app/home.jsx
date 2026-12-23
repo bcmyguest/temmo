@@ -21,7 +21,7 @@ const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", s
 const CHIP = {
   waiting: "border-primary/50 bg-primary/10 text-primary",
   afk: "border-border bg-secondary text-secondary-foreground",
-  working: "border-live/45 bg-live/10 text-live",
+  working: "border-live/45 bg-live/10 text-foreground",
   idle: "border-border bg-muted text-muted-foreground",
   offline: "border-dashed border-border bg-transparent text-muted-foreground",
 };
@@ -31,7 +31,7 @@ const short = address => address?.includes("#") ? address.slice(0, address.index
 
 export function StateChip({ state }) {
   return <span data-chip={state} className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium", CHIP[state])}>
-    {state === "working" && <LoaderCircle className="size-3 animate-spin"/>}{STATE_LABELS[state]}
+    {state === "working" && <LoaderCircle className="size-3 animate-spin text-live"/>}{STATE_LABELS[state]}
   </span>;
 }
 
