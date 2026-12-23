@@ -75,7 +75,7 @@ type HookDecision = { behavior: string; message?: string; updatedInput?: Json; u
 type Proc = { pid: number; start: string };
 // proc: the harness process showing the prompt, when this machine can name it.
 type TerminalCard = { id: string; tool: string; summary: string; expiresAt: number; proc?: Proc };
-export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead; dialogOpen?: boolean; proc?: Proc | null };
+export type ApprovalOptions = { host?: string; key?: string; input?: Json; signal?: AbortSignal; now?: () => number; stream?: Stream; send?: Send; mode?: ModeRead; saved?: SavedRead; dialogOpen?: boolean; headless?: boolean; proc?: Proc | null };
 type SavedRead = (cfg: Cfg) => string | undefined;
 
 /** Whether the harness shows its dialog while the hook still runs. An unmeasured version counts as no: a waiting hook would hide the prompt. */
@@ -342,11 +342,12 @@ async function phoneRound(cfg: Cfg, host: string, req: ApprovalRequest, { now, s
  * is off after publishing a view-only card (Claude and Codex); with dialogOpen it then waits behind the open dialog for
  * a phone answer. A mode that cannot be read is not off: only a reading
  * of off publishes the view-only card, so a headless session is never told the operator is at a terminal.
+ * headless: a one-prompt run (`claude -p`) has no terminal, so its request takes phone answers in every AFK mode.
  * Claude: a session in auto mode keeps its prompts unless a saved /permission mode differs; that card's Allow also switches the mode.
  */
 export async function decideApproval(cfg: Cfg, {
   host, key, input = {}, signal, now = Date.now, stream = streamEvents, send = publish,
-  mode = host === "cursor" ? storedMode : currentModeKnown, saved = savedPermission, dialogOpen = false, proc,
+  mode = host === "cursor" ? storedMode : currentModeKnown, saved = savedPermission, dialogOpen = false, headless = false, proc,
 }: ApprovalOptions = {}) {
   const none = approvalOutput(host, null);
   const req = approvalRequest(host, key, input);
@@ -356,7 +357,8 @@ export async function decideApproval(cfg: Cfg, {
   // Cursor fires this before every shell command, so it reads the mode recorded locally instead of polling the bus.
   // Cursor publishes no card either way (it is not a terminal host), so its default off claims nothing about AFK.
   const base = await Promise.resolve(mode(cfg)).catch(() => null);
-  if (base?.mode === "off") {
+  // Cursor asks before every shell command, so its one-prompt runs never wait on the phone while AFK is off.
+  if (base?.mode === "off" && (!headless || host === "cursor")) {
     const t0 = now();
     const card = await publishTerminalCard(cfg, host as string, req, { now, send, waits: dialogOpen, proc }).catch(() => null);
     if (!card || !dialogOpen) return none;
@@ -368,7 +370,7 @@ export async function decideApproval(cfg: Cfg, {
   // A session in Claude's auto mode keeps its own prompts; only a pending /permission switch goes to the phone.
   if (host === "claude" && input.permission_mode === "auto" && !switchTo) return none;
   // A null base is an unreadable mode: ask the phone, which is also what an unreadable publish makes a no-op.
-  const outcome = await phoneRound(cfg, host as string, req, { now, stream, send, signal, baseTs: base?.ts ?? 0, switchTo });
+  const outcome = await phoneRound(cfg, host as string, req, { now, stream, send, signal, baseTs: headless ? Infinity : base?.ts ?? 0, switchTo });
   if (!outcome) return none;
   return approvalOutput(host, switchTo && outcome.decision.behavior === "allow" ? { ...outcome.decision, switchTo } : outcome.decision, req);
 }
@@ -380,22 +382,22 @@ export async function decideApproval(cfg: Cfg, {
  * as off publishes that card: an unreadable mode still asks the phone, so it never claims the operator is present.
  */
 export async function decideQuestion(cfg: Cfg, {
-  host = "claude", input = {}, signal, now = Date.now, stream = streamEvents, send = publish, mode = currentModeKnown, dialogOpen = false, proc,
+  host = "claude", input = {}, signal, now = Date.now, stream = streamEvents, send = publish, mode = currentModeKnown, dialogOpen = false, headless = false, proc,
 }: ApprovalOptions = {}) {
   const req = approvalRequest(host, "permissionrequest", input);
   if (!cfg.enabled || !req?.questions || cfg.approvalS <= 0) return {};
   const base = await Promise.resolve(mode(cfg)).catch(() => null);
   // The dialog opens only after this hook returns, so its own PermissionRequest hook publishes the card and waits.
-  if (base?.mode === "off" && dialogOpen) return {};
+  if (base?.mode === "off" && dialogOpen && !headless) return {};
   await markAsked(cfg, input.tool_use_id).catch(() => {});
-  if (base?.mode === "off") {
+  if (base?.mode === "off" && !headless) {
     await publishTerminalCard(cfg, host, req, { now, send, proc }).catch(() => {});
     return {};
   }
   // AFK auto mode: the agent picks its own option; the reason reaches it as the tool's result.
   const declined = await autoDecline(cfg, base, req);
   if (declined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: declined } };
-  const outcome = await phoneRound(cfg, host, req, { now, stream, send, signal, baseTs: base?.ts ?? 0 });
+  const outcome = await phoneRound(cfg, host, req, { now, stream, send, signal, baseTs: headless ? Infinity : base?.ts ?? 0 });
   if (!outcome) return {};
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...input.tool_input, answers: outcome.decision.answers } } };
 }
