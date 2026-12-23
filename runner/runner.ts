@@ -73,6 +73,7 @@ import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
+import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 import { localModel, MODEL_PROBE_MS, modelProblem } from "./model-health.ts";
 
@@ -352,6 +353,24 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return s.publishing;
   }
 
+  function markBegin(cfg: Json, address: string, { cwd, place, prompt, key }: { cwd: string; place?: string; prompt: string; key: string }) {
+    return beginTurn(cfg, address, { cwd, prompt, env, key, ...(place === "openshell" ? { unreadable: "the agent works in a sandbox" } : {}) });
+  }
+
+  // Worktree snapshots around each turn (lib/turn-snapshots.ts), one at a time per session. A failure never stops a turn.
+  function markTurn(s: Json, prompt?: string, key = ""): Promise<void> {
+    const { address, cwd, place } = s.record;
+    const mark = () => prompt === undefined ? endTurn(s.cfg, address, env) : markBegin(s.cfg, address, { cwd, place, prompt, key });
+    s.turnMark = (s.turnMark ?? Promise.resolve()).then(mark).catch((error: Json) => log(`${address}: turn snapshot failed: ${error.message}`));
+    return s.turnMark;
+  }
+
+  // Started at once, before anything else touches the worktree; the stop row waits for it, so a viewer finds it recorded.
+  function markTurnEnd(s: Json) {
+    const marked = markTurn(s);
+    enqueuePublish(s, () => marked);
+  }
+
   // Writes the session's buffered tool-call activity into its pad once per turn end (roadmap stage 3, piece 3),
   // then stamps the worktree HEAD beside the lines so an injection can tell whether the pad went stale since (piece 6).
   function flushPadActivity(s: Json) {
@@ -494,6 +513,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       case EventType.RUN_ERROR:
         // The turn is over: its buffered activity reaches the pad in one write, before anything reads the session again.
         flushPadActivity(s);
+        markTurnEnd(s);
         r.status = "idle";
         r.run = null;
         r.lastTurnAt = now();
@@ -1000,6 +1020,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     const label = sessionLabel(opened.nativeId);
     const cfg = sessionCfg(project, harness, label);
+    // The claim shows the session as idle, so the first turn's snapshot comes before it; a replay marks at the send instead.
+    const firstTurnMarked = Boolean(input.prompt) && !wf.replaying;
+    if (firstTurnMarked) await markBegin(cfg, `${harness}#${label}`, { cwd, place, prompt: input.prompt, key: `${wf.id}:0` })
+      .catch((error: Json) => log(`${harness}#${label}: turn snapshot failed: ${error.message}`));
     const claim = await wf.step("claim", async () => {
       const record: Json = {
         v: 1, label, address: `${harness}#${label}`, workflowId: wf.id, harness, nativeId: opened.nativeId, project, cwd, place, permissionMode,
@@ -1030,6 +1054,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       return { ended: claim.failed };
     }
     const s = runtime(wf, readOwned(cfg, label) || fail(500, "owned record missing"), holder);
+    s.firstTurnMarked = firstTurnMarked;
     if (spawn && !wf.replaying) traceSpawn("Register", parent, wf.id);
     await recordSession(cfg, { id: opened.nativeId, cwd, harness, event: "owned", proc, ...(parent ? { parent } : {}), ...(place === "openshell" ? { sandbox: true } : {}) })
       .catch((error: Json) => log(`${harness}: could not record ${s.record.address} owned: ${error.message}`));
@@ -1060,6 +1085,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // The carried input behind the next turn. A close queued before it runs joins it to the undelivered input.
     let waited: Json[] = [];
     let overtaken: Json[] = [];
+    // A replay counts the same turns, so a restart before the send names this turn as it did the first time.
+    let turns = 0;
     for (;;) {
       if (!next) {
         const late = carried.length > 0;
@@ -1089,6 +1116,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       }
       const turn = next;
       const parked = waited;
+      const key = `${wf.id}:${turns++}`;
       next = null;
       waited = [];
       // A spawned child reports each run inside its steps, so the step sequence (the DBOS golden) is unchanged.
@@ -1115,6 +1143,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Decided inside this step, so a replay answers from the recorded result.
         if (late()) return { overtaken: true };
         try {
+          // Before the handle: a restart during the snapshot must not leave this turn on a closed one. Still idle: a steer would throw, with no turn sent yet.
+          s.lastActivityAt = now();
+          if (s.firstTurnMarked) s.firstTurnMarked = false;
+          else await markTurn(s, turn.text, key);
           const handle = await liveHandle(s, staged);
           while (s.switchingModel) await s.switchingModel.catch(() => {});
           s.record.status = "running";
@@ -1304,6 +1336,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           for (let attempt = 1; ; attempt += 1) {
             try {
               s.record.status = "idle";
+              if (attempt === 1) await markTurn(s, inbox);
               await recordSession(cfg, { id: record.nativeId, cwd: record.cwd, harness, event: "owned", proc })
                 .catch((error: Json) => log(`${harness}: could not record ${record.address} owned: ${error.message}`));
               const handle = await liveHandle(s);
@@ -2521,7 +2554,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       reapTimer.unref();
     }
     if (watch && sweepMs > 0) {
-      sweepTimer = setInterval(() => sweepSandboxes().catch((error: Json) => log(`sandbox sweep failed: ${error.message}`)), sweepMs);
+      const trimSnapshots = async () => {
+        for (const dir of new Set([...configs.values()].map(cfg => cfg.stateDir))) await sweepSnapshots(dir).catch((error: Json) => log(`old turn snapshots stay: ${error.message}`));
+      };
+      void trimSnapshots();
+      sweepTimer = setInterval(() => {
+        void trimSnapshots();
+        sweepSandboxes().catch((error: Json) => log(`sandbox sweep failed: ${error.message}`));
+      }, sweepMs);
       sweepTimer.unref();
     }
     const recovered = [];

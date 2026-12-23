@@ -456,6 +456,34 @@ which draws each file with the highlighter the tool calls use (`PatchBody` in `w
 
 `lib/diff-files.ts` splits git's diff text into files for all three.
 
+### One turn of a session
+
+**Changes from** in the Diff tab picks the whole branch (the default) or one turn of the open session, listed newest
+first by start time and prompt.
+
+- A turn's diff compares two git trees of the worktree: one taken when the prompt reached the agent, one when the turn
+  ended. The runner takes them for its own sessions; the hooks take them on UserPromptSubmit and Stop for terminal
+  sessions (`lib/turn-snapshots.ts`), only in worktrees of the project's registered checkout. A scratch index builds
+  each tree, so the checkout's index, branch and refs stay as they are.
+- Untracked, non-ignored files are included. What a turn adds goes to a git object directory of its own,
+  `<stateDir>/<project>/turns/<address>/<store>/`, readable by the owner only, with the repository's objects as its
+  alternate: nothing enters the repository. It is deleted with the turn's record, or when it is two weeks old.
+- All snapshots on the host together stay under 1 GiB: the oldest finished turns lose theirs first, a turn still open
+  never does. A turn's end adds to a running total (`<stateDir>/turn-snapshots.json`) and counts everything only when
+  that is over the limit or an hour old; the runner's sweep counts too. A turn's start checks nothing.
+- The diff holds every change in the folder during the turn, whoever made it, and the tab says so.
+- `<stateDir>/<project>/turns/<address>.json` keeps the last 50 turns of a session, with the first 120 characters of
+  each prompt, readable by the owner only.
+- A turn with no recorded start or end shows no diff. The tab gives the reason and offers the whole branch. The newest
+  turn, while it has no end, compares its start with the worktree as it is now.
+- The tab warns when the diff may hold other work: the branch was rebased or merged during the turn, or switched to
+  another commit (read from the worktree's reflog; plain and amended commits, and a new branch at the same commit, do not count), another session worked in the same folder, or the
+  turn ran in another folder. It also says when untracked files over 512 KiB, or changes inside submodules and nested
+  repositories, were left out.
+- A worktree with more than 1,000 untracked files, or with more than 32 MiB of changed and untracked files together
+  (untracked ones over 512 KiB aside), a repository with no commits and a full disk leave the turn unrecorded; the tab says why.
+- A snapshot that was deleted, or whose repository has dropped commits it was built on, reads as no longer available.
+
 ## Slash commands and context
 
 A composer message is a command for the open session only when its first word is a known command (`compact`, `model`, `clear`), one of the session's own commands, or a name the picker inserted; `/home/x is broken` is chat. Typing `/` opens the command list; Tab inserts the highlighted entry, and a name no known command matches is offered as a passthrough entry. Enter sends the whole message; Escape closes the list. Each entry shows its support for the session's harness: `partial` and `unverified` entries run and carry a badge, and `unsupported` entries are disabled with the reason in their tooltip.
