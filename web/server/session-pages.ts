@@ -43,7 +43,7 @@ export function pageSessions(cards: Card[], now: number, page: string | undefine
   return { sessions, sessionsPending: sessions.length < cards.length };
 }
 
-/** Home and Sessions do not draw a run's handoff log; Patterns reads those on the project stream. */
+/** Only Patterns draws a run's handoff log and definition, on the plain project stream; every other view omits them. */
 export function slimRuns<T extends { handoffs?: unknown; definition?: unknown }>(runs: T[]) {
   return runs.map(({ handoffs: _handoffs, definition: _definition, ...rest }) => rest);
 }

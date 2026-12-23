@@ -29,7 +29,7 @@ import { canStop, sessionState } from "@/lib/session-state";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
-import { SurfaceContext } from "@/components/a2ui/surface";
+import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
 import { lastActivityOf, unreadCount } from "@/lib/thread-unread";
 import { DecisionQueue } from "./decisions";
@@ -168,6 +168,7 @@ export function Console({ account }) {
   route.current = requested;
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
   const { data, activity, surfaces, ready, loadError, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
+  useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
   // Home and a Sessions list remember their scroll and Dead group; other views open at the newest message.
   const memoryKey = home ? (selected.level === "home" ? "home" : "") : listing ? "sessions " + (selected.project || data.project || "") : "";
   const [, remembered] = useState(0);
