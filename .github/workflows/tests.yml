@@ -1,7 +1,9 @@
 name: tests
 
+# A branch's commits are tested on its pull request; on push too, each ran twice.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -48,9 +50,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  test:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -61,6 +63,23 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build:package && node dist/scripts/temmo.mjs --help
+      - run: npm run build
+
+  # A quarter of the test files per runner: a 4-core runner runs only 2 files at once.
+  test-shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
       # Postgres 17 as deploy/postgres/compose.yaml runs it, pinned by digest, so the bus, DBOS and model tests run instead of skipping.
       # max_connections: the default 100 runs out when every test file opens its pools at once.
       # pg_isready probes TCP: the image's first-boot init server answers on the socket only, then restarts.
@@ -78,5 +97,16 @@ jobs:
           H=$(mktemp -d)
           # The runner sets XDG_CONFIG_HOME, so it moves into the isolated HOME too, where the password file goes.
           mkdir -p $H/.config/temmo && printf ci-only > $H/.config/temmo/pg-password && chmod 600 $H/.config/temmo/pg-password
-          HOME=$H XDG_CONFIG_HOME=$H/.config CODEX_HOME=$H/.codex npm test -- --test-timeout=180000
-      - run: npm run build
+          HOME=$H XDG_CONFIG_HOME=$H/.config CODEX_HOME=$H/.codex npm test -- --test-timeout=180000 --test-shard=${{ matrix.shard }}/4
+
+  # harness-core and the merge checks read one check named "test": green only when every part passed.
+  test:
+    if: always()
+    needs: [build, test-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[ "$BUILD" = success ] && [ "$SHARDS" = success ]'
+        env:
+          BUILD: ${{ needs.build.result }}
+          SHARDS: ${{ needs.test-shard.result }}

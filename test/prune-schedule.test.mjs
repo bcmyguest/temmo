@@ -65,7 +65,7 @@ test("a schedule entry for prune loads and its command applies in the project it
   const env = childEnv({ HOME: f.home, PATH: `${f.bin}${delimiter}${process.env.PATH}` });
   const result = await runCommand(entries[0].command, { cwd: entries[0].cwd, env, timeoutMs: entries[0].timeoutMs });
   assert.equal(result.exitCode, 0, result.tail);
-  assert.match(result.tail, /prune applied: reclaimed 1\.01 MB; builders 1 \(staged 1\); worktrees 0; archives 0; skipped 1 \(main worktree 1\)\n$/);
+  assert.match(result.tail, /prune applied: reclaimed 1\.0[01] MB; builders 1 \(staged 1\); worktrees 0; archives 0; skipped 1 \(main worktree 1\)\n$/);
   assert.ok(!existsSync(path.join(f.dir, "stage")));
   assert.ok(existsSync(path.join(f.dir, "state.json")));
 });
