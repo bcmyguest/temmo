@@ -139,7 +139,9 @@ const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 // A move waits for the old session to land its work and the new one to open.
 const HANDOFF_TIMEOUT_MS = 300_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
+// Longer than the runner's one-minute model probe.
+const CHECK_TIMEOUT_MS = 90_000;
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const REFRESH_MS = 10_000;
@@ -2942,6 +2944,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         await project.threads?.succeed(target, result.body.session);
         broadcast();
         return json(200, { ...result.body, status: "Moved", detail: result.body.session });
+      }
+      // Checks a session the runner marked offline again: Online when its model answers after a failed probe.
+      if (action === "check") {
+        recipient(cfg, target, true);
+        if (!runnerHeld(cfg, target)) reject(404, "Select a session the runner holds");
+        const result = await runner({ socket: runnerSocket(env), timeoutMs: CHECK_TIMEOUT_MS }).check(target).catch(() => reject(503, "The session runner is unavailable"));
+        if (result.status !== 200) reject(result.status ?? 502, result.body?.error || "The runner refused the check");
+        broadcast();
+        return json(200, { ...result.body, status: result.body.status === "online" ? "Online" : "Still offline" });
       }
       if (action === "compact" || action === "wake") {
         recipient(cfg, target, true);

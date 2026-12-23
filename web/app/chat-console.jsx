@@ -1,7 +1,7 @@
 "use client";
 // The console shell: hash routing, the header for each level, the streamed screen (via useStream),
 // pull-to-refresh, scroll memory, and the wiring from every action to its /api call.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CircleStop, CornerLeftUp, Eraser, ListTodo, PanelRight, Plus, RotateCw, UserPlus } from "lucide-react";
 import { ThreadPrimitive, getExternalStoreMessages } from "@assistant-ui/react";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +27,7 @@ import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { compactBlocked } from "@/lib/harness-caps";
-import { canStop, moveBlocked, sessionState } from "@/lib/session-state";
+import { canStop, moveBlocked, sessionState, stalledTurns } from "@/lib/session-state";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
@@ -41,6 +41,7 @@ import { ProgressFeed } from "./progress-feed";
 import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
 import { FleetTabs } from "./fleet-tabs";
 import { MoveModel } from "./move-model";
+import { StallNotice } from "./stall-notice";
 import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { CompactionMap } from "./compactions";
@@ -415,7 +416,7 @@ export function Console({ account }) {
   function closeMove() {
     const from = moving;
     setMoving("");
-    document.querySelector(`[aria-label="Session actions for ${from}"]`)?.focus();
+    (document.querySelector(`[data-switch="${from}"]`) || document.querySelector(`[aria-label="Session actions for ${from}"]`))?.focus();
   }
   // A tapped sender or @tag: a session address opens its thread, a bare harness name the session list.
   function openAddress(address) {
@@ -724,11 +725,11 @@ export function Console({ account }) {
             {subagentRun && <span className="block truncate text-xs font-normal text-muted-foreground">{subagentLabel(subagentRun, now)}</span>}
           </h2>
         </div>}
-        {agent?.offlineReason && !agent.online && <div role="status" className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
-          <span className="min-w-0 flex-1">Offline · {agent.offlineReason}. Messages wait until it restarts.</span>
-          <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Restart requested")}><RotateCw/>Restart</Button>
-        </div>}
-        {agent?.moveFrom && moving === agent.id && <MoveModel key={agent.id} from={agent.moveFrom} mode={agent.runnerMode} models={models} busy={working} move={to => moveThread(agent.id, to)} close={closeMove}/>}
+        {(agent ? [agent] : level === "project" ? stalledTurns(data.agents) : []).map(item => <Fragment key={item.id}>
+          {item.offlineReason && !item.online && <StallNotice agent={item} name={agent ? "" : agentName(item) || short(item.id)} busy={working} restart={() => action("wake", { target: item.id }, "Restart requested")}
+            switchModel={() => setMoving(item.id)} check={() => action("check", { target: item.id }, "Checked")}/>}
+          {item.moveFrom && moving === item.id && <MoveModel from={item.moveFrom} mode={item.runnerMode} models={models} busy={working} move={to => moveThread(item.id, to)} close={closeMove}/>}
+        </Fragment>)}
         {agent?.wake?.status && <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
           Wake · {agent.wake.status}{agent.wake.detail && " · " + agent.wake.detail}
           {agent.wake.status === "failed" && !agent.online && <Button size="sm" variant="outline" disabled={working} onClick={() => action("wake", { target: selected.session }, "Wake requested")}>Retry wake</Button>}
