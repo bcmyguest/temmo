@@ -261,7 +261,7 @@ A session's ⋯ menu has **Move to another model** for a runner-owned session yo
 
 ## Recover a stalled turn
 
-A session the runner marked offline shows why above its messages, with three actions. The project chat shows the same notice for each thread you started whose turn stalled; an agent's child or a team role is left to its parent or run.
+A **Failed** session shows "Failed" and the reason above its messages, with three actions. The project chat shows the same notice for each thread you started whose turn stalled; an agent's child or a team role is left to its parent or run.
 
 | Action | What it does |
 |---|---|
