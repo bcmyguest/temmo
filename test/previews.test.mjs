@@ -1,6 +1,8 @@
 // Preview proposals: which ports a session may offer, and the card an offer puts on the bus.
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { join } from "node:path";
 import { once } from "node:events";
 import { test } from "node:test";
 import { parseWireEnvelope } from "../lib/agui.ts";
@@ -56,17 +58,69 @@ test("a port bound to another address than loopback or the wildcard is refused",
   assert.match(checkHostPort({ port: a.port, address: a.address, sessions: list(), reserved: NONE }).error, /loopback/);
 });
 
-test("a session whose recorded process is the runner's or another session's is refused", async (t) => {
+test("an unlabelled port of a session that shares its recorded process, or is offline, is refused", async (t) => {
   const { cfgs: [a], list } = await sessions(t);
   const check = (sessionsNow) => checkHostPort({ port: a.port, address: a.address, sessions: sessionsNow, reserved: NONE });
-  assert.match(check(list().map((s) => ({ ...s, event: "owned" }))).error, /runner/);
-  assert.match(check([...list(), { ...list()[0], id: "alice#ffffffffffffffff" }]).error, /shares/);
+  assert.match(check(list().map((s) => ({ ...s, event: "owned" }))).error, /not a process of this session/);
+  assert.match(check([...list(), { ...list()[0], id: "alice#ffffffffffffffff" }]).error, /not a process of this session/);
   assert.match(check(list().map((s) => ({ ...s, online: false }))).error, /offline/);
 });
 
-test("temmo's own ports and the database are always reserved", () => {
-  const ports = reservedPorts({ TEMMO_UI_PORT: "9001", TEMMO_PG_PORT: "9002" }, "http://127.0.0.1:9003");
-  for (const port of [8794, 8795, 5432, 4096, 9001, 9002, 9003]) assert.ok(ports.has(port), String(port));
+// Two sessions the runner owns: both records hold the runner's process, here the test's own.
+async function owned(t, harness = "claude") {
+  const stateDir = tempDir(t, "temmo-preview-owned-");
+  const ids = ["owned-native-a", "owned-native-b"];
+  const cfgs = ids.map((id) => ({ stateDir, project: "demo", peer: harness, peers: [harness], session: sessionLabel(id) }));
+  for (const [i, cfg] of cfgs.entries()) await recordSession(cfg, { id: ids[i], cwd: process.cwd(), harness, event: "owned", proc: { pid: process.pid, start: processStart(process.pid) } });
+  const check = (i, port, extra = {}) => checkHostPort({ port, address: `${harness}#${cfgs[i].session}`, sessions: listSessions(cfgs[0]), reserved: NONE, ...extra });
+  return { ids, check };
+}
+
+for (const [harness, name] of [["claude", "CLAUDE_CODE_SESSION_ID"], ["codex", "CODEX_THREAD_ID"], ["cursor", "CURSOR_CONVERSATION_ID"], ["cursor", "GROK_SESSION_ID"], ["opencode", "OPENCODE_SESSION_ID"], ["pi", "PI_SESSION_ID"]]) {
+  test(`a runner-owned ${harness} session offers a detached dev server its shell labelled with ${name}`, async (t) => {
+    const { ids, check } = await owned(t, harness);
+    const { port } = await sessionProcess(t, { label: { [name]: ids[0] }, detached: true });
+    assert.equal(check(0, port).host, "127.0.0.1");
+    assert.match(check(1, port).error, /not a process of this session/, "another session's label");
+  });
+}
+
+test("a server a child agent started carries the child's own id too, so neither session can offer it", async (t) => {
+  const { ids, check } = await owned(t);
+  const { port } = await sessionProcess(t, { label: { CLAUDE_CODE_SESSION_ID: ids[0], CODEX_THREAD_ID: ids[1] }, detached: true });
+  assert.match(check(0, port).error, /not a process of this session/);
+  assert.match(check(1, port).error, /not a process of this session/);
+});
+
+test("a session that restarted under a new native id still offers its ports", async (t) => {
+  const { check } = await owned(t);
+  const { port } = await sessionProcess(t, { label: { CLAUDE_CODE_SESSION_ID: "after-restart" }, detached: true });
+  assert.match(check(0, port).error, /not a process of this session/);
+  assert.equal(check(0, port, { nativeId: "after-restart" }).host, "127.0.0.1");
+});
+
+test("a label refuses what ancestry alone would allow, and the other way round", async (t) => {
+  const { cfgs: [a], list } = await sessions(t, 1, { label: { CLAUDE_CODE_SESSION_ID: "someone-else" } });
+  assert.match(checkHostPort({ port: a.port, address: a.address, sessions: list(), reserved: NONE }).error, /not a process of this session/);
+  // A process under another terminal session's harness that inherited this session's id, as that harness's own helpers do.
+  const both = await sessions(t, 2, { label: { CLAUDE_CODE_SESSION_ID: "preview-session-0" } });
+  const [first, second] = both.cfgs;
+  assert.equal(checkHostPort({ port: first.port, address: first.address, sessions: both.list(), reserved: NONE }).host, "127.0.0.1");
+  assert.match(checkHostPort({ port: second.port, address: first.address, sessions: both.list(), reserved: NONE }).error, /not a process of this session/);
+});
+
+test("a labelled session offers its port while a native subagent shares its process", async (t) => {
+  const { cfgs: [a], list } = await sessions(t, 1, { label: { CLAUDE_CODE_SESSION_ID: "preview-session-0" } });
+  const now = [...list(), { ...list()[0], id: "alice#ffffffffffffffff" }];
+  assert.equal(checkHostPort({ port: a.port, address: a.address, sessions: now, reserved: NONE }).host, "127.0.0.1");
+});
+
+test("temmo's own ports, the database and the OpenCode service are always reserved", (t) => {
+  const state = tempDir(t, "temmo-preview-xdg-");
+  mkdirSync(join(state, "opencode"));
+  writeFileSync(join(state, "opencode", "service.json"), JSON.stringify({ url: "http://127.0.0.1:9004" }));
+  const ports = reservedPorts({ TEMMO_UI_PORT: "9001", TEMMO_PG_PORT: "9002", XDG_STATE_HOME: state }, "http://127.0.0.1:9003");
+  for (const port of [8794, 8795, 5432, 4096, 9001, 9002, 9003, 9004]) assert.ok(ports.has(port), String(port));
 });
 
 test("the sandbox's own /proc/net/tcp says whether the port listens there", () => {

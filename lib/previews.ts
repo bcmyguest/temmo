@@ -6,11 +6,12 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { fitApprovalEnvelope } from "./approval-card.ts";
-import { autoDefaults, broadcastTopic } from "./config.ts";
+import { autoDefaults, broadcastTopic, sessionLabel } from "./config.ts";
 import { stripControl } from "./format.ts";
 import { publish, type Cfg } from "./messaging.ts";
+import { serviceEndpoint } from "./opencode-api.ts";
 import { isRunning, parentPid } from "./process.ts";
-import { listSessions, type Session } from "./sessions/registry.ts";
+import { listSessions, readOwned, type Session } from "./sessions/registry.ts";
 
 /** The card's tool name; the UI server intercepts it in its approve route. */
 export const PREVIEW_TOOL = "open_preview";
@@ -20,6 +21,8 @@ export const CARD_TTL_MS = 15 * 60_000;
 // The bus, the UI, Postgres, and the OpenCode server inside a sandbox.
 const RESERVED = [8794, 8795, 5432, 4096];
 const LISTEN = "0A";
+// Each harness puts its session's native id in the environment of the shells it runs; temmo's label is the hash of that id.
+const SESSION_IDS = new Set(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "GROK_SESSION_ID", "OPENCODE_SESSION_ID", "PI_SESSION_ID"]);
 // /proc/net/tcp{,6} local addresses a gateway can reach over loopback, and the address it connects to.
 const REACHABLE = new Map([
   ["0100007F", "127.0.0.1"], ["00000000", "127.0.0.1"], ["0000000000000000FFFF00000100007F", "127.0.0.1"],
@@ -52,10 +55,11 @@ export function tailnetAddress(interfaces: Interfaces = networkInterfaces()): st
   return null;
 }
 
-/** Ports no session may offer: temmo's bus and UI, the database, and the sandboxed OpenCode server. */
+/** Ports no session may offer: temmo's bus and UI, the database, and the OpenCode servers. */
 export function reservedPorts(env: Env, busUrl?: string): Set<number> {
   const bus = busUrl && URL.canParse(busUrl) ? Number(new URL(busUrl).port) : 0;
-  return new Set([...RESERVED, Number(env.TEMMO_UI_PORT), Number(env.TEMMO_PG_PORT), bus].filter(Boolean));
+  const opencode = serviceEndpoint(env);
+  return new Set([...RESERVED, Number(env.TEMMO_UI_PORT), Number(env.TEMMO_PG_PORT), bus, opencode ? Number(new URL(opencode.url).port) : 0].filter(Boolean));
 }
 
 /** Why a port may not be offered whoever listens on it, or null. */
@@ -109,30 +113,48 @@ function holders(inodes: Set<string>): Map<string, number[]> {
   return out;
 }
 
+// The sessions whose shells a process came from, as labels. A child agent's shell carries its own id beside any it inherited.
+function shellLabels(pid: number): string[] {
+  let environ: string;
+  try { environ = readFileSync(`/proc/${pid}/environ`, "utf8"); } catch { return []; }
+  return environ.split("\0").flatMap((entry) => {
+    const at = entry.indexOf("=");
+    return SESSION_IDS.has(entry.slice(0, at)) && entry.length > at + 1 ? [sessionLabel(entry.slice(at + 1))] : [];
+  });
+}
+
 /**
- * Whether a host port belongs to the session: every process holding its listening sockets must descend from the
- * session's recorded process with no other session's process between them. `sessions` lists every project's sessions.
+ * Whether a host port belongs to the session: every process holding its listening sockets must carry only this
+ * session's id or, with no id, descend from the session's own recorded process. `sessions` lists every project's
+ * sessions; `nativeId` is the conversation a runner-owned session runs now, which a pad restart changes.
  */
-export function checkHostPort({ port, address, sessions, reserved }: {
-  port: number; address: string; sessions: Session[]; reserved: Set<number>;
+export function checkHostPort({ port, address, nativeId, sessions, reserved }: {
+  port: number; address: string; nativeId?: unknown; sessions: Session[]; reserved: Set<number>;
 }): PortCheck {
   const problem = portProblem(port, reserved);
   if (problem) return { error: problem };
   const live = sessions.filter((item) => item.online && isRunning({ pid: item.pid, start: item.pidStart }));
-  const session = live.find((item) => item.id === address);
-  if (!session) return { error: "the session is offline" };
-  if (session.event === "owned") return { error: "the session's recorded process is the runner's, so its ports cannot be told apart" };
-  const roots = new Map(live.map((item) => [item.pid, item.id]));
-  if (live.some((item) => item.pid === session.pid && item.id !== address)) return { error: "the session shares its process with another session" };
+  if (!live.some((item) => item.id === address)) return { error: "the session is offline" };
   const found = hostListeners(port);
   if (!found.length) return { error: `Nothing listens on port ${port}` };
   const host = reachableHost(found);
   if (!host) return { error: `port ${port} must listen on loopback or every address` };
-  const held = holders(new Set(found.map((item) => item.inode)));
-  const ours = (pid: number) => {
-    for (let at = parentPid(pid); at && at > 1; at = parentPid(at)) if (roots.has(at)) return !roots.has(pid) && roots.get(at) === address;
-    return false;
+  const own = new Set([address.split("#")[1], sessionLabel(nativeId)]);
+  const at = (pid: number) => live.filter((item) => item.pid === pid);
+  const nearest = (pid: number) => {
+    for (let up = parentPid(pid); up && up > 1; up = parentPid(up)) if (at(up).length) return at(up);
+    return [];
   };
+  const ours = (pid: number) => {
+    if (at(pid).length) return false;
+    const above = nearest(pid);
+    const labels = shellLabels(pid);
+    if (!labels.length) return above.length === 1 && above[0].id === address && above[0].event !== "owned";
+    // The runner and the OpenCode service serve many sessions; any other harness process above names one the label must match.
+    const shared = above.some((item) => item.event === "owned" || item.harness === "opencode");
+    return labels.every((label) => own.has(label)) && (!above.length || shared || above.some((item) => item.id === address));
+  };
+  const held = holders(new Set(found.map((item) => item.inode)));
   if (!found.every((item) => held.get(item.inode)?.every(ours))) return { error: `port ${port} is not a process of this session` };
   return { host, sockets: socketsOf(found) };
 }
@@ -156,7 +178,7 @@ export async function proposePreview(cfg: Cfg, args: { port?: unknown; reason?: 
   const address = `${cfg.peer}#${cfg.session}`;
   const check = env.OPENSHELL_SANDBOX
     ? { error: portProblem(port, reserved) ?? (reachableHost(hostListeners(port)) ? undefined : `Nothing listens on loopback port ${port}`) }
-    : checkHostPort({ port, address, sessions: listSessions(cfg), reserved });
+    : checkHostPort({ port, address, nativeId: readOwned(cfg, cfg.session)?.nativeId, sessions: listSessions(cfg), reserved });
   if (check.error) throw new Error(check.error);
   const id = randomBytes(6).toString("hex");
   const now = Date.now();
