@@ -149,3 +149,6 @@ export function canStop(s, now) {
   const peer = String(s.id || "").split("#")[0];
   return Boolean(s.runnerStatus) || (shownOnline(s) && ["codex", "opencode"].includes(peer));
 }
+
+/** True while a healthy turn runs: a move waits for it, but cuts one the runner marked offline. */
+export const moveBlocked = s => s.runnerStatus === "running" && !s.offlineReason;

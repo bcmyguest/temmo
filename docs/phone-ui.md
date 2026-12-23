@@ -232,6 +232,10 @@ The server validates the place against that list; a failed `git worktree add` st
 
 **Unverified.** Only fake executables were run (`test/start-places.test.mjs`, and the 390 px browser check). Whether `claude --bg --worktree` works together, whether the sandbox has the project at the same path, and whether hooks inside the sandbox reach `projects.json` and the bus were not checked. Whether `claude --bg` prints the session ID that its hooks report, and whether `cursor-agent -p` runs in a workspace it has not trusted, were not checked.
 
+## Move a thread to another model
+
+A session's ⋯ menu has **Move to another model** for a runner-owned session you started. It opens a form above the composer with every other harness:model the project offers; **Move thread** posts `/api/handoff` (`{target, switchTo}`) and the view follows the thread to its new session, which joins the same thread and becomes its lead if the old one led. The item is disabled while a healthy turn runs. A refused move shows the reason and leaves the thread as it was. [Handoff](owned-sessions-contract.md#handoff-to-another-harness-or-model) lists what happens to a stalled turn, queued messages and approvals. A team role switches model on its run ([Patterns](#patterns)).
+
 ## Wake, compact, and context alerts
 
 Each hook records the harness process as its PID plus the process start time (field 22 of `/proc/<pid>/stat`), so a reused PID never counts as the session. A session counts as online only while that pair matches a live process.
