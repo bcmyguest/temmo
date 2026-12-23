@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
 
 const LAYOUTS = [
-  { width: 1280, stops: ["temmo", "decision-first", "Decisions, 2 waiting", "Tasks1 open", "P1Mobile layoutopen", "New thread in decision-first"] },
+  { width: 1280, stops: ["temmo", "decision-first, 2 waiting on you", "Decisions, 2 waiting on you", "Tasks1 open", "P1Mobile layoutopen", "New thread in decision-first"] },
   { width: 390, stops: ["New thread in decision-first"] },
 ];
 
@@ -101,7 +101,7 @@ test("on a phone, opening Threads by keyboard moves focus into the list and Spac
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Threads", exact: true }).focus();
   await page.keyboard.press("Enter");
   await assert.doesNotReject(() => until(async () => (await page.evaluate(focused)).name === "temmo"), "focus lands on the list's first control");
-  for (const stop of ["decision-first", "Tasks1 open", "P1Mobile layoutopen", "New thread in decision-first"]) {
+  for (const stop of ["decision-first, 2 waiting on you", "Tasks1 open", "P1Mobile layoutopen", "New thread in decision-first"]) {
     await page.keyboard.press("Tab");
     assert.equal((await page.evaluate(focused)).name, stop);
   }

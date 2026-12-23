@@ -26,7 +26,7 @@ export type GroupId = "pinned" | "waiting" | "working" | "active" | "settled" | 
 
 // Open groups first, in the order the operator acts on them; snoozed and archived start collapsed.
 export const GROUPS: [GroupId, string][] = [
-  ["waiting", "Needs you"], ["pinned", "Pinned"], ["working", "Working"], ["active", "Active"],
+  ["waiting", "Waiting on you"], ["pinned", "Pinned"], ["working", "Working"], ["active", "Active"],
   ["settled", "Settled"], ["snoozed", "Snoozed"], ["archived", "Archived"],
 ];
 export const COLLAPSED: GroupId[] = ["snoozed", "archived"];
@@ -39,8 +39,8 @@ const NAME_CHARS = 40;
 
 /**
  * True when a session waits on the operator: an open question or approval card (usage limits included), a run request the
- * server marks waiting (agent.waiting), an AFK hold, or an
- * unanswered task question it asked or owns. A crashed run (offline with a reason) is Failed, not waiting.
+ * server marks waiting (agent.waiting), an AFK hold, or an unanswered task question it asked or owns. A
+ * prompt only the terminal answers waits too. A crashed run (offline with a reason) is Failed, not waiting.
  */
 export function needsYou(agent: Agent, tasks: OperatorTask[], now: number): boolean {
   if (isCrashed(agent)) return false;
@@ -50,7 +50,7 @@ export function needsYou(agent: Agent, tasks: OperatorTask[], now: number): bool
   return tasks.some(task => task.question && !task.question.answer && (task.question.by === agent.id || task.owner === agent.id));
 }
 
-/** Each thread with its session cards, shown status and harnesses, placed in one group; Needs you comes before pinned, snoozed and archived. */
+/** Each thread with its session cards, shown status and harnesses, placed in one group; Waiting on you comes before pinned, snoozed and archived. */
 export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = []): Record<GroupId, ThreadRow[]> {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   const groups = Object.fromEntries(GROUPS.map(([id]) => [id, [] as ThreadRow[]])) as Record<GroupId, ThreadRow[]>;
@@ -59,7 +59,7 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
     const status = threadStatus(thread.status, sessions, now, (thread.sessions || []).length) as string;
     const shown = sessions.some(agent => !agent.gone && needsYou(agent, tasks, now)) ? "waiting" : status;
     const harnesses = [...new Set((thread.sessions || []).map(id => byId.get(id)?.peer || id.split("#")[0]).filter(Boolean))];
-    // A crashed run is Failed with its reason, never Needs you.
+    // A crashed run is Failed with its reason, never Waiting on you.
     const failed = sessions.find(agent => isCrashed(agent))?.offlineReason as string | undefined;
     const row = { ...thread, shown, agents: sessions, harnesses, unread: isUnread(thread, sessions), ...(failed ? { failed } : {}) };
     const group: GroupId = shown === "waiting" || shown === "archived" || shown === "snoozed" ? shown : thread.pinned ? "pinned"

@@ -41,9 +41,9 @@ test("a thread holding a crashed run shows Failed with its reason, and never sit
   assert.notEqual(row.shown, "waiting");
 });
 
-test("an unanswered task question counts once, by its asker or its owner, and not when that session crashed", () => {
+test("an unanswered task question counts once, whether its asker is live, crashed or gone", () => {
   const owner = { id: "claude#00000000000000g7", online: true };
   assert.equal(attentionCount([questionA, owner], NOW, [{ by: questionA.id, owner: owner.id }]), 2 + 1, "one task question, asked by a live session");
-  assert.equal(attentionCount([owner], NOW, [{ by: crashed.id, owner: owner.id }]), 1, "owner alone still counts it");
-  assert.equal(attentionCount([crashed], NOW, [{ by: crashed.id, owner: crashed.id }]), 0, "a crashed session's task question is not counted");
+  assert.equal(attentionCount([owner], NOW, [{ by: crashed.id, owner: owner.id }]), 1, "its asker crashed");
+  assert.equal(attentionCount([crashed], NOW, [{ by: crashed.id, owner: crashed.id }]), 1, "the answer goes to the task store, so it waits without a session");
 });

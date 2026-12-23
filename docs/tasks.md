@@ -89,7 +89,7 @@ Reservations are advisory. They live on the task document as `reservations` (`li
 
 ## Decisions
 
-An agent that needs the operator to decide puts a question on the task (`task ask` or `task_update` `ask`), optionally with choices. The board shows every unanswered question first, under **Needs you**, and the sidebar Tasks entry counts them. The operator taps a choice or types an answer; `POST /api/decide` (`{project, id, answer}`) stores it as `question.answer` plus a `Decision: …` progress line. No agent turn runs: the next agent run reads the answer from `task_list` and clears the question with `clear_question` once it has acted.
+An agent that needs the operator to decide puts a question on the task (`task ask` or `task_update` `ask`), optionally with choices. The Agenda shows it under **Waiting on you**, as does the [decision inbox](phone-ui.md#decisions), and every waiting count includes it. The operator taps a choice or types an answer; `POST /api/decide` (`{project, id, answer}`) stores it as `question.answer` plus a `Decision: …` progress line. No agent turn runs: the next agent run reads the answer from `task_list` and clears the question with `clear_question` once it has acted.
 
 ## Outcomes
 
@@ -105,8 +105,9 @@ A build is shipped when its review packet carries a `decision` of `accept` and i
 
 ## UI
 
-The project view has a Tasks entry in the sidebar. The tab has three views:
+The project view has a Tasks entry in the sidebar. The tab has four views:
 
+- **Agenda** (the default): what waits on the operator, then tasks in progress, blocked, in the backlog and done. See [Task board](phone-ui.md#task-board).
 - **Board**: columns open, Ready (stored `decided`), building, review, blocked, done, stacked on a phone and side by side from 768 px, with a status filter. Each card shows a priority badge, the title, id, detail, owner with online or offline, run, blockers and the last progress line with its age; cards in a column are sorted by priority. Tap a card to open the composer with `#<task-id> ` already entered. A `#task-id` link in chat routes to the task owner, else project chat. A task link in a message opens the matching card.
 - **Graph**: tasks as nodes, blockers as arrows, colour by status; done tasks collapse with a button. Under 600 px the graph is one node per row, in dependency order, with arcs in a left gutter. From 600 px it flows left to right, and an arrow that skips a layer routes around the nodes in between. The layout is `web/lib/task-graph.js`, self-contained, so a team-graph renderer can replace it.
 - **Shipped**: builds that shipped since the operator last checked in, newest first, each row naming the task, its commit and branch, its file and line counts and the packet's criteria; **Mark seen** moves the cut-off to now. See [Check-in: what shipped](#checkin-what-shipped).

@@ -52,7 +52,7 @@ test("the composer names the project it starts in and lists every project", brow
   await list.waitFor();
   // The fixture serves two projects; both are offered, and the current one is marked.
   assert.equal(await list.getByRole("option").count(), 2);
-  assert.equal(await list.getByRole("option", { selected: true }).innerText(), fixture.project);
+  await list.getByRole("option", { selected: true, name: fixture.project + ", 1 waiting on you", exact: true }).waitFor();
 });
 
 test("picking another project keeps the typed prompt and moves the start there", browserTest, async (t) => {

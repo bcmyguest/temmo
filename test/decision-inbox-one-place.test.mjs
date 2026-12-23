@@ -1,5 +1,5 @@
-// The Decision inbox is the one place to answer: it lists task questions next to agent prompts, while the task board and
-// Home only point to it. The snapshot carries task questions as taskDecisions.
+// The Decision inbox lists task questions next to agent prompts. The task page draws the
+// same items for its own project, and Home only points to the inbox. The snapshot carries task questions as taskDecisions.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -26,7 +26,7 @@ async function load(file, dependencies) {
   new Function("require", "exports", code)(id => dependencies[id] ?? require(id), exports);
   return exports;
 }
-const { DecisionQueue } = await load("../web/app/decisions.jsx", {
+const { DecisionQueue, WaitingItem } = await load("../web/app/decisions.jsx", {
   "@/components/ui/button": { Button: "button" },
   "@/lib/task-board": { ageOf: () => "just now" },
   "@/lib/task-tags": { taskLink: (project, id) => "#" + project + "/" + id },
@@ -34,7 +34,7 @@ const { DecisionQueue } = await load("../web/app/decisions.jsx", {
   "@/lib/session-panel-route": { openSessionPick: () => ({}) },
   "./cards": { LegacyQuestionCard: ({ body }) => body, LegacyApprovalCard: ({ approval }) => approval.summary, SuspensionCard: () => "suspended" },
 });
-const { TaskBoard } = await load("../web/app/tasks.jsx", {
+const { TaskBoard, TaskQuestionCard } = await load("../web/app/tasks.jsx", {
   "@/components/ui/badge": { Badge: ({ children }) => createElement("span", null, children) },
   "@/components/ui/button": { Button: ({ children, ...props }) => createElement("button", props, children) },
   "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
@@ -67,17 +67,23 @@ test("the inbox renders a task question with its answer card beside an agent que
   assert.equal((html.match(/>Skip</g) || []).length, 1, "a task question skips from its own card, not the row");
 });
 
-test("the task board points to the inbox instead of answering a task question in place", () => {
-  const link = (count, label) => createElement("a", { "data-link": count }, label);
-  const html = renderToStaticMarkup(createElement(TaskBoard, { project: "demo", board: { tasks: [asked] }, now: 1, linkDecisions: link,
-    open: () => {}, compose: () => {}, inspect: () => {}, move: () => {} }));
-  assert.match(html, /data-link="1"[^>]*>1 task waits on your answer/);
-  assert.doesNotMatch(html, /Needs your decision/);
-  assert.doesNotMatch(html, />Decide</);
-  const detail = renderToStaticMarkup(createElement(TaskBoard, { project: "demo", board: { tasks: [asked] }, now: 1, taskId: "alpha", linkDecisions: link,
-    open: () => {}, compose: () => {}, inspect: () => {}, move: () => {}, back: () => {} }));
-  assert.match(detail, /This task waits on your answer/);
-  assert.doesNotMatch(detail, />Decide</);
+test("each task question renders exactly one answer card on the task page and in the detail view", () => {
+  const other = { ...asked, id: "beta", title: "Beta", question: { ...asked.question, text: "Drop it?" } };
+  const tasks = [asked, other];
+  const waiting = tasks.map(task => ({ project: "demo", key: "task:" + task.id, kind: "TaskQuestion", from: task.question.by, time: 1, taskRow: task, task }));
+  const page = props => renderToStaticMarkup(createElement(TaskBoard, { project: "demo", board: { tasks }, now: 1, waiting,
+    renderWaiting: item => createElement(WaitingItem, { item, now: 1, action: () => {}, openTask: () => {}, TaskQuestionCard }),
+    open: () => {}, compose: () => {}, inspect: () => {}, move: () => {}, ...props }));
+  const cards = html => ({
+    answerFields: [...html.matchAll(/aria-label="Answer for (\w+)"/g)].map(match => match[1]),
+    decide: (html.match(/>Decide</g) || []).length,
+    skip: (html.match(/>Skip</g) || []).length,
+    choices: (html.match(/aria-label="Choices"/g) || []).length,
+  });
+  const agenda = page();
+  assert.match(agenda, /Waiting on you · 2/);
+  assert.deepEqual(cards(agenda), { answerFields: ["Alpha", "Beta"], decide: 2, skip: 2, choices: 2 });
+  assert.deepEqual(cards(page({ taskId: "alpha", back: () => {} })), { answerFields: ["Alpha"], decide: 1, skip: 1, choices: 1 });
 });
 
 test("every snapshot carries open task questions as taskDecisions, and an answer clears them", async (t) => {

@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ageOf, boardClock, columnsOf, countsOf, COLUMNS, FILTERS, statusLabel } from "@/lib/task-board";
-import { priorityOf } from "../../lib/task-order.mjs";
+import { priorityOf, sortTasks } from "../../lib/task-order.mjs";
 import { cn } from "@/lib/utils";
 import { views } from "@/lib/view-memory";
 import { TaskGraph } from "./task-graph";
@@ -16,8 +16,17 @@ const PRIORITY_BADGE = {
   P2: "border-border bg-muted text-muted-foreground",
   P3: "border-border bg-transparent text-muted-foreground",
 };
-const VIEWS = [["board", "Board"], ["graph", "Graph"], ["shipped", "Shipped"]];
+const VIEWS = [["agenda", "Agenda"], ["board", "Board"], ["graph", "Graph"], ["shipped", "Shipped"]];
 const CARD = "flex w-full min-w-0 flex-col gap-1.5 rounded-xl bg-card shadow-surface p-3 text-left text-sm";
+// The Agenda's groups below Waiting on you: id, name, dot, rows shown before Show more, starts collapsed.
+const AGENDA = [
+  ["progress", "In progress", "bg-live", 8],
+  ["blocked", "Blocked", "bg-destructive", 5],
+  ["backlog", "Backlog", "bg-muted-foreground", 10, true],
+  ["done", "Done", "bg-muted-foreground/40", 10, true],
+];
+const WAITING_SHOWN = 5;
+const SHOW_MORE = 20;
 const LAZY = "[content-visibility:auto] [contain-intrinsic-size:auto_7rem]";
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -35,7 +44,7 @@ function ReviewLine({ review }) {
     <span>{plural(review.files?.length ?? 0, "file")}{review.more > 0 && ` +${review.more}`}</span>
     {review.check?.code !== 0 && <span className="text-destructive">check failed</span>}
     {decision ? <span>{decision.action === "accept" ? "accepted" : "returned"}</span>
-      : review.stale ? <span className="text-primary">branch moved</span>
+      : review.stale ? <span>branch moved</span>
         : <span className="text-primary">waiting for you</span>}
   </p>;
 }
@@ -93,7 +102,7 @@ export function ReviewTask({ task, review, decide }) {
       <span className="text-muted-foreground">{decided.action === "accept" ? "Accepted" : "Returned"} by </span>
       <span className="font-mono">{decided.by}</span>
       {decided.note && <span className="text-muted-foreground"> ({decided.note})</span>}
-    </p> : review.stale ? <p className="text-xs text-primary">
+    </p> : review.stale ? <p className="text-xs text-muted-foreground">
       The branch moved past this commit, so this packet can no longer be decided. Queue the task for a fresh build.
     </p> : <>
       <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}>
@@ -213,7 +222,7 @@ function BuilderRecovery({ task, recover }) {
   </section>;
 }
 
-/** A task question with its choices and answer field; the Decision inbox is the one place it renders. */
+/** A task question with its choices and answer field, drawn by WaitingItem in the Decision inbox and the task page. */
 export function TaskQuestionCard({ task, decide, skip, compose, fullId }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -269,6 +278,80 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
   </section>;
 });
 
+/** The Agenda group of a task that is not itself waiting on the operator. A packet whose branch moved needs a fresh build, so it is blocked. */
+function agendaGroup(task) {
+  if (task.status === "done") return "done";
+  if (task.status === "blocked" || (task.review && !task.review.decision && task.review.stale)) return "blocked";
+  return ["building", "review"].includes(task.status) ? "progress" : "backlog";
+}
+
+/** One Agenda task: its title opens the detail view; below it, who works on it, what it waits for and its last progress. */
+function AgendaRow({ task, now, inspect }) {
+  const owner = task.owner || task.builderUnit;
+  return <li className={cn(CARD, LAZY)}>
+    <button type="button" onClick={() => inspect(task.id)} className="flex w-full min-w-0 items-center text-left font-medium leading-snug wrap-anywhere hover:underline max-md:min-h-11">{task.title}</button>
+    <TaskMetadata task={task}/>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <span>{statusLabel(task.status)}</span>
+      {owner && <span className="flex min-w-0 items-center gap-1.5 font-mono">
+        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", task.ownerOnline ? "bg-live" : "bg-muted-foreground/40")}/>
+        <span className="min-w-0 truncate">{owner}</span>
+        {task.owner && <span className="sr-only">{task.ownerOnline ? "online" : "offline"}</span>}
+      </span>}
+      {task.ownerRunningJobs > 0 && <span>{plural(task.ownerRunningJobs, "running job")}</span>}
+      {task.run && <span className="font-mono">run {task.run}</span>}
+      {task.blockers?.length > 0 && <span className="min-w-0 wrap-anywhere">waits on {task.blockers.join(", ")}</span>}
+    </div>
+    {task.review && <ReviewLine review={task.review}/>}
+    {task.question && !task.question.answer && <p className="text-xs text-muted-foreground wrap-anywhere">Unanswered: {task.question.text}</p>}
+    {task.last && task.status !== "done" && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
+      <span className="line-clamp-3 min-w-0 flex-1 wrap-anywhere">{task.last.text}</span>
+      <span className="shrink-0 text-muted-foreground">{ageOf(task.last.at, now)} ago</span>
+    </p>}
+  </li>;
+}
+
+/** An Agenda group: its heading with the full count, and its first rows; Show more adds SHOW_MORE at a time. */
+function AgendaGroup({ id, name, dot, first, folded = false, items, row, empty }) {
+  const [shown, setShown] = useState(first);
+  const [open, setOpen] = useState(!folded);
+  const heading = <>{dot && <span aria-hidden className={cn("size-2 rounded-full", dot)}/>}{name} · {items.length}</>;
+  const rest = items.length - shown;
+  return <section aria-label={name} data-agenda-group={id} className="flex min-w-0 flex-col gap-2">
+    <h2 className={cn("flex items-center gap-2 text-sm font-medium", id === "waiting" && items.length ? "text-primary" : "text-muted-foreground")}>
+      {folded ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 py-1 max-md:min-h-11">
+        {heading}<span aria-hidden className="ml-auto">{open ? "−" : "+"}</span>
+      </button> : heading}
+    </h2>
+    {!items.length && empty && <p className="text-sm text-muted-foreground">{empty}</p>}
+    {open && items.length > 0 && <ul className={cn("flex min-w-0 flex-col", id === "waiting" ? "gap-4" : "gap-2")}>{items.slice(0, shown).map(row)}</ul>}
+    {open && rest > 0 && <Button type="button" size="sm" variant="outline" className="self-start max-md:min-h-11"
+      onClick={() => setShown(shown + SHOW_MORE)}>{rest > SHOW_MORE ? `Show ${SHOW_MORE} more of ${rest}` : `Show ${rest} more`}</Button>}
+  </section>;
+}
+
+/**
+ * The default task view: what waits on the operator first, then the tasks by what they need. waiting is this project's
+ * part of the one waiting list, so its count is the count every badge shows. A task answered there is not repeated below.
+ */
+function Agenda({ tasks, waiting, renderWaiting, now, inspect }) {
+  // One string, so a clock tick that rebuilds waiting does not regroup every task.
+  const asked = waiting.filter(item => ["TaskQuestion", "Review"].includes(item.kind)).map(item => item.task.id).join(" ");
+  const groups = useMemo(() => {
+    const above = new Set(asked.split(" "));
+    const rows = Map.groupBy(sortTasks(tasks.filter(task => !above.has(task.id))), agendaGroup);
+    rows.get("done")?.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    return rows;
+  }, [tasks, asked]);
+  return <div data-agenda className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
+    <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty="Nothing waits on you."
+      row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
+    {!tasks.length && <p className="text-sm text-muted-foreground">No tasks yet. New tasks show here when the task store changes.</p>}
+    {AGENDA.map(([id, name, dot, first, folded]) => groups.get(id) && <AgendaGroup key={id} id={id} name={name} dot={dot} first={first} folded={folded}
+      items={groups.get(id)} row={task => <AgendaRow key={task.id} task={task} now={now} inspect={inspect}/>}/>)}
+  </div>;
+}
+
 /** One accepted build: the task it shipped, the landed commit, and what the review packet said changed. */
 function ShippedRow({ item, now }) {
   const changes = Array.isArray(item.files) && item.files.length ? `${plural(item.files.length, "file")} +${item.insertions || 0}/-${item.deletions || 0}` : "";
@@ -305,10 +388,11 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, now, open, compose, linkDecisions, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
+export function TaskBoard({ project, board, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
-  const [view, setView] = useState("board");
+  const viewKey = "task view " + project;
+  const [view, setView] = useState(() => views.get(viewKey) || "agenda");
   const [doneOpen, setDoneOpen] = useState(false);
   const [target, setTarget] = useState(null);
   const lane = useRef(null);
@@ -387,13 +471,12 @@ export function TaskBoard({ project, board, now, open, compose, linkDecisions, r
   const message = useCallback(id => composeRef.current(id), []);
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
   const task = taskId && tasks.find(item => item.id === taskId);
-  const waiting = useMemo(() => tasks.filter(item => item.question && !item.question.answer && item.status !== "done").length, [tasks]);
   return <section aria-label="Task board" className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
     taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
     {board?.error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">Task store is invalid: {board.error}</p>}
     {taskId ? <>
       <Button type="button" size="sm" variant="outline" className="self-start" onClick={back}>Back to board</Button>
-      {task?.question && !task.question.answer && linkDecisions?.(1, "This task waits on your answer")}
+      {task?.question && !task.question.answer && renderWaiting?.({ kind: "TaskQuestion", key: "task:" + task.id, project, from: task.question.by, time: task.question.at / 1000, task, taskRow: task })}
       {task?.review && decideReview && <ul><ReviewTask task={task} review={task.review} decide={decideReview}/></ul>}
       {task ? <Column status={task.status} list={[task]} fullId now={clock} compose={message} open={openOwner} continuation={continuation} recover={recover && recoverTask}/>
         : board && !board.error && <p role="status">Task #{taskId} was not found.</p>}
@@ -401,13 +484,15 @@ export function TaskBoard({ project, board, now, open, compose, linkDecisions, r
       <div className="flex max-h-[30dvh] shrink-0 flex-col gap-4 overflow-y-auto overscroll-y-contain empty:hidden">
         {landControl}
         {outcomeControls && <OutcomeCards outcomes={board?.outcomes} tasks={tasks} inspect={inspect} controls={outcomeControls}/>}
-        {waiting > 0 && linkDecisions?.(waiting, waiting === 1 ? "1 task waits on your answer" : waiting + " tasks wait on your answer")}
       </div>
       <div role="group" aria-label="View" className="flex shrink-0 gap-2">
         {VIEWS.map(([id, name]) => <Button key={id} type="button" size="sm" variant={view === id ? "default" : "outline"}
-          aria-pressed={view === id} className="h-8 rounded-md" onClick={() => setView(id)}>{name}</Button>)}
+          aria-pressed={view === id} className="h-8 rounded-md max-md:min-h-11" onClick={() => { views.set(viewKey, id); setView(id); }}>{name}</Button>)}
       </div>
-      {view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={board} now={clock} markSeen={markSeen}/> : <>
+      {view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={board} now={clock} markSeen={markSeen}/> : view === "agenda"
+        ? board === null ? <p role="status" className="text-sm text-muted-foreground">Loading tasks…</p>
+          : !board?.error && <Agenda tasks={tasks} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
+        : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "default" : "outline"}
             aria-pressed={filter === status} className="h-8 rounded-md capitalize" onClick={() => {
