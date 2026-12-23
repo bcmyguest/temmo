@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { buildActivity } from "../lib/activity.ts";
+import { activityTopic } from "../lib/config.ts";
+import { writeOwned } from "../lib/sessions/registry.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
 import { scaled } from "./helpers/time.mjs";
 
@@ -78,6 +81,26 @@ test("Retry sends the same action again and clears the failure", browserTest, as
   await page.getByRole("status").filter({ hasText: "Pinned" }).waitFor();
   assert.equal(await failures(page).count(), 0);
   assert.deepEqual(posts[1], posts[0]);
+});
+
+test("a failed stop leaves with its turn, so its Retry never reaches the next one", browserTest, async (t) => {
+  const { fixture, page } = await open(t, 1440, "PROJECT&level=project");
+  const [peer, session] = fixture.address.split("#");
+  const say = event => fixture.inject(activityTopic(fixture.project), buildActivity({ project: fixture.project, peer, session }, peer, event).message);
+  // A turn the runner holds, so the menu offers Stop turn on the fixture's Claude session.
+  writeOwned({ stateDir: fixture.stateDir, project: fixture.project }, { label: session, address: fixture.address, status: "running", harness: peer });
+  say({ type: "prompt", input: "Check the contrast" });
+  await page.goto("about:blank");
+  await page.goto(`${fixture.url}/#project=${fixture.project}&level=session&harness=${peer}&session=${encodeURIComponent(fixture.address)}`);
+  await answer(page, "interrupt", 503, { error: "The session runner is unavailable" });
+  await page.getByRole("button", { name: "Session actions for " + fixture.address }).click();
+  await page.getByRole("menuitem", { name: "Stop turn", exact: true }).click();
+  await failures(page).getByRole("button", { name: "Retry: Turn not stopped" }).waitFor();
+  await page.evaluate(() => { location.hash = "#level=inbox"; });
+  await page.getByRole("region", { name: "Decision inbox" }).waitFor();
+  say({ type: "stop", input: "turn ended" });
+  await page.goBack();
+  await failures(page).waitFor({ state: "detached" });
 });
 
 test("a phone's thread list shows the failure of its own action, inside the screen and with 44 px buttons", browserTest, async (t) => {

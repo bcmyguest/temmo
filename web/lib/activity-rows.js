@@ -101,13 +101,19 @@ export function activityRows(items) {
   return rows.filter(row => !used.has(row));
 }
 
+/** When each session's last finished turn ended (ms): its newest stop row. */
+export function turnEnds(rows) {
+  const ends = new Map();
+  for (const row of rows) if (row.type === "stop" && !row.subagent?.id) ends.set(row.agent, Math.max(ends.get(row.agent) ?? -Infinity, row.time * 1000));
+  return ends;
+}
+
 /** When each session's running turn began (ms): its first prompt row after its newest stop row; a stopped session has none. */
 export function turnStarts(rows) {
-  const stops = new Map();
-  for (const row of rows) if (row.type === "stop" && !row.subagent?.id) stops.set(row.agent, Math.max(stops.get(row.agent) ?? -Infinity, row.time));
+  const ends = turnEnds(rows);
   const starts = new Map();
   for (const row of rows) {
-    if (row.type !== "prompt" || row.subagent?.id || row.time <= (stops.get(row.agent) ?? -Infinity)) continue;
+    if (row.type !== "prompt" || row.subagent?.id || row.time * 1000 <= (ends.get(row.agent) ?? -Infinity)) continue;
     starts.set(row.agent, Math.min(starts.get(row.agent) ?? Infinity, row.time * 1000));
   }
   return starts;

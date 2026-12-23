@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { failureKey, type Failure, type Read } from "@/lib/action-result";
+import { failureKey, turnFailure, type Failure, type Read } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
 import { short } from "./chat-shared";
 import { Problem } from "./problem";
 
 const DONE_MS = 6_000;
 
-export type Attempt = { path: string; payload: Record<string, unknown>; fallback: string; image?: File; kind?: string };
+export type Attempt = { path: string; payload: Record<string, unknown>; fallback: string; image?: File; kind?: string; turnEndAt?: number };
 type Failed = Failure & { id: number; key: string; at: string; attempt: Attempt };
 
 export function useActionNotices() {
@@ -31,6 +31,12 @@ export function useActionNotices() {
   }, []);
   const dismiss = useCallback((id: number) => setFailed(list => list.filter(item => item.id !== id)), []);
   return { notice, setNotice, failed, settle, dismiss };
+}
+
+/** The failures to show now; one whose turn has ended leaves for good, so it cannot come back on another screen. */
+export function useOpenFailures(failed: Failed[], agents: { id: string; turnEndAt?: number }[], dismiss: (id: number) => void) {
+  useEffect(() => { for (const item of failed) if (!turnFailure(item, agents)) dismiss(item.id); }, [failed, agents, dismiss]);
+  return failed.flatMap(item => turnFailure(item, agents) ?? []);
 }
 
 /** Where a failed action was aimed, for a failure read from another screen. */

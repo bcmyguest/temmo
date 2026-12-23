@@ -1,7 +1,7 @@
 // What an action's answer means to the operator: a failure is told apart from a success, with its reason and a next step.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { failureKey, readError, readResult } from "../web/lib/action-result.ts";
+import { failureKey, readError, readResult, turnFailure } from "../web/lib/action-result.ts";
 
 const told = failure => {
   for (const part of ["what", "why", "next"]) assert.ok(failure[part]?.trim(), part + " is said");
@@ -74,4 +74,16 @@ test("a start, a landing or a card answer that may have gone through names what 
       assert.doesNotMatch(read.next, /retry/i, path);
     }
   }
+});
+
+test("a failed stop belongs to its turn: gone once that turn ends, and without a retry while its session is out of view", () => {
+  const failed = { ...readError("interrupt", new TypeError("Failed to fetch")), attempt: { payload: { target: "codex#a" }, turnEndAt: 100 } };
+  assert.equal(turnFailure(failed, [{ id: "codex#a", turnEndAt: 100 }]), failed);
+  assert.equal(turnFailure(failed, [{ id: "codex#a" }]), failed, "history that no longer holds the older stop ends nothing");
+  assert.equal(turnFailure(failed, [{ id: "codex#a", turnEndAt: 200 }]), null);
+  const away = turnFailure(failed, [{ id: "codex#b", turnEndAt: 200 }]);
+  assert.equal(away.retry, false);
+  told(away);
+  const other = { ...failed, attempt: { payload: { target: "codex#a" } } };
+  assert.equal(turnFailure(other, [{ id: "codex#a", turnEndAt: 200 }]), other, "another action is tied to no turn");
 });

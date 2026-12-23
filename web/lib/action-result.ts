@@ -62,3 +62,17 @@ export function failureKey(path: string, payload: Json) {
   const { project, target, thread, id, taskId, question, op, forwardedProps } = payload;
   return JSON.stringify([path, project, target, thread, id, taskId, question, op, forwardedProps]);
 }
+
+type Tied = Failure & { attempt: { payload: Json; turnEndAt?: number } };
+
+/**
+ * A failure as it stands now. A failed stop is tied to its turn: null once that turn ended, and no Retry while its
+ * session is out of view, where a retry could stop the turn after it.
+ */
+export function turnFailure<T extends Tied>(item: T, agents: { id: string; turnEndAt?: number }[]): T | null {
+  const { payload, turnEndAt } = item.attempt;
+  if (turnEndAt === undefined) return item;
+  const agent = agents.find(entry => entry.id === payload.target);
+  if (!agent) return { ...item, retry: false, next: "Open the session to see whether its turn still runs." };
+  return (agent.turnEndAt ?? 0) > turnEndAt ? null : item;
+}

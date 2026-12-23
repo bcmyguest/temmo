@@ -53,7 +53,7 @@ import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { ago, peerOf, seatOf, short } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
-import { ActionNotice, useActionNotices } from "./action-notice";
+import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { AfkToggle } from "./chat-sidebar";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { ThreadSidebar } from "./thread-sidebar";
@@ -175,6 +175,7 @@ export function Console({ account }) {
   route.current = requested;
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
   const { data, activity, surfaces, ready, loadError, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
+  const openFailures = useOpenFailures(failed, data.agents, dismiss);
   useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
   // Home and a Sessions list remember their scroll and Dead group.
   const memoryKey = home ? (selected.level === "home" ? "home" : "") : listing ? "sessions " + (selected.project || data.project || "") : "";
@@ -374,7 +375,9 @@ export function Console({ account }) {
     return result?.status === "succeeded";
   }
   async function action(path, payload, fallback, image) {
-    const { ok, result } = await attempt({ path, payload: { project, ...payload }, fallback, image });
+    // A stop belongs to the turn on screen, named by the end of the one before it.
+    const turn = path === "interrupt" ? { turnEndAt: data.agents.find(item => item.id === payload.target)?.turnEndAt ?? 0 } : {};
+    const { ok, result } = await attempt({ path, payload: { project, ...payload }, fallback, image, ...turn });
     return result?.draftHeld ? "draftHeld" : ok;
   }
   // A tapped sender or @tag: a session address opens its thread, a bare harness name the session list.
@@ -526,7 +529,7 @@ export function Console({ account }) {
   }, [listScreen]);
   // On a phone the panel covers the chat and the list replaces it, so what came of an action shows on the one in view.
   const noticeIn = !wide && shownPanel ? "panel" : listScreen ? "list" : "main";
-  const actionNotice = <ActionNotice notice={notice} failed={failed} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
+  const actionNotice = <ActionNotice notice={notice} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
   return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
     <UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
     <aside ref={asideRef} aria-label="Projects and threads" className={cn("shrink-0 bg-sidebar text-sidebar-foreground", listScreen ? "flex w-full" : "hidden w-72 md:flex")}>
