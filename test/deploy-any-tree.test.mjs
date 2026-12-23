@@ -179,7 +179,7 @@ test("while a branch is deployed, auto deploy does nothing and a plain deploy sa
   const auto = fakeRun({ host });
   const held = await runDeploy(["--if-moved"], { env, host, run: auto });
   assert.equal(held.status, 0);
-  assert.equal(held.output, "");
+  assert.equal(held.output, "held: feat/x is deployed; run temmo deploy --main to return\n");
   assert.equal(auto.calls.length, 0);
   const plain = fakeRun({ host });
   const skipped = await runDeploy([], { env, host, run: plain });

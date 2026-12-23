@@ -72,6 +72,7 @@ import { REVIEW_ACTIONS, STATUSES, TaskNotFoundError, openTasks } from "../../li
 import { priorityOf } from "../../lib/task-order.ts";
 import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDestinations } from "../lib/message-routing.js";
 import { taskTags } from "../lib/task-tags.js";
+import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
@@ -646,6 +647,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     pushTimer.unref?.();
   }
   const cardWork = createSessionCardWork({ env, broadcast });
+  const updatesHold = hosted ? null : deployHold(env);
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
 
@@ -1864,6 +1866,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       ...(hosted ? { hosted: true } : {}),
       // A tree other than main serves this UI (`temmo deploy --from`); the header shows a banner.
       ...(hosted ? {} : deployedField(env)),
+      updatesPaused: updatesHold?.view(),
       startable: startable(project),
       threads: project.threads?.list(operator) || [],
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
@@ -3248,6 +3251,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     shownMode = nowMode;
     tendTerminalPrompts(mode.mode);
     if (!clients.size) return;
+    void updatesHold?.refresh().then(changed => { if (changed) broadcast(); });
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
       catch { /* a checkout that cannot be read stays off the card */ }

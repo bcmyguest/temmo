@@ -339,9 +339,10 @@ Runs in the host checkout (`/home/b/ai-collab`):
 | HEAD unchanged after the pull | `skipped: HEAD unchanged at <sha>` |
 | Runner turns in flight, or the DBOS app version changes | `skipped: <reasons>; --force restarts anyway` (`--if-moved` defers, then drains turns instead: [Auto-deploy on a busy runner](deploy-drain.md)) |
 | `npm ci --include=dev`, the build, the UI restart or the UI verify fails | `failed: <step>` |
-| Pull moved HEAD and the deploy succeeds | `deployed <old>..<new>` |
+| Pull moved HEAD and the deploy succeeds | `deployed "<newest commit message>" and N more (<old>..<new>)` |
+| `--from` succeeds | `deployed "<commit message>" (<branch> <sha>)`; a detached checkout shows only the sha |
 
-A deploy builds with `npm run build`, checks again for in-flight turns and a DBOS app-version change, points the deploy link at the tree, restarts `temmo-ui` once, and runs `deploy/verify-ui.mjs` against it. Then the CLI publishes the line to each operator's broadcast topic and writes it to `deploy-last.json` in the state directory. Last, it restarts `temmo-bus` and `temmo-runner` in one transient unit, so each service restarts once. The Land panel shows the last line. Only a deploy that moved HEAD restarts services.
+A deploy builds with `npm run build`, checks again for in-flight turns and a DBOS app-version change, points the deploy link at the tree, restarts `temmo-ui` once, and runs `deploy/verify-ui.mjs` against it. Then the CLI publishes the line to each operator's broadcast topic and writes it to `deploy-last.json` in the state directory. Last, it restarts `temmo-bus` and `temmo-runner` in one transient unit, so each service restarts once. The Land panel shows the last line. Only a deploy that moved HEAD restarts services. When git cannot list the commits, the line gives the shas alone. A message over 120 characters is cut.
 
 The in-flight check asks the runner socket for sessions in status `running`; a runner that does not answer counts as idle. The DBOS check compares `DBOS_APP_VERSION` in `lib/workflows.ts` of the running tree and the new tree; it reads files only, never Postgres. `--force` skips both checks.
 
@@ -353,10 +354,16 @@ Two deploys never run at once: the first holds `deploy.lock` in the state direct
 
 - A branch (`feat/x`) is checked out detached in `~/.cache/temmo-deploy/<branch>`, from the local branch or else `origin/<branch>`. Names must match `[A-Za-z0-9][A-Za-z0-9._/-]*` and pass `git check-ref-format --branch`; `main` is refused, use `--main`.
 - A path starts with `/`, `./` or `../`. It must be the top of a git work tree whose `package.json` is named `temmo`. The deploy runs `npm ci` and the build inside it.
+- A tree under `/tmp`, `/dev/shm` or `/run` deploys with a warning: a reboot deletes it, and the units then fail until the next deploy.
 - A tree with tracked changes is refused unless `--allow-dirty`.
 - Git and npm run through `execFile` with argument arrays; no value passes through a shell.
 
-The units run the tree through a link, `~/.local/state/temmo/current`. `deploy-last.json` records `ref`, `tree` and `sha`, and every screen of the UI shows a `deployed: <ref>` banner while the ref is not `main`. The banner needs this feature in the deployed tree. While another tree is deployed, `--if-moved` does nothing, so auto deploy never pulls the branch back. `temmo deploy --main` returns: it pulls the host checkout, builds only when main moved since its last deploy, and points the link back.
+The units run the tree through a link, `~/.local/state/temmo/current`. `deploy-last.json` records `ref`, `tree`, `sha` and the commit message as `subject`, so the UI can name the tree. While another tree is deployed, `--if-moved` ships nothing, so auto deploy never pulls the branch back. `temmo deploy --main` returns: it pulls the host checkout, builds only when main moved since its last deploy, and points the link back.
+
+**Updates paused.** While the link points at a tree other than the host checkout, merged changes are not live. Two things say so:
+
+- Every screen of the UI shows `Updates paused, N behind`, the running commit message with its branch and sha, and `temmo deploy --main`. N is the number of commits on `origin/main` that the deployed tree lacks. The UI server fetches `main` and recounts every 5 minutes while a browser is open. The banner shows no number until the first count, or when git cannot compare the two. The banner comes from the deployed tree, so a tree from before this feature shows none, or only `deployed: <ref>`. No UI action returns to main: the UI's own deploy after a merge is a plain `temmo deploy`, which skips during a hold.
+- The first auto-deploy tick of the hold, within 5 minutes, sends one message to the operator channel. `deploy-hold.json` in the state directory records that it was sent, so a restart does not repeat it. A deploy or tick that finds the link back on the host checkout deletes the file. Without the auto-deploy schedule there is no message.
 
 One-time setup: `temmo deploy --install-units` writes `deploy-tree.conf` drop-ins for the three units. Each drop-in repeats the unit's effective `ExecStart` and sets `WorkingDirectory` with the host checkout replaced by the link. It points the link at the host checkout and runs `systemctl --user daemon-reload`. The services keep running the host checkout until their next restart. Delete the three `~/.config/systemd/user/temmo-*.service.d/deploy-tree.conf` files and reload to undo it. `--from` refuses until the drop-ins exist.
 

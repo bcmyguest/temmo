@@ -516,6 +516,18 @@ export function restartNote(record: Json, bootAt: number): string | null {
 }
 const RESTART_NOTE_MS = 10 * 60_000;
 
+/** What a deployed tree holds, for the operator: its commit message, then the branch and short sha; the bare ref without a message. */
+export function deployName({ ref, sha, subject }: { ref: string; sha?: string; subject?: string }): string {
+  return subject ? `"${subject}" (${deployPlace({ ref, sha })})` : ref;
+}
+
+/** The branch and short sha of a deployed tree; a detached checkout has only the sha. */
+export function deployPlace({ ref, sha }: { ref: string; sha?: string }): string {
+  const short = sha?.slice(0, SHORT);
+  if (!short) return ref;
+  return ref.startsWith("detached ") ? short : `${ref} ${short}`;
+}
+
 /** {deployed: ref} while a tree other than main serves the services, else {}; an unreadable record counts as main. */
 export function deployedField(env: Env = process.env): DeployedField {
   let ref: unknown;

@@ -18,6 +18,7 @@ import { NewAgentComposer } from "./new-session";
 import { PatternsPage } from "./patterns-page";
 import { LandReviews } from "./land-reviews";
 import { DeployedBanner } from "./land-panel";
+import { UpdatesPaused } from "./updates-paused";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
 import { ReviewTask, TaskBoard, TaskQuestionCard } from "./tasks";
@@ -539,7 +540,8 @@ export function Console({ account }) {
     if (active && active !== document.body && !hidden?.contains(active) && !barRef.current?.contains(active)) return;
     (listScreen ? asideRef : headerRef).current?.querySelector("button:not(:disabled)")?.focus();
   }, [listScreen]);
-  return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden"><div className="flex min-h-0 w-full flex-1">
+  return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
+    <UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
     <aside ref={asideRef} aria-label="Projects and threads" className={cn("shrink-0 bg-sidebar text-sidebar-foreground", listScreen ? "flex w-full" : "hidden w-72 md:flex")}>
       <div className="min-w-0 flex-1"><ThreadSidebar {...threadProps}/></div>
     </aside>
@@ -598,7 +600,7 @@ export function Console({ account }) {
         finally { setWorking(false); }
       }}/>
     <main className={cn("min-w-0 flex-1 flex-col", listScreen ? "hidden" : "flex")}>
-      <DeployedBanner deployed={data.deployed}/>
+      {!data.updatesPaused && <DeployedBanner deployed={data.deployed}/>}
       <header ref={headerRef} className="relative z-10 flex min-h-12 shrink-0 items-center gap-2 bg-background px-3 py-1.5 shadow-surface">
         <div className="min-w-0 flex-1">
           {level === "session" ? <>
