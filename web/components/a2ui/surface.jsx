@@ -1,17 +1,12 @@
 "use client";
-import { Component, Suspense, createContext, lazy, useContext } from "react";
+import { Component, createContext, useContext, useMemo, useRef } from "react";
+import { A2uiSurface } from "@a2ui/react/v0_9";
+import { MessageProcessor } from "@a2ui/web_core/v0_9";
+import { temmoCatalog } from "@/lib/a2ui-catalog";
 import { cn } from "@/lib/utils";
-
-// The renderer is a large share of the page's script and most chats open with no card, so it loads apart from the messages.
-const load = () => import("./surface-renderer");
-const Rendered = lazy(load);
-
-/** Fetch the renderer ahead of the first card, once the page is quiet. */
-export function warmSurfaces() {
-  // A failed fetch is retried by the card itself.
-  const warm = () => void load().catch(() => {});
-  if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 5_000 }); else setTimeout(warm, 2_000);
-}
+import { OptionPicker } from "./option-picker";
+import { ButtonImpl, ChipImpl, TextFieldImpl } from "./controls";
+import { ScriptImpl } from "./script";
 
 // The card shell shared with the legacy cards in web/app/cards.jsx.
 export const CARD = "w-full max-w-full rounded-2xl border bg-card px-3.5 py-3 text-sm text-card-foreground shadow-xs [overflow-wrap:anywhere]";
@@ -28,6 +23,7 @@ const THEME = {
   "--a2ui-font-size": "0.875rem", "--a2ui-line-height-body": "1.45",
   "--a2ui-button-font-weight": "500", "--a2ui-button-border-radius": "var(--radius-md)",
 };
+const catalog = temmoCatalog([OptionPicker, ButtonImpl, TextFieldImpl, ChipImpl, ScriptImpl]);
 // Surfaces by id from the AG-UI stream, and the submit that posts a surface action (null when signed out).
 export const SurfaceContext = createContext({ surfaces: {}, submit: null, disabled: false });
 
@@ -48,6 +44,21 @@ class SurfaceBoundary extends Component {
   }
 }
 
+// Builds the surface from its operations; a protocol error throws, so the boundary shows the card.
+function Rendered({ id, operations, submit }) {
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const surface = useMemo(() => {
+    const processor = new MessageProcessor([catalog], userAction => submitRef.current?.({ forwardedProps: { a2uiAction: { userAction } } }));
+    const errors = processor.processMessagesWithErrors(operations);
+    if (errors.length) throw new Error(errors[0].error.message);
+    const built = processor.model.surfacesMap.get(id);
+    if (!built) throw new Error("A2UI surface " + id + " was not created");
+    return built;
+  }, [id, operations]);
+  return <A2uiSurface surface={surface}/>;
+}
+
 /**
  * The A2UI surface with this id in a card with a header row (head: the asking agent; kind: its label), or the fallback card
  * when the server sent none, the stream has no submit, or rendering fails. open lights the border while it waits for an answer; className adds to the card's.
@@ -64,7 +75,7 @@ export function Surface({ id, fallback, head = null, kind = "", open = false, cl
         {head && <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">{head}</div>}
         {kind && <span className="shrink-0 font-medium">{kind}</span>}
       </header>}
-      <Suspense fallback={<p role="status" className="min-h-11 text-muted-foreground">Loading…</p>}><Rendered id={id} operations={operations} submit={submit}/></Suspense>
+      <Rendered id={id} operations={operations} submit={submit}/>
     </section>
   </SurfaceBoundary>;
 }
