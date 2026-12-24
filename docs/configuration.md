@@ -157,6 +157,8 @@ The UI server reads its own variables; see [Phone UI](phone-ui.md#ui-settings) a
 
 Run `temmo postgres up` before the bus starts. Without Postgres the bus exits with a message naming that command: the password file is missing, nothing listens on `TEMMO_PG_HOST:TEMMO_PG_PORT`, or the server refuses the store.
 
+The UI server sends an operator's post again for up to 8 s when the bus refuses, closes or resets the connection, so a bus restart does not lose it. Each post carries a `key`; the bus stores one event per key and answers a repeat with that event. A bus that does not announce keys (the `x-temmo-publish-key` response header), such as ntfy, gets a repeat only after a refused connection, which carried nothing. A timeout is never repeated. The page sends an answer under a key too (`x-temmo-resend-key`) and keeps it until the server settles the answer, so the same answer tapped again after a failure is delivered once and shows as sent; any other second answer gets 409.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `TEMMO_BUS_STORE` | `defaults.json` `busStore`, else `postgres` | Only `postgres`. `sqlite` stops the bus: that store is retired. |

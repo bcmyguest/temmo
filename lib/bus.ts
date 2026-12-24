@@ -24,27 +24,26 @@ import { threadChannelRoute, type ThreadChannelStore } from "./thread-channel-st
 import { isOperatorCredential } from "./operator-token.ts";
 import { taskRoute, type TaskHost } from "./task-route.ts";
 import { patternRoute } from "./pattern-route.ts";
+import { FILE_EXT, fileType } from "./bus-files.ts";
+import { KEEP_ALIVE_MS, PUBLISH_KEY_HEADER, publishKey } from "./bus-resend.ts";
 import { canonicalTopic, topicAliases } from "./names.ts";
 
 export const DEFAULT_RETENTION_MS = 7 * 24 * 3_600_000;
 const MESSAGE_MAX_BYTES = 64 * 1024;
 const FILE_MAX_BYTES = 16 * 1024 * 1024;
-const FILE_EXT = /\.(png|jpe?g|gif|webp|txt)$/i;
-
-// oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime file extension
-const FILE_TYPES: Record<string, string | undefined> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8" };
 
 type Awaitable<T> = T | Promise<T>;
 export type BusAttachment = { name: string; type: string; size: number; url: string };
 export type BusEvent = { id: string; time: number; event: string; topic: string; message?: string; title?: string; attachment?: BusAttachment; threadId?: string; reset?: boolean; verified?: true };
 // verified: the bus sets it when the publish carried the operator token; a client cannot claim it.
-export type PublishInput = { topic: string; message: string; title?: string; attachment?: BusAttachment | null; threadId?: string; verified?: boolean };
+export type PublishInput = { topic: string; message: string; title?: string; attachment?: BusAttachment | null; threadId?: string; verified?: boolean; key?: string };
 export type Since = { kind: "all" } | { kind: "none" } | { kind: "time" | "id"; value: number };
 export type StoredFile = { data: Buffer; type: string; name: string; size: number };
 
 /** The store interface the server calls; see the comment above openMemoryStore. */
 export interface BusStore {
   kind: string;
+  /** A key already stored answers with its first event and stores nothing. */
   publish(input: PublishInput): Awaitable<BusEvent>;
   resolve(topics: string[], since: string): Awaitable<{ since: string; reset: boolean }>;
   poll(topic: string, since: string): Awaitable<BusEvent[]>;
@@ -69,11 +68,6 @@ export type BusHooks = {
   onSubscribe?(rec: { topics: string[]; since: string }): void;
   onFileRead?(id: string): void;
 };
-
-function fileType(name: string): string {
-  const ext = String(name).slice(String(name).lastIndexOf(".")).toLowerCase();
-  return FILE_TYPES[ext] || "application/octet-stream";
-}
 
 // ntfy turns the two characters \n of a query-string message into a newline; clients respell them, and the
 // bus turns them back. Kept so the wire stays identical for anything that already escapes this way.
@@ -123,11 +117,14 @@ export function parseSince(since: unknown, nowSec: number = Math.floor(Date.now(
 export function openMemoryStore() {
   const events: BusEvent[] = [];
   const subscribers = new Set<(ev: BusEvent) => void>();
+  const keys = new Map<string, BusEvent>();
   const state = { seq: 0, files: new Map<string, { data: Buffer; type: string }>() };
   const store = {
     kind: "memory",
     files: state.files,
-    publish({ topic, message, title = "", attachment = null, verified = false }: PublishInput): BusEvent {
+    publish({ topic, message, title = "", attachment = null, verified = false, key }: PublishInput): BusEvent {
+      const stored = key ? keys.get(key) : undefined;
+      if (stored) return stored;
       state.seq += 1;
       const ev: BusEvent = {
         id: String(state.seq),
@@ -140,6 +137,7 @@ export function openMemoryStore() {
         ...(verified ? { verified: true as const } : {}),
       };
       events.push(ev);
+      if (key) keys.set(key, ev);
       for (const send of subscribers) send(ev);
       return ev;
     },
@@ -242,7 +240,9 @@ export function createBusServer({ store, token = "", operatorToken = "", baseUrl
     }
   });
 
+  server.keepAliveTimeout = KEEP_ALIVE_MS;
   async function handle(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader(PUBLISH_KEY_HEADER, "1");
     await hooks.onRequest?.(req);
     const operator = isOperatorCredential(req.headers.authorization, operatorToken);
     if (token && !operator && req.headers.authorization !== `Bearer ${token}`) {
@@ -270,7 +270,7 @@ export function createBusServer({ store, token = "", operatorToken = "", baseUrl
       }
       // An ai-collab- topic is stored under its temmo- name, so readers of either name see it (docs/rename.md).
       await hooks.beforePublish?.({ topic: body.topic, message: body.message });
-      const ev = await store.publish({ topic: canonicalTopic(body.topic), message: body.message, title: body.title || "", ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}), verified: operator });
+      const ev = await store.publish({ topic: canonicalTopic(body.topic), message: body.message, title: body.title || "", ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}), verified: operator, key: publishKey(body.key) });
       hooks.onPublish?.({ id: ev.id, topic: body.topic, message: body.message, title: body.title || "", auth: req.headers.authorization || "" });
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ ...ev, topic: body.topic }));
@@ -290,7 +290,7 @@ export function createBusServer({ store, token = "", operatorToken = "", baseUrl
       const title = url.searchParams.get("title") || "";
       const threadId = url.searchParams.get("thread_id");
       const ev = await store.publish({
-        topic: canonicalTopic(topic), message, title, ...(threadId ? { threadId } : {}), verified: operator,
+        topic: canonicalTopic(topic), message, title, ...(threadId ? { threadId } : {}), verified: operator, key: publishKey(url.searchParams.get("key")),
         attachment: { name, type: saved.type, size: saved.size, url: `${base()}/file/${saved.file}` },
       });
       hooks.onPublish?.({ id: ev.id, topic, message, title, auth: req.headers.authorization || "", attachment: { name, size: data.length } });

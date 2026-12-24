@@ -2,12 +2,14 @@
  * Messaging: the bus HTTP client (publish, cached poll, stream), send and claim of msg envelopes, the channel and status
  * reads, delivery reservations, and the wait loop (waitUntil, streamWaiter) with the inbox read (readInbox).
  * Every network call goes through the bus client below. Delivery is best-effort: publish failures throw to the caller
- * (CLI) or are swallowed by hooks; there is no outbox or retry (read receipts: lib/receipts.ts).
+ * (CLI) or are swallowed by hooks; there is no outbox; only a config with resendMs
+ * (the UI server's) sends a publish again after a lost connection, see lib/bus-resend.ts (read receipts: lib/receipts.ts).
  */
 import { isHarnessName } from "./acp-agents.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { keepsKeys, noteBus, publishedId, resend } from "./bus-resend.ts";
 import { autoDefaults, MAX_BODY_CHARS, MESSAGE_MAX_BYTES, SEND_MAX_BYTES, SESSION_LABEL, isGithubLogin, isValidName, statusTopic, inboxTopic, broadcastTopic, threadTopic, type loadConfig } from "./config.ts";
 import { deepLink } from "./deep-link.ts";
 import { redactSecrets, secretSeeds } from "./redact.ts";
@@ -58,7 +60,7 @@ const THREAD_ID = /^th_[a-f0-9]{16}$/;
 const AGENT_MENTION = /(^|[^\w#-])@([a-z0-9-]{1,24}(?:#[a-f0-9]{16}(?:\/[A-Za-z0-9_-]{1,64})?|:[A-Za-z0-9][A-Za-z0-9._/-]{0,119})?)(?![\w#-])/g;
 
 // The loaded config; a disabled one carries only enabled and reason.
-export type Cfg = Omit<Extract<ReturnType<typeof loadConfig>, { project: string }>, "peers"> & { peers: string[]; enabled?: boolean; reason?: string; parent?: string; operatorToken?: string };
+export type Cfg = Omit<Extract<ReturnType<typeof loadConfig>, { project: string }>, "peers"> & { peers: string[]; enabled?: boolean; reason?: string; parent?: string; operatorToken?: string; resendMs?: number };
 type Claim = typeof claimInbox;
 type Envelope = { kind?: string; [key: string]: unknown };
 export type Message = { id: string; [key: string]: unknown };
@@ -185,25 +187,28 @@ function headers(cfg: Cfg, extra: Record<string, string> = {}) {
   return h;
 }
 
-type PublishOptions = { title?: string; attach?: { filename: string; data: Buffer }; signal?: AbortSignal; priority?: string | number; click?: string; threadId?: string; onPublished?: (ev: TransportEvent) => void };
+type PublishOptions = { title?: string; attach?: { filename: string; data: Buffer }; signal?: AbortSignal; priority?: string | number; click?: string; threadId?: string; key?: string; onPublished?: (ev: TransportEvent) => void };
 
-/** Publishes one message; resolves with the new event's id (true when the server's answer carries none). */
-export async function publish(cfg: Cfg, topic: string, message: string, { title, attach, signal, priority, click, threadId, onPublished }: PublishOptions = {}): Promise<string | true> {
+/** Publishes one message; resolves with the new event's id (true when the server's answer carries none). key repeats an earlier call. */
+export async function publish(cfg: Cfg, topic: string, message: string, { title, attach, signal, priority, click, threadId, key: given, onPublished }: PublishOptions = {}): Promise<string | true> {
+  // One key per publish, whatever the number of tries: the bus stores the first and answers the rest with it.
+  const key = given ?? (cfg.resendMs ? crypto.randomUUID() : undefined);
   // An attachment is the request body; the bus then takes message and title from the query string.
   const query = attach && new URLSearchParams({
     message: querySafe(message), filename: attach.filename,
-    ...(title ? { title } : {}), ...(click ? { click } : {}), ...(priority ? { priority: String(priority) } : {}), ...(threadId ? { thread_id: threadId } : {}),
+    ...(title ? { title } : {}), ...(click ? { click } : {}), ...(priority ? { priority: String(priority) } : {}), ...(threadId ? { thread_id: threadId } : {}), ...(key ? { key } : {}),
   });
-  const res = attach
-    ? await fetch(`${cfg.url}/${topic}?${query}`, {
+  const res = await resend(() => attach
+    ? fetch(`${cfg.url}/${topic}?${query}`, {
       method: "PUT", headers: headers(cfg), body: attach.data as BodyInit, signal: withSignal(signal, cfg.timeoutMs * 4),
     })
-    : await fetch(`${cfg.url}/`, {
+    : fetch(`${cfg.url}/`, {
       method: "POST",
       headers: headers(cfg, { "content-type": "application/json" }),
-      body: JSON.stringify({ topic, message, ...(title ? { title } : {}), ...(priority ? { priority } : {}), ...(click ? { click } : {}), ...(threadId ? { thread_id: threadId } : {}) }),
+      body: JSON.stringify({ topic, message, ...(title ? { title } : {}), ...(priority ? { priority } : {}), ...(click ? { click } : {}), ...(threadId ? { thread_id: threadId } : {}), ...(key ? { key } : {}) }),
       signal: withSignal(signal, cfg.timeoutMs),
-    });
+    }), { forMs: cfg.resendMs, repeatable: () => keepsKeys(cfg.url), signal });
+  noteBus(cfg.url, res);
   const text = await res.text().catch(() => "");
   if (!res.ok) throw Object.assign(new Error(`publish failed: HTTP ${res.status}`), { ntfyStatus: res.status });
   const id = publishedId(text);
@@ -216,16 +221,6 @@ export async function publish(cfg: Cfg, topic: string, message: string, { title,
     onPublished({ ...event, topic });
   }
   return id || true;
-}
-
-// The id of the event the bus answers a publish with, or "".
-function publishedId(text: string): string {
-  try {
-    const id = JSON.parse(text)?.id;
-    return typeof id === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(id) ? id : "";
-  } catch {
-    return "";
-  }
 }
 
 async function readBounded(res: Response, maxBytes: number): Promise<string> {
@@ -351,6 +346,7 @@ export async function* streamEvents(cfg: Cfg, topics: string[], { since = "", si
     const res = await fetch(`${cfg.url}/${topics.map(encodeURIComponent).join(",")}/json${query}`, {
       headers: headers(cfg), signal: ctrl.signal,
     });
+    noteBus(cfg.url, res);
     if (!res.ok) {
       await res.arrayBuffer().catch(() => {});
       throw Object.assign(new Error(`subscribe failed: HTTP ${res.status}`), { ntfyStatus: res.status });

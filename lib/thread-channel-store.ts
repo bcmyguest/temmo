@@ -3,6 +3,7 @@
  * store over it, and the bus routes /threads/<id>/channel, /listening, /messages and /threads/listeners.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { resend } from "./bus-resend.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- database rows and request bodies are untyped JSON
 type Json = any;
@@ -171,14 +172,14 @@ export async function threadChannelRoute(store: { threadChannels?: ThreadChannel
 }
 
 /** The bus client for the channel routes ({url, token, timeoutMs}); errors carry the HTTP status. */
-export function channelClient(cfg: { url: string; token?: string; timeoutMs?: number }) {
+export function channelClient(cfg: { url: string; token?: string; timeoutMs?: number; resendMs?: number }) {
   const call = async (method: string, route: string, body?: unknown): Promise<Json> => {
-    const res = await fetch(`${cfg.url}${route}`, {
+    const res = await resend(() => fetch(`${cfg.url}${route}`, {
       method,
       headers: { ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(cfg.timeoutMs || 5000),
-    });
+    }), { forMs: cfg.resendMs, repeatable: () => method === "GET" });
     const value: Json = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(value.error || `threads: HTTP ${res.status}`), { status: res.status });
     return value;
