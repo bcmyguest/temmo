@@ -26,7 +26,7 @@ import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, hostStartsAllowe
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
 import { formatInbox, stripControl } from "../../lib/format.ts";
 import { createDecisions, replyBy } from "./decisions.ts";
-import { RESEND_MS } from "../../lib/bus-resend.ts";
+import { RESEND_MS, publishKey } from "../../lib/bus-resend.ts";
 import { withOperatorToken } from "../../lib/operator-token.ts";
 import { ensureApprovalKey, signApproval } from "../../lib/approval-signer.ts";
 import { approvalInputHash } from "../../lib/signed-approval.ts";
@@ -112,6 +112,7 @@ import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
+import { RESEND_KEY_HEADER } from "../lib/resend-key.ts";
 import { A2UI_ACTIVITY, CLOSED_REQUEST, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
 import { prAnswer, prSurfaceOf } from "../lib/a2ui-pr.js";
 import { runTerminalUi } from "./run-terminal.ts";
@@ -1582,7 +1583,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   // Publishes an allow/deny decision, or the answers to a choice, as the reply the hook waits on.
-  async function answerApproval(project: Json, id: Json, { decision, answers }: { decision?: string; answers?: Json }, by: string | undefined) {
+  async function answerApproval(project: Json, id: Json, { decision, answers }: { decision?: string; answers?: Json }, by: string | undefined, key?: string) {
     const { approval } = approvalItem(project, id);
     let answer: string;
     if (approval.questions) {
@@ -1596,15 +1597,14 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       answer = decision as string;
     }
     const status = approval.questions ? "Answer sent" : decision === "allow" ? "Allow sent" : decision === "always" ? "Allow for this session sent" : "Deny sent";
-    // A plain reply says nothing about a card settled on this host, nor about a signed one: an agent could have forged it.
-    const byReply = !approval.signed && ![LIMIT_TOOL, SANDBOX_CHANGE_TOOL, PREVIEW_TOOL].includes(approval.tool);
-    if (byReply && await decisions.answered(project, id, answer, by, value => replyDecision(approval, value), approval.expiresAt)) return { sent: true, status };
+    const reply = `reply ${id} ${answer}`, valid = (value: string) => replyDecision(approval, value);
+    if (await decisions.sentBefore(project, id, reply, by, key, valid, approval.expiresAt)) return { sent: true, status };
     findApproval(project, id);
     if (approval.tool === LIMIT_TOOL) return answerLimit(project, approval, answer);
     if (approval.tool === SANDBOX_CHANGE_TOOL) return answerSandboxChange(project, id, decision, by);
     if (approval.tool === PREVIEW_TOOL) return answerPreview(project, id, decision, by);
     if (approval.signed) return answerSigned(project, approval, answer, by);
-    await decisions.publishReply(project, id, `reply ${id} ${answer}`, by, value => replyDecision(approval, value));
+    await decisions.publishReply(project, id, reply, by, { valid, key });
     return { sent: true, status };
   }
 
@@ -1710,7 +1710,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const reply = answer === "allow"
       ? `allow ${signApproval(ensureApprovalKey(env), { session: approval.signed.session, tool: approval.tool, inputHash: approval.signed.inputHash, requestId: approval.id, ...(isGithubLogin(by) ? { by } : {}) })}`
       : "deny";
-    await decisions.publishReply(project, approval.id, `reply ${approval.id} ${reply}`, by, (value: string) => replyDecision(approval, value), { once: true });
+    await decisions.publishReply(project, approval.id, `reply ${approval.id} ${reply}`, by, { valid: (value: string) => replyDecision(approval, value) });
     return { sent: true, status: answer === "allow" ? "Signed allow sent" : "Deny sent" };
   }
 
@@ -1777,17 +1777,17 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   // An A2UI surface action: a choice's picks become the answers object, a question's text the reply body.
-  async function answerSurface(project: Json, answer: Json, by: string | undefined) {
+  async function answerSurface(project: Json, answer: Json, by: string | undefined, key?: string) {
     if (answer.kind === "approval") {
       const { approval } = approvalItem(project, answer.id);
       const answers = approval.questions && answer.picks ? choiceAnswers(approval.questions, answer.picks, answer.other) : undefined;
-      return answerApproval(project, answer.id, { decision: answer.decision, answers }, by);
+      return answerApproval(project, answer.id, { decision: answer.decision, answers }, by, key);
     }
     const text = answer.body.trim();
     if (!/^[a-f0-9]{12}$/.test(answer.question) || !text || text.length > 2000) reject(400, "Enter 1–2000 characters");
     const reply = `reply ${answer.question} ${text}`;
     if (Buffer.byteLength(reply) > MESSAGE_MAX_BYTES) reject(400, "Reply exceeds the size limit");
-    await decisions.publishReply(project, answer.question, reply, by);
+    await decisions.publishReply(project, answer.question, reply, by, { key });
     return { sent: true };
   }
 
@@ -2562,6 +2562,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     try {
       if (request.method !== "POST" || !ACTIONS.includes(action)) reject(404, "Unknown route");
       const by = caller(request)?.login;
+      const resendKey = publishKey(request.headers.get(RESEND_KEY_HEADER));
       if (hosted && !HOSTED_ACTIONS.has(action)) reject(403, "This action is unavailable in hosted mode");
       assertSameOrigin(request, allowedOrigin);
       const contentType = request.headers.get("content-type")?.split(";")[0].trim();
@@ -2734,7 +2735,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(200, { status: on ? "Factory on" : "Factory off" });
       }
       if (["start", "continue-builder", "recover-builder"].includes(action) && isProjectPaused(cfg)) reject(409, PROJECT_PAUSED);
-      if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by));
+      if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by, resendKey));
       if (action === "skip") return json(201, await skipDecision(project, { id, taskId }, by));
 
       // A builder continues on the task's worktree with no place or mode asked of the operator; an ACP agent starts only where both are shown.
@@ -2812,7 +2813,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (pr) return json(201, await openPrRequest(project, pr, by));
         const answer = surfaceAnswer(forwardedProps?.a2uiAction?.userAction);
         if (!answer) reject(400, "Unknown answer");
-        return json(201, await answerSurface(project, answer, by));
+        return json(201, await answerSurface(project, answer, by, resendKey));
       }
       if (action === "models") return json(200, await models(cfg.stateDir, env, { peers: cfg.peers }));
       // The composer's question before a start: null when the agent has a login or its CLI cannot say.
@@ -3217,7 +3218,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (typeof question !== "string" || !/^[a-f0-9]{12}$/.test(question) || (target && target !== "all")) reject(400, "Invalid question");
         const reply = `reply ${question} ${body.trim()}`;
         if (body.trim().length > 2000 || Buffer.byteLength(reply) > MESSAGE_MAX_BYTES) reject(400, "Reply exceeds the size limit");
-        await decisions.publishReply(project, question, reply, by);
+        await decisions.publishReply(project, question, reply, by, { key: resendKey });
         return json(201, { sent: true });
       }
       recipient(cfg, target);

@@ -187,12 +187,12 @@ function headers(cfg: Cfg, extra: Record<string, string> = {}) {
   return h;
 }
 
-type PublishOptions = { title?: string; attach?: { filename: string; data: Buffer }; signal?: AbortSignal; priority?: string | number; click?: string; threadId?: string; onPublished?: (ev: TransportEvent) => void };
+type PublishOptions = { title?: string; attach?: { filename: string; data: Buffer }; signal?: AbortSignal; priority?: string | number; click?: string; threadId?: string; key?: string; onPublished?: (ev: TransportEvent) => void };
 
-/** Publishes one message; resolves with the new event's id (true when the server's answer carries none). */
-export async function publish(cfg: Cfg, topic: string, message: string, { title, attach, signal, priority, click, threadId, onPublished }: PublishOptions = {}): Promise<string | true> {
+/** Publishes one message; resolves with the new event's id (true when the server's answer carries none). key repeats an earlier call. */
+export async function publish(cfg: Cfg, topic: string, message: string, { title, attach, signal, priority, click, threadId, key: given, onPublished }: PublishOptions = {}): Promise<string | true> {
   // One key per publish, whatever the number of tries: the bus stores the first and answers the rest with it.
-  const key = cfg.resendMs ? crypto.randomUUID() : undefined;
+  const key = given ?? (cfg.resendMs ? crypto.randomUUID() : undefined);
   // An attachment is the request body; the bus then takes message and title from the query string.
   const query = attach && new URLSearchParams({
     message: querySafe(message), filename: attach.filename,

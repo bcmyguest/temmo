@@ -3,6 +3,7 @@ import { recentProjects } from "@/lib/recent-projects";
 import { drafts, views } from "@/lib/view-memory";
 import { toast } from "sonner";
 import { parseSelection } from "@/lib/selection";
+import { RESEND_KEY_HEADER, createResendKeys } from "@/lib/resend-key";
 import { SEND_CONFIRMATION, readSendConfirmation } from "@/lib/send-confirmation";
 
 export const initial = { projects: [], harnesses: [], agents: [], messages: [] };
@@ -11,6 +12,8 @@ export const UPDATE_TOAST = "update";
 export const BUILD = process.env.TEMMO_BUILD;
 // Fired on a 401 or a closed stream; the sign-in gate asks /api/auth/me again.
 export const AUTH_CHECK = "temmo:auth-check";
+
+const resendKeys = createResendKeys();
 
 export function selection() {
   return parseSelection(location.hash.slice(1));
@@ -50,6 +53,8 @@ export function streamOf(selected) {
 }
 
 export async function api(path, payload, image, signal) {
+  const answer = payload;
+  const key = resendKeys.keyFor(path, answer);
   if (image) {
     const form = new FormData();
     form.set("message", JSON.stringify(payload));
@@ -57,9 +62,11 @@ export async function api(path, payload, image, signal) {
     payload = form;
   }
   const headers = new Headers();
+  if (key) headers.set(RESEND_KEY_HEADER, key);
   if (path === "send") headers.set("Accept", SEND_CONFIRMATION);
   if (!image) headers.set("Content-Type", "application/json");
   const response = await fetch("/api/" + path, { method: "POST", headers, body: image ? payload : JSON.stringify(payload), signal });
+  resendKeys.settled(path, answer, response.status);
   if (response.status === 401) window.dispatchEvent(new Event(AUTH_CHECK));
   if (response.ok && response.headers.get("content-type")?.split(";")[0] === SEND_CONFIRMATION) return readSendConfirmation(response);
   const result = await response.json();
