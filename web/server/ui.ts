@@ -85,7 +85,7 @@ import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnEnds, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
-import { capFleet, projectFleet } from "../lib/fleet-threads.ts";
+import { capFleet, markMoved, projectFleet } from "../lib/fleet-threads.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { hasLogin, loginFailure, loginNeed } from "../../lib/agent-login.ts";
 import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
@@ -1935,7 +1935,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       ...previews.snapshot(project.cfg, viewed),
       harnesses: harnesses(project, placed(list), last),
       // Unfinished subagent runs ride on each agent for the composer's @session/run picker.
-      agents: list.map(agent => {
+      agents: markMoved(list, shown.filter(item => item !== project && !item.failed).map(item => ({ project: item.cfg.project, cards: agentsOf(item) }))).map((agent: Json) => {
         const card = cardsById.get(agent.id);
         const subagents = [...(card?.subagents || []), ...(kids.get(agent.id) || [])];
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;

@@ -7,7 +7,7 @@ import { isUnread } from "./thread-unread.js";
 
 export type Agent = {
   id: string; peer?: string; name?: string; identityName?: string; generatedName?: boolean; gone?: boolean;
-  openCallAt?: number; turnStartAt?: number; lastActivityAt?: number; lastMessageAt?: number; [key: string]: unknown;
+  movedTo?: string; openCallAt?: number; turnStartAt?: number; lastActivityAt?: number; lastMessageAt?: number; [key: string]: unknown;
 };
 export type ThreadPr = { id?: string; number?: number; url?: string; state?: string; head?: string; base?: string };
 export type Thread = {
@@ -69,8 +69,8 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
   return groups;
 }
 
-// My threads keeps the operator's groups; Automation holds one row per run.
-export type SidebarSections = { mine: Record<GroupId, ThreadRow[]>; automation: RunRow[] };
+// My threads keeps the operator's groups; Automation holds one row per run; homes is the one thread each session is drawn in.
+export type SidebarSections = { mine: Record<GroupId, ThreadRow[]>; automation: RunRow[]; homes: Map<string, Thread> };
 
 // The title a pattern run's thread carries before its session names it (lib/threads.ts RUN_TITLE).
 const RUN_TITLE = /^run \S+$/;
@@ -103,7 +103,7 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
     });
   }
   automation.sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.updatedAt - a.updatedAt);
-  return { mine, automation };
+  return { mine, automation, homes: threadsBySession(threads) };
 }
 
 /**
@@ -119,6 +119,17 @@ export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], no
       if (asked.has(id)) return false;
       return !agent || (!isCrashed(agent) && waitingItems([agent], now).length === 0 && (agent.gone || sessionState(agent, now) === "offline"));
     }));
+}
+
+/** The thread each session belongs to, by session address. */
+export function threadsBySession(threads: Thread[] = []): Map<string, Thread> {
+  return new Map(threads.flatMap(thread => (thread.sessions || []).map((id): [string, Thread] => [id, thread])));
+}
+
+/** agents without those another thread lists: what a thread holding these sessions may count and draw as its own. */
+export function threadAgents(sessions: Agent[], agents: Agent[], homes?: Map<string, Thread>): Agent[] {
+  const listed = new Set(sessions.map(agent => agent.id));
+  return agents.filter(agent => listed.has(agent.id) || !homes?.has(agent.id));
 }
 
 /** Live sessions no thread lists, so a store without threads still shows every session. */

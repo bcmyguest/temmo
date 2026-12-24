@@ -1,12 +1,8 @@
 "use client";
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
 // Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
-import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
-import { Field, FieldLabel } from "@ui-sdk/react/field";
-import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
@@ -14,8 +10,9 @@ import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
-import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadAgents, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
+import { ArchiveInactiveDialog, RenameDialog } from "./thread-dialogs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
 import { Dot, StateText, ago } from "./chat-shared";
@@ -66,9 +63,6 @@ export const ITEM = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md p
 export const LABEL = "px-2 pb-1 pt-2 text-xs text-muted-foreground";
 const SEP = "my-1 h-px bg-border";
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
-const DIALOG = "m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
-const BUTTON = "inline-flex min-h-9 items-center rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-2 max-md:min-h-11";
-const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const PR_TONE = { merged: "text-foreground", open: "text-foreground", draft: "text-muted-foreground", closed: "text-muted-foreground line-through" } satisfies Record<string, string>;
 
 /** The mark and wordmark; together they are the way home. */
@@ -148,57 +142,9 @@ function ThreadMenu({ row, label, act, rename, disabled }: { row: ThreadRow; lab
   </Menu>;
 }
 
-/** The rename form for one thread; a rename stops the agent from renaming it. */
-function RenameDialog({ thread, close, act }: { thread: ThreadRow | null; close: () => void; act?: ThreadAction }) {
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const title = String(new FormData(event.currentTarget).get("title") || "").trim();
-    if (thread && act && title) act("rename", thread.id, { title }, "Renamed");
-    close();
-  };
-  return <Dialog open={Boolean(thread)} onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent className={DIALOG}>
-      <DialogTitle className="text-base font-semibold">Rename thread</DialogTitle>
-      <DialogDescription className="mt-1 text-muted-foreground">The agent stops renaming it after this.</DialogDescription>
-      <form className="mt-3 flex flex-col gap-3" onSubmit={submit}>
-        <Field className="flex flex-col gap-1">
-          <FieldLabel className="text-xs text-muted-foreground">Title</FieldLabel>
-          <Input name="title" required maxLength={200} defaultValue={thread?.title || ""} key={thread?.id}
-            className="min-h-9 rounded-md border bg-background px-2 text-sm max-md:min-h-11"/>
-        </Field>
-        <div className="flex justify-end gap-2">
-          <DialogClose className={BUTTON}>Cancel</DialogClose>
-          <button type="submit" className={cn(BUTTON, SOLID)}>Rename</button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>;
-}
-
-/** Asks before Archive inactive archives every thread it found. */
-function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; close: () => void; archive?: (ids: string[]) => void }) {
-  const count = ids.length;
-  return <AlertDialog open={count > 0} onOpenChange={(open, details) => {
-    if (open) return;
-    if ((details as { returnValue?: string } | undefined)?.returnValue === "confirm" && archive) archive(ids);
-    close();
-  }}>
-    <AlertDialogContent className={DIALOG}>
-      <AlertDialogTitle className="text-base font-semibold">Archive {count} inactive {count === 1 ? "thread" : "threads"}?</AlertDialogTitle>
-      <AlertDialogDescription className="mt-1 text-muted-foreground">
-        Each has had no update for 24 hours and no session online. They move to the Archived group; Unarchive brings one back. Pinned threads, failed threads and threads with an open question stay.
-      </AlertDialogDescription>
-      <div className="mt-4 flex justify-end gap-2">
-        <AlertDialogClose className={BUTTON}>Cancel</AlertDialogClose>
-        <AlertDialogClose value="confirm" className={cn(BUTTON, SOLID)}>Archive {count}</AlertDialogClose>
-      </div>
-    </AlertDialogContent>
-  </AlertDialog>;
-}
-
 /** One thread: waiting mark, title, its age or working time, where it runs, harness marks and PRs, then every session it holds. */
-export function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop, folded = false }: {
-  row: ThreadRow; all: Agent[]; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
+export function ThreadItem({ row, all, homes, selected, now, navigate, project, listen, disabled, act, rename, stop, folded = false }: {
+  row: ThreadRow; all: Agent[]; homes?: Map<string, Thread>; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
   act?: ThreadAction; rename: (row: ThreadRow) => void; folded?: boolean;
 }) {
   const open = (selected.level === "thread" && selected.thread === row.id)
@@ -207,10 +153,10 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   const waiting = row.shown === "waiting";
   // Activity since the operator last opened the thread: a bold title and a dot, so the state never rests on weight or color alone.
   const unread = row.unread === true;
-  const go = (session: string) => navigate(openSessionPick({ project, thread: row, harness: session.split("#")[0], session }));
+  const go = (session: string) => navigate(openSessionPick({ project, thread: homes?.get(session) ?? row, harness: session.split("#")[0], session }));
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
-  const busy = workingCount(sessions, all, now);
+  const busy = workingCount(sessions, threadAgents(sessions, all, homes), now);
   const held = sessions.some(agent => !agent.gone && sessionState(agent, now) === "afk");
   const [shut, setShut] = useState(folded);
   // A run row opens the run's transcript as the chat (hash subagent=<run id>).
@@ -246,7 +192,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
         <ChevronDown aria-hidden className={cn("size-3.5 transition-transform motion-reduce:transition-none", shut && "-rotate-90")}/>
       </button>}
     </div>
-    {sessions.length > 0 && !shut && <SessionTree sessions={sessions} all={all} label={"Sessions in " + (row.title || row.id)} title={row.title} selected={selected} now={now} open={openRun}
+    {sessions.length > 0 && !shut && <SessionTree sessions={sessions} all={all} homes={homes} label={"Sessions in " + (row.title || row.id)} title={row.title} selected={selected} now={now} open={openRun}
       listen={listen ? { thread: row, set: listen, disabled } : undefined} stop={stop}/>}
   </li>;
 }
@@ -407,7 +353,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const all = home ? [] : data.agents || [];
   const agents = all.filter(agent => !agent.gone);
   const threads = home ? [] : data.threads || [];
-  const { mine: groups, automation } = sidebarSections(threads, all, now, data.tasks?.tasks || [], data.runs || []);
+  const { mine: groups, automation, homes } = sidebarSections(threads, all, now, data.tasks?.tasks || [], data.runs || []);
   const here = (data.waitingItems || []).filter(item => item.project === current);
   const loose = unthreaded(agents, threads);
   const live = loose.filter(agent => isLive(agent, now) || agent.online);
@@ -416,7 +362,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const [renaming, setRenaming] = useState<ThreadRow | null>(null);
   const filter = props.unreadFilter;
   const unread = Object.values(threadGroups(threads, all, now, data.tasks?.tasks || [])).flat().filter(row => row.unread && row.status !== "archived");
-  const threadRow = (row: ThreadRow) => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
+  const threadRow = (row: ThreadRow) => <ThreadItem key={row.id} row={row} all={all} homes={homes} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
     act={props.threadAction} rename={setRenaming} stop={props.stop} folded={phone}/>;
   const sessionRow = (agent: Agent) => <SessionItem key={agent.id} agent={agent} name={shortName(agent)} selected={selected} now={now}
     onOpen={() => navigate(openSessionPick({ project: current, threads, harness: agent.peer || agent.id.split("#")[0], session: agent.id }))}/>;
@@ -487,7 +433,7 @@ export function ThreadSidebar(props: SidebarProps) {
         {threads.length + loose.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No threads yet. Start one with New thread.</p>}
         </>}
         </section>
-        {!filter?.on && <AutomationRuns runs={automation} all={all} selected={selected} now={now} stop={props.stop}
+        {!filter?.on && <AutomationRuns runs={automation} all={all} homes={homes} selected={selected} now={now} stop={props.stop}
           open={(session, run) => navigate(openSessionPick({ project: current, threads, harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) }))}/>}
       </>}
     </nav>}

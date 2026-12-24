@@ -1,13 +1,13 @@
 "use client";
 // A thread's sessions in the sidebar: lead, children and subagent runs, live or finished; gone sessions stay and open their history.
 import { useState } from "react";
-import { Bell, BellOff, ChevronRight, CircleStop } from "lucide-react";
+import { ArrowUpRight, Bell, BellOff, ChevronRight, CircleStop } from "lucide-react";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { cn } from "@/lib/utils";
 import { canStop, isLive, isOpenGroup, sessionState } from "@/lib/session-state";
 import { runState, subagentModel } from "@/lib/activity-rows";
 import { agentDetail } from "@/lib/agent-detail";
-import { shortName, type Agent } from "@/lib/thread-groups";
+import { shortName, threadAgents, type Agent, type Thread } from "@/lib/thread-groups";
 import { listens, threadRole } from "../../lib/thread-listening";
 import { HarnessMark } from "./agent-mark";
 import { Dot, StateText, ago, short } from "./chat-shared";
@@ -43,16 +43,24 @@ export function endedSession(agent: Agent, all: Agent[], depth = 0): boolean {
   return depth >= 3 || all.filter(kid => kid.parent === agent.id && kid.id !== agent.id).every(kid => endedSession(kid, all, depth + 1));
 }
 
-/** The sessions under a thread, children nested under their parent; every row opens its session. */
-export function SessionTree({ sessions, all, label, title, selected, now, open, listen, stop }: {
-  sessions: Agent[]; all: Agent[]; label: string; title?: string; selected: Selected; now: number; open: OpenSession; listen?: Listen; stop?: (session: string) => void;
+/**
+ * The sessions under a thread, children nested under their parent; every row opens its session. A child that another thread
+ * lists (homes: the thread of each session) shows here only as a link to it, so each session is a row in one thread.
+ */
+export function SessionTree({ sessions, all, homes, label, title, selected, now, open, listen, stop }: {
+  sessions: Agent[]; all: Agent[]; homes?: Map<string, Thread>; label: string; title?: string; selected: Selected; now: number; open: OpenSession; listen?: Listen; stop?: (session: string) => void;
 }) {
   const listed = new Set(sessions.map(agent => agent.id));
   const roots = sessions.filter(agent => !agent.parent || !listed.has(String(agent.parent)));
-  const childrenOf = (id: string) => all.filter(agent => agent.parent === id && agent.id !== id);
-  const folded = roots.filter(agent => endedSession(agent, all));
+  const own = threadAgents(sessions, all, homes);
+  const ownIds = new Set(own.map(agent => agent.id));
+  // A listed session whose parent is not listed is a root already.
+  const childrenOf = (id: string) => own.filter(agent => agent.parent === id && agent.id !== id && (listed.has(id) || !listed.has(agent.id)));
+  const linksOf = (id: string) => all.filter(agent => agent.parent === id && !agent.gone && !ownIds.has(agent.id));
+  const folded = roots.filter(agent => endedSession(agent, own));
   const node = (agent: Agent, depth: number): React.ReactNode => <SessionItem key={agent.id} agent={agent} name={agent.missing ? agent.peer + " session " + agent.id.split("#")[1]?.slice(0, 6) : shortName(agent, title)} selected={selected} now={now} open={open} listen={listen} stop={stop}>
-    {depth < 3 && childrenOf(agent.id).map(child => node(child, depth + 1))}
+    {[...(depth < 3 ? childrenOf(agent.id).map(child => node(child, depth + 1)) : []),
+      ...linksOf(agent.id).map(child => <LinkedSession key={child.id} agent={child} thread={homes?.get(child.id)} open={open} listen={listen}/>)]}
   </SessionItem>;
   const holds = (agent: Agent, depth: number): boolean => agent.id === selected.session || (depth < 3 && childrenOf(agent.id).some(child => holds(child, depth + 1)));
   const current = selected.level === "session" && folded.some(agent => holds(agent, 0));
@@ -60,6 +68,21 @@ export function SessionTree({ sessions, all, label, title, selected, now, open, 
     {roots.filter(agent => !folded.includes(agent)).map(agent => node(agent, 0))}
     {folded.length > 0 && <EndedSessions count={folded.length} current={current}>{folded.map(agent => node(agent, 0))}</EndedSessions>}
   </ul>;
+}
+
+/** A child that works in its own thread: a link there, with no state of its own here. */
+function LinkedSession({ agent, thread, open, listen }: { agent: Agent; thread?: Thread; open: OpenSession; listen?: Listen }) {
+  const name = shortName(agent) || short(agent.id);
+  const where = "in thread " + (thread?.title || thread?.branch || "Untitled");
+  return <li className="flex min-w-0 items-center">
+    <button type="button" data-session-link={agent.id} aria-label={"Go to " + name + " " + where} title={name + " works " + where} onClick={() => open(agent.id)}
+      className={cn(ROW, "items-center py-0.5 text-xs text-muted-foreground max-md:py-2")}>
+      <ArrowUpRight aria-hidden className="size-3 shrink-0"/>
+      <span className="min-w-0 truncate underline underline-offset-2">{name}</span>
+      <span className="min-w-0 flex-1 truncate">{where}</span>
+    </button>
+    {listen && <ListenToggle agent={agent} name={name} listen={listen}/>}
+  </li>;
 }
 
 /** Ended sessions fold behind one row, shut unless the open session is among them, so live work stays in view. */
@@ -84,7 +107,7 @@ function SessionItem({ agent, name, selected, now, open, listen, stop, children 
   const live = sessionLive(agent, now);
   const named = isOpenGroup(state) || state === "failed";
   const current = selected.level === "session" && selected.session === agent.id;
-  const detail = agentDetail(agent);
+  const detail = [agent.movedTo && "now in project " + agent.movedTo, agentDetail(agent)].filter(Boolean).join(" · ");
   const runs = openRuns(agent);
   const finished = (agent.finishedSubagents || []) as Run[];
   const kids = Array.isArray(children) ? children.filter(Boolean) : [];

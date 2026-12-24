@@ -37,6 +37,23 @@ export function projectFleet(project: string, threads: Thread[], agents: Agent[]
   });
 }
 
+type Card = { id: string; registered?: boolean; seenAt?: number };
+
+/** cards, each that another project recorded later with that project as movedTo: a session that changed project keeps a record in both. */
+export function markMoved<T extends Card>(cards: T[], others: { project: string; cards: Card[] }[]): (T & { movedTo?: string })[] {
+  const newest = new Map(cards.filter(card => card.registered).map(card => [card.id, card.seenAt || 0]));
+  const moved = new Map<string, string>();
+  for (const { project, cards: theirs } of others) {
+    for (const card of theirs) {
+      const seen = newest.get(card.id);
+      if (seen === undefined || !card.registered || (card.seenAt || 0) <= seen) continue;
+      newest.set(card.id, card.seenAt || 0);
+      moved.set(card.id, project);
+    }
+  }
+  return cards.map(card => moved.has(card.id) ? { ...card, movedTo: moved.get(card.id) } : card);
+}
+
 /** What the snapshot sends: every thread with a state, the newest unread ones, a few recent ones, and the full unread count. */
 export function capFleet(rows: FleetThread[]): FleetThreads {
   const sorted = [...rows].sort((a, b) => b.at - a.at);
