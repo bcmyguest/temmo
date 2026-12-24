@@ -1,0 +1,57 @@
+# Options: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+# cooldown holds version updates only; security updates open at once.
+# cliff.toml skips chore, so a bump ships with the next feat or fix instead of cutting its own release.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/", "/site"]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    # auto may treat the published @temmo/cli as a library and widen its ranges.
+    versioning-strategy: increase
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        # A bump of this one needs `npm run vendor:mcp` too, so it must not hold up the group.
+        exclude-patterns: ["@modelcontextprotocol/sdk"]
+        update-types: [minor, patch]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      hooks-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
