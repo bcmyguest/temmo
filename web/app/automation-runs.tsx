@@ -4,13 +4,13 @@
 import { ChevronRight } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { cn } from "@/lib/utils";
-import type { Agent, RunRow } from "@/lib/thread-groups";
+import type { Agent, RunRow, Thread } from "@/lib/thread-groups";
 import { SessionTree, missingSession, type OpenSession } from "./thread-sessions";
 
 type Selected = Parameters<typeof SessionTree>[0]["selected"];
 
-function RunItem({ run, all, selected, now, open, stop }: {
-  run: RunRow; all: Agent[]; selected: Selected; now: number; open: OpenSession; stop?: (session: string) => void;
+function RunItem({ run, all, homes, selected, now, open, stop }: {
+  run: RunRow; all: Agent[]; homes?: Map<string, Thread>; selected: Selected; now: number; open: OpenSession; stop?: (session: string) => void;
 }) {
   const byId = new Map(all.map(agent => [agent.id, agent]));
   const members = [...new Set(run.threads.flatMap(row => row.sessions || []))].map(id => byId.get(id) || missingSession(id));
@@ -28,7 +28,7 @@ function RunItem({ run, all, selected, now, open, stop }: {
         <span className={cn("shrink-0 text-xs", run.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{run.state}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        {members.length > 0 ? <SessionTree sessions={members} all={all} label={"Members of " + run.name} selected={selected} now={now} open={open} stop={stop}/>
+        {members.length > 0 ? <SessionTree sessions={members} all={all} homes={homes} label={"Members of " + run.name} selected={selected} now={now} open={open} stop={stop}/>
           : <p className="ml-4 px-2 py-1 text-xs text-muted-foreground">No member sessions yet.</p>}
       </CollapsiblePanel>
     </Collapsible>
@@ -36,8 +36,8 @@ function RunItem({ run, all, selected, now, open, stop }: {
 }
 
 /** Every run under Automation, as the sidebar's second section; nothing when no run has a thread. */
-export function AutomationRuns({ runs, all, selected, now, open, stop }: {
-  runs: RunRow[]; all: Agent[]; selected: Selected; now: number; open: OpenSession; stop?: (session: string) => void;
+export function AutomationRuns({ runs, all, homes, selected, now, open, stop }: {
+  runs: RunRow[]; all: Agent[]; homes?: Map<string, Thread>; selected: Selected; now: number; open: OpenSession; stop?: (session: string) => void;
 }) {
   if (!runs.length) return null;
   const waiting = runs.filter(run => run.waiting).length;
@@ -48,7 +48,7 @@ export function AutomationRuns({ runs, all, selected, now, open, stop }: {
       <span className="font-normal text-muted-foreground tabular-nums">{runs.length}</span>
     </h2>
     <ul className="flex flex-col">
-      {runs.map(run => <RunItem key={run.id} run={run} all={all} selected={selected} now={now} open={open} stop={stop}/>)}
+      {runs.map(run => <RunItem key={run.id} run={run} all={all} homes={homes} selected={selected} now={now} open={open} stop={stop}/>)}
     </ul>
   </section>;
 }

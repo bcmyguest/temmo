@@ -53,7 +53,7 @@ erDiagram
   }
 ```
 
-Session records stay where they are: JSON files in `<stateDir>/<project>/registry/` and the runner's owned records. `thread_sessions` joins a session address to its thread; a session has at most one thread per project.
+Session records stay where they are: JSON files in `<stateDir>/<project>/registry/` and the runner's owned records. `thread_sessions` joins a session address to its thread; a session has at most one thread per project. A session that changes project keeps a record and a thread in each, since each project's thread holds that project's work; the older one's sidebar row and agent chip read **now in project \<name\>** (`markMoved` in `web/lib/fleet-threads.ts`).
 
 `events.thread_id` has no foreign key. The bus prunes events after its retention window, and a message must not block deleting a thread. The message envelope carries the same id as `threadId`, so stream readers see it without the column.
 
@@ -218,6 +218,8 @@ Tapping a session whose thread has a branch and worktree opens its chat with the
 
 Closing the new-session composer (its X or Escape) returns to the chat it was opened from: the thread chat, a session chat, or the project chat.
 
+In the sidebar a session is a row in its own thread only, the one `thread_sessions` names. A child that works in another thread shows under its parent as an underlined link, `↗ <name> in thread <title>`, which opens the child in its own thread; the link carries no state, and the parent's thread leaves the child out of its "N working" count. A child no thread lists yet nests under its parent.
+
 A subagent run row under a session in the sidebar opens the run's transcript as the main chat ([Subagents](phone-ui.md#subagents)).
 
 The send endpoint keeps one rule for a `channel` post with a session as `target`: that session gets the post once even when it muted the thread, member or not (a member's subagent in the thread tree included). The UI does not use it, since a session's chat is direct.
@@ -225,7 +227,7 @@ The send endpoint keeps one rule for a `channel` post with a session as `target`
 ### Listening toggle
 
 - MCP `thread_listen {thread, on}` and CLI `temmo thread listen <id> on|off` set the caller's own setting.
-- The sidebar's session rows under a thread carry a bell button (bell: listening, bell-off: muted) that sets that session's setting.
+- The sidebar's session rows and child links under a thread carry a bell button (bell: listening, bell-off: muted) that sets that session's setting.
 - MCP `thread_messages {thread, since?, limit?}` and CLI `temmo thread messages <id> [--since ISO|ID] [--limit N]` read the thread's posts, oldest first: with `since`, the first `limit` posts after that message id or from that time; without it, the newest `limit`. `limit` defaults to 30, maximum 100. `more` is true when posts remain past the page. It returns the rows with `events.thread_id`: channel posts, and operator messages sent from the thread view that a `#task` tag routed to one owner. An operator's direct message to a session, sent from that session's chat, carries no thread id and is never returned.
 
 ### Storage

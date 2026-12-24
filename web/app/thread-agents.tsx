@@ -24,6 +24,7 @@ export function ThreadAgents({ thread, agents, now, open }: { thread?: Thread; a
             <Dot state={state} silent/>
             <AgentName address={agent.id} name={name}/>
             {agent.id === thread?.leadSession && <span className="shrink-0 text-xs text-muted-foreground">lead</span>}
+            {agent.movedTo && <span className="shrink-0 text-xs text-muted-foreground">now in project {agent.movedTo}</span>}
           </button>
         </li>;
       })}
