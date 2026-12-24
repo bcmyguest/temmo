@@ -13,7 +13,7 @@ import { productionDistDir } from "./ui-build-output.ts";
 import { configDir, listProjects } from "./config.ts";
 import { ensureOperatorToken, operatorTokenFile } from "./operator-token.ts";
 import { pgReachable } from "./postgres.ts";
-import { holdTurns, inFlight, releaseTurns } from "./deploy-tree.ts";
+import { holdTurns, inFlight, releaseTurns, runnerUnitNote } from "./deploy-tree.ts";
 import { legacyUnitsInstalled, migrateDirs, migrateRepoDirs, migrateUnits } from "./rename-migration.ts";
 import { installedServices, unitsDir } from "./names.ts";
 import { readJson } from "./store.ts";
@@ -367,6 +367,8 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
     ? { works: await askRunner(homeEnv), note: "skipped by --no-runner; most sessions cannot start from the phone" }
     : await ensureService({ role: "runner", text: () => runnerUnit(root, homeEnv), manual: `run \`node ${path.join(root, "runner", "main.mjs")}\` in the background`, answers: () => askRunner(homeEnv), adopt: true }, ctx);
   say(`runner: ${runner.note}`);
+  const unitNote = runnerUnitNote(homeEnv);
+  if (unitNote) say(`runner: ${unitNote}`);
   parts.push(["session runner", runner]);
 
   let uiBuild = "";

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fake cursor-agent for runner-adapter-cursor tests: answers --version and --list-models, and speaks ACP for `acp`.
 // Every argv is appended to FAKE_CURSOR_LOG as one JSON line; permission decisions go there too.
-import { appendFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync } from "node:fs";
 
 const log = (entry) => { if (process.env.FAKE_CURSOR_LOG) appendFileSync(process.env.FAKE_CURSOR_LOG, `${JSON.stringify(entry)}\n`); };
 const args = process.argv.slice(2);
@@ -16,7 +17,8 @@ if (args[0] === "--list-models") {
 if (args.at(-1) !== "acp") { process.stderr.write(`fake cursor-agent: unexpected argv ${args.join(" ")}\n`); process.exit(2); }
 
 const write = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-const SESSION = "fake-cursor-session";
+// One id for every session, unless a test runs several at once.
+const SESSION = process.env.FAKE_CURSOR_UNIQUE ? randomUUID() : "fake-cursor-session";
 let nextRequestId = 900;
 const waiting = new Map();   // agent->client request id -> resolver
 let hang = null;             // resolver of a prompt that waits for session/cancel
@@ -46,6 +48,10 @@ async function prompt(id, sessionId, text) {
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `echo: ${text}` } });
   write({ id, result: { stopReason: "end_turn" } });
 }
+
+// With FAKE_CURSOR_EXIT_WHEN=<file>, SIGTERM ends the agent only once that file exists.
+const exitWhen = process.env.FAKE_CURSOR_EXIT_WHEN;
+if (exitWhen) process.on("SIGTERM", () => setInterval(() => { if (existsSync(exitWhen)) { log({ kind: "exit" }); process.exit(0); } }, 10));
 
 let buffer = "";
 // Exits 1 after this long with no stdin, so a session a failed test left open cannot keep the test file running.
@@ -91,4 +97,4 @@ process.stdin.on("data", (chunk) => {
     }
   }
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => { if (!exitWhen) process.exit(0); });

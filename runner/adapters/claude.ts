@@ -501,6 +501,8 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
       return probe(query, { ...USAGE_OPTIONS, env: childEnv(childVars) }, (_init: Json, q: Json) => planUsage(q));
     },
     restore: (record: Json) => sandbox?.restore(record),
+    suspend: () => sandbox?.suspend(),
+    ...(sandbox ? { syncBack: sandbox.syncBack } : {}),
     reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
     release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
     // Sandboxes outlive the runner, so their sessions resume after a restart.

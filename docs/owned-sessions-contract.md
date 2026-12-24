@@ -108,6 +108,8 @@ The first prompt is the first input; the loop starts with it, not with `recv`.
 
 `runner.stop()` (SIGTERM) aborts workflows where they wait and leaves open steps `started`, so the rules above apply at the next boot. The cut row is published at that boot, not at stop, so it appears exactly once.
 
+A landing (sandbox work copied onto a host worktree) under way at the stop finishes first; no other starts. A session whose close was waiting to land stays open with `closing` set, and the next start lands its work and ends it. A turn's landing that did not run stays on the record as `landing` and lands at the next start. The unit uses `KillMode=mixed`, so systemd signals only the runner: with `control-group`, git got the SIGTERM too and left a half merge. A git step that outlasts `TimeoutStopSec=15` is still cut: the next start keeps the sandbox and a copy of the work under the state directory's `sandbox-back`, but the worktree needs its `index.lock` removed and a `git reset --hard`. Setup writes the unit only where there is none, so `temmo setup` and `temmo deploy` print the command a unit with the old `KillMode` needs. (`test/runner-stop-landing.test.mjs`, `test/runner-unit-note.test.mjs`)
+
 ### Handoff to another harness or model
 
 `POST /v1/sessions/:harness/:label/handoff {to: "harness[:model]"}` moves a solo thread (`runner/handoff.ts`). The old process stops, then a new session opens in the same folder with the original brief, the pad and the newest 10,000 characters of transcript, at the same permission mode or a lower one the new harness offers. It answers `{status: "moved", session, from, cwd, permissionMode}`. Team roles switch on their run instead; spawned children and builders do not move.
