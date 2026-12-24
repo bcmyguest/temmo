@@ -481,7 +481,8 @@ export default function cursorAdapter(config = {}) {
         if (session.run) conn.notify("session/cancel", { sessionId: session.sessionId });
         cancelApprovals(session);
         conn.kill();
-        connections.delete(conn);
+        // On a stop, shutdown() waits for this client: it needs a moment to stop its remote command.
+        if (!suspended) connections.delete(conn);
         await closeSandbox(session, opts?.tell);
         return session.landed;
       },

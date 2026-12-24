@@ -989,11 +989,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     await landCommitsOf(s, (opts) => s.live.syncBack(opts));
   }
 
-  // Lands the turns the last stop left in their sandboxes.
+  // Lands the turns the last stop left in their sandboxes. A session still closing lands in its resumed close.
   async function landLeft() {
     for (const s of [...sessions.values()]) {
       const landBack = adapters.get(s.record.harness)?.syncBack;
-      if (!s.record.landing || s.live || s.record.status === "ended" || !landBack) continue;
+      if (!s.record.landing || s.record.closing || s.live || s.record.status === "ended" || !landBack) continue;
       await landCommitsOf(s, (opts) => landBack(s.record, (line: string) => log(`${s.record.harness}: ${line}`), opts))
         .catch((error: Json) => log(`could not land ${s.record.address}: ${error.message}`));
     }

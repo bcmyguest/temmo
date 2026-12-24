@@ -2,7 +2,7 @@
 // Fake cursor-agent for runner-adapter-cursor tests: answers --version and --list-models, and speaks ACP for `acp`.
 // Every argv is appended to FAKE_CURSOR_LOG as one JSON line; permission decisions go there too.
 import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 
 const log = (entry) => { if (process.env.FAKE_CURSOR_LOG) appendFileSync(process.env.FAKE_CURSOR_LOG, `${JSON.stringify(entry)}\n`); };
 const args = process.argv.slice(2);
@@ -49,6 +49,10 @@ async function prompt(id, sessionId, text) {
   write({ id, result: { stopReason: "end_turn" } });
 }
 
+// With FAKE_CURSOR_EXIT_WHEN=<file>, SIGTERM ends the agent only once that file exists.
+const exitWhen = process.env.FAKE_CURSOR_EXIT_WHEN;
+if (exitWhen) process.on("SIGTERM", () => setInterval(() => { if (existsSync(exitWhen)) { log({ kind: "exit" }); process.exit(0); } }, 10));
+
 let buffer = "";
 // Exits 1 after this long with no stdin, so a session a failed test left open cannot keep the test file running.
 const IDLE_EXIT_MS = Number(process.env.FAKE_CURSOR_IDLE_MS) || 60_000;
@@ -93,4 +97,4 @@ process.stdin.on("data", (chunk) => {
     }
   }
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => { if (!exitWhen) process.exit(0); });

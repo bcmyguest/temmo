@@ -90,6 +90,8 @@ test("a stop finishes the running landing, starts none of the queued closes, and
   assert.equal(left.length, 2, "the queued closes stay open");
   assert.equal(t.sandboxNames().length, 1, "their sandbox stays");
 
+  // As when a turn's landing was still queued at the close.
+  for (const record of left) writeOwned(t.cfg, { ...record, landing: true });
   writeFileSync(path.join(t.clone, "late.txt"), "not landed yet\n");
   const third = makeRunner(t, [cursorAdapter({ env: t.env })], { log });
   try {
@@ -99,6 +101,7 @@ test("a stop finishes the running landing, starts none of the queued closes, and
     assertWhole(t);
     assert.deepEqual(t.sandboxNames(), [], "the sandbox goes with the last close");
     assert.deepEqual(said(t, "holds work that is not on the host"), [], "nothing is reported as lost");
+    assert.deepEqual(said(t, "not copied to the host worktree yet"), [], "landed work is not reported as uncopied");
     assert.deepEqual(lines.filter((line) => /could not|did not land|kept/.test(line)), [], "nothing is logged as unlanded");
   } finally {
     await third.runner.stop();
@@ -188,4 +191,19 @@ test("a CLI sandbox that is stopping keeps the session's claim, copy and sandbox
   assert.equal(await next.release(record), true);
   assert.equal(readFileSync(path.join(t.cwd, "kept.txt"), "utf8"), "kept\n");
   assert.equal(t.sandboxNames().includes(box.name), false, "the release deletes it");
+});
+
+test("a stopping Cursor adapter waits for the client of a session it just closed", async () => {
+  const t = await lab(1);
+  const exitWhen = path.join(t.home, "exit");
+  const env = { ...t.env, FAKE_CURSOR_EXIT_WHEN: exitWhen, TEMMO_ALLOW_HOST_AGENT: "1" };
+  const adapter = cursorAdapter({ env });
+  const handle = await adapter.open({ project: "demo", cwd: t.cwd, permissionMode: "full-access", permission: { force: true }, env },
+    { emit() {}, log() {}, signal: new AbortController().signal });
+  adapter.suspend();
+  await handle.close();
+  const down = adapter.shutdown();
+  writeFileSync(exitWhen, "");
+  await down;
+  assert.match(readFileSync(env.FAKE_CURSOR_LOG, "utf8"), /"kind":"exit"/);
 });
