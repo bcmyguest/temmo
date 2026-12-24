@@ -20,6 +20,7 @@ import { drafts } from "@/lib/view-memory";
 import { api } from "./chat-api";
 import { AttachImageButton, ImageDraft, ImagePicker } from "./chat-image";
 import { ComposerActions } from "./composer-actions";
+import { SavedWorkNotice } from "./saved-work";
 import { Avatar, Dot, SessionName, seen, short } from "./chat-shared";
 import { HARNESS_LABELS } from "@/lib/new-session";
 
@@ -217,6 +218,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
     }
   }
   return <div className="relative mx-auto w-full max-w-3xl px-3 pb-2 pt-2 md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <SavedWorkNotice key={conversation} project={routing.project} agent={routing.session && agents?.find(item => item.id === routing.target)} now={now}/>
     {held?.text === draft.trim() && held.replying === replying && <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm">
       <span role="status">The terminal has an unsent draft.</span>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => send(true, held.sendNow)}>Send anyway</Button>

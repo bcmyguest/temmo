@@ -14,7 +14,7 @@ export const START_QUEUE = "start-queue";
 export type QueuedInput = { request: Json; patternRun?: string; harness: string; model?: string; queuedAt: number };
 /** A waiting or admitted start, as the runner lists it. */
 export type QueuedStart = {
-  id: string; project: string; harness: string; model: string | null; queuedAt: number; position: number;
+  id: string; project: string; continues?: string; harness: string; model: string | null; queuedAt: number; position: number;
   state: "waiting" | "admitted"; waitingOn: string[]; parent: string | null; patternRun: string | null; patternRole: string | null;
 };
 
@@ -113,7 +113,7 @@ export function createStartQueue({ limits, inUse, onAdmit = () => {} }: {
       return order().map((entry, index) => {
         const { request } = entry.input;
         return {
-          id: entry.id, project: request.project, harness: entry.input.harness, model: entry.input.model ?? null, queuedAt: entry.input.queuedAt, position: index + 1,
+          id: entry.id, project: request.project, ...(request.continue ? { continues: String(request.continue) } : {}), harness: entry.input.harness, model: entry.input.model ?? null, queuedAt: entry.input.queuedAt, position: index + 1,
           state: entry.state, waitingOn: entry.state === "waiting" ? keysOf(entry.input).filter(full) : [],
           parent: typeof request.parent === "string" ? request.parent : null, patternRun: entry.input.patternRun ?? null,
           patternRole: typeof request.patternRole === "string" ? request.patternRole : null,
