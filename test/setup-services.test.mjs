@@ -121,7 +121,7 @@ const UP = { works: true, note: "running" };
 test("sandbox check: missing, gateway down, not registered and ready each say so with one command", () => {
   const cases = [
     [{ bins: ["systemctl"] }, /^not set up\. Sessions you start run in your folder, as you\. OpenShell is not installed$/, /^curl .*install\.sh \| OPENSHELL_VERSION=v[\d.]+ sh$/],
-    [{ openshell: { code: 1, stderr: "Error:   × connect error: transport error\n" } }, /^not set up\. Sessions you start run in your folder, as you\. .*: connect error: transport error$/, /^systemctl --user restart openshell-gateway$/],
+    [{ openshell: { code: 1, stderr: "Error:   × connect error: transport error\n" } }, /^not set up\. Sessions you start in a git repo fail unless you choose Folder or Worktree\. .*: connect error: transport error$/, /^systemctl --user restart openshell-gateway$/],
     [{ openshell: { code: 1, stderr: "Error:   × No active gateway.\n  │ Set one\n" } }, /No active gateway/, /^openshell gateway add /],
     [{ openshell: { code: 0, stdout: "hello" } }, /printed no JSON/, /openshell/],
   ];
@@ -131,6 +131,8 @@ test("sandbox check: missing, gateway down, not registered and ready each say so
     assert.match(part.note, note);
     assert.match(part.fix, fix);
   }
+  const down = context(machine({ bins: ["openshell"], openshell: { code: 1, stderr: "No active gateway" } }));
+  assert.match(checkSandbox(down, { works: false, note: "", fix: "" }).note, /run in your folder, as you\. OpenShell is installed/, "without the runner the app does not offer OpenShell");
   const ready = context(machine({ bins: ["openshell"] }));
   assert.deepEqual(checkSandbox(ready, UP), { works: true, note: "ready. Sessions you start in a git repo run in it" });
   assert.equal(checkSandbox(ready, { works: false, note: "", fix: "start it" }).fix, "start it");
@@ -143,7 +145,7 @@ test("sandbox check: an openshell outside the runner's own PATH is not ready", {
   m.opts.which = (bin, env) => (bin === "systemctl" || (bin === "openshell" && env.PATH.split(":").includes("/bin")) ? `/bin/${bin}` : "");
   const part = checkSandbox(context(m), UP);
   assert.equal(part.works, false);
-  assert.match(part.note, /The runner does not find \/bin\/openshell: its PATH lacks \/bin$/);
+  assert.match(part.note, /fail unless you choose Folder or Worktree\. The runner does not find \/bin\/openshell: its PATH lacks \/bin$/);
 });
 
 test("the service PATH drops npx, relative and login-session folders and adds the usual ones once", () => {
