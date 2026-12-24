@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { landCommits } from "../lib/sandbox-claims.ts";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
@@ -68,6 +68,17 @@ test("two lands on one worktree run one after the other", async () => {
   const lands = [landCommits(args(host.exec, cwd)), landCommits(args(host.exec, cwd))];
   await drain(host, lands);
   assert.deepEqual(await Promise.all(lands), [0, 0]);
+  assert.equal(host.gates.length, 2);
+  assert.equal(host.most(), 1);
+});
+
+test("two lands on one worktree take turns when one names it through a symlink", async () => {
+  const home = tempDir(fileEnd, "temmo-land-serial-");
+  const cwd = worktree(home, "wt");
+  const link = path.join(home, "link");
+  symlinkSync(cwd, link);
+  const host = gatedExec(0);
+  await drain(host, [landCommits(args(host.exec, cwd)), landCommits(args(host.exec, link))]);
   assert.equal(host.gates.length, 2);
   assert.equal(host.most(), 1);
 });
