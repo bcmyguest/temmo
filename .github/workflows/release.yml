@@ -105,7 +105,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@11
-      - run: npm ci && npm run build:package
+      - run: npm ci && npm run build:package && npm run check:package
       # A rerun of a published version skips instead of failing.
       - run: |
           set -euo pipefail
