@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
 
 const LAYOUTS = [
-  { width: 1280, stops: ["temmo", "decision-first, 2 waiting on you", "Decisions, 2 waiting on you", "Tasks1 not done", "P1Mobile layoutOpen", "New thread in decision-first"] },
+  { width: 1280, stops: ["temmo", "decision-first, 2 waiting on you", "Decisions, 2 waiting on you", "Project chat", "Tasks", "PRs", "Tasks1 not done", "P1Mobile layoutOpen", "New thread in decision-first"] },
   { width: 390, stops: ["Back, 2 waiting on you", "decision-first: switch project", "New thread in decision-first"] },
 ];
 
@@ -88,7 +88,7 @@ test("the sidebar Menu is a menu button: arrow keys move through items and Escap
   assert.equal(await trigger.getAttribute("aria-expanded"), "false");
 });
 
-test("on a phone, opening Threads by keyboard moves focus to the page's New thread, Tab goes on to its tabs, and Space on New thread focuses the prompt", {
+test("on a phone, opening Threads by keyboard moves focus to the page's New thread, Tab goes on into the list, and Space on New thread focuses the prompt", {
   skip: process.env.TEMMO_BROWSER_TEST !== "1",
   timeout: 30_000,
 }, async (t) => {
@@ -106,7 +106,7 @@ test("on a phone, opening Threads by keyboard moves focus to the page's New thre
   await page.getByRole("menu").waitFor({ state: "detached" });
   await assert.doesNotReject(() => until(async () => (await page.evaluate(focused)).name === "New thread in decision-first"), "focus lands on the page's first control");
   await page.getByRole("button", { name: /^AFK off/ }).and(page.locator(":enabled")).waitFor();
-  for (const stop of ["AFK off. AFK settings", "Threads"]) {
+  for (const stop of ["AFK off. AFK settings", "Project chat"]) {
     await page.keyboard.press("Tab");
     assert.equal((await page.evaluate(focused)).name, stop);
   }

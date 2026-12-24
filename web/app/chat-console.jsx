@@ -69,7 +69,7 @@ import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
 import { FactoryControl, FactoryLine } from "./factory-control";
 import { MessageSearch } from "./message-search";
-import { ProjectTabs, isProjectTab } from "./project-tabs";
+import { projectTab } from "./project-tabs";
 import { ProjectsPage } from "./projects-page";
 import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
@@ -564,8 +564,8 @@ export function Console({ account }) {
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
   // A phone shows one screen at a time.
   const phoneChat = !wide && isChat({ ...selected, project });
-  // A project's Threads, Tasks and PRs stand as tabs under its name there, on the sidebar's tone with the thread lists and Projects.
-  const phoneTabs = !wide && Boolean(selected.project) && isProjectTab(level);
+  // A project's Threads, Tasks and PRs carry its name there, on the sidebar's tone with the thread lists and Projects.
+  const phoneTabs = !wide && Boolean(selected.project) && Boolean(projectTab(level));
   const phoneList = phoneTabs || (!wide && (threadsView || projectsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
   const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
@@ -599,9 +599,9 @@ export function Console({ account }) {
   // On a phone a chat's menu also holds the bar's sections.
   const sections = <>
     <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(() => navigate({ project, level: "threads" }))}><PanelLeft/>Threads</DropdownMenuItem>
-    <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "inbox" })}><Inbox/>Decisions{allDecisions.length > 0 && <span className="ml-auto text-xs font-medium text-primary">{allDecisions.length} waiting on you</span>}</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "tasks" })}><ListTodo/>Tasks</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "pull-requests" })}><GitPullRequest/>PRs</DropdownMenuItem>
+    <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "inbox" })}><Inbox/>Decisions{allDecisions.length > 0 && <span className="ml-auto text-xs font-medium text-primary">{allDecisions.length} waiting on you</span>}</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(() => appMenuRef.current?.querySelector("button")?.click())}><Settings2/>Menu</DropdownMenuItem>
   </>;
   // A phone or a narrow column has no room for the wide header's buttons, so the menu holds them.
@@ -746,7 +746,7 @@ export function Console({ account }) {
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
             <p className="flex min-w-0 text-xs">{projectButton}</p>
           </> : phoneTabs ? <>
-            {project.length <= LONG_NAME && <p className="text-xs text-muted-foreground">Project</p>}
+            {project.length <= LONG_NAME && <p className="text-xs text-muted-foreground">{projectTab(level)}</p>}
             <h1 className="line-clamp-2 text-base font-semibold leading-tight wrap-anywhere">{project}</h1>
           </> : <>
             {!projectsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
@@ -803,7 +803,6 @@ export function Console({ account }) {
           {level === "project" && <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat("")}>Clear chat</DropdownMenuItem>}
         </>}/></span>}
       </header>
-      {phoneTabs && <ProjectTabs project={project} level={level} tasks={viewCounts.tasks} navigate={navigate}/>}
       {/* Kept while a chat shows, so Back finds its groups and sessions as they were left. */}
       {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
       {projectsView && <ProjectsPage data={threadProps.data} current={selected.current} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}

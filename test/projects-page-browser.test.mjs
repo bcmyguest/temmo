@@ -1,7 +1,7 @@
 // The phone's Projects page: its groups, the search over a short screen, and the way in and out of a chat.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LONG, level, openPhone } from "./helpers/projects-fixture.mjs";
+import { LONG, level, openPhone, shown } from "./helpers/projects-fixture.mjs";
 import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
@@ -55,7 +55,7 @@ test("the project's name in a chat opens Projects; Back returns to the chat and 
   await name.tap();
   await page.locator('[data-project-row="paper-trail"]').tap();
   await page.getByRole("heading", { level: 1, name: "paper-trail" }).waitFor();
-  await page.getByRole("tab", { name: "Threads", exact: true, selected: true }).waitFor();
+  await shown(page, "Threads");
 });
 
 test("Menu on All threads and on Projects offers nothing for one project, and its Alerts opens the bell", browserTest, async t => {

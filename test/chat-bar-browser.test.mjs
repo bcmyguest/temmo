@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildActivity } from "../lib/activity.ts";
 import { activityTopic } from "../lib/config.ts";
-import { level, openPhone } from "./helpers/projects-fixture.mjs";
+import { level, openPhone, shown } from "./helpers/projects-fixture.mjs";
 import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
@@ -75,7 +75,7 @@ test("from a chat, Threads, Tasks and PRs open the project's pages, and Projects
     await page.goto(fixture.url + "/" + chat);
     await pages.getByRole("button", { name, exact: typeof name === "string" }).tap();
     await level(page, want);
-    await page.getByRole("tab", { name, selected: true }).waitFor();
+    await shown(page, name);
   }
   await page.goto(fixture.url + "/" + chat);
   await bar.getByRole("button", { name: "Projects", exact: true }).tap();

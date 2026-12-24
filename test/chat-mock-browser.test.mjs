@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import { buildActivity } from "../lib/activity.ts";
 import { activityTopic } from "../lib/config.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { shown } from "./helpers/projects-fixture.mjs";
 import { settled } from "./helpers/settled.mjs";
 
 // Set TEMMO_SHOTS_DIR to keep a picture of the chat at every size and theme.
@@ -208,7 +209,7 @@ test("a phone's chat keeps the bottom bar under its composer; its menu reaches t
   await composer.waitFor();
   await open("Tasks");
   await page.getByRole("heading", { name: fixture.project, exact: true, level: 1 }).waitFor();
-  await page.getByRole("tab", { name: /^Tasks/, selected: true }).waitFor();
+  await shown(page, "Tasks");
   await open("PRs");
   await page.waitForFunction(() => location.hash.includes("level=pull-requests"));
   await open("Threads");

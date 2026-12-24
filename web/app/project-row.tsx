@@ -1,12 +1,12 @@
 "use client";
-// The phone's row of projects above the bottom bar: one tap switches and keeps the open tab (docs/phone-ui.md "Levels").
+// The phone's row of projects above the bottom bar and the project's pages: one tap switches and keeps the open tab (docs/phone-ui.md "Levels").
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { keepRow, projectRows, rowOrder } from "@/lib/project-rows";
 import { recentProjects } from "@/lib/recent-projects";
 import { views } from "@/lib/view-memory";
-import { isProjectTab } from "./project-tabs";
+import { projectTab } from "./project-tabs";
 import type { SidebarProps } from "./thread-sidebar";
 
 /** One project as `projectRows` gives it. */
@@ -44,7 +44,7 @@ export function ProjectRow({ sidebar, project, more }: { sidebar: SidebarProps; 
     list.current?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [project, rows.length]);
   if (sidebar.data.projects.length < 2) return null;
-  const open = (id: string) => navigate({ project: id, level: project && isProjectTab(selected.level) ? selected.level : "threads" });
+  const open = (id: string) => navigate({ project: id, level: project && projectTab(selected.level) ? selected.level : "threads" });
   const chip = (id: string, name: ReactNode, current: boolean, pick: () => void, label?: string) =>
     <button key={id} type="button" data-project-chip={id} aria-current={current ? "true" : undefined} aria-label={label} onClick={pick} className={CHIP}>{name}</button>;
   return <nav aria-label="Switch project" className="flex h-14 shrink-0 items-center shadow-[0_-1px_0_var(--sidebar-border)]">

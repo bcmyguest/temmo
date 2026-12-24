@@ -1,23 +1,23 @@
-// A phone's project page: its three tabs, the one button for the task views, and threads that start closed.
+// A phone's project page: its three pages, the one button for the task views, and threads that start closed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { level, openPhone } from "./helpers/projects-fixture.mjs";
+import { level, openPhone, shown } from "./helpers/projects-fixture.mjs";
 import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 
-test("Threads, Tasks and PRs are tabs under the project's name, reached by tap and by arrow keys", browserTest, async t => {
+test("Threads, Tasks and PRs are the project's pages, one tap apart, and Back returns", browserTest, async t => {
   const { fixture, page } = await openPhone(t, { hash: "project=PROJECT&level=threads" });
-  const tabs = page.getByRole("tablist", { name: "Views of " + fixture.project });
-  await tabs.getByRole("tab", { name: "Tasks 1 not done" }).waitFor();
-  assert.equal(await tabs.getByRole("tab").count(), 3);
-  assert.equal(await tabs.getByRole("tab", { name: "Threads", exact: true }).getAttribute("aria-selected"), "true");
+  const pages = page.getByRole("navigation", { name: "Pages of " + fixture.project });
+  await pages.getByRole("button", { name: "Tasks 1 not done" }).waitFor();
+  assert.equal(await pages.getByRole("button").count(), 3);
+  await shown(page, "Threads");
   assert.equal(await page.getByRole("button", { name: /^New thread in / }).count(), 1, "the header's + is the one New thread");
-  await tabs.getByRole("tab", { name: "PRs", exact: true }).tap();
+  await pages.getByRole("button", { name: "PRs", exact: true }).tap();
   await level(page, "pull-requests");
   await page.getByRole("heading", { level: 1, name: fixture.project }).waitFor();
   await page.goBack();
-  await tabs.getByRole("tab", { name: "Threads", exact: true, selected: true }).waitFor();
+  await shown(page, "Threads");
 });
 
 test("the task views are one button on a phone, and focus stays on it after a pick", browserTest, async t => {

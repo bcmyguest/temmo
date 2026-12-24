@@ -214,7 +214,7 @@ Tapping a session whose thread has a branch and worktree opens its chat with the
 
 **Add agent** (the person-plus button in the thread chat's and a thread session's header; in a session's **…** menu at every width, and in a thread chat's on a phone) opens the new-session composer with that thread picked. The composer reads `Start in <project> → <thread>`; its picker lists **New thread** (the default) and the project's threads that aren't archived. A start in a thread sends `thread` and no place or code mode, and the server runs the agent in the thread's worktree and adds it to the thread.
 
-The sidebar's **Project chat** row, under New thread, opens the project chat.
+**Chat** in the sidebar's project menu opens the project chat. On a phone, **Project chat** tops the project's Threads page.
 
 Closing the new-session composer (its X or Escape) returns to the chat it was opened from: the thread chat, a session chat, or the project chat.
 

@@ -33,13 +33,10 @@ function load(file) {
   return exports;
 }
 
-test("a phone's project page offers PRs beside Threads and Tasks", (t) => {
-  const saved = { HTMLElement: globalThis.HTMLElement, customElements: globalThis.customElements };
-  t.after(() => Object.assign(globalThis, saved));
-  Object.assign(globalThis, { HTMLElement: class {}, customElements: { define() {}, get() {} } });
-  const { ProjectTabs } = load(path.join(WEB, "app/project-tabs.tsx"));
-  const html = renderToStaticMarkup(createElement(ProjectTabs, { project: "demo", level: "pull-requests", tasks: 0, navigate: () => {} }));
-  assert.match(html, /aria-selected="true"[^>]*>PRs</, "PRs is the picked tab");
+test("a phone's project page offers PRs beside Threads and Tasks", () => {
+  const { ProjectPages } = load(path.join(WEB, "app/project-tabs.tsx"));
+  const html = renderToStaticMarkup(createElement(ProjectPages, { project: "demo", selected: { level: "pull-requests" }, tasks: 0, navigate: () => {} }));
+  assert.match(html, /aria-current="page"[^>]*>PRs</, "PRs is the marked page");
 });
 
 test("a pull-requests deep link parses and round-trips with its project", () => {

@@ -1,13 +1,12 @@
 "use client";
-// The phone's bottom bar: the same four buttons on every screen, under a row of projects or, in a chat, the project's own pages. Hidden from md up, where the sidebar holds them.
+// The phone's bottom bar: the same four buttons on every screen. A project's pages stand right above it, and outside a chat a row of projects tops both. Hidden from md up, where the sidebar holds them.
 import { useEffect, useState, type ReactNode } from "react";
 import { Folders, House, Inbox, Settings2 } from "lucide-react";
 import { SidebarMenu, sidebarProject, type SidebarProps } from "./thread-sidebar";
 import { CountBadge, ProjectRow } from "./project-row";
 import { ProjectPages } from "./project-tabs";
-import { cn } from "@/lib/utils";
 
-const TAB = "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground";
+const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground";
 const MENU_TAB = TAB + " data-open:bg-sidebar-accent data-open:text-foreground";
 const TEXT_BOX = "textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file], [type=range])";
 
@@ -57,9 +56,10 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
   const here = level === "inbox" ? "Decisions" : level === "projects" || project ? "Projects" : "Home";
   const projects = () => navigate({ level: "projects", current: project, ...(chat && { from: "chat" }) });
   if (keyboard) return null;
-  // A chat gives its messages the room, so its two rows are 44 px each.
-  return <div className={cn("flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden", chat && "[&>nav:last-child>button]:min-h-11 [&>nav:last-child>button]:gap-0 [&>nav:last-child>button]:text-[0.6875rem]")}>
-    {chat ? <ProjectPages project={project} tasks={counts.tasks} navigate={navigate}/> : (project || level === "home" || level === "progress") && <ProjectRow sidebar={sidebar} project={project} more={projects}/>}
+  return <div className="flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden">
+    {/* A chat keeps this row's height for its messages; being on top, it moves nothing below it. */}
+    {!chat && (project || level === "home" || level === "progress") && <ProjectRow sidebar={sidebar} project={project} more={projects}/>}
+    {project && <ProjectPages project={project} selected={selected} tasks={counts.tasks} navigate={navigate}/>}
     <nav aria-label="Sections" className="flex gap-1 px-1 shadow-[0_-1px_0_var(--sidebar-border)]">
       <Tab label="Home" current={here === "Home"} onClick={() => navigate({ level: "home" })} icon={<House aria-hidden className="size-5"/>}/>
       <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting on you` : undefined} current={here === "Decisions"} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>
