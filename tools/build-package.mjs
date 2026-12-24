@@ -11,11 +11,16 @@ const dist = path.join(root, "dist");
 const TS_SPECIFIER = /(["'])(\.{1,2}\/[^"'\n]*\.ts)\1/g;
 const SCANNED = /\.(mjs|js|cjs|jsx|tsx)$/;
 
+// A source tsc did not compile would vanish from the package, and the web app could then not be built from it.
 const removeTs = (dir) => {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) removeTs(p);
-    else if (entry.name.endsWith(".ts")) fs.rmSync(p);
+    // Next compiles web/app itself, its .ts files like its .tsx ones.
+    if (entry.isDirectory()) { if (p !== path.join(dist, "web", "app")) removeTs(p); }
+    else if (entry.name.endsWith(".ts")) {
+      if (!entry.name.endsWith(".d.ts") && !fs.existsSync(p.replace(/\.ts$/, ".js"))) throw new Error(`${path.relative(dist, p)} was not compiled: add it to tsconfig.build.json`);
+      fs.rmSync(p);
+    }
   }
 };
 

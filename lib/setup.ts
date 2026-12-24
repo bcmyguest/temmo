@@ -29,6 +29,7 @@ type Run = (cmd: string, args: string[], opts?: RunOptions) => RunResult
 type Which = (bin: string, env: NodeJS.ProcessEnv) => string
 interface Defaults { url?: string; tokenFile?: string; peers?: string }
 interface Flags { port?: string; "no-ui"?: boolean; agent?: string[]; force?: boolean }
+interface UiResult { note: string; failed?: boolean }
 interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]> }
 
 const BUS_PORT = 8794;
@@ -255,20 +256,27 @@ WantedBy=default.target
 `;
 }
 
+// Next names the cause first and ends with its own stack.
+function buildError({ code, stdout, stderr }: RunResult): string {
+  const lines = `${stderr}\n${stdout}`.split("\n").map((line) => line.trim()).filter(Boolean);
+  const cause = lines.find((line) => /can't resolve|type error:/i.test(line)) ?? lines.find((line) => /\berror\b/i.test(line));
+  return cause ?? lines.at(-1) ?? `exit ${code}`;
+}
+
 // Builds the UI if needed and installs a systemd user unit; an existing unit is left alone.
-function installUi({ root, home, run, which, env }: { root: string; home: string; run: Run; which: Which; env: NodeJS.ProcessEnv }): string {
+function installUi({ root, home, run, which, env }: { root: string; home: string; run: Run; which: Which; env: NodeJS.ProcessEnv }): UiResult {
   const unit = path.join(home, ".config", "systemd", "user", "temmo-ui.service");
-  if (fs.existsSync(unit)) return `kept ${unit}`;
-  if (!which("systemctl", env)) return `no systemd: run \`npm run ui\` in ${root}`;
+  if (fs.existsSync(unit)) return { note: `kept ${unit}` };
+  if (!which("systemctl", env)) return { note: `no systemd: run \`npm run ui\` in ${root}` };
   if (!fs.existsSync(path.join(root, "web", productionDistDir(path.join(root, "web")), "BUILD_ID"))) {
-    const r = run(process.execPath, [path.join(root, "deploy", "build-ui.mjs")], { cwd: root });
-    if (r.code !== 0) return `build failed: ${(r.stderr || r.stdout).trim().split("\n").slice(-3).join(" ")}`;
+    const r = run(process.execPath, [path.join(root, "deploy", "build-ui.mjs")], { cwd: root, env: { NO_COLOR: "1" } });
+    if (r.code !== 0) return { failed: true, note: `build failed: ${buildError(r)}` };
   }
   fs.mkdirSync(path.dirname(unit), { recursive: true });
   fs.writeFileSync(unit, uiUnit(root));
   run("systemctl", ["--user", "daemon-reload"]);
   const r = run("systemctl", ["--user", "enable", "--now", "temmo-ui"]);
-  return r.code === 0 ? `running on http://127.0.0.1:${UI_PORT}` : `systemctl enable failed: ${r.stderr.trim()}`;
+  return { note: r.code === 0 ? `running on http://127.0.0.1:${UI_PORT}` : `systemctl enable failed: ${r.stderr.trim()}` };
 }
 
 // Copies the package out of the npx cache, installs its dependencies, and reruns setup from the copy.
@@ -340,7 +348,12 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
     say(`${h.peer}: ${note.startsWith("failed") || note.includes(" failed") ? note : `installed${note ? `; ${note}` : ""}`}`);
   }
 
-  if (!flags["no-ui"]) say(`ui: ${installUi({ root, home, run, which, env })}`);
+  if (!flags["no-ui"]) {
+    const ui = installUi({ root, home, run, which, env });
+    say(`ui: ${ui.note}`);
+    // Without the app the phone steps below lead nowhere.
+    if (ui.failed) return 1;
+  }
   say(`
 Phone access (setup changes nothing on your network):
   1. Install Tailscale on this machine and your phone, both signed in to one tailnet.

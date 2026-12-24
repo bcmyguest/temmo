@@ -62,7 +62,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm run build:package && node dist/scripts/temmo.mjs --help
+      - run: npm run build:package && npm run check:package
       - run: npm run build
 
   # A quarter of the test files per runner: a 4-core runner runs only 2 files at once.
