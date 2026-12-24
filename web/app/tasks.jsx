@@ -9,7 +9,6 @@ import { priorityOf, sortTasks } from "../../lib/task-order.mjs";
 import { cn } from "@/lib/utils";
 import { views } from "@/lib/view-memory";
 import { TaskGraph } from "./task-graph";
-import { TaskViewMenu } from "./task-view-menu";
 
 const DOT = { open: "bg-muted-foreground", decided: "bg-foreground", building: "bg-live", review: "bg-primary", blocked: "bg-destructive", done: "bg-muted-foreground/40" };
 const PRIORITY_BADGE = {
@@ -433,7 +432,7 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, viewMenu = false }) {
+export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, ViewMenu }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const viewKey = "task view " + project;
@@ -522,11 +521,11 @@ export function TaskBoard({ project, board, ownerDot = () => null, now, open, co
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
   const task = taskId && tasks.find(item => item.id === taskId);
   const pickView = id => { views.set(viewKey, id); setView(id); };
-  const viewControl = viewMenu && <TaskViewMenu views={VIEWS} view={view} setView={pickView}/>;
+  const viewControl = ViewMenu && <ViewMenu views={VIEWS} view={view} setView={pickView}/>;
   // The Agenda holds the button beside its first heading; every other screen of the board gives it a line.
   const inAgenda = view === "agenda" && board !== null && (kept || !board?.error);
   return <OwnerDots.Provider value={ownerDot}><section key={taskId || "board"} aria-label="Task board" data-keep-scroll={taskId ? "task " + taskId : undefined} className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
-    taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden", viewMenu && !taskId && "px-2")}>
+    taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden", ViewMenu && !taskId && "px-2")}>
     {board?.error && <StateCard error title="Task store is invalid">{board.error}. {kept && "The tasks below are the last good copy. "}Fix the file or restore it; this page reloads on its own. Task questions and builds cannot be answered until then.</StateCard>}
     {taskId ? <>
       <Button type="button" size="sm" variant="outline" className="self-start max-md:h-11" onClick={back}>Back to tasks</Button>
@@ -543,7 +542,7 @@ export function TaskBoard({ project, board, ownerDot = () => null, now, open, co
         {outcomeControls && <OutcomeCards outcomes={shown?.outcomes} tasks={tasks} inspect={inspect} controls={outcomeControls}/>}
       </div>
       {/* Home's joined switch (.fleet-tabs in shadcn.css). */}
-      {viewMenu ? !inAgenda && <div className="flex shrink-0 justify-end">{viewControl}</div> : <div className="fleet-tabs mx-auto w-full max-w-3xl shrink-0">
+      {ViewMenu ? !inAgenda && <div className="flex shrink-0 justify-end">{viewControl}</div> : <div className="fleet-tabs mx-auto w-full max-w-3xl shrink-0">
         <div role="group" aria-label="View">
           {VIEWS.map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => pickView(id)}>{name}</button>)}
         </div>

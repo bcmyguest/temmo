@@ -465,6 +465,8 @@ async function checkFactory(page, { project, stateDir }) {
     const [was, want, file] = index === 0 ? ["Off", "Running", "on\n"] : ["Running", "Off", "off\n"];
     // On a phone the open project's Menu holds the factory; elsewhere its row does.
     if (phone) {
+      // Next.js puts the first address back while the page starts, so Home must be up before the link changes.
+      await bar.waitFor();
       await page.goto(new URL("/#" + new URLSearchParams({ project, level: "threads" }), page.url()).href);
       await bar.getByRole("button", { name: "Menu", exact: true }).click();
     }

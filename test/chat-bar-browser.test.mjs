@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { buildActivity } from "../lib/activity.ts";
 import { activityTopic } from "../lib/config.ts";
 import { level, openPhone } from "./helpers/projects-fixture.mjs";
+import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 const chats = fixture => ({
@@ -111,4 +112,27 @@ test("a chat at its last message stays there as the keyboard opens and closes, a
   await bar.waitFor({ state: "detached" });
   assert.equal(await list.evaluate(node => node.scrollTop), top, "reading older messages is not interrupted");
   assert.ok(await form.isVisible());
+});
+
+test("closing a chat's Alerts gives focus back to the menu it opened from", browserTest, async t => {
+  const { fixture, page, bar } = await openPhone(t);
+  await bar.waitFor();
+  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
+  const pick = async name => {
+    const item = page.getByRole("menuitem", { name, exact: true });
+    await settled(item);
+    await item.click();
+  };
+  const closeAlerts = async want => {
+    await page.getByRole("menuitemradio").first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(name => document.activeElement?.getAttribute("aria-label") === name, want);
+  };
+  await bar.getByRole("button", { name: "Menu", exact: true }).tap();
+  await pick("Alerts");
+  await closeAlerts("Menu");
+  await page.getByRole("button", { name: "Chat actions" }).tap();
+  await pick("Menu");
+  await pick("Alerts");
+  await closeAlerts("Chat actions");
 });

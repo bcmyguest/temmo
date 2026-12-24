@@ -52,6 +52,7 @@ import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows
 import { openItems } from "@/lib/attention";
 import { readError, readResult } from "@/lib/action-result";
 import { diffRevision } from "@/lib/diff-revision";
+import { TaskViewMenu } from "./task-view-menu";
 import { goPhone, isChat, openOnPhone } from "@/lib/phone-history";
 import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
 import { keepScroll } from "@/lib/keep-scroll";
@@ -226,8 +227,11 @@ export function Console({ account }) {
     if (wide || !ready || !feed || finding || !list) return;
     const observer = new ResizeObserver(() => {
       const { state } = stick.current || {};
-      // Its setter marks the move as the library's own, so it is not read as the reader scrolling away.
-      if (state?.isAtBottom) state.scrollTop = state.targetScrollTop;
+      if (!state?.isAtBottom) return;
+      // A taller list also moves the scroll, which the library reads as the reader leaving unless a resize is marked, as it marks its own.
+      state.resizeDifference ||= 1;
+      state.scrollTop = state.targetScrollTop;
+      requestAnimationFrame(() => setTimeout(() => { if (state.resizeDifference === 1) state.resizeDifference = 0; }, 1));
     });
     observer.observe(list);
     return () => observer.disconnect();
@@ -567,6 +571,11 @@ export function Console({ account }) {
   const headerRef = useRef(null);
   const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
   const [awayOpen, setAwayOpen] = useState(false), [alertsOpen, setAlertsOpen] = useState(false);
+  const barRef = useRef(null);
+  const barMenu = () => barRef.current?.querySelector('[aria-label="Menu"]');
+  // Alerts opens from the bar's Menu or a chat's menu, and closing it gives focus back to that one.
+  const alertsOpener = useRef(barMenu);
+  const alertsBy = opener => { alertsOpener.current = opener; requestAnimationFrame(() => setAlertsOpen(true)); };
   const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
   const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
   const awayMark = awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
@@ -582,11 +591,11 @@ export function Console({ account }) {
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
     // Before the first state frame the bell shows this browser's last choice.
-    controls: wide && <NotifyToggle {...alertProps}/>, openAlerts: wide ? undefined : () => requestAnimationFrame(() => setAlertsOpen(true)),
+    controls: wide && <NotifyToggle {...alertProps}/>, openAlerts: wide ? undefined : () => alertsBy(barMenu),
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.
   const sessionName = level === "session" ? identity || chatName(agent, currentThread?.title) || short(selected.session) : "";
-  // A chat has no bottom bar on a phone, so its menu holds the bar's sections.
+  // On a phone a chat's menu also holds the bar's sections.
   const sections = <>
     <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(() => navigate({ project, level: "threads" }))}><PanelLeft/>Threads</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "inbox" })}><Inbox/>Decisions{allDecisions.length > 0 && <span className="ml-auto text-xs font-medium text-primary">{allDecisions.length} waiting on you</span>}</DropdownMenuItem>
@@ -611,9 +620,6 @@ export function Console({ account }) {
   const switcher = <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
     open={session => session && openSession({ harness: session.split("#")[0], session })}/>;
   const appMenuRef = useRef(null);
-  const barRef = useRef(null);
-  // What Menu's Alerts gives focus back to: the control Menu itself opened from.
-  const menuOpener = () => phoneChat ? chatMenu() : barRef.current?.querySelector('[aria-label="Menu"]');
   const phoneScreen = wide ? "" : phoneChat ? "chat" : level;
   const shownScreen = useRef(phoneScreen);
   // Swapping a phone's screens can take the focused control away, so focus moves to the first control of the one now shown.
@@ -848,7 +854,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} viewMenu={!wide} taskId={selected.task}/></div> : prsView || threadsView || projectsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
@@ -924,7 +930,7 @@ export function Console({ account }) {
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !tasksView && !prsView && !threadsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
+      {!home && !listing && !patterns && !threadsView && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
@@ -957,9 +963,9 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
+    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} openAlerts={() => alertsBy(chatMenu)} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
     {!wide && <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} chat={phoneChat}/></div>}
     {/* One bell stays mounted on every phone screen: it answers a tapped notification. */}
-    {!wide && <div className="sr-only"><NotifyToggle {...alertProps} open={alertsOpen} onOpenChange={setAlertsOpen} opener={menuOpener}/></div>}
+    {!wide && <div className="sr-only"><NotifyToggle {...alertProps} open={alertsOpen} onOpenChange={setAlertsOpen} opener={() => alertsOpener.current()}/></div>}
   </div></SurfaceContext.Provider>;
 }
