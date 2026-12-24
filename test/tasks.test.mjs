@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  PROGRESS_MAX, TABLE_END, TABLE_START, addTask, clipProgress, createFileBackend, importFeatureRequests,
-  readStore, renderFeatureRequests, importReport, slugify, taskStoreFile, validateTasks, writeStore,
+  NOTE_MAX, PROGRESS_MAX, TABLE_END, TABLE_START, addTask, clipProgress, createFileBackend, importFeatureRequests,
+  readStore, renderFeatureRequests, importReport, slugify, taskStoreFile, validateTasks, wholeNotes, writeStore,
 } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
@@ -136,17 +136,49 @@ test("concurrent writers through the lock all land", async () => {
   assert.deepEqual(readdirSync(join(file, "..")).filter((name) => name.endsWith(".tmp") || name.endsWith(".lock")), []);
 });
 
-test("a long progress body is clipped to PROGRESS_MAX code points with an ellipsis", async () => {
-  const long = "é😀".repeat(400);
-  const clipped = clipProgress(long);
+test("clipProgress trims a review packet text to PROGRESS_MAX code points with an ellipsis", () => {
+  const clipped = clipProgress("é😀".repeat(400));
   assert.equal(clipped.truncated, true);
   assert.equal([...clipped.text].length, PROGRESS_MAX);
   assert.ok(clipped.text.endsWith("…"));
   assert.deepEqual(clipProgress("short"), { text: "short", truncated: false });
+});
+
+test("a long progress note is stored whole, in entries every reader accepts", async () => {
+  const words = Array.from({ length: 5000 }, (_, n) => `w${n}`).join(" ").slice(0, NOTE_MAX).trim();
+  for (const text of ["short", "x".repeat(PROGRESS_MAX), "é😀".repeat(400), words, `one ${"u".repeat(700)} two\nthree`]) {
+    const backend = createFileBackend(tempFile());
+    await backend.add({ id: "one", title: "One" }, NOW);
+    await backend.addProgress("one", { by: ADDRESS, text: "before" }, NOW);
+    await backend.addProgress("one", { by: ADDRESS, text }, NOW);
+    await backend.addProgress("one", { by: ADDRESS, text: "after" }, NOW);
+    const { progress } = backend.get("one");
+    assert.ok(progress.every((entry) => [...entry.text].length <= PROGRESS_MAX));
+    assert.deepEqual(wholeNotes(progress).map((entry) => entry.text), ["before", text, "after"]);
+    if (text === words) assert.ok(progress.slice(1, -2).every((entry) => entry.text.endsWith(" ")), "cut between words");
+  }
+});
+
+test("a run of spaces longer than an entry does not make a blank entry", async () => {
   const backend = createFileBackend(tempFile());
   await backend.add({ id: "one", title: "One" }, NOW);
-  await backend.addProgress("one", { by: ADDRESS, text: long }, NOW);
-  assert.equal(backend.get("one").progress[0].text, clipped.text);
+  await backend.addProgress("one", { by: ADDRESS, text: `a${" ".repeat(1400)}b` }, NOW);
+  assert.deepEqual(wholeNotes(backend.get("one").progress).map((entry) => entry.text.replace(/\s+/g, " ")), ["a b"]);
+});
+
+test("a note over NOTE_MAX keeps the first part and ends by saying what is missing", async () => {
+  for (const kept of ["x".repeat(NOTE_MAX), "word ".repeat(NOTE_MAX / 5 - 1) + "words"]) {
+    const backend = createFileBackend(tempFile());
+    await backend.add({ id: "one", title: "One" }, NOW);
+    await backend.update("one", { status: "building", progress: { by: ADDRESS, text: `${kept}${"tail".repeat(3)}` } }, NOW);
+    const { progress, status } = backend.get("one");
+    assert.equal(status, "building");
+    assert.ok(progress.every((entry) => [...entry.text].length <= PROGRESS_MAX));
+    const missing = "[the last 12 of 20012 characters were not stored; a note holds up to 20000]";
+    assert.equal(progress.at(-1).text, missing);
+    const [note, ...rest] = wholeNotes(progress);
+    assert.deepEqual([rest.length, note.text.replace(/\n?\[the last/, "[the last")], [0, `${kept}${missing}`]);
+  }
 });
 
 test("titles and details with a line break are rejected", () => {

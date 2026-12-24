@@ -6,6 +6,7 @@ import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
 import { type GateAnswer, harnessGate, harnessReview, LandRefused, NO_REVIEW_STATUS, type RiskLevel } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
+import { wholeNotes } from "./tasks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
 type Json = any;
@@ -161,9 +162,9 @@ export function prTask(tasks: Json[], pr: Json, run: Json, by: string, runOf?: R
   // A factory lane records its feature's PR on the task it claimed; the PR's link or branch names that one task.
   const link = new RegExp(`/pull/${Number(pr.number)}(?!\\d)`);
   const names = (text: string) => link.test(text) || text.split(/[\s,;()]+/).includes(String(pr.headRefName));
-  const linked = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => names(String(entry.text ?? ""))));
+  const linked = tasks.filter((task) => wholeNotes<Json>(task.progress).some((entry: Json) => names(String(entry.text ?? ""))));
   if (linked.length === 1) return linked[0];
-  const approved = tasks.filter((task) => (task.progress ?? []).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && /\bapproved [0-9a-f]{40}\b/.test(String(entry.text ?? ""))));
+  const approved = tasks.filter((task) => wholeNotes<Json>(task.progress).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && /\bapproved [0-9a-f]{40}\b/.test(String(entry.text ?? ""))));
   if (approved.length === 1) return approved[0];
   if (approved.length > 1) return undefined;
   const sessions = new Set(Object.keys({ ...run?.instances, ...run?.sessions }).flatMap((role) => roleAddresses(run, role)));
@@ -174,7 +175,7 @@ export function prTask(tasks: Json[], pr: Json, run: Json, by: string, runOf?: R
 /** Open review findings at or above the policy's severity, from reviewers only, with who raised each. Any of the run's reviewers clears one with "resolved <id>". */
 function findingsOpen(task: Json, blockSeverity: Policy["blockSeverity"], reviewers: Set<string>): Finding[] {
   const open = new Map<string, { severity: string; by: string; text: string }>();
-  for (const entry of task?.progress ?? []) {
+  for (const entry of wholeNotes<Json>(task?.progress)) {
     if (!reviewers.has(String(entry.by ?? ""))) continue;
     const text = String(entry.text ?? "");
     const found = FINDING.exec(text);
@@ -193,7 +194,7 @@ export function openFindings(task: Json, blockSeverity: Policy["blockSeverity"],
 
 /** The task whose progress approves this head: "approved <sha>" written by one of the run's reviewers. */
 export function approvedTask(tasks: Json[], headSha: string, reviewers: Set<string>): Json | undefined {
-  return tasks.find((task) => (task.progress ?? []).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && String(entry.text ?? "").split(/\s+/).join(" ").includes(`approved ${headSha}`)));
+  return tasks.find((task) => wholeNotes<Json>(task.progress).some((entry: Json) => reviewers.has(String(entry.by ?? "")) && String(entry.text ?? "").split(/\s+/).join(" ").includes(`approved ${headSha}`)));
 }
 
 /**
@@ -203,7 +204,7 @@ export function approvedTask(tasks: Json[], headSha: string, reviewers: Set<stri
 export function headApproval(tasks: Json[], headSha: string, by: string, reviewers: Set<string>, seen = new Set<string>()): Json | undefined {
   if (seen.has(headSha)) return undefined;
   seen.add(headSha);
-  const entries = tasks.flatMap((task) => (task.progress ?? []).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => String(entry.text ?? "")));
+  const entries = tasks.flatMap((task) => wholeNotes<Json>(task.progress).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => String(entry.text ?? "")));
   if (entries.some((text) => text.startsWith(`dropped approval ${headSha}`))) return undefined;
   const direct = approvedTask(tasks, headSha, reviewers);
   if (direct) return direct;
@@ -215,7 +216,7 @@ export function headApproval(tasks: Json[], headSha: string, by: string, reviewe
 function approvalEntry(tasks: Json[], headSha: string, by: string, reviewers: Set<string>, seen = new Set<string>()): Json | undefined {
   if (seen.has(headSha)) return undefined;
   seen.add(headSha);
-  const entries = tasks.flatMap((task) => task.progress ?? []);
+  const entries = tasks.flatMap((task) => wholeNotes<Json>(task.progress));
   const direct = entries.find((entry: Json) => reviewers.has(String(entry.by ?? "")) && String(entry.text ?? "").split(/\s+/).join(" ").includes(`approved ${headSha}`));
   if (direct) return direct;
   const carried = entries.filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => /^restacked ([0-9a-f]{40}) as ([0-9a-f]{40})\b/.exec(String(entry.text ?? ""))).find((match) => match?.[2] === headSha);
@@ -269,7 +270,7 @@ export function reviewModels(run: Json, approver: string, runOf: RunOf): { autho
 
 /** When this head first got an approval or a carried one: the earliest such progress entry's time, or undefined. */
 export function headApprovedAt(tasks: Json[], headSha: string): number | undefined {
-  const times = tasks.flatMap((task) => (task.progress ?? []).filter((entry: Json) => {
+  const times = tasks.flatMap((task) => wholeNotes<Json>(task.progress).filter((entry: Json) => {
     const text = String(entry.text ?? "").split(/\s+/).join(" ");
     return text.includes(`approved ${headSha}`) || new RegExp(`^restacked [0-9a-f]{40} as ${headSha}\\b`).test(text);
   }).map((entry: Json) => Number(entry.at)).filter(Number.isFinite));
@@ -354,7 +355,7 @@ async function failingTests(run: LandRun, cwd: string, failing: FailingCheck[]):
 async function bounce({ run, cwd, tasks, runOf, by, pr, live, notify }: { run: LandRun; cwd: string; tasks: Tasks; runOf: RunOf; by: string; pr: Json; live: boolean; notify?: Notify }): Promise<SweepAction | undefined> {
   const list = tasks.list();
   const marker = `bounced #${pr.number} at ${pr.headRefOid}`;
-  if (list.some((task) => (task.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
+  if (list.some((task) => wholeNotes<Json>(task.progress).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
   const runFile = runFor(runOf, pr);
   const task = prTask(list, pr, runFile, by, runOf);
   if (!task || task.status === "done") return undefined;
@@ -402,7 +403,7 @@ function withReviewRuns(runOf: RunOf, tasks: Tasks, by: string, prs: Json[]): Ru
     const run = runOf(id);
     const numbers = new Set(prs.filter((pr) => runOfBranch(String(pr.headRefName)) === id).map((pr) => String(pr.number)));
     if (!run || !numbers.size) return run;
-    const started = tasks.list().flatMap((task) => (task.progress ?? []).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => REVIEW_STARTED.exec(String(entry.text ?? ""))))
+    const started = tasks.list().flatMap((task) => wholeNotes<Json>(task.progress).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => REVIEW_STARTED.exec(String(entry.text ?? ""))))
       .filter((match): match is RegExpExecArray => match !== null && numbers.has(match[1])).map((match) => `run:${match[2]}`);
     return started.length ? { ...run, instances: { ...run.instances, [SWEEP_REVIEW_ROLE]: [...new Set(started)] } } : run;
   };
@@ -415,7 +416,7 @@ function withReviewRuns(runOf: RunOf, tasks: Tasks, by: string, prs: Json[]): Ru
  */
 async function startReviewRun({ tasks, by, pr, task, findings = [], live, startReview }: { tasks: Tasks; by: string; pr: Json; task: Json; findings?: Finding[]; live: boolean; startReview: StartReview }): Promise<SweepAction | undefined> {
   const marker = `review started #${pr.number} at ${pr.headRefOid}`;
-  if (tasks.list().some((item) => (item.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
+  if (tasks.list().some((item) => wholeNotes<Json>(item.progress).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
   const named = findings.map((item) => `${item.severity} ${item.id}`).join(", ");
   const detail = `the PR's run ended; ${named ? `open findings ${named}` : `head ${String(pr.headRefOid).slice(0, 12)} lacks an approval`}`;
   if (!live) return { pr: pr.number, task: task.id, action: "would start review", detail };
@@ -446,7 +447,7 @@ async function startReviewRun({ tasks, by, pr, task, findings = [], live, startR
 async function handBack({ tasks, runOf, by, pr, live }: { tasks: Tasks; runOf: RunOf; by: string; pr: Json; live: boolean }): Promise<SweepAction | undefined> {
   const list = tasks.list();
   const started = `review started #${pr.number} at ${pr.headRefOid}: run `;
-  const ours = list.flatMap((task) => (task.progress ?? []).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => ({ task, text: String(entry.text ?? "") })));
+  const ours = list.flatMap((task) => wholeNotes<Json>(task.progress).filter((entry: Json) => String(entry.by ?? "") === by).map((entry: Json) => ({ task, text: String(entry.text ?? "") })));
   const found = ours.filter((item) => item.text.startsWith(started)).at(-1);
   const id = found ? /^([a-z0-9]{6,32})\b/.exec(found.text.slice(started.length))?.[1] : undefined;
   if (!found || !id || found.task.status === "done") return undefined;
@@ -476,15 +477,15 @@ async function askReview({ tasks, runOf, by, pr, live, notify, startReview }: { 
   const runFile = runFor(runOf, pr);
   const reviewers = reviewersOf(runFile, runOf);
   const task = prTask(list, pr, runFile, by, runOf);
-  const stale = (task?.progress ?? []).map((entry: Json) => reviewers.has(String(entry.by ?? "")) ? /\bapproved ([0-9a-f]{40})\b/.exec(String(entry.text ?? ""))?.[1] : undefined)
-    .filter((sha: string | undefined) => sha && sha !== pr.headRefOid);
+  const stale = wholeNotes<Json>(task?.progress).map((entry: Json) => reviewers.has(String(entry.by ?? "")) ? /\bapproved ([0-9a-f]{40})\b/.exec(String(entry.text ?? ""))?.[1] : undefined)
+    .filter((sha): sha is string => Boolean(sha) && sha !== pr.headRefOid);
   // A done task needs nothing; a blocked one already woke the PM (runner/task-wake.ts); red checks bounce first.
   if (!task || ["done", "blocked"].includes(task.status) || !stale.length || checkState(pr.statusCheckRollup) === "failure") return undefined;
   // An ended run's PM cannot act on the request; a review run can, even after an earlier request went unanswered.
   if (startReview && runEnded(runFile)) return startReviewRun({ tasks, by, pr, task, live, startReview });
-  if (list.some((item) => (item.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
+  if (list.some((item) => wholeNotes<Json>(item.progress).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return undefined;
   const text = `PR #${pr.number} head ${pr.headRefOid} lacks an approval from a reviewer; request review`;
-  const detail = `approved ${stale.at(-1).slice(0, 12)}, not head ${pr.headRefOid.slice(0, 12)}`;
+  const detail = `approved ${stale.at(-1)?.slice(0, 12)}, not head ${pr.headRefOid.slice(0, 12)}`;
   if (!live) return { pr: pr.number, task: task.id, action: "would ask review", detail };
   await tasks.update(task.id, { progress: { by, text: `${marker}: ${text} (${pr.headRefName}; last approved ${stale.at(-1)})` } });
   const address = pmOf(runOf, runFile);
@@ -502,7 +503,7 @@ async function askReview({ tasks, runOf, by, pr, live, notify, startReview }: { 
 async function tellFindings({ tasks, by, pr, task, findings, reviewers, live, notify }: { tasks: Tasks; by: string; pr: Json; task: Json; findings: Finding[]; reviewers: Set<string>; live: boolean; notify?: Notify }): Promise<string> {
   const list = tasks.list();
   const marker = `findings told #${pr.number} at ${pr.headRefOid}`;
-  if (list.some((item) => (item.progress ?? []).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return "";
+  if (list.some((item) => wholeNotes<Json>(item.progress).some((entry: Json) => String(entry.by ?? "") === by && String(entry.text ?? "").startsWith(marker)))) return "";
   const address = String(approvalEntry(list, pr.headRefOid, by, reviewers)?.by ?? "");
   if (!address) return "";
   if (!live) return `, would tell ${address}`;
@@ -721,7 +722,7 @@ export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, 
         // A conflict with main or a moved head refuses this PR only; block its task once per head, which wakes the factory PM.
         const why = String(merge.stderr ?? "").trim().split("\n")[0] || `exit ${merge.status}`;
         const marker = `merge refused #${pr.number} at ${pr.headRefOid}`;
-        if (!(task.progress ?? []).some((entry: Json) => String(entry.text ?? "").startsWith(marker))) await tasks.update(task.id, { status: "blocked", progress: { by, text: `${marker}: ${why}; rebase onto main and push` } });
+        if (!wholeNotes<Json>(task.progress).some((entry: Json) => String(entry.text ?? "").startsWith(marker))) await tasks.update(task.id, { status: "blocked", progress: { by, text: `${marker}: ${why}; rebase onto main and push` } });
         out.push({ pr: pr.number, task: task.id, action: "refused", detail: why });
         continue;
       }

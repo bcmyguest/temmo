@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, after } from "node:test";
 import { addProgress, addTask, createFileBackend, ownTask, writeStore } from "../lib/tasks.ts";
+import { listTasks } from "../lib/surfaces/task-view.ts";
 import { taskBoard } from "../web/server/task-board.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
@@ -35,6 +36,17 @@ test("taskBoard lists tasks with owner presence, run and the last progress line"
     last: { at: NOW + 2, by: OWNER, text: "second" }, updated: NOW + 2,
   });
   assert.deepEqual(board.tasks[1], { id: "two", title: "Two", status: "blocked", blockers: ["one"], last: null, updated: NOW });
+});
+
+test("the board and a task_list row show a long last note from its start", () => {
+  const text = `start ${"word ".repeat(200)}end`;
+  const backend = backendWith((doc) => {
+    addTask(doc, { id: "one", title: "One" }, NOW);
+    addProgress(doc, "one", { by: OWNER, text }, NOW);
+  });
+  assert.deepEqual(taskBoard(backend, []).tasks[0].last, { at: NOW, by: OWNER, text });
+  assert.equal(listTasks(backend.list(), {}).tasks[0].last, text.slice(0, 160));
+  assert.equal(listTasks(backend.list(), { ids: ["one"] }).tasks[0].last.text, text);
 });
 
 test("taskBoard names the active session of a task's team run", () => {

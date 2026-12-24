@@ -46,13 +46,17 @@ test("task CLI adds, sets, blocks, owns and records progress in the store", asyn
   assert.deepEqual(task.progress.map(({ by, text }) => [by, text]), [[`claude#${SESSION}`, "tests green"]]);
 });
 
-test("task CLI rejects an invalid run id and reports a clipped progress note", async () => {
+test("task CLI rejects an invalid run id, keeps a long progress note whole and says what it left out of a huge one", async () => {
   const { cli } = project();
   await cli("add", "Alpha");
   assert.equal((await cli("set", "alpha", "run=lx9k2m-abc123")).code, 1);
   const long = await cli("progress", "alpha", "x".repeat(600));
   assert.equal(long.code, 0);
-  assert.match(long.out, /clipped to 500 characters/);
+  assert.equal(long.out, "alpha progress recorded\n");
+  const over = await cli("progress", "alpha", "y".repeat(20_005));
+  assert.deepEqual([over.code, over.out], [0, "alpha progress recorded; the last 5 of 20005 characters were not stored; a note holds up to 20000\n"]);
+  const shown = JSON.parse((await cli("show", "alpha")).out).progress.map((entry) => entry.text);
+  assert.equal(shown[0], "x".repeat(600), "show prints one entry per note");
 });
 
 test("task CLI list filters by status and show prints one task", async () => {

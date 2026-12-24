@@ -51,7 +51,7 @@ import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../li
 import { ACCOUNT_USAGE, TURN_USAGE } from "./contract.ts";
 import { recordAccountUsage } from "../lib/account-usage.ts";
 import { parseCodeMode, resolveCodeMode } from "../lib/code-mode.ts";
-import { openTasks } from "../lib/tasks.ts";
+import { clipProgress, openTasks, wholeNotes } from "../lib/tasks.ts";
 import { describeFinish, finishMemberBranch, landFinishRequest } from "../lib/land-member.ts";
 import { listOwned, nextPermission, ownedFile, readOwned, sessionRecords, writeOwned } from "../lib/sessions/registry.ts";
 import { extractConstraints, padText, readPad, recordRunnerConstraints, recordRunnerSections } from "../lib/pad.ts";
@@ -2152,7 +2152,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       task.question?.answer && `Operator decision: ${task.question.text} → ${task.question.answer.text}`,
       `Read the full task history with temmo task show ${task.id}. Verify your changes and update the task when finished.`,
       originalBrief,
-      ...task.progress.slice(-5).map((entry: Json) => entry.text),
+      ...wholeNotes(task.progress).slice(-5).map((entry: Json) => clipProgress(entry.text).text),
     ].filter(Boolean).join("\n").slice(0, 4000);
     continuing.add(key);
     try {

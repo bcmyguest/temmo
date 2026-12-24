@@ -100,7 +100,7 @@ test("update on the bus validates like task_update and writes the host store as 
   const me = `claude#${LABEL}`;
   const updated = await busTaskCall(caller(url), "update", { session: LABEL, id: "alpha", status: "building", owner: me, progress: "z".repeat(600) });
   assert.equal(updated.task.status, "building");
-  assert.match(updated.notes[0], /clipped to 500 characters/);
+  assert.equal(updated.task.last.text, "z".repeat(600));
   const stored = tasks().get("alpha");
   assert.equal(stored.owner, me);
   assert.equal(stored.progress.at(-1).by, me, "the bus stamps the caller's address");

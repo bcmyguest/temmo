@@ -152,7 +152,22 @@ function OwnerDot({ owner }) {
   return useContext(OwnerDots)(owner);
 }
 
+// A last note longer than this many characters is folded on its card.
+const NOTE_FOLD = 500;
+
 const Card = memo(function Card({ task, age, compose, open, fullId, continuation, recover }) {
+  const [wholeNote, setWholeNote] = useState(false);
+  const longNote = task.last?.text.length > NOTE_FOLD;
+  const noteLine = useRef(null);
+  const [overflows, setOverflows] = useState(false);
+  // On a wide screen the folded lines can hold the whole note, which then needs no button.
+  useEffect(() => {
+    const line = noteLine.current;
+    if (!longNote || wholeNote || !line) return;
+    const watch = new ResizeObserver(() => setOverflows(line.scrollHeight > line.clientHeight));
+    watch.observe(line);
+    return () => watch.disconnect();
+  }, [longNote, wholeNote, task.last?.text]);
   const body = <>
     <TaskMetadata task={task} fullId={fullId}/>
     <span className="w-full font-medium leading-snug wrap-break-word">{task.title}</span>
@@ -168,12 +183,14 @@ const Card = memo(function Card({ task, age, compose, open, fullId, continuation
     </div>
     {task.question?.answer && <p className="break-words text-xs"><span className="text-muted-foreground">{task.question.text} → </span><span className="font-medium">{task.question.answer.text}</span></p>}
     {task.last && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
-      <span className="min-w-0 flex-1 break-words">{task.last.text}</span>
+      <span ref={noteLine} className={cn("min-w-0 flex-1 wrap-anywhere", longNote && (wholeNote ? "whitespace-pre-line" : "line-clamp-6"))}>{task.last.text}</span>
       <span className="shrink-0 text-muted-foreground">{age} ago</span>
     </p>}
   </>;
   return <li className={LAZY}>
     <button type="button" aria-label={`Message about ${task.title}`} onClick={() => compose(task.id)} className={cn(CARD, "transition-colors hover:bg-accent")}>{body}</button>
+    {longNote && (wholeNote || overflows) && <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "m-1")} aria-expanded={wholeNote} aria-label={`${wholeNote ? "Show less of" : "Show"} the whole note on ${task.title}`}
+      onClick={() => setWholeNote(!wholeNote)}>{wholeNote ? "Show less" : "Show the whole note"}</Button>}
     {task.recovery && recover && <BuilderRecovery task={task} recover={recover}/>}
     {task.owner && !task.recovery && <Button type="button" size="sm" variant="ghost" onClick={() => open(task.owner)}>Open owner session</Button>}
     {task.previousHarness && continuation && !task.recovery && <ContinueBuilder task={task} {...continuation}/>}

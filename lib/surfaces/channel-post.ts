@@ -1,7 +1,7 @@
 // Posts to the shared channel; a progress post also records on the session's building task.
 import { sendMessage } from "../messaging.ts";
 import { storedMode } from "../mode.ts";
-import { PROGRESS_MAX, clipProgress, ownedBuilding, recordOwnerProgress } from "../tasks.ts";
+import { ownedBuilding, recordOwnerProgress } from "../tasks.ts";
 import { onHost } from "../run-terminal.ts";
 import { busTaskCall } from "../task-route.ts";
 import type { SurfaceConfig } from "./types.ts";
@@ -51,7 +51,6 @@ export async function postToChannel(
     stderr.write(`temmo: task store unavailable: ${(error as Error).message}\n`);
     notes.push(`task store unavailable: ${(error as Error).message}`);
   }
-  if (clipProgress(body).truncated) notes.push(`progress clipped to ${PROGRESS_MAX} characters on its task entries`);
   if (!owned && !notes.some((n) => n.startsWith("task store"))) notes.push("no building task is owned by this session; the note went to the channel only");
   return notes.length ? { sent: true, mode, notes } : { sent: true, mode };
 }
