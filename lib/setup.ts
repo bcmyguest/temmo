@@ -1,6 +1,7 @@
 /**
  * `temmo setup`: writes defaults.json with a bus token, installs the local message bus and every
- * detected harness plugin and the UI user service, then prints phone-access steps. Reruns skip finished steps.
+ * detected harness plugin, the session runner and the UI user service, checks OpenShell, then prints phone-access steps
+ * and a summary. Reruns skip finished steps.
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -12,34 +13,38 @@ import { productionDistDir } from "./ui-build-output.ts";
 import { configDir, listProjects } from "./config.ts";
 import { ensureOperatorToken, operatorTokenFile } from "./operator-token.ts";
 import { pgReachable } from "./postgres.ts";
-import { inFlight } from "./deploy-tree.ts";
+import { holdTurns, inFlight, releaseTurns } from "./deploy-tree.ts";
 import { legacyUnitsInstalled, migrateDirs, migrateRepoDirs, migrateUnits } from "./rename-migration.ts";
+import { installedServices, unitsDir } from "./names.ts";
 import { readJson } from "./store.ts";
 import { PLUGIN_COPY_MAX_BYTES, packPluginCopy, pluginUpdateCommands } from "./plugin-copy.ts";
 
 export { PLUGIN_COPY_MAX_BYTES, packPluginCopy };
+import { type Part, type Run, type RunOptions, type RunResult, type ServiceContext, type Which, busAnswers, checkSandbox, ensureService, runnerAnswers, runnerUnit, servicePath, summary, uiAnswers, unitWord } from "./setup-services.ts";
 import { installCursorPlugin, packageRoot } from "./install-cursor.ts";
 import { installOpenCode } from "./install-opencode.ts";
 import { piMissing, piVersionProblem } from "./pi.ts";
 
 interface Harness { peer: string; bin: string; fallback?: string }
-interface RunResult { code: number; stdout: string; stderr: string }
-interface RunOptions { env?: NodeJS.ProcessEnv; cwd?: string; stdio?: "inherit" }
-type Run = (cmd: string, args: string[], opts?: RunOptions) => RunResult
-type Which = (bin: string, env: NodeJS.ProcessEnv) => string
 interface Defaults { url?: string; tokenFile?: string; peers?: string }
-interface Flags { port?: string; "no-ui"?: boolean; agent?: string[]; force?: boolean }
-interface UiResult { note: string; failed?: boolean }
-interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]> }
+interface Flags { port?: string; "no-ui"?: boolean; "no-runner"?: boolean; agent?: string[]; force?: boolean }
+interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]>; answers?: Partial<Answers> }
+/** The live checks behind "running", injectable for tests. */
+interface Answers { bus: typeof busAnswers; runner: typeof runnerAnswers; ui: typeof uiAnswers }
 
 const BUS_PORT = 8794;
+// Long enough for one service restart; a setup that dies in between leaves no lasting hold.
+const HOLD_MS = 120_000;
 const UI_PORT = 8795;
 // npx unpacks into a cache that npm may delete; setup moves itself here so plugins and the UI keep a stable path.
+const UI_URL = `http://127.0.0.1:${UI_PORT}`;
+// Set for the setup that runs from a fresh copy, so it restarts services still running the replaced one.
+const COPIED_ENV = "TEMMO_SETUP_COPIED";
 const APP_DIR = [".local", "share", "temmo", "app"];
 // Claude and Codex copy their marketplace folder; a checkout with worktrees once made a 42 GB plugin cache.
 const SHARE_DIR = [".local", "share", "temmo"];
 const SKIP_COPY = new Set(["node_modules", ".git", path.join("web", ".next"), path.join("web", ".next-demo"), path.join("web", ".next-builds"), "site"]);
-const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
+const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, "no-runner": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
 const HARNESSES = [
   { peer: "claude", bin: "claude" },
   { peer: "codex", bin: "codex" },
@@ -97,18 +102,6 @@ UMask=0077
 [Install]
 WantedBy=default.target
 `;
-}
-
-// Installs and starts the bus user service; an existing unit is left alone.
-function installBus({ root, home, run, which, env, port }: { root: string; home: string; run: Run; which: Which; env: NodeJS.ProcessEnv; port: number }): string {
-  const unit = path.join(home, ".config", "systemd", "user", "temmo-bus.service");
-  if (fs.existsSync(unit)) return `kept ${unit}`;
-  if (!which("systemctl", env)) return `no systemd: run \`node ${path.join(root, "scripts", "temmo-bus.mjs")}\` in the background`;
-  fs.mkdirSync(path.dirname(unit), { recursive: true });
-  fs.writeFileSync(unit, busUnit(root, port));
-  run("systemctl", ["--user", "daemon-reload"]);
-  const r = run("systemctl", ["--user", "enable", "--now", "temmo-bus"]);
-  return r.code === 0 ? `running on http://127.0.0.1:${port}` : `systemctl enable failed: ${r.stderr.trim()}`;
 }
 
 // Codex VS Code loads a plugin's hooks and skills but not its mcpServers, so an interactive Codex
@@ -237,7 +230,7 @@ function piNote(h: Harness, { env, run, which }: { env: NodeJS.ProcessEnv; run: 
   return piVersionProblem(`${r.stdout}\n${r.stderr}`) || "nothing to install; the runner loads the temmo extension with -e and pi's built-in MCP serves the tools";
 }
 
-function uiUnit(root: string): string {
+function uiUnit(root: string, env: NodeJS.ProcessEnv): string {
   const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
   return `[Unit]
 Description=Temmo UI
@@ -245,6 +238,7 @@ Description=Temmo UI
 [Service]
 WorkingDirectory=${root}
 Environment=NODE_ENV=production
+Environment=${unitWord(`PATH=${servicePath(env)}`)}
 # Environment=TEMMO_UI_ORIGIN=https://<host>.<tailnet>.ts.net
 ExecStart=${process.execPath} ${next} start ${path.join(root, "web")} -H 127.0.0.1 -p ${UI_PORT}
 Restart=on-failure
@@ -256,40 +250,35 @@ WantedBy=default.target
 `;
 }
 
-// Next names the cause first and ends with its own stack.
-function buildError({ code, stdout, stderr }: RunResult): string {
-  const lines = `${stderr}\n${stdout}`.split("\n").map((line) => line.trim()).filter(Boolean);
+// Builds the UI when this copy has no build; returns why it failed, or "".
+function buildUi(root: string, run: Run): string {
+  if (fs.existsSync(path.join(root, "web", productionDistDir(path.join(root, "web")), "BUILD_ID"))) return "";
+  const r = run(process.execPath, [path.join(root, "deploy", "build-ui.mjs")], { cwd: root, env: { NO_COLOR: "1" } });
+  if (r.code === 0) return "";
+  // Next names the cause first and ends with its own stack.
+  const lines = `${r.stderr}\n${r.stdout}`.split("\n").map((line) => line.trim()).filter(Boolean);
   const cause = lines.find((line) => /can't resolve|type error:/i.test(line)) ?? lines.find((line) => /\berror\b/i.test(line));
-  return cause ?? lines.at(-1) ?? `exit ${code}`;
-}
-
-// Builds the UI if needed and installs a systemd user unit; an existing unit is left alone.
-function installUi({ root, home, run, which, env }: { root: string; home: string; run: Run; which: Which; env: NodeJS.ProcessEnv }): UiResult {
-  const unit = path.join(home, ".config", "systemd", "user", "temmo-ui.service");
-  if (fs.existsSync(unit)) return { note: `kept ${unit}` };
-  if (!which("systemctl", env)) return { note: `no systemd: run \`npm run ui\` in ${root}` };
-  if (!fs.existsSync(path.join(root, "web", productionDistDir(path.join(root, "web")), "BUILD_ID"))) {
-    const r = run(process.execPath, [path.join(root, "deploy", "build-ui.mjs")], { cwd: root, env: { NO_COLOR: "1" } });
-    if (r.code !== 0) return { failed: true, note: `build failed: ${buildError(r)}` };
-  }
-  fs.mkdirSync(path.dirname(unit), { recursive: true });
-  fs.writeFileSync(unit, uiUnit(root));
-  run("systemctl", ["--user", "daemon-reload"]);
-  const r = run("systemctl", ["--user", "enable", "--now", "temmo-ui"]);
-  return { note: r.code === 0 ? `running on http://127.0.0.1:${UI_PORT}` : `systemctl enable failed: ${r.stderr.trim()}` };
+  return `build failed: ${cause ?? lines.at(-1) ?? `exit ${r.code}`}`;
 }
 
 // Copies the package out of the npx cache, installs its dependencies, and reruns setup from the copy.
 function relocate(root: string, home: string, argv: string[], { run, say }: { run: Run; say: (line: string) => void }): number {
-  const dest = path.join(home, ...APP_DIR);
-  say(`install: copying temmo to ${dest}`);
+  const app = path.join(home, ...APP_DIR);
+  // Services may run from the installed copy, so the new one is completed beside it and then swapped in.
+  const dest = `${app}.new`;
+  const old = `${app}.old`;
+  say(`install: copying temmo to ${app}`);
   fs.rmSync(dest, { recursive: true, force: true });
   fs.cpSync(root, dest, { recursive: true, filter: (from) => !SKIP_COPY.has(path.relative(root, from)) });
   // A published package carries no package-lock.json; a git checkout does.
   const verb = fs.existsSync(path.join(dest, "package-lock.json")) ? "ci" : "install";
   const npm = run("npm", [verb, "--omit=dev", "--no-audit", "--no-fund"], { cwd: dest });
   if (npm.code !== 0) { say(`install: npm ci failed: ${(npm.stderr || npm.stdout).trim().split("\n").slice(-3).join(" ")}`); return 1; }
-  return run(process.execPath, [path.join(dest, "scripts", "temmo.mjs"), "setup", ...argv], { stdio: "inherit" }).code;
+  fs.rmSync(old, { recursive: true, force: true });
+  if (fs.existsSync(app)) fs.renameSync(app, old);
+  fs.renameSync(dest, app);
+  fs.rmSync(old, { recursive: true, force: true });
+  return run(process.execPath, [path.join(app, "scripts", "temmo.mjs"), "setup", ...argv], { stdio: "inherit", env: { [COPIED_ENV]: "1" } }).code;
 }
 
 /** The harnesses to install: --agent names (comma or repeated), else every one on PATH; throws on an unknown name. */
@@ -302,7 +291,7 @@ function chosenHarnesses(agents: string[] | undefined, env: NodeJS.ProcessEnv, w
 }
 
 /** Runs setup and returns an exit code; run, which and root are injectable for tests. */
-export async function setup(argv: string[] = [], { env = process.env, home = env.HOME || os.homedir(), out = process.stdout, run = defaultRun, which = defaultWhich, root = packageRoot(import.meta.url) as string, turns = inFlight }: SetupOptions = {}): Promise<number> {
+export async function setup(argv: string[] = [], { env = process.env, home = env.HOME || os.homedir(), out = process.stdout, run = defaultRun, which = defaultWhich, root = packageRoot(import.meta.url) as string, turns = inFlight, answers = {} }: SetupOptions = {}): Promise<number> {
   const say = (line: string) => out.write(`${line}\n`);
   let flags: Flags;
   try { flags = parseArgs({ args: argv, options: OPTIONS, strict: true }).values; } catch (err) { say(`setup: ${(err as Error).message}`); return 2; }
@@ -323,17 +312,36 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   const defaultsFile = path.join(configDir({ ...env, HOME: home }), "defaults.json");
   let defaults = readJson<Defaults>(defaultsFile);
 
-  if (defaults?.url && defaults?.tokenFile) say(`bus: using ${defaults.url} from ${defaultsFile}`);
-  else {
+  const { bus: askBus, runner: askRunner, ui: askUi } = { bus: busAnswers, runner: runnerAnswers, ui: uiAnswers, ...answers };
+  const pgUp = await pgReachable(env);
+  const ctx: ServiceContext = { env: homeEnv, root, run, which, pgUp, upgrade: env[COPIED_ENV] ? {
+    hold: async () => { if (flags.force) return []; await holdTurns(homeEnv, HOLD_MS); return turns(homeEnv); },
+    release: () => releaseTurns(homeEnv),
+  } : null };
+  const busService = (url: string, tokenFile: string, port: number) => ensureService({
+    role: "bus", text: () => busUnit(root, port), manual: `run \`node ${path.join(root, "scripts", "temmo-bus.mjs")}\` in the background`, where: url, answers: () => askBus(url, tokenFile),
+  }, ctx);
+  const parts: [string, Part][] = [];
+  let bus: Part;
+  if (defaults?.url && defaults?.tokenFile) {
+    const { url, tokenFile } = defaults;
+    if (fs.existsSync(path.join(unitsDir(homeEnv), `${installedServices(homeEnv, ["bus"])[0]}.service`))) bus = await busService(url, tokenFile, BUS_PORT);
+    else {
+      const works = await askBus(url, tokenFile);
+      bus = { works, note: works ? "running" : "it does not answer", fix: `start the server at ${url}` };
+    }
+    say(`bus: using ${url} from ${defaultsFile}; ${bus.note}`);
+  } else {
     const port = Number(flags.port) || BUS_PORT;
     const token = busToken();
     const tokenFile = path.join(path.dirname(defaultsFile), "bus-token");
     writePrivate(tokenFile, `${token}\n`);
     defaults = { url: `http://127.0.0.1:${port}`, tokenFile, peers: found.map(h => h.peer).join(",") };
     writePrivate(defaultsFile, `${JSON.stringify(defaults, null, 2)}\n`);
-    say(`bus: ${installBus({ root, home, run, which, env, port })}; token in ${tokenFile}`);
-    if (!(await pgReachable(env))) say("bus: stores events in Postgres, which is not running: run `temmo postgres up`, then `systemctl --user restart temmo-bus`");
+    bus = await busService(defaults.url as string, tokenFile, port);
+    say(`bus: ${bus.note}; token in ${tokenFile}`);
   }
+  parts.push(["message bus", bus]);
   // The UI server's own credential; agents never get it (docs/security.md#operator-verified-messages).
   ensureOperatorToken({ ...env, HOME: home });
   say(`operator token: ${operatorTokenFile({ ...env, HOME: home })} (read only by the UI server)`);
@@ -348,18 +356,36 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
     say(`${h.peer}: ${note.startsWith("failed") || note.includes(" failed") ? note : `installed${note ? `; ${note}` : ""}`}`);
   }
 
-  if (!flags["no-ui"]) {
-    const ui = installUi({ root, home, run, which, env });
+  if (!found.some((h) => installed(h, env, which))) parts.push(["agents", { works: false, note: "no agent CLI found on PATH", fix: "install one of claude, codex, agent (Cursor), opencode" }]);
+
+  const runner: Part = flags["no-runner"]
+    ? { works: await askRunner(homeEnv), note: "skipped by --no-runner; most sessions cannot start from the phone" }
+    : await ensureService({ role: "runner", text: () => runnerUnit(root, homeEnv), manual: `run \`node ${path.join(root, "runner", "main.mjs")}\` in the background`, answers: () => askRunner(homeEnv), adopt: true }, ctx);
+  say(`runner: ${runner.note}`);
+  parts.push(["session runner", runner]);
+
+  let uiBuild = "";
+  // A replaced copy has no UI build, so an installed UI is kept working even with --no-ui.
+  const hasUi = fs.existsSync(path.join(unitsDir(homeEnv), `${installedServices(homeEnv, ["ui"])[0]}.service`));
+  if (!flags["no-ui"] || (ctx.upgrade && hasUi)) {
+    const ui = await ensureService({ role: "ui", text: () => uiUnit(root, homeEnv), manual: `run \`npm run build && npm run ui\` in ${root}`, where: UI_URL, answers: () => askUi(UI_URL), prepare: () => (uiBuild = buildUi(root, run)), adopt: true }, ctx);
     say(`ui: ${ui.note}`);
-    // Without the app the phone steps below lead nowhere.
-    if (ui.failed) return 1;
+    parts.push(["web app", ui]);
   }
-  say(`
+
+  const sandbox: Part = flags["no-runner"] && !runner.works ? { works: false, note: "not set up. It needs the session runner" } : checkSandbox(ctx, runner);
+  say(`sandbox: ${sandbox.note}`);
+  parts.push(["sandbox", sandbox]);
+  // Without the app the phone steps lead nowhere.
+  if (!uiBuild) say(`
 Phone access (setup changes nothing on your network):
   1. Install Tailscale on this machine and your phone, both signed in to one tailnet.
-  2. tailscale serve --bg --https=443 http://127.0.0.1:${UI_PORT}
+  2. tailscale serve --bg --https=443 ${UI_URL}
   3. Set TEMMO_UI_ORIGIN to the printed https URL in ~/.config/systemd/user/temmo-ui.service,
      then: systemctl --user restart temmo-ui
   4. Open that URL on your phone and add it to the home screen.`);
-  return 0;
+  // The app stays empty until an agent has run once in a git repo (auto-projects in lib/config.ts).
+  const first = listProjects(env).length ? "" : "start an agent in a git repo, so the app has a project, then ";
+  say(summary(parts, `${first}open ${UI_URL} and follow the phone steps above`));
+  return uiBuild ? 1 : 0;
 }

@@ -22,44 +22,39 @@ Pick the agents with `--agent`, for example `npx -p @temmo/cli temmo setup --age
    | Cursor | the [Cursor installer](install.md#cursor) with `--copy` | restart running Cursor sessions |
    | OpenCode | the [OpenCode installer](install.md#opencode) | restart OpenCode |
 
-4. **Installs the UI** as the systemd user service `temmo-ui` on `http://127.0.0.1:8795`. It builds `web/` first when no build exists. An existing `~/.config/systemd/user/temmo-ui.service` is kept. Without systemd, setup tells you to run `npm run ui`.
-5. **Prints the phone steps.** Setup changes nothing on your network.
+4. **Installs the session runner** as the systemd user service `temmo-runner`. It starts and holds the sessions you start from the phone, and gets the `PATH` of the shell you run setup in, so it finds the same agents.
+5. **Installs the UI** as the systemd user service `temmo-ui` on `http://127.0.0.1:8795`. It builds `web/` first when no build exists.
+6. **Checks [OpenShell](#add-a-sandbox)** and says `sandbox: ready` or `sandbox: not set up`, with the command that fixes it. Setup never installs OpenShell.
+7. **Prints the phone steps and a summary**: what works now, what does not, and the next step. Setup changes nothing on your network.
 
-Setup does not install the runner (`temmo-runner`) or OpenShell, so it gives you no sandbox. Agents you start in a terminal run as you, limited only by their own permission settings, and most sessions cannot be started from the phone yet. [Add the runner and a sandbox](#add-the-runner-and-a-sandbox) for both.
+Setup says `running` only after the service itself answers, and waits up to a minute for that. It keeps a service file you already have. Without systemd it prints the command that runs each part by hand.
 
-Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFile` skips the bus step.
+Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFile` keeps that bus, and setup only checks that it answers.
+
+To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy in `~/.local/share/temmo/app`, keeps your settings and service files, and restarts the services that run from that copy. While a session is mid-turn it leaves the bus and the runner on the old version; run setup again when it ends.
 
 | Flag | Effect |
 |---|---|
 | `--agent a,b` | Install only these agents: `claude`, `codex`, `cursor`, `opencode` (default: every one on `PATH`) |
 | `--port N` | Publish the bus on `127.0.0.1:N` instead of 8794 |
-| `--no-ui` | Skip the UI service |
+| `--no-ui` | Install no UI service; an upgrade still updates one you have |
+| `--no-runner` | Skip the runner; most sessions then cannot start from the phone |
 
-## Add the runner and a sandbox
+## Add a sandbox
 
-| You have | A session you start from the phone |
+| After setup | A session you start from the phone |
 |---|---|
-| The quick start alone | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
-| The runner | Runs in the project folder or a new git worktree, as you, once you choose **Run on this machine, no sandbox** ([When there is no sandbox](phone-ui.md#when-there-is-no-sandbox)) |
-| The runner and [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), in a git repo | Runs in an OpenShell sandbox unless you pick another place |
+| No OpenShell | Runs in the project folder or a new git worktree, as you, once you choose **Run on this machine, no sandbox** ([When there is no sandbox](phone-ui.md#when-there-is-no-sandbox)) |
+| [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), in a git repo | Runs in an OpenShell sandbox unless you pick another place |
+| OpenShell, but its gateway does not answer | Fails in a git repo unless you pick **Folder** or **Worktree** |
+| `--no-runner` | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
 
-1. **Install the runner**, the service that starts and holds sessions. Setup from npm puts Temmo in `~/.local/share/temmo/app`; from a clone, set `app` to the clone's path.
-
-   ```sh
-   app="$HOME/.local/share/temmo/app"
-   mkdir -p ~/.config/systemd/user
-   sed -e "s|%h/ai-collab|$app|g" -e "s|/usr/bin/node|$(command -v node)|" \
-     "$app/deploy/temmo-runner.service" > ~/.config/systemd/user/temmo-runner.service
-   systemctl --user daemon-reload
-   systemctl --user enable --now temmo-runner
-   ```
-
-2. **Install OpenShell** with [NVIDIA's instructions](https://docs.nvidia.com/openshell/latest/about/installation). `openshell sandbox list` must answer without an error. Temmo is tested with OpenShell 0.1.9.
-3. **Check it.** `systemctl --user status temmo-runner` says `active`, and within a minute the environment list of **New session** offers **OpenShell** and preselects it.
+1. **Install OpenShell** with the command setup prints. It is [NVIDIA's installer](https://docs.nvidia.com/openshell/latest/about/installation), pinned to 0.1.9, the release Temmo is tested with. It needs Docker or Podman and asks for `sudo`.
+2. **Run setup again.** It says `sandbox: ready`, or what is still missing.
 
 Each agent uses the login it has on this machine; see [what each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox). Agents you start in a terminal still run as you, outside the sandbox.
 
-Schedules, [pi](pi.md) sessions and agents starting agents also need the runner. Agents started by agents, and [builders](builders.md), run only in OpenShell.
+Agents started by agents, and [builders](builders.md), run only in OpenShell.
 
 ## Your own ntfy server
 
