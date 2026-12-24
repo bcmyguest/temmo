@@ -1,5 +1,5 @@
 // Task fields as agents see them through the MCP and code surfaces.
-import { ID_MAX, PROGRESS_MAX, STATUSES, TASK_PRIORITIES, clipProgress, openTasks, priorityOf, sortTasks } from "../tasks.ts";
+import { ID_MAX, STATUSES, TASK_PRIORITIES, leftOut, openTasks, priorityOf, sortTasks, wholeNotes } from "../tasks.ts";
 import {
   RESERVATION_GLOB_MAX, RESERVATION_MODES, RESERVATION_REASON_MAX, RESERVATION_TTL_MAX_MS, type Reservation, type ReservationMode, activeReservations,
 } from "../reservations.ts";
@@ -26,7 +26,7 @@ export const TASK_UPDATE_SCHEMA = {
     run: { type: "string", pattern: "^[a-z0-9]{6,32}$" },
     owner: { type: "string", pattern: "^[a-z0-9-]{1,24}#[a-f0-9]{16}$" },
     block_on: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength: 40 },
-    progress: { type: "string", minLength: 1, maxLength: 4000 },
+    progress: { type: "string", minLength: 1 },
     ask: { type: "string", minLength: 1, maxLength: 500 },
     options: { type: "array", maxItems: 6, items: { type: "string", minLength: 1, maxLength: 80 } },
     clear_question: { type: "boolean" },
@@ -96,7 +96,7 @@ export function taskView(task: TaskView) {
   return {
     id: task.id, title: task.title, priority: priorityOf(task), status: task.status, ...(task.detail ? { detail: task.detail } : {}),
     ...(task.owner ? { owner: task.owner } : {}), ...(task.run ? { run: task.run } : {}), blockers: task.blockers,
-    last: task.progress.at(-1) ?? null,
+    last: wholeNotes(task.progress).at(-1) ?? null,
     ...(task.question ? { question: task.question } : {}),
     ...(task.review ? { review: task.review } : {}),
   };
@@ -124,7 +124,7 @@ export function listTasks(all: TaskView[], args: TaskListArgs, reservations: Res
   return {
     tasks: hits.slice(0, limit).map((task) => ({
       id: task.id, title: task.title, priority: priorityOf(task), status: task.status, ...(task.owner ? { owner: task.owner } : {}),
-      ...(task.run ? { run: task.run } : {}), blockers: task.blockers, last: String(task.progress.at(-1)?.text ?? "").slice(0, ROW_NOTE) || null,
+      ...(task.run ? { run: task.run } : {}), blockers: task.blockers, last: String(wholeNotes(task.progress).at(-1)?.text ?? "").slice(0, ROW_NOTE) || null,
       ...(openQuestion(task) ? { asks: openQuestion(task) } : {}), ...(task.review ? { review: true } : {}),
       ...heldBy(task, reservations, now),
     })),
@@ -153,8 +153,7 @@ export async function updateTask(cfg: SurfaceConfig, args: TaskUpdateArgs, env: 
   if (args.clear_question) patch.ask = null;
   // The changes and the progress note are one store transaction: all of them are validated, or none is written.
   if (args.progress !== undefined) patch.progress = { by: `${cfg.peer}#${cfg.session}`, text: args.progress };
-  const notes: string[] = [];
   if (Object.keys(patch).length) await backend.update(args.id, patch, Date.now());
-  if (args.progress !== undefined && clipProgress(args.progress).truncated) notes.push(`progress clipped to ${PROGRESS_MAX} characters`);
-  return { task: taskView(backend.get(args.id)), ...(notes.length ? { notes } : {}) };
+  const missing = args.progress === undefined ? "" : leftOut(args.progress);
+  return { task: taskView(backend.get(args.id)), ...(missing ? { notes: [`progress: ${missing}`] } : {}) };
 }

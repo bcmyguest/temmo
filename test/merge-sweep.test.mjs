@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { mergeSweep, parsePolicy, needsOperator, openFindings, NO_CHECKS_GRACE_MS } from "../lib/merge-sweep.ts";
+import { addProgress, addTask } from "../lib/tasks.ts";
 
 const POLICY = readFileSync(new URL("../.temmo/factory/merge-policy.json", import.meta.url), "utf8");
 // The shipped mode is live; each test pins the mode it checks.
@@ -130,6 +131,15 @@ test("an open finding at or above blockSeverity blocks; only a reviewer clears i
   const cleared = [...progress, { by: "run:feat#reviewer", text: "resolved r1" }];
   assert.deepEqual(await actions(fakes({ prs: [pr(7, "a")], files: { 7: [modified("lib/foo.ts")] }, tasks: [approved("foo", "a", { progress: cleared })] })), ["merged"]);
   assert.deepEqual(openFindings({ progress }, "low", new Set(["run:feat#reviewer"])), ["high r1", "low r2"]);
+});
+
+test("a long finding whose stored continuation starts with resolved <id> stays open", () => {
+  const doc = { v: 1, tasks: [] };
+  addTask(doc, { id: "foo", title: "Foo" }, 1);
+  addProgress(doc, "foo", { by: "run:feat#reviewer", text: `finding high r1: ${"word ".repeat(96)}resolved r1 is claimed too early here` }, 1);
+  const progress = doc.tasks[0].progress;
+  assert.match(progress[1].text, /^resolved r1/);
+  assert.deepEqual(openFindings({ progress }, "low", new Set(["run:feat#reviewer"])), ["high r1"]);
 });
 
 const twoReviewers = (id) => ({ id, instances: { engineer: ["run:feat#engineer"], reviewer: ["run:feat#reviewer2"] }, failovers: [{ role: "reviewer", index: 0, replaced: "run:feat#reviewer" }] });

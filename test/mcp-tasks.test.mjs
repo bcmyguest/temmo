@@ -46,8 +46,11 @@ test("task_list and task_update read and change the store through MCP", { timeou
   const updated = json(await call("task_update", { id: "alpha", status: "building", owner: `claude#${LABEL}`, session: LABEL, progress: "z".repeat(600) }));
   assert.equal(updated.task.status, "building");
   assert.equal(updated.task.owner, `claude#${LABEL}`);
-  assert.equal([...updated.task.last.text].length, 500);
-  assert.match(updated.notes[0], /clipped to 500 characters/);
+  assert.equal(updated.task.last.text, "z".repeat(600));
+  assert.equal(updated.notes, undefined);
+
+  const over = json(await call("task_update", { id: "alpha", session: LABEL, progress: "z".repeat(20_001) }));
+  assert.deepEqual(over.notes, ["progress: the last 1 of 20001 characters were not stored; a note holds up to 20000"]);
 
   const blocked = await call("task_update", { id: "alpha", block_on: "missing-task", session: LABEL });
   assert.equal(blocked.isError, true);

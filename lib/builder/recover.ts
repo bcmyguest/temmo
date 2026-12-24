@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { stateDir } from "../config.ts";
 import { PROMPT_MAX_CHARS } from "../sessions/launch.ts";
 import { withLock } from "../state.ts";
-import { openTasks } from "../tasks.ts";
+import { openTasks, wholeNotes } from "../tasks.ts";
 import { BUILDER_HARNESSES, DEFAULT_MODEL, ID_RE, BUILDER_START_TIMEOUT_MS, SYNC_TIMEOUT_MS, FINAL_PHASES, LIVE_STATES, builderPaths, builderId, readState, updateState, builderExited, oneLine } from "./state.ts";
 import type { BuilderState, Env } from "./state.ts";
 import { builderSandboxGone, uploadBuilderSandbox, upload, stage } from "./stage.ts";
@@ -75,7 +75,7 @@ export async function recoverBuilder(project: string, id: string, harness: strin
       updateState(paths, { sandboxCreated: false });
     }
     const brief = readFileSync(paths.brief, "utf8");
-    const last = task.progress.at(-1);
+    const last = wholeNotes(task.progress).at(-1);
     const context = ["Recover the unfinished assignment. Review the existing changes before continuing.",
       last && "Last task update: " + last.text].filter(Boolean).join("\n\n").slice(0, 1000);
     const prompt = brief.slice(0, PROMPT_MAX_CHARS - context.length - 2) + "\n\n" + context;

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { onHost } from "./run-terminal.ts";
 import { projectRoot } from "./sessions/launch.ts";
 import { busTaskCall, type TaskOp } from "./task-route.ts";
-import { STATUSES, TASK_PRIORITIES, clipProgress, importReport, openTasks, priorityOf, renderFeatureRequests, sortTasks, validateTasks } from "./tasks.ts";
+import { STATUSES, TASK_PRIORITIES, importReport, leftOut, openTasks, priorityOf, renderFeatureRequests, sortTasks, validateTasks, wholeNotes } from "./tasks.ts";
 // Any loadConfig result, the disabled one included; task reads only these fields.
 type TaskCfg = { enabled?: boolean; project?: string; peer?: string; session?: string; url?: string; token?: string };
 type Writer = { write: (chunk: string) => void };
@@ -135,7 +135,8 @@ export async function task([sub, ...rest]: string[], { env, cfg, out, err }: { e
     if (sub === "show") {
       const [id] = rest;
       if (!id || rest.length > 1) return fail("show");
-      out.write(`${JSON.stringify(await store.get(id), null, 2)}\n`);
+      const task: { progress?: { at?: number; by?: string; text?: string }[] } = await store.get(id);
+      out.write(`${JSON.stringify(task.progress ? { ...task, progress: wholeNotes(task.progress) } : task, null, 2)}\n`);
       return 0;
     }
     if (sub === "add") {
@@ -185,7 +186,8 @@ export async function task([sub, ...rest]: string[], { env, cfg, out, err }: { e
       const text = words.join(" ").trim();
       if (!id || !text) return fail("progress");
       await store.progress(id, text);
-      out.write(`${id} progress recorded${clipProgress(text).truncated ? " (clipped to 500 characters)" : ""}\n`);
+      const missing = leftOut(text);
+      out.write(`${id} progress recorded${missing && `; ${missing}`}\n`);
       return 0;
     }
     if (sub === "ask") {

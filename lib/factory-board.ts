@@ -5,6 +5,7 @@ import { execRun, type LandRun } from "./land.ts";
 import { autoAnswers, type Mode } from "./mode.ts";
 import { prTask, runOfBranch } from "./merge-sweep.ts";
 import { AUTO_ANSWER } from "./questions.ts";
+import { wholeNotes } from "./tasks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON, run files and task records
 type Json = any;
@@ -78,7 +79,7 @@ export function linkedPrs(task: Json, prs: Json[]): Json[] {
   const byUrl = new Map(prs.filter((pr) => typeof pr?.url === "string").map((pr) => [pr.url, pr]));
   const byNumber = new Map(prs.filter((pr) => Number.isInteger(pr?.number)).map((pr) => [pr.number, pr]));
   const order: Json[] = [];
-  for (const entry of task.progress ?? []) {
+  for (const entry of wholeNotes<Json>(task.progress)) {
     for (const pr of prsIn(String(entry?.text ?? ""), byUrl, byNumber)) {
       const at = order.indexOf(pr);
       if (at >= 0) order.splice(at, 1);
@@ -195,7 +196,7 @@ export async function closeRequestedPrs({ prs, tasks, cwd, live, run = execRun, 
   const byNumber = new Map(prs.map((pr) => [pr.number, pr]));
   const done = new Set<number>(skip);
   for (const task of tasks.list()) {
-    for (const entry of task.progress ?? []) {
+    for (const entry of wholeNotes<Json>(task.progress)) {
       for (const match of String(entry?.text ?? "").matchAll(CLOSE_REQUEST)) {
         const pr = byNumber.get(Number(match[1]));
         if (!pr || pr.state !== "OPEN" || !String(pr.headRefName).startsWith("team/") || done.has(pr.number)) continue;

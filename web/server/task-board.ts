@@ -2,6 +2,7 @@
 
 import { reviewIsCurrent } from "../../lib/build-review.ts";
 import { pendingAt, seenAt } from "../../lib/shipped.ts";
+import { wholeNotes } from "../../lib/tasks.ts";
 import { shippedBuilds } from "./shipped.ts";
 
 // The board renders every card on each push; one branch-tip read per checkout per window is enough for a stale badge.
@@ -88,7 +89,7 @@ export function taskBoard(
         ...(task.run ? { run: task.run } : {}),
         // The graph opens the run's active session when the task has no owner.
         ...(runOf.get(task.run) ? { runSession: runOf.get(task.run) } : {}),
-        last: task.progress.at(-1) ?? null,
+        last: wholeNotes(task.progress).at(-1) ?? null,
         ...(task.question ? { question: task.question } : {}),
         ...(review ? { review } : {}),
         updated: task.updated,

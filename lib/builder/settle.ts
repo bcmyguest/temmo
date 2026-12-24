@@ -3,7 +3,7 @@ import * as S from "../sandbox.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { clipProgress, openTasks, reviewPacket, STATUSES } from "../tasks.ts";
+import { openTasks, reviewPacket, STATUSES, wholeNotes } from "../tasks.ts";
 import { cleanBuilders } from "../builder-clean.ts";
 import { loadConfig } from "../config.ts";
 import { task } from "../task-cli.ts";
@@ -96,9 +96,10 @@ async function reviewNumstat(back: string, base: string, env: Env) {
 export async function publishSettlement(state: BuilderState, paths: BuilderPaths, env: Env) {
   const { at, progress, detail, ...result } = readState(paths).settlement;
   const tasks = openTasks(state.project, env);
-  const entry = { by: state.unit, text: clipProgress(progress || detail).text };
-  // The progress entry and verdict are written together. On retry the entry proves publication.
-  if (!tasks.get(state.task).progress.some((p: { at?: number; by?: string; text?: string }) => p.at === at && p.by === entry.by && p.text === entry.text)) {
+  const entry = { by: state.unit, text: String(progress || detail).trim() };
+  // The progress entry and verdict are written together. On retry the entry proves publication; its start is enough, because a huge text is stored short.
+  const start = (text: unknown) => String(text).slice(0, 400);
+  if (!wholeNotes(tasks.get(state.task).progress).some((p) => p.at === at && p.by === entry.by && start(p.text) === start(entry.text))) {
     // A runner killed while holding this lock can leave it behind until the stale-lock timeout.
     await tasks.update(state.task, { status: result.status, ...(result.review ? { review: result.review } : {}), ...(detail !== undefined ? { detail } : {}), progress: entry }, at, { waitMs: 45_000 });
   }

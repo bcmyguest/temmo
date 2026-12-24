@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { taskStoreFile } from "../lib/tasks.ts";
+import { addProgress, taskStoreFile } from "../lib/tasks.ts";
 import { longAgenda } from "./helpers/long-agenda.mjs";
 import { settled } from "./helpers/settled.mjs";
 import { scaled } from "./helpers/time.mjs";
@@ -86,6 +86,29 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
   for (const control of controls) {
     await control.waitFor(WAIT);
     assert.ok(await control.isEnabled(), "a readable store takes the answer");
+  }
+  // A note stored as many entries is one folded note on its card.
+  const long = JSON.parse(good), noted = long.tasks.find(task => task.id === "building-0");
+  noted.progress = [];
+  addProgress(long, "building-0", { by: fixture.address, text: `Start of the note. ${"The sidebar keeps its width. ".repeat(100)}End of the note.` }, Date.now());
+  assert.ok(noted.progress.length > 5);
+  writeFileSync(store, JSON.stringify(long));
+  for (const [width, theme] of [[360, "light"], [360, "dark"], [1440, "light"], [1440, "dark"]]) {
+    const tab = await open(browser, url, width, theme);
+    await tab.getByRole("button", { name: noted.title, exact: true }).click();
+    const note = tab.getByText(/^Start of the note\./), more = tab.getByRole("button", { name: "Show the whole note on " + noted.title });
+    await more.waitFor(WAIT);
+    assert.equal(await note.count(), 1, "the entries read as one note");
+    const folded = await note.boundingBox();
+    assert.ok(folded.height < 150, `the note is folded: ${folded.height}px`);
+    if (shots) await tab.screenshot({ path: join(shots, `note-folded-${width}-${theme}.png`), animations: "disabled" });
+    await more.focus();
+    await tab.keyboard.press("Enter");
+    await tab.getByRole("button", { name: "Show less of the whole note on " + noted.title }).waitFor(WAIT);
+    assert.ok((await note.boundingBox()).height > folded.height * 2, "the whole note opens");
+    assert.match(await note.textContent(), /End of the note\.$/);
+    if (shots) await tab.screenshot({ path: join(shots, `note-open-${width}-${theme}.png`), animations: "disabled" });
+    await tab.close();
   }
   writeFileSync(store, "{ broken");
   const alert = page.getByRole("alert").filter({ hasText: "Task store is invalid" });

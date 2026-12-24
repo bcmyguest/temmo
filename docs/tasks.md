@@ -16,7 +16,7 @@ The project task list is a store outside git: `$XDG_DATA_HOME/temmo/tasks/<proje
 | `blockers` | ids of tasks this one waits on; each must exist, no cycles |
 | `owner` | optional session address, `peer#16-hex-label`, e.g. `claude#0123456789abcdef` |
 | `run` | optional run id: 6-32 lowercase letters or digits |
-| `progress` | `{at, by, text}` entries, `at` in epoch ms, text at most 500 code points |
+| `progress` | `{at, by, text}` entries, `at` in epoch ms, text at most 500 code points; a longer note is stored as several entries in order with the same `at` and `by`. `wholeNotes` in `lib/tasks.ts` joins them, so `temmo task show`, `task_list` and the board show one note |
 | `question` | optional decision for the operator: `{text, by, at, options?, answer?}`; text one line, at most 500 code points; up to 6 options of 80; `answer` is `{text, by, at}` |
 | `review` | optional build review packet on a task in `review` ([Builders](builders.md#review)) |
 | `created`, `updated` | epoch ms |
@@ -62,7 +62,7 @@ Import reads the status word of a status cell only when it ends the cell or prec
   - `query`: every word must appear in the id, title or detail (case-insensitive), at most 200 characters.
   - `limit`: rows returned, 1-200, default 30.
   - `ids`: up to 50 ids, returned in full (detail, progress, question, review packet); the other arguments are ignored. `temmo task show` reads through it.
-- `task_update` (`id`, plus any of `priority`, `status`, `title`, `detail`, `run`, `owner`, `block_on`, `progress`, `ask` with `options`, `clear_question`, `create`): one change; the result returns the task and a note when progress text was clipped. `create: true` adds the task with that `id` first, in the same write (title defaults to the id) and is refused when the id exists; it is how a sandboxed factory session files `scout-<date>` or a `docs: <gap>` task. `owner` set to your own address with `status: building` is a claim: one write under the store lock that is refused while another owner holds the task in `building` or `review`, so two factory lanes or two factory runs never take the same task. Setting `owner` to another address is a reassignment and is not checked.
+- `task_update` (`id`, plus any of `priority`, `status`, `title`, `detail`, `run`, `owner`, `block_on`, `progress`, `ask` with `options`, `clear_question`, `create`): one change; the result returns the task. `progress` is kept whole up to 20,000 characters; past that the first 20,000 are stored, and the result and the last entry say how many were not. `create: true` adds the task with that `id` first, in the same write (title defaults to the id) and is refused when the id exists; it is how a sandboxed factory session files `scout-<date>` or a `docs: <gap>` task. `owner` set to your own address with `status: building` is a claim: one write under the store lock that is refused while another owner holds the task in `building` or `review`, so two factory lanes or two factory runs never take the same task. Setting `owner` to another address is a reassignment and is not checked.
 - `reserve_paths` (`glob`, `mode` `exclusive` or `shared`, `reason`, optional `ttl_minutes` 1 to 1440, default 30): reserves a path glob for your session so parallel lanes do not edit the same files. An `exclusive` reservation is refused while an overlapping reservation from another session is active; a `shared` one is refused only by an overlapping exclusive reservation. The refusal names the holder's address, the holder's glob and the reason. Globs are checked by their literal leading path, so `src/**` and `src/lib/x.ts` overlap; `src/a/*.ts` and `src/b/*.ts` do not. The result returns the reservation's `id`.
 - `release_paths` (`id`): releases one of your reservations. Only the holder can release it.
 
@@ -97,7 +97,7 @@ An agent that needs the operator to decide puts a question on the task (`task as
 
 ## Progress from agents
 
-`send_to_all` with `progress=true` from a session appends its text to each `building` task that session owns. The attach runs after the post and does not delay the result. The result carries a note when the text was clipped to 500 code points, or when the session owns no building task.
+`send_to_all` with `progress=true` from a session appends its text to each `building` task that session owns. The attach runs after the post and does not delay the result. The text is recorded whole. The result carries a note when the session owns no building task.
 
 ## Check-in: what shipped
 

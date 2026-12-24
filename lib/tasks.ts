@@ -42,6 +42,8 @@ export const ID_MAX = 40;
 export const TITLE_MAX = 300;
 export const DETAIL_MAX = 2000;
 export const PROGRESS_MAX = 500;
+// A note over PROGRESS_MAX is stored as several entries. NOTE_MAX only guards the store against a runaway caller.
+export const NOTE_MAX = 20_000;
 export const QUESTION_MAX = 500;
 export const OPTION_MAX = 80;
 export const OPTIONS_MAX = 6;
@@ -340,7 +342,7 @@ export function removeTask(doc: TaskDoc, id: string): Task {
   return task;
 }
 
-/** A progress text trimmed to PROGRESS_MAX code points; truncated says whether an ellipsis replaced the tail. */
+/** A review packet text trimmed to PROGRESS_MAX code points; truncated says whether an ellipsis replaced the tail. */
 export function clipProgress(text: unknown): Clipped {
   const clean = String(text).trim();
   const chars = [...clean];
@@ -348,9 +350,53 @@ export function clipProgress(text: unknown): Clipped {
   return { text: `${chars.slice(0, PROGRESS_MAX - 1).join("")}…`, truncated: true };
 }
 
+/** What addProgress leaves out of a note over NOTE_MAX, as a sentence for the writer and the reader; "" when it stores all of it. */
+export function leftOut(text: unknown): string {
+  const length = codePoints(String(text).trim());
+  return length > NOTE_MAX ? `the last ${length - NOTE_MAX} of ${length} characters were not stored; a note holds up to ${NOTE_MAX}` : "";
+}
+
+// The note in pieces of at most PROGRESS_MAX code points, cut after a space where there is one. Every reader accepts
+// that size, and a space kept at a piece's end tells wholeNotes that more follows.
+function splitNote(text: string): string[] {
+  const pieces: string[] = [];
+  let rest = [...text];
+  while (rest.length > PROGRESS_MAX) {
+    const space = rest.slice(0, PROGRESS_MAX).findLastIndex((char) => /\s/.test(char));
+    const end = space < 0 ? PROGRESS_MAX : space + 1;
+    pieces.push(rest.slice(0, end).join(""));
+    rest = rest.slice(end);
+  }
+  // The store refuses a blank entry, so a run of spaces longer than a piece is dropped.
+  return [...pieces, rest.join("")].filter((piece, index) => index === 0 || piece.trim());
+}
+
+/** The progress entries with a note that addProgress stored in pieces joined again. */
+export function wholeNotes<T extends { at?: unknown; by?: unknown; text?: unknown }>(progress: T[] | undefined): T[] {
+  const notes: T[] = [];
+  let last = "";
+  for (const entry of progress ?? []) {
+    const note = notes.at(-1);
+    const text = String(entry?.text ?? "");
+    const more = note && note.at === entry?.at && note.by === entry?.by && (/\s$/.test(last) || codePoints(last) === PROGRESS_MAX);
+    if (more) notes[notes.length - 1] = { ...note, text: `${note.text}${text}` };
+    else notes.push(entry);
+    last = text;
+  }
+  return notes;
+}
+
+/** Appends a note as one entry or several in order. Past NOTE_MAX code points it ends in an entry that says how much is missing. */
 export function addProgress(doc: TaskDoc, id: string, { by, text }: { by: string; text: unknown }, now: number = Date.now()): Task {
   const task = findTask(doc, id);
-  task.progress.push({ at: now, by, text: clipProgress(text).text });
+  const missing = leftOut(text);
+  const pieces = splitNote([...String(text).trim()].slice(0, NOTE_MAX).join("").trim());
+  if (missing) {
+    const end = pieces.length - 1;
+    if (codePoints(pieces[end]) < PROGRESS_MAX) pieces[end] += "\n";
+    pieces.push(`[${missing}]`);
+  }
+  for (const piece of pieces) task.progress.push({ at: now, by, text: piece });
   task.updated = now;
   return task;
 }
@@ -440,9 +486,7 @@ export function answerTask(doc: TaskDoc, id: string, { text, by }: { text: unkno
   if (!task.question) throw taskError(id, "has no question to answer");
   const answer = String(text ?? "").trim();
   task.question.answer = { text: answer, by, at: now };
-  task.progress.push({ at: now, by, text: clipProgress(`Decision: ${answer}`).text });
-  task.updated = now;
-  return task;
+  return addProgress(doc, id, { by, text: `Decision: ${answer}` }, now);
 }
 
 /** A task waits on the operator while it has a question with no answer. */

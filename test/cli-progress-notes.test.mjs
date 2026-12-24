@@ -10,7 +10,7 @@ function io(env) {
 }
 
 // Same notes as the MCP send_to_all progress path (lib/surfaces/channel-post.ts).
-test("send all --progress reports the clip and no-owned-task notes like send_to_all", async (t) => {
+test("send all --progress says when no task took the note, like send_to_all", async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "alice" });
@@ -18,7 +18,7 @@ test("send all --progress reports the clip and no-owned-task notes like send_to_
   assert.equal(await runCli(["send", "all", "x".repeat(2000), "--progress"], r.io), 0);
   const text = `${r.o.out}${r.o.err}`;
   assert.match(text, /no building task is owned by this session/);
-  assert.match(text, /progress clipped to \d+ characters/);
+  assert.doesNotMatch(text, /clipped/);
 });
 
 test("send all --progress validates --priority, --urgent and --expect-reply like a plain send", async (t) => {

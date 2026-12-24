@@ -55,11 +55,11 @@ test("a progress post from the owner session lands on its building task only", {
   assert.deepEqual(after.find((t) => t.id === "theirs").progress, []);
   assert.deepEqual(after.find((t) => t.id === "queued").progress, []);
 
-  // A long note is clipped on the task and the result says so.
+  // A long note is kept whole on the task, as two entries.
   const long = await call("send_to_all", { body: "y".repeat(600), session: LABEL, progress: true });
-  assert.match(long.notes[0], /clipped to 500 characters/);
-  await waitFor(() => readStore(store).tasks.find((t) => t.id === "mine").progress.length === 2);
-  assert.equal([...readStore(store).tasks.find((t) => t.id === "mine").progress[1].text].length, 500);
+  assert.equal(long.notes, undefined);
+  await waitFor(() => readStore(store).tasks.find((t) => t.id === "mine").progress.length === 3);
+  assert.equal(readStore(store).tasks.find((t) => t.id === "mine").progress.slice(1).map((entry) => entry.text).join(""), "y".repeat(600));
 
   // A session that owns no building task gets a note instead of silence.
   const orphan = await call("send_to_all", { body: "nothing owned", session: "9999999999999999", progress: true });
@@ -67,7 +67,7 @@ test("a progress post from the owner session lands on its building task only", {
 
   // A plain post (not progress) leaves the task alone.
   await call("send_to_all", { body: "an answer", session: LABEL });
-  assert.equal(readStore(store).tasks.find((t) => t.id === "mine").progress.length, 2);
+  assert.equal(readStore(store).tasks.find((t) => t.id === "mine").progress.length, 3);
 });
 
 async function waitFor(check, ms = 5000) {
