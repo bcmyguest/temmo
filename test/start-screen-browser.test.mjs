@@ -1,0 +1,82 @@
+// The start screen (docs/phone-ui.md "Starting"): a script that fails to load must never leave a blank page.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { phoneFixture } from "../tools/smoke-ui.mjs";
+
+const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
+const SHOTS = process.env.TEMMO_SHOTS || "";
+const SCRIPTS = "**/_next/static/**/*.js";
+
+async function open(t, options = {}) {
+  const fixture = await phoneFixture({ threads: true });
+  t.after(() => fixture.close());
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, ...options });
+  return { page, url: fixture.url + "/#project=" + fixture.project };
+}
+
+async function shot(page, name) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, name + ".png") });
+}
+
+const started = page => page.locator("[data-starting]").waitFor({ state: "detached" });
+
+test("a script that fails once reloads the page and the app starts", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  let failed = 0;
+  await page.route(SCRIPTS, route => failed++ ? route.continue() : route.abort());
+  await page.goto(url, { waitUntil: "commit" });
+  await page.waitForFunction(() => performance.getEntriesByType("navigation")[0]?.type === "reload");
+  await started(page);
+  assert.ok(failed > 1);
+});
+
+test("a script that keeps failing shows a Reload button that starts the app once the script is back", browserTest, async (t) => {
+  for (const colorScheme of ["dark", "light"]) await t.test(colorScheme, async (t) => {
+    const { page, url } = await open(t);
+    await page.addInitScript(theme => localStorage.setItem("theme", theme), colorScheme);
+    let name = "";
+    const loads = [];
+    page.on("request", request => { if (request.isNavigationRequest()) loads.push(request.url()); });
+    await page.route(SCRIPTS, route => {
+      const file = route.request().url().split("/").pop();
+      name ||= file;
+      return file === name ? route.fulfill({ status: 404, body: "" }) : route.continue();
+    });
+    await page.goto(url, { waitUntil: "commit" });
+    const button = page.getByRole("button", { name: "Reload" });
+    await button.waitFor();
+    assert.equal(await page.getByText("Temmo didn’t load").isVisible(), true);
+    assert.equal(loads.length, 2, "one automatic reload, not a loop");
+    await shot(page, "failed-" + colorScheme);
+    await page.unroute(SCRIPTS);
+    await button.click();
+    await started(page);
+  });
+});
+
+test("a slow start says so and never reloads by itself", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  await page.clock.install();
+  const held = [];
+  const loads = [];
+  page.on("request", request => { if (request.isNavigationRequest()) loads.push(request.url()); });
+  let hold = true;
+  await page.route(SCRIPTS, route => { if (hold) held.push(route); else return route.continue(); });
+  await page.goto(url, { waitUntil: "commit" });
+  await page.getByText("Loading Temmo…").waitFor();
+  await shot(page, "loading");
+  await page.clock.fastForward(16_000);
+  await page.getByText("Still loading").waitFor();
+  await shot(page, "slow");
+  hold = false;
+  await Promise.all(held.map(route => route.continue()));
+  await started(page);
+  assert.equal(loads.length, 1);
+});
