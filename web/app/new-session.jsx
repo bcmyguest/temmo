@@ -390,7 +390,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
     {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
-      Runs on this machine, no sandbox: {unsandboxed}.</p>}
+      Runs on this machine, no sandbox: {unsandboxed}.{stopped && <> {stopped.lead}: <code className="font-mono break-words">{stopped.command}</code></>}</p>}
     {added && <p role="status" data-new-session-status="added" className="flex min-w-0 items-center gap-1 px-2 pt-1.5 text-xs text-muted-foreground">
       <span className="min-w-0 truncate">Started “{added.prompt}”{added.warning ? " · " + added.warning : ""}</span>
       {addedReady && <Button type="button" variant="link" size="xs" className="min-h-11 shrink-0 md:min-h-0" onClick={() => { close(); open(added.session); }}>Open</Button>}</p>}

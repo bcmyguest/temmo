@@ -1823,7 +1823,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   // Start places (folder, worktree, openshell) for the project, cached like startable(). OpenShell stays listed while its gateway is down.
   function startPlaces(project: Json) {
     if (hosted) return [];
-    if (!project.places || Date.now() - project.places.at > STARTABLE_CACHE_MS) project.places = { at: Date.now(), list: availablePlaces(project.cfg, env) };
+    // A runner that was restarting brings OpenShell back within seconds, so a list without it is kept only briefly.
+    if (!project.places || Date.now() - project.places.at > (project.places.list.includes("openshell") ? STARTABLE_CACHE_MS : GATEWAY_DOWN_MS)) project.places = { at: Date.now(), list: availablePlaces(project.cfg, env) };
     return project.places.list;
   }
 
