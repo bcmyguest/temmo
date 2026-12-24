@@ -74,6 +74,6 @@ repos:
 
   # Blocks a push that adds a violation of an active oncebitten rule; uses the oncebitten on PATH.
   - repo: https://github.com/bcmyguest/oncebitten
-    rev: 5dd2feee15402866b6106b1eb5a841c2b9cc0079 # frozen: v0.5.0
+    rev: ad3a72f3658e8c8667b933ff8302bb45ef52cd00 # frozen: v0.8.1
     hooks:
       - id: oncebitten-gate-system
