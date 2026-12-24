@@ -1,9 +1,10 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { openDurable } from "../lib/durable.ts";
 import { createRunner } from "../runner/runner.ts";
@@ -228,6 +229,43 @@ test("the lock admits one live holder and replaces a pid whose process is gone",
   assert.equal(readFileSync(file, "utf8").trim(), String(process.pid));
   replaced();
 });
+
+// Takes each of ROUNDS locks at the same instant as its twin, says which it got, and stays alive until its stdin closes.
+const RACER = `
+import { acquireLock } from ${JSON.stringify(new URL("../runner/lock.ts", import.meta.url).href)};
+const [dir, rounds] = process.argv.slice(-2);
+process.stdout.write("ready\\n");
+process.stdin.once("data", (at) => {
+  const won = [];
+  for (let i = 0; i < Number(rounds); i++) {
+    while (Date.now() < Number(at) + i * 10);
+    try { acquireLock(dir + "/" + i + ".lock"); won.push(i); } catch (error) { if (!/another runner holds/.test(error.message)) throw error; }
+  }
+  process.stdout.write(JSON.stringify(won) + "\\n");
+});
+`;
+
+for (const [state, content] of [["a stale", `${spawnSync(process.execPath, ["-e", ""]).pid}\n`], ["an absent", null]]) {
+  test(`two runners that start at once over ${state} lock file: exactly one gets it`, async () => {
+    const dir = tmp();
+    const rounds = 60;
+    if (content) for (let i = 0; i < rounds; i++) writeFileSync(path.join(dir, `${i}.lock`), content);
+    const racers = [0, 1].map(() => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", RACER, dir, String(rounds)], { stdio: ["pipe", "pipe", "inherit"] });
+      return { child, lines: createInterface({ input: child.stdout })[Symbol.asyncIterator]() };
+    });
+    try {
+      for (const { lines } of racers) assert.equal((await lines.next()).value, "ready");
+      const at = Date.now() + 50;
+      for (const { child } of racers) child.stdin.write(String(at));
+      const won = [];
+      for (const { lines } of racers) won.push(...JSON.parse((await lines.next()).value));
+      assert.deepEqual(won.sort((a, b) => a - b), Array.from({ length: rounds }, (_, i) => i));
+    } finally {
+      for (const { child } of racers) child.kill();
+    }
+  });
+}
 
 test("the control socket is 0600 in a 0700 directory", async () => {
   const dir = path.join(tmp(), "run");

@@ -1,5 +1,8 @@
 // Single-instance lock: a pid file beside the workflow log, replaced only when its process is gone.
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const GUARD_WAIT_MS = 5_000;
 
 const alive = (pid: number): boolean => {
   if (!Number.isInteger(pid) || pid < 1) return false;
@@ -11,26 +14,26 @@ const alive = (pid: number): boolean => {
   }
 };
 
+const holder = (file: string): number => {
+  try {
+    return Number(readFileSync(file, "utf8").trim());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+};
+
 /** Takes the lock at file; throws while another live runner holds it. Resolves to a release function. */
 export function acquireLock(file: string): () => void {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const fd = openSync(file, "wx", 0o600);
-      writeSync(fd, `${process.pid}\n`);
-      closeSync(fd);
-      return () => rmSync(file, { force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let pid: number;
-      try {
-        pid = Number(readFileSync(file, "utf8").trim());
-      } catch (readError) {
-        if ((readError as NodeJS.ErrnoException).code === "ENOENT") continue; // released between the two calls
-        throw readError;
-      }
-      if (alive(pid)) throw new Error(`another runner holds ${file} (pid ${pid})`);
-      rmSync(file, { force: true });
-    }
+  // SQLite's file lock ends with its process, so a guard left by a crash never blocks the next start.
+  const guard = new DatabaseSync(`${file}.guard`, { timeout: GUARD_WAIT_MS });
+  try {
+    guard.exec("BEGIN EXCLUSIVE");
+    const pid = holder(file);
+    if (alive(pid)) throw new Error(`another runner holds ${file} (pid ${pid})`);
+    writeFileSync(file, `${process.pid}\n`, { mode: 0o600 });
+  } finally {
+    guard.close();
   }
-  throw new Error(`cannot take ${file}`);
+  return () => rmSync(file, { force: true });
 }
