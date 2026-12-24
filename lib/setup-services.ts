@@ -202,7 +202,7 @@ export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
   }
   if (!runner.works) return { works: false, note: "not set up. OpenShell answers, but the session runner that uses it is not running", fix: runner.fix };
   if (theirs && !theirs.TEMMO_OPENSHELL_BIN && !which("openshell", theirs)) {
-    return { works: false, note: `${now}. The runner does not find ${bin}: its PATH lacks ${path.dirname(bin)}`, fix: `systemctl --user edit --full ${installedServices(env, ["runner"])[0]} (add ${path.dirname(bin)} to its PATH), then restart it` };
+    return { works: false, note: `not set up. The runner does not find ${bin}: its PATH lacks ${path.dirname(bin)}`, fix: `systemctl --user edit --full ${installedServices(env, ["runner"])[0]} (add ${path.dirname(bin)} to its PATH), then restart it` };
   }
   return { works: true, note: startPlaceSetting(env) === "openshell" ? "ready. Sessions you start in a git repo run in it" : "ready. Your startPlace setting puts sessions outside it unless you pick OpenShell" };
 }

@@ -145,7 +145,7 @@ test("sandbox check: an openshell outside the runner's own PATH is not ready", {
   m.opts.which = (bin, env) => (bin === "systemctl" || (bin === "openshell" && env.PATH.split(":").includes("/bin")) ? `/bin/${bin}` : "");
   const part = checkSandbox(context(m), UP);
   assert.equal(part.works, false);
-  assert.match(part.note, /fail unless you choose Folder or Worktree\. The runner does not find \/bin\/openshell: its PATH lacks \/bin$/);
+  assert.match(part.note, /^not set up\. The runner does not find \/bin\/openshell: its PATH lacks \/bin$/);
 });
 
 test("the service PATH drops npx, relative and login-session folders and adds the usual ones once", () => {
