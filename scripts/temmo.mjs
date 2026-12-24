@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { appCli } from "../lib/npm-app.ts";
 
 const argv = process.argv.slice(2);
-const app = argv[0] === "setup" ? "" : appCli(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), process.env.HOME ?? "");
-if (app) await import(pathToFileURL(app).href);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const { cli, note } = argv[0] === "setup" ? { cli: "", note: "" } : appCli(root, process.env.HOME);
+// help and postgres come before setup in the quick start.
+if (note && (cli || ![undefined, "help", "--help", "-h", "postgres"].includes(argv[0]))) console.error(note);
+if (cli) await import(pathToFileURL(cli).href);
 else process.exitCode = await (await import("../lib/cli.ts")).runCli(argv);

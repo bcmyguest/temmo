@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { NPM_LOCK, installApp } from "../lib/npm-app.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,6 +39,10 @@ try {
   // CI=1: without it Next installs a missing TypeScript itself, which hides a gap in the package's dependencies.
   const env = { ...process.env, HOME: scratch, CI: "1", npm_config_registry: String(url).trim(), npm_config_cache: path.join(scratch, "cache") };
   const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit", env });
+  const [pkg, lock] = [readJson(root, "package.json"), readJson(root, "package-lock.json")];
+  for (const kind of ["dependencies", "devDependencies"]) {
+    if (!isDeepStrictEqual(pkg[kind], lock.packages[""][kind])) throw new Error(`package.json and package-lock.json disagree on ${kind}: run npm install`);
+  }
   run("npm", ["pack", "--silent", "--pack-destination", scratch], dist);
   const tarball = fs.readdirSync(scratch).find((name) => name.endsWith(".tgz"));
   run("npm", ["install", "--global", "--prefix", path.join(scratch, "global"), "--no-audit", "--no-fund", path.join(scratch, tarball)], scratch);
@@ -49,7 +54,7 @@ try {
   // The same dependencies as ranges must fail here, or the broken release proves nothing.
   const ranges = path.join(scratch, "ranges");
   fs.mkdirSync(ranges);
-  fs.writeFileSync(path.join(ranges, "package.json"), JSON.stringify({ dependencies: readJson(root, "package.json").dependencies }));
+  fs.writeFileSync(path.join(ranges, "package.json"), JSON.stringify({ dependencies: pkg.dependencies }));
   const control = spawnSync("npm", ["install", "--package-lock-only", "--no-audit", "--no-fund"], { cwd: ranges, env, encoding: "utf8" });
   if (control.status === 0 || !control.stderr.includes("ETARGET")) throw new Error(`the broken ${BROKEN} did not break a ranged install: ${control.stderr}`);
 
@@ -59,7 +64,7 @@ try {
     return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr || String(r.error?.message ?? "") };
   });
   if (failed) throw new Error(failed);
-  const { same, wrong } = lockDifferences(app, readJson(root, "package-lock.json").packages);
+  const { same, wrong } = lockDifferences(app, lock.packages);
   if (wrong.length) throw new Error(`the installed app differs from package-lock.json:\n${wrong.join("\n")}`);
   console.log(`package: ${same} installed packages match package-lock.json; a broken ${BROKEN} stops a ranged install, not this one`);
   run(process.execPath, ["deploy/build-ui.mjs"], app);

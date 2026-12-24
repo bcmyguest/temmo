@@ -17,17 +17,25 @@ const readText = (file: string): string => { try { return fs.readFileSync(file, 
 /** Where setup installs the app; npm may delete the npx cache, and plugins and services need a stable path. */
 export const appDir = (home: string): string => path.join(home, ".local", "share", "temmo", "app");
 
-/** The installed app's CLI when root is the published package, which has no dependencies to run every command; else "". */
-export function appCli(root: string, home: string): string {
-  const cli = path.join(appDir(home), "scripts", "temmo.mjs");
-  return fs.existsSync(path.join(root, NPM_LOCK)) && fs.existsSync(cli) ? cli : "";
+const versionOf = (dir: string) => readJson<{ version?: string }>(path.join(dir, "package.json"))?.version;
+
+/**
+ * For the published package, which lacks the dependencies to run every command: the installed app's CLI to run instead
+ * ("" before setup), and a note when setup has not installed this version yet.
+ */
+export function appCli(root: string, home: string | undefined) {
+  if (!home || !fs.existsSync(path.join(root, NPM_LOCK))) return { cli: "", note: "" };
+  const app = appDir(home);
+  const cli = path.join(app, "scripts", "temmo.mjs");
+  if (!fs.existsSync(cli)) return { cli: "", note: `temmo: ${versionOf(root)} is not set up yet: run temmo setup` };
+  const note = versionOf(app) === versionOf(root) ? "" : `temmo: running ${versionOf(app)}; run temmo setup to switch to ${versionOf(root)}`;
+  return { cli, note };
 }
 
 /** Whether app already holds the package at root with its locked dependencies; npm writes .package-lock.json last. */
 export function appCurrent(root: string, app: string): boolean {
   const lock = readText(path.join(root, NPM_LOCK));
-  const version = (dir: string) => readJson<{ version?: string }>(path.join(dir, "package.json"))?.version;
-  return lock !== "" && lock === readText(path.join(app, "package-lock.json")) && version(root) === version(app)
+  return lock !== "" && lock === readText(path.join(app, "package-lock.json")) && versionOf(root) === versionOf(app)
     && fs.existsSync(path.join(app, "node_modules", ".package-lock.json"));
 }
 

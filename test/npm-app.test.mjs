@@ -1,7 +1,7 @@
 // The published npm package installs its app with exactly the dependencies package-lock.json holds (lib/npm-app.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { NPM_LOCK, installApp } from "../lib/npm-app.ts";
@@ -95,9 +95,19 @@ test("the global temmo runs the installed app's CLI once there is one", (t) => {
   const { home, root, app } = published(t);
   packPluginCopy(repo, root);
   shipLock(repo, root);
-  const temmo = (...args) => execFileSync(process.execPath, [path.join(root, "scripts", "temmo.mjs"), ...args], { env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" });
-  assert.match(temmo("help"), /^usage: temmo/);
+  const temmo = (...args) => spawnSync(process.execPath, [path.join(root, "scripts", "temmo.mjs"), ...args], { env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" });
+  const { version } = read(repo, "package.json");
+  const help = temmo("help");
+  assert.match(help.stdout, /^usage: temmo/);
+  assert.equal(help.stderr, "");
+  assert.match(temmo("task", "help").stderr, /is not set up yet: run temmo setup/);
+
   fs.mkdirSync(path.join(app, "scripts"), { recursive: true });
   fs.writeFileSync(path.join(app, "scripts", "temmo.mjs"), 'console.log("app", ...process.argv.slice(2));');
-  assert.equal(temmo("task", "list"), "app task list\n");
+  fs.writeFileSync(path.join(app, "package.json"), '{"version":"0.0.1"}');
+  const old = temmo("task", "list");
+  assert.equal(old.stdout, "app task list\n");
+  assert.equal(old.stderr, `temmo: running 0.0.1; run temmo setup to switch to ${version}\n`);
+  fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({ version }));
+  assert.equal(temmo("task", "list").stderr, "");
 });
