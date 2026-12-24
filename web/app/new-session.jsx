@@ -335,8 +335,9 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
       const next = await start(payload);
       const started = next?.status === "started";
       if (another && started) setAdded({ session: next.session, prompt, warning: next.warning }); else setResult(next);
-      // One yes covers one start.
-      if (started) { setDraft(""); setAccepted(""); }
+      if (started) setDraft("");
+      // One yes covers one start, also one the runner still has to make.
+      if (started || next?.status === "queued") setAccepted("");
     } catch (error) {
       setResult({ status: "failed", detail: error.message });
     } finally {

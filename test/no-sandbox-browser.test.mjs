@@ -31,7 +31,8 @@ test("a start waits for the person's yes when no sandbox is usable, and Settings
     await page.addInitScript((theme) => localStorage.setItem("theme", theme), colorScheme);
     const shot = async (name) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${name}-${width}-${colorScheme}.png`), animations: "disabled" }); } };
     const starts = [];
-    await page.route("**/api/start", (route) => { starts.push(route.request().postDataJSON()); return route.fulfill({ status: 201, json: { status: "started", detail: "started" } }); });
+    let answer = { status: 201, json: { status: "started", detail: "started" } };
+    await page.route("**/api/start", (route) => { starts.push(route.request().postDataJSON()); return route.fulfill(answer); });
     const compose = async () => {
       await page.goto("about:blank");
       await page.goto(`${fixture.url}/#project=${fixture.project}&level=project`);
@@ -70,6 +71,15 @@ test("a start waits for the person's yes when no sandbox is usable, and Settings
     await page.waitForFunction(() => document.querySelector('[data-new-session-status="started"]'));
     assert.deepEqual([starts[0].noSandbox, starts[0].place], [true, "folder"]);
     assert.equal(readFileSync(defaults, "utf8"), "{}");
+
+    // A start the runner queued used up the yes as well.
+    answer = { status: 202, json: { status: "queued", detail: "waiting for the runner" } };
+    await compose();
+    await accept.click();
+    await send.click();
+    await notice.waitFor();
+    assert.equal(await send.isDisabled(), true);
+    assert.equal(starts.length, 3);
 
     await compose();
     await remember.click();

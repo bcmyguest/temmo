@@ -973,7 +973,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // The place a tag start takes: the configured default place (OpenShell unless defaults.json names another), never a
     // hardcoded folder. In a thread it runs on the thread's worktree: in OpenShell there, else on the host.
     const preferred = defaultStartPlace(startPlaces(report.project), options.harness, env);
-    if (!preferred) return refuse(": no sandbox", noSandboxRefusal(noSandboxReason(cfg, options.harness, env)).replace(/^Not started, because/, "") + '. New session also offers "Run on this machine, no sandbox" for one start.');
+    if (!preferred) return refuse(": no sandbox", noSandboxRefusal(noSandboxReason(cfg, options.harness, env)).replace(/^Not started, because /, "") + '. New session also offers "Run on this machine, no sandbox" for one start.');
     const where = threadTree && preferred !== "openshell" ? "worktree" : preferred;
     if (now() - lastStartAt < START_GAP_MS) return refuse(": wait 10 seconds between starts", "wait 10 seconds between starts");
     lastStartAt = now();
