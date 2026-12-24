@@ -66,13 +66,13 @@ export function createDecisions({ channel, outcomes }: { channel: (project: Json
     return recorded(project, id, answer, by, read, expiresAt);
   }
 
-  /** Publishes `reply <id> <answer>`, unless this same answer is recorded; any other recorded answer is refused. */
-  async function publishReply(project: Json, id: string, reply: string, by: string | undefined, valid: Read = value => value.trim(), expiresAt = 0) {
+  /** Publishes `reply <id> <answer>`, unless this same answer is recorded; any other recorded answer, or with once any at all, is refused. */
+  async function publishReply(project: Json, id: string, reply: string, by: string | undefined, valid: Read = value => value.trim(), { once = false } = {}) {
     const answer = reply.slice(`reply ${id} `.length);
     const running = sendingIn(project);
     // No await between the last check and resolve, so of two taps one sends and the other waits here.
     while (running.has(id)) await running.get(id);
-    if (recorded(project, id, answer, by, valid, expiresAt)) return;
+    if (!once && recorded(project, id, answer, by, valid, 0)) return;
     await resolve(project, id, async (_events, replies) => {
       if (replies.some(valid)) refuse();
       await publish(project.cfg, project.topic, reply, { title: replyTitle(project.cfg, by), onPublished: project.hub.record });

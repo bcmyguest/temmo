@@ -1596,8 +1596,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       answer = decision as string;
     }
     const status = approval.questions ? "Answer sent" : decision === "allow" ? "Allow sent" : decision === "always" ? "Allow for this session sent" : "Deny sent";
-    // These cards are settled on this host and never by a reply, so a reply says nothing about them.
-    const byReply = ![LIMIT_TOOL, SANDBOX_CHANGE_TOOL, PREVIEW_TOOL].includes(approval.tool);
+    // A plain reply says nothing about a card settled on this host, nor about a signed one: an agent could have forged it.
+    const byReply = !approval.signed && ![LIMIT_TOOL, SANDBOX_CHANGE_TOOL, PREVIEW_TOOL].includes(approval.tool);
     if (byReply && await decisions.answered(project, id, answer, by, value => replyDecision(approval, value), approval.expiresAt)) return { sent: true, status };
     findApproval(project, id);
     if (approval.tool === LIMIT_TOOL) return answerLimit(project, approval, answer);
@@ -1710,7 +1710,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const reply = answer === "allow"
       ? `allow ${signApproval(ensureApprovalKey(env), { session: approval.signed.session, tool: approval.tool, inputHash: approval.signed.inputHash, requestId: approval.id, ...(isGithubLogin(by) ? { by } : {}) })}`
       : "deny";
-    await decisions.publishReply(project, approval.id, `reply ${approval.id} ${reply}`, by, (value: string) => replyDecision(approval, value));
+    await decisions.publishReply(project, approval.id, `reply ${approval.id} ${reply}`, by, (value: string) => replyDecision(approval, value), { once: true });
     return { sent: true, status: answer === "allow" ? "Signed allow sent" : "Deny sent" };
   }
 

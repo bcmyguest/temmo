@@ -51,7 +51,7 @@ async function setup(t) {
     await bus.close();
     setTimeout(() => { bus = createBusServer({ store, hooks }); bus.listen(state.port); }, ms);
   };
-  return { state, post, stored, replies, end, restart };
+  return { cfg, topic, state, post, stored, replies, end, restart };
 }
 
 const ACTIONS = [
@@ -108,4 +108,22 @@ test("a card's answer goes through once, a second tap reads as sent, and another
   const taps = await Promise.all([decide(late, "allow"), decide(late, "allow"), decide(late, "deny")]);
   assert.deepEqual(taps.map((r) => r.status), [201, 201, 409]);
   assert.deepEqual(replies(late), [`reply ${late} allow`]);
+});
+
+test("an agent's plain allow on a signed card never reads as the operator's signed one", async (t) => {
+  const { cfg, topic, post, replies } = await setup(t);
+  const id = "ccccccccccc1";
+  await publish(cfg, topic, `reply ${id} allow`);
+  await publish(cfg, topic, encodeEnvelope("approval", {
+    from: "alice", session: "0123456789abcdef", harness: "claude", id, tool: "Bash", summary: "ls", reason: "tidy",
+    signed: { input: { command: "ls" } }, expiresAt: Date.now() + 60_000, ts: new Date().toISOString(),
+  }, cfg.wire));
+  const deadline = Date.now() + 5000;
+  let tap;
+  do {
+    await new Promise((r) => setTimeout(r, 10));
+    tap = await post("approve", { id, decision: "allow" });
+  } while (tap.status === 404 && Date.now() < deadline);
+  assert.equal(tap.status, 409);
+  assert.deepEqual(replies(id), [`reply ${id} allow`]);
 });
