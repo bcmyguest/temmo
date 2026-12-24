@@ -889,6 +889,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
     // Sandbox work a stop leaves unlanded keeps the record open, so the next start lands it and ends the session.
     if (stopped && s.record.place === "openshell") throw new LandingDeferred();
+    // The release lands a turn's left commits too, so landLeft leaves this session to it.
+    s.ending = true;
     if (s.live) await s.live.close({ tell: tellKept(s) }).catch((error: Json) => { if (error instanceof LandingDeferred) throw error; });
     else {
       await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell: tellKept(s) })).catch((error: Json) => {
@@ -993,7 +995,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function landLeft() {
     for (const s of [...sessions.values()]) {
       const landBack = adapters.get(s.record.harness)?.syncBack;
-      if (!s.record.landing || s.record.closing || s.live || s.record.status === "ended" || !landBack) continue;
+      if (!s.record.landing || s.record.closing || s.ending || s.live || s.record.status === "ended" || !landBack) continue;
       await landCommitsOf(s, (opts) => landBack(s.record, (line: string) => log(`${s.record.harness}: ${line}`), opts))
         .catch((error: Json) => log(`could not land ${s.record.address}: ${error.message}`));
     }
@@ -1011,7 +1013,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const where = branch && branch !== "HEAD" ? `branch ${branch}` : r.cwd;
       await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: `landed ${landed} commit${landed === 1 ? "" : "s"} from the sandbox on ${where}${branch && branch !== "HEAD" ? `; open its PR with: temmo land request ${branch}` : ""}` }));
     } catch (error: Json) {
-      if (stopped || error instanceof LandingDeferred) return;
+      if (stopped || s.ending || error instanceof LandingDeferred) return;
       delete r.landing;
       save(s);
       const note = `not copied to the host worktree yet: ${error.message}`;

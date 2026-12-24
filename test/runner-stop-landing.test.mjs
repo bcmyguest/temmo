@@ -91,7 +91,8 @@ test("a stop finishes the running landing, starts none of the queued closes, and
   assert.equal(t.sandboxNames().length, 1, "their sandbox stays");
 
   // As when a turn's landing was still queued at the close.
-  for (const record of left) writeOwned(t.cfg, { ...record, landing: true });
+  // A close its own workflow started (a finished builder or wake) has no `closing` on the record.
+  left.forEach((record, i) => writeOwned(t.cfg, { ...record, landing: true, ...(i ? { closing: undefined } : {}) }));
   writeFileSync(path.join(t.clone, "late.txt"), "not landed yet\n");
   const third = makeRunner(t, [cursorAdapter({ env: t.env })], { log });
   try {
