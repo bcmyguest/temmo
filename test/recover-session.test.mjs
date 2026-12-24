@@ -35,6 +35,18 @@ test("Continue starts the same harness and model from the session and hands over
   await assert.rejects(call("continue", null, answer({})), { status: 404 });
 });
 
+test("a second Continue is refused while the first one starts, and allowed after it", async () => {
+  let open;
+  const slow = { start: () => new Promise((resolve) => { open = () => resolve({ status: 201, body: { session: NEXT } }); }) };
+  const first = call("continue", failed, slow);
+  await assert.rejects(call("continue", failed, slow), { status: 409, message: /already starting/ });
+  open();
+  assert.equal((await first)[0], 201);
+  const again = call("continue", failed, slow);
+  open();
+  assert.equal((await again)[0], 201);
+});
+
 test("Check again needs a session the runner still holds", async () => {
   const runner = { check: async () => ({ status: 200, body: { status: "offline", detail: "silent" } }) };
   assert.deepEqual(await call("check", failed, runner), [200, { status: "Still offline", detail: "silent" }]);

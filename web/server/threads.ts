@@ -112,10 +112,19 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
 
   // A thread whose lead was replaced (runner/handoff.ts) follows its new session, also when no caller waited for the move.
   // The replaced session ends only after its move is final.
+  // A session that continues another one (runner/continue.ts) joins its thread the first time it is seen in none, so a
+  // start that waited in the queue gets there too and a later move by a person stands.
   async function followMoves(): Promise<void> {
-    const next = new Map(listOwned(cfg).flatMap(record => (record.replacedBy && record.status === "ended" ? [[record.address, record.replacedBy as string]] : [])) as [string, string][]);
-    if (!next.size) return;
-    for (const thread of await client.list(cfg.project, { archived: true })) {
+    const owned = listOwned(cfg);
+    const next = new Map(owned.flatMap(record => (record.replacedBy && record.status === "ended" ? [[record.address, record.replacedBy as string]] : [])) as [string, string][]);
+    const placed = new Set(threads.flatMap(thread => thread.sessions));
+    const continued = owned.filter(record => record.continues && !record.parent && record.status !== "ended" && !placed.has(record.address));
+    if (!next.size && !continued.length) return;
+    const all: Json[] = await client.list(cfg.project, { archived: true });
+    for (const record of continued) {
+      if (!all.some(thread => thread.sessions?.includes(record.address))) await join(String(record.continues), record.address as string).catch(() => {});
+    }
+    for (const thread of all) {
       for (let from = leadOf(thread), to = next.get(from); to; from = to, to = next.get(from)) {
         next.delete(from);
         await join(from, to).catch(() => {});

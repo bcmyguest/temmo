@@ -57,9 +57,19 @@ test("a failed or stalled sandboxed session shows its saved work and continues i
     await notice.getByText(/The last save failed \(sandbox aic-cl-demo: sandbox not found\), so later edits may be missing\./).waitFor();
     await shot("stalled");
 
+    // The start is still running when the reader leaves the chat and comes back.
     starts.length = 0;
-    answer = { status: 201, body: { session: NEXT } };
+    let finish;
+    answer = new Promise((resolve) => { finish = resolve; });
     await button.click();
+    const chat = await page.evaluate(() => location.hash);
+    await page.evaluate(() => { location.hash = "home"; });
+    await notice.waitFor({ state: "detached" });
+    await page.evaluate((hash) => { location.hash = hash; }, chat);
+    await notice.getByText("Starting a new session. This can take a few minutes.").waitFor();
+    assert.ok(await button.isDisabled(), "a running start cannot be started twice");
+    await shot("starting");
+    finish({ status: 201, body: { session: NEXT } });
     await page.waitForFunction(next => new URLSearchParams(location.hash.slice(1)).get("session") === next, NEXT);
     assert.deepEqual(starts.map(({ harness, model, place, continue: from }) => ({ harness, model, place, from })), [{ harness: "claude", model: "claude-opus-5-5", place: "openshell", from: fixture.address }]);
     await page.close();

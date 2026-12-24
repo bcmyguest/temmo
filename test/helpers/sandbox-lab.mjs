@@ -91,7 +91,7 @@ export function closeClock() {
   };
 }
 
-export async function lab(t, { threadBranch = "", watch = false, landRun, prIdleCloseMs, prCloseTimer, verifySweepMs } = {}) {
+export async function lab(t, { threadBranch = "", watch = false, landRun, prIdleCloseMs, prCloseTimer, verifySweepMs, startTimer } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(fileEnd, "temmo-sandbox-pr-");
@@ -120,7 +120,7 @@ export async function lab(t, { threadBranch = "", watch = false, landRun, prIdle
   const boxes = [];
   const runner = createRunner({
     projects: [cfg], adapters: new Map([["codex", createFakeAdapter({ harness: "codex" })], ["claude", sandboxedClaude(env, prompts, boxes)]]),
-    durable: openDurable(":memory:"), env, startGapMs: 0, watch, startTimeoutMs: 15000, ...(landRun ? { landRun } : {}), ...(prIdleCloseMs ? { prIdleCloseMs } : {}), ...(prCloseTimer ? { prCloseTimer } : {}), ...(verifySweepMs ? { verifySweepMs } : {}),
+    durable: openDurable(":memory:"), env, startGapMs: 0, watch, startTimeoutMs: 15000, ...(startTimer ? { startTimer } : {}), ...(landRun ? { landRun } : {}), ...(prIdleCloseMs ? { prIdleCloseMs } : {}), ...(prCloseTimer ? { prCloseTimer } : {}), ...(verifySweepMs ? { verifySweepMs } : {}),
   });
   await runner.boot();
   t.after(() => runner.stop());

@@ -110,6 +110,8 @@ type RunnerOptions = {
 };
 
 export const START_TIMEOUT_MS = 60_000;
+// A continue a person starts always builds a sandbox, so it waits this many start timeouts; its page waits 5 minutes.
+const CONTINUE_WAITS = 4;
 // How long an interrupted turn has to end before the runner says it could not stop it.
 const STOP_WAIT_MS = 30_000;
 const STOP_POLL_MS = 25;
@@ -1163,11 +1165,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const claim = await wf.step("claim", async () => {
       const record: Json = {
         v: 1, label, address: `${harness}#${label}`, workflowId: wf.id, harness, nativeId: opened.nativeId, project, cwd, place, permissionMode,
-        ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...family, status: "idle", run: null, approvals: [], createdAt: now(),
+        ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...(input.continues ? { continues: input.continues.from } : {}), ...family, status: "idle", run: null, approvals: [], createdAt: now(),
       };
       try {
-        // A continuation or spawn whose start timed out was cancelled; it must not claim a session nobody waits for.
-        if (continuation || spawn) wf.signal.throwIfAborted();
+        // A continuation, continue or spawn whose start timed out was cancelled; it must not claim a session nobody waits for.
+        if (continuation || input.continues || spawn) wf.signal.throwIfAborted();
         if (spawn) traceSpawn("Check", parent, wf.id, { aborted: false });
         if (builder) {
           await claimOwnedBuilder(builder, record.address, env);
@@ -1178,10 +1180,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (continuation?.from) moves.takeOver(continuation.from, record.address, continuation.moveId);
         else if (continuation) await openTasks(project, env).update(taskId, { owner: record.address, status: "building" });
       } catch (error: Json) {
-        if (continuation || spawn) writeOwned(cfg, { ...record, status: "ended" });
+        if (continuation || input.continues || spawn) writeOwned(cfg, { ...record, status: "ended" });
         if (spawn && wf.signal.aborted) traceSpawn("Check", parent, wf.id, { aborted: true });
         // A cancel aborts with the string "cancel", which has no message.
-        if (builder || continuation || spawn) return { failed: String(error?.message ?? error) };
+        if (builder || continuation || input.continues || spawn) return { failed: String(error?.message ?? error) };
         throw error;
       }
       return null;
@@ -1944,7 +1946,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const lessons = lessonsNote(configs.get(project)?.stateDir, project, harness, env);
     const claimed = claims.take(workflowId);
     const timer = new AbortController();
-    const timeout = scaleTimeout(builder ? BUILDER_START_TIMEOUT_MS : startTimeoutMs);
+    const timeout = scaleTimeout(builder ? BUILDER_START_TIMEOUT_MS : continued && !spawned ? startTimeoutMs * CONTINUE_WAITS : startTimeoutMs);
     let run = null;
     let cancelled = false;
     let outcome = "OpenFail";
@@ -1961,8 +1963,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       outcome = "Return";
       return { status: "started", session: s.record.address, nativeId: s.record.nativeId, workflowId, ...(taskId ? { taskId } : {}), ...(spawned ? { cwd: s.record.cwd } : {}), permissionMode: mode, detail: `${harness} owned session started` };
     } catch (error: Json) {
-      // A start the caller was told failed must not leave a child running: a continuation or a spawn is cancelled.
-      if ((continuation || spawned) && error.status === 504) {
+      // A start the caller was told failed must not leave a session running: a continuation, a continue or a spawn is cancelled.
+      if ((continuation || continued || spawned) && error.status === 504) {
         cancelled = true;
         if (spawned) traceSpawn("Timeout", parent, workflowId);
         await durable.cancel(workflowId).catch((cancelError: Json) => log(`could not cancel ${workflowId}: ${cancelError.message}`));
