@@ -10,7 +10,7 @@
 | `ui: no systemd: run npm run ui in <checkout>` | Start the UI by hand; see [Install](install.md#the-ui-by-hand). |
 | `ui: build failed: …` | Setup exits 1 and installs no UI. Run `npm run build` in the checkout, or in `~/.local/share/temmo/app` after `npx`, and read its output. |
 | `temmo: … run temmo setup to switch to …` | `npm install -g` brings only the package. Run `temmo setup`: it installs that version's dependencies in `~/.local/share/temmo/app` and restarts the services. After an upgrade from 0.99 or older installed with `-g`, run it at once, because those services ran from the folder npm just replaced. |
-| `install: npm ci failed: …` | The installed version keeps running. Fix the cause npm names (network, registry, disk) and rerun setup. |
+| `install: npm ci failed: …` | `~/.local/share/temmo/app` still holds the version it had. Fix the cause npm names (network, registry, disk) and rerun setup. |
 | `codex: installed; restart Codex and trust the hooks in /hooks` | Restart Codex and trust the plugin hooks in `/hooks`. |
 
 To go back to an older version, run its setup through `npx`, for example `npx -p @temmo/cli@0.99.0 temmo setup`. Setup of 0.98.0 and older does not rebuild the UI or restart services; do it by hand:
