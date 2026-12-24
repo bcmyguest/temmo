@@ -9,6 +9,7 @@ import { hostStartsAllowed, startPlaceSetting } from "./config.ts";
 import { type ServiceRole, installedServices, unitsDir } from "./names.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { parseSandboxList } from "./sandbox.ts";
+import { GATEWAY_UNIT, gatewayFix } from "./sandbox-gateway.ts";
 
 type Env = NodeJS.ProcessEnv;
 export interface RunResult { code: number; stdout: string; stderr: string }
@@ -40,7 +41,6 @@ const OPENSHELL_TIMEOUT_MS = 15_000;
 const POSTGRES_UP = "npx -p @temmo/cli temmo postgres up";
 // The release temmo is tested with; from 0.1.14 the installer finds no Debian or RPM package in the latest release.
 const OPENSHELL_INSTALL = "curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh";
-const BROKEN_SANDBOX = "not set up. Sessions you start in a git repo fail unless you choose Folder or Worktree";
 
 /** The PATH a service gets: this shell's, without folders that npx or the login session deletes, then the usual ones. */
 export function servicePath(env: Env, execPath = process.execPath): string {
@@ -194,17 +194,13 @@ export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
   const theirs = runner.works ? runnerEnvironment(ctx) : null;
   const bin = theirs?.TEMMO_OPENSHELL_BIN || which("openshell", mine);
   if (!bin) return { works: false, note: `${noSandbox(env)}. OpenShell is not installed`, fix: OPENSHELL_INSTALL };
-  // The app puts starts in OpenShell once the CLI and the runner are there, whether or not the gateway answers.
-  const now = runner.works && which("openshell", mine) && startPlaceSetting(env) === "openshell" ? BROKEN_SANDBOX : noSandbox(env);
   const list = run(bin, ["sandbox", "list", "-o", "json"], { env: theirs ?? mine, timeout: OPENSHELL_TIMEOUT_MS });
   let problem = "";
   if (list.code !== 0) problem = (list.stderr || list.stdout).replace(/^\W*(Error:)?\W*/i, "").split("\n")[0].trim() || "no answer";
   else try { parseSandboxList(list.stdout); } catch (error) { problem = (error as Error).message; }
   if (problem) {
-    let fix = "openshell status";
-    if (/no active gateway/i.test(problem)) fix = "openshell gateway add https://127.0.0.1:17670 --local --name openshell";
-    else if (which("systemctl", env) && run("systemctl", ["--user", "cat", "openshell-gateway"]).code === 0) fix = "systemctl --user restart openshell-gateway";
-    return { works: false, note: `${now}. OpenShell is installed, but its gateway does not answer: ${problem}`, fix };
+    const hasUnit = Boolean(which("systemctl", env)) && run("systemctl", ["--user", "cat", GATEWAY_UNIT]).code === 0;
+    return { works: false, note: `${noSandbox(env)}. OpenShell is installed, but its gateway does not answer: ${problem}`, fix: gatewayFix(problem, hasUnit).command };
   }
   if (!runner.works) return { works: false, note: "not set up. OpenShell answers, but the session runner that uses it is not running", fix: runner.fix };
   if (theirs && !theirs.TEMMO_OPENSHELL_BIN && !which("openshell", theirs)) {

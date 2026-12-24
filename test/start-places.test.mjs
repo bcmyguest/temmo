@@ -60,7 +60,8 @@ async function recorded(record, name, count = 1) {
   for (let i = 0; i < 200; i++) {
     const file = path.join(record, name + ".jsonl");
     if (existsSync(file)) {
-      const lines = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line));
+      const lines = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line))
+        .filter(({ argv }) => !(name === "openshell" && argv[1] === "list")); // the gateway check before a start
       if (lines.length >= count) return lines;
     }
     await delay(20);

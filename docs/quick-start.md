@@ -46,7 +46,7 @@ To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy 
 |---|---|
 | No OpenShell | Runs in the project folder or a new git worktree, as you, once you choose **Run on this machine, no sandbox** ([When there is no sandbox](phone-ui.md#when-there-is-no-sandbox)) |
 | [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), in a git repo | Runs in an OpenShell sandbox unless you pick another place |
-| OpenShell, but its gateway does not answer | Fails in a git repo unless you pick **Folder** or **Worktree** |
+| OpenShell, but its gateway does not answer | Asks as with no OpenShell, and shows the command that fixes it. Once the gateway answers, starts run in the sandbox again |
 | `--no-runner` | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
 
 1. **Install OpenShell** with the command setup prints. It is [NVIDIA's installer](https://docs.nvidia.com/openshell/latest/about/installation), pinned to 0.1.9, the release Temmo is tested with. It needs Docker or Podman and asks for `sudo`.
