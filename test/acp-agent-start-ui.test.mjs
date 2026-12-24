@@ -17,7 +17,7 @@ require("node:fs").appendFileSync(${JSON.stringify(record)}, process.argv.slice(
 `;
 
 // One project, a registry naming gemini, fake gemini, git and openshell binaries, and a stand-in runner that records starts.
-async function setup(t, { startPlace = "folder", runnerStarts = true, extra = {} } = {}) {
+async function setup(t, { startPlace = "folder", hostStarts, runnerStarts = true, extra = {} } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir({ after }, "temmo-acp-start-ui-");
@@ -34,7 +34,7 @@ async function setup(t, { startPlace = "folder", runnerStarts = true, extra = {}
   }
   writeFileSync(path.join(runtime, "temmo", "runner.sock"), "");
   writeFileSync(path.join(config, "projects.json"), JSON.stringify([{ root, project: "demo", url: fake.url, peers: "claude,cursor" }]));
-  writeFileSync(path.join(config, "defaults.json"), JSON.stringify({ startPlace }));
+  writeFileSync(path.join(config, "defaults.json"), JSON.stringify({ startPlace, hostStarts }));
   const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), PATH: bin + path.delimiter + path.dirname(process.execPath), XDG_RUNTIME_DIR: runtime, TEMMO_STATE_DIR: path.join(home, "state"), ...extra };
   writeFileSync(acpAgentsFile(env), JSON.stringify({ agents: [
     { name: "gemini", label: "Gemini CLI", command: "gemini", args: ["--acp"] },
@@ -68,12 +68,20 @@ test("an agent start is a runner session at the named host place, with no warnin
   assert.equal(existsSync(ran), false);
 });
 
-test("with the sandbox as the default, a start naming no place runs on the host and the answer says so", async (t) => {
-  const { post, starts } = await setup(t, { startPlace: "openshell" });
-  const got = await post({ project: "demo", harness: "gemini", prompt: "review the code" });
-  assert.equal(got.status, 201, JSON.stringify(got.body));
-  assert.equal(starts[0].place, "folder");
-  assert.match(got.body.warning, /Gemini CLI runs on this machine, not in the sandbox/);
+test("with the sandbox as the default, a start naming no place needs the person's yes, then runs on the host and says so", async (t) => {
+  const input = { project: "demo", harness: "gemini", prompt: "review the code" };
+  const asked = await setup(t, { startPlace: "openshell" });
+  const refused = await asked.post(input);
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /Gemini CLI cannot run in the OpenShell sandbox/);
+  assert.equal(asked.starts.length, 0);
+  const remembered = await setup(t, { startPlace: "openshell", hostStarts: true });
+  for (const [world, body] of [[asked, { ...input, noSandbox: true }], [remembered, input]]) {
+    const got = await world.post(body);
+    assert.equal(got.status, 201, JSON.stringify(got.body));
+    assert.equal(world.starts[0].place, "folder");
+    assert.match(got.body.warning, /Gemini CLI runs on this machine, not in the sandbox/);
+  }
 });
 
 test("an agent cannot be sent to the sandbox, started in plan mode, in code mode, or without the runner", async (t) => {

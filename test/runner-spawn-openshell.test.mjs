@@ -13,6 +13,7 @@ import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const OPENSHELL = fileURLToPath(new URL("./helpers/fake-openshell.mjs", import.meta.url));
 chmodSync(OPENSHELL, 0o755);
@@ -24,6 +25,7 @@ async function lab(t, sandboxes, { openshell = OPENSHELL } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(fileEnd, "temmo-spawn-openshell-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
   execFileSync("git", ["init", "--quiet", "--template=", "-b", "main", root]);

@@ -21,6 +21,7 @@ import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const HOOK = fileURLToPath(new URL("../scripts/temmo-hook.mjs", import.meta.url));
 const ALL = "temmo-demo--to--all";
@@ -192,6 +193,7 @@ test("a runner-owned session hears of auto mode on its next turn, once, and hear
 
 function runnerSetup(fake) {
   const home = tempDir({ after }, "temmo-runner-auto-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

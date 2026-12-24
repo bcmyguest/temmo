@@ -15,7 +15,7 @@ const TEAM = `digraph "duo" {
 const MODELS = { codex: [] };
 
 // A project home whose defaults.json names startPlace, with a git checkout, the "duo" team file and fake openshell, git and codex.
-function projectSetup(t, { startPlace, sandbox = "" }) {
+function projectSetup(t, { startPlace, sandbox = "", hostStarts }) {
   const home = tempDir(t, "start-place-pattern-");
   const bin = path.join(home, "bin");
   mkdirSync(bin);
@@ -28,7 +28,7 @@ function projectSetup(t, { startPlace, sandbox = "" }) {
   const config = path.join(home, ".config", "temmo");
   mkdirSync(config, { recursive: true });
   writeFileSync(path.join(config, "projects.json"), JSON.stringify([{ root, project: "demo", url: "http://127.0.0.1:9", peers: "claude,codex" }]));
-  writeFileSync(path.join(config, "defaults.json"), JSON.stringify({ startPlace }));
+  writeFileSync(path.join(config, "defaults.json"), JSON.stringify({ startPlace, hostStarts }));
   const file = teamFilePath(projectTeamsDir(root), "duo");
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, TEAM);
@@ -41,11 +41,24 @@ function projectSetup(t, { startPlace, sandbox = "" }) {
 }
 
 test("a pattern role started without the runner takes the configured start place", async (t) => {
-  for (const [startPlace, sandbox, expected] of [["openshell", "shared-box", "openshell"], ["worktree", "", "worktree"], ["folder", "shared-box", "folder"], ["openshell", "", "folder"]]) {
+  for (const [startPlace, sandbox, expected] of [["openshell", "shared-box", "openshell"], ["worktree", "", "worktree"], ["folder", "shared-box", "folder"]]) {
     const { env, cfg } = projectSetup(t, { startPlace, sandbox });
     const starts = [];
     await startRun(cfg, "duo", "ship it", env, { start: async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0123456789abcdef" }; }, models: MODELS });
     assert.equal(starts[0].place, expected, `startPlace ${startPlace}, shared sandbox ${sandbox || "none"}`);
     assert.equal(starts[0].patternRun, undefined, "only a runner run names its pattern run");
+  }
+});
+
+test("a pattern role with no usable sandbox does not start, unless the machine lets it run without one", async (t) => {
+  for (const hostStarts of [undefined, true]) {
+    const { env, cfg } = projectSetup(t, { startPlace: "openshell", hostStarts });
+    const starts = [];
+    const run = await startRun(cfg, "duo", "ship it", env, { start: async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0123456789abcdef" }; }, models: MODELS }).catch((error) => error);
+    if (hostStarts) assert.equal(starts[0].place, "folder");
+    else {
+      assert.deepEqual(starts, []);
+      assert.match(run.message ?? JSON.stringify(run), /there is no sandbox for it/);
+    }
   }
 });

@@ -22,7 +22,7 @@ import { mkdirSync, watch } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { buzzes, readAlertLevel, writeAlertLevel } from "../../lib/alerts.ts";
-import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
+import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, hostStartsAllowed, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
 import { formatInbox, stripControl } from "../../lib/format.ts";
 import { withOperatorToken } from "../../lib/operator-token.ts";
@@ -49,7 +49,7 @@ import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
-import { START_HARNESSES, availableHarnesses, availablePlaces, hostOnlyAgent, claudePermissionFor, defaultStartPlace, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
+import { START_HARNESSES, availableHarnesses, availablePlaces, hostOnlyAgent, claudePermissionFor, defaultStartPlace, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
@@ -104,7 +104,7 @@ import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TA
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
 import { A2UI_ACTIVITY, CLOSED_REQUEST, choiceAnswers, surfaceAnswer, surfaceOf } from "../lib/a2ui.js";
@@ -972,6 +972,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // The place a tag start takes: the configured default place (OpenShell unless defaults.json names another), never a
     // hardcoded folder. In a thread it runs on the thread's worktree: in OpenShell there, else on the host.
     const preferred = defaultStartPlace(startPlaces(report.project), options.harness, env);
+    if (!preferred) return refuse(": no sandbox", noSandboxRefusal(noSandboxReason(cfg, options.harness, env)).replace(/^Not started, because/, "") + '. New session also offers "Run on this machine, no sandbox" for one start.');
     const where = threadTree && preferred !== "openshell" ? "worktree" : preferred;
     if (now() - lastStartAt < START_GAP_MS) return refuse(": wait 10 seconds between starts", "wait 10 seconds between starts");
     lastStartAt = now();
@@ -1795,6 +1796,13 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     } catch { /* no runner: the last readings stay, with their age */ } finally { usageRefresh = false; }
   }
 
+  // The startable harnesses whose default place is a sandbox they cannot use here, each with why.
+  function noSandboxHarnesses(project: Json): Record<string, string> {
+    if (hosted || startPlaceSetting(env) !== "openshell") return {};
+    const sandboxed = startPlaces(project).includes("openshell") ? openshellHarnesses(env) : [];
+    return Object.fromEntries(startable(project).filter((harness: string) => !sandboxed.includes(harness)).map((harness: string) => [harness, noSandboxReason(project.cfg, harness, env)]));
+  }
+
   // Start places (folder, worktree, openshell) for the project, cached like startable().
   function startPlaces(project: Json) {
     if (hosted) return [];
@@ -1945,6 +1953,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       // The configured start place (defaults.json startPlace) and the harnesses OpenShell can take; the composer preselects from both.
       startPlace: startPlaces(project).includes(startPlaceSetting(env)) ? startPlaceSetting(env) : "folder",
       openshellHarnesses: startPlaces(project).includes("openshell") ? openshellHarnesses(env) : [],
+      hostStarts: hostStartsAllowed(env),
+      noSandbox: noSandboxHarnesses(project),
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
       patterns: hosted ? [] : teamsPage ? patternRows(project.cfg, env) : slimPatterns(patternRows(project.cfg, env)),
       templates: teamsPage ? teamTemplates() : [],
@@ -2529,7 +2539,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (action === "search") return await searchMessages(await payload(request), request.signal);
       if (action === "around") return await messagesAround(await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
-      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
+      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, noSandbox, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
       // Approve and land: the forge provider merges only an approved, green, low-risk head while auto-merge is on (forgeEnabled).
       if (action === "pr-land") {
         const number = input.number;
@@ -2866,7 +2876,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         // A start in a thread takes the default place like a tag posted there: OpenShell on the thread's worktree when
         // the project and harness offer it, else a folder start on the host.
         const preferred = defaultStartPlace(startPlaces(project), harness, env);
-        const where = inThread ? (preferred === "openshell" ? "openshell" : "folder") : named ?? preferred;
+        // noSandbox is the person's "Run on this machine, no sandbox" for this one start.
+        if ((inThread || named === undefined) && !preferred && noSandbox !== true) reject(409, noSandboxRefusal(noSandboxReason(cfg, harness, env)));
+        const where = inThread ? (preferred === "openshell" ? "openshell" : "folder") : named ?? (preferred || "folder");
         if (where === "openshell" && !openshellHarnesses(env).includes(harness)) reject(400, `${harness} cannot start in OpenShell yet; pick Folder or Worktree`);
         const pick = pickOf({ base, branch, worktreePath });
         if (Object.keys(pick).length && where !== "worktree") reject(400, "base, branch and worktreePath need place worktree");
@@ -3385,6 +3397,23 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
   }
 
+  // GET: whether a start with no usable sandbox may run on this machine. PUT {hostStarts}: replaces only that key of defaults.json.
+  async function hostStartsApi(request: Request) {
+    try {
+      caller(request);
+      if (hosted) reject(403, "This setting is unavailable in hosted mode");
+      if (request.method === "GET") return json(200, { hostStarts: hostStartsAllowed(env) });
+      if (request.method !== "PUT") reject(405, "Method not allowed");
+      assertSameOrigin(request, allowedOrigin);
+      if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
+      writeHostStarts((await payload(request)).hostStarts, env);
+      broadcast();
+      return json(200, { hostStarts: hostStartsAllowed(env) });
+    } catch (err: Json) {
+      return json(err.status || 400, { error: err.message });
+    }
+  }
+
   // GET /api/preview/<id>: the thread's link. DELETE: the operator closes the preview.
   function previewApi(request: Request, id: string) {
     try {
@@ -3580,6 +3609,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     fallbacks,
     previews: previewsApi,
     autoMerge: autoMergeApi,
+    hostStarts: hostStartsApi,
     preview: previewApi,
     startQueue,
     reviewDiff,

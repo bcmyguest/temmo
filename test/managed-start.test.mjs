@@ -9,9 +9,11 @@ import { runCli } from "../lib/cli.ts";
 import { teamStart } from "../lib/catalog/roster.ts";
 import { CLAUDE_NO_SUBAGENT_SETTINGS, MANAGED_ENV } from "../lib/subagent-guard.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 function fixture(t) {
   const home = tempDir({ after }, "managed-start-");
+  startInFolder(home);
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, "demo");
   const bin = join(home, "bin");

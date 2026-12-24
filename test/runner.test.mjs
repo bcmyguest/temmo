@@ -27,6 +27,7 @@ import { listenControl } from "../runner/control.ts";
 import { runnerClient } from "../runner/client.ts";
 import { loadAdapters } from "../runner/main.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ACTIVITY = "temmo-demo--activity";
@@ -35,6 +36,7 @@ const BROADCAST = "temmo-demo--to--all";
 // A throwaway HOME with projects.json, a state dir, a durable log file and a project config on the fake ntfy.
 function setup(fake) {
   const home = tempDir({ after }, "temmo-runner-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

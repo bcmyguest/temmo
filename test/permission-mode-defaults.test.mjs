@@ -15,6 +15,7 @@ import { openDurable } from "../lib/durable.ts";
 import { createRunner } from "../runner/runner.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const UUID = "6f1d2c3a-4b5e-4f60-8a7b-9c0d1e2f3a4b";
 const TEAM = `digraph "duo" {
@@ -27,6 +28,7 @@ const TEAM = `digraph "duo" {
 async function bootRunner(extraEnv = {}) {
   const fake = await startFakeNtfy();
   const home = tempDir(fileEnd, "pm-defaults-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
@@ -67,10 +69,11 @@ test("a team.dot permission attribute reaches every role start and sets a Codex 
   const team = parseDot(TEAM);
   const pattern = withExtras(validatePattern(patternFromTeam(team)), team);
   const cfg = { project: "demo", stateDir: tempDir({ after }, "pm-dot-"), peers: [] };
-  const run = await preparePatternRun(cfg, pattern, "Ship it", {}, { models: {} });
+  const env = { XDG_CONFIG_HOME: startInFolder(tempDir({ after }, "pm-start-place-")) };
+  const run = await preparePatternRun(cfg, pattern, "Ship it", env, { models: {} });
   assert.equal(run.definition.permission, "default");
   const starts = [];
-  await launchPatternRun(cfg, run, {}, async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0000000000000001" }; });
+  await launchPatternRun(cfg, run, env, async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0000000000000001" }; });
   assert.equal(starts[0].claudePermission, "default");
   const runner = await bootRunner();
   assert.equal(await modeOf(runner, { harness: "codex", managed: true, claudePermission: "default" }), "supervised");

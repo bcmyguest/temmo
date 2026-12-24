@@ -11,9 +11,11 @@ import { openDurable } from "../lib/durable.ts";
 import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 function setup(fake) {
   const home = tempDir({ after }, "temmo-nosteer-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

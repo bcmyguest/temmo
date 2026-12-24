@@ -8,11 +8,13 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8797";
 
 function project() {
   const home = tempDir({ after }, "temmo-pattern-cli-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   mkdirSync(bin);
   for (const name of ["claude", "codex"]) {

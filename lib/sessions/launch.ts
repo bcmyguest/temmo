@@ -2,14 +2,15 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { ALLOW_HOST_AGENT_ENV, hostAgentRefusal } from "../agent-guard.ts";
-import { claudePermissionSetting, listProjects, sessionLabel, startPlaceSetting } from "../config.ts";
+import { claudePermissionSetting, hostStartsAllowed, listProjects, sessionLabel, startPlaceSetting } from "../config.ts";
 import { REQUIRE_RUN_CODE_ENV, resolveCodeMode } from "../code-mode.ts";
 import { SYSTEM_PROMPT_ENV } from "../machine-prompt.ts";
 import { isAway, recordedMode, WAKE_ENV } from "../mode.ts";
 import { isOwnEnvKey } from "../names.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../project-pause.ts";
-import { runnerSocket } from "../runner-request.ts";
+import { runnerRequest, runnerSocket } from "../runner-request.ts";
 import { argv, childPath, claudePermissionError, claudePermissionFlag, CURSOR_BINARIES, cursorCommandFor, type Command, HARNESSES, type Harness, LAUNCH_BINARY, modelShape } from "../harness.ts";
 import { modeFlags } from "../../web/lib/start-mode.js";
 import { placeCommand, SANDBOX_NAME } from "./control.ts";
@@ -28,6 +29,10 @@ const START_PLACES = ["folder", "worktree", "openshell"];
 // Harnesses the runner can start in its own per-project OpenShell sandbox (runner/adapters capabilities.places).
 const RUNNER_SANDBOX_HARNESSES = ["claude", "codex", "cursor", "opencode", "pi"];
 const GIT_TIMEOUT_MS = 30_000;
+const SANDBOX_START_TIMEOUT_MS = 300_000;
+// The runner takes one ungated start per 10 s (runner/runner.ts START_GAP_MS); a limit card can start several.
+const GAP_WAIT_MS = 10_000;
+const GAP_TRIES = 6;
 export const PROMPT_MAX_CHARS = 4000;
 const ID_WAIT_MS = 15_000;
 const ID_POLL_MS = 200;
@@ -157,15 +162,33 @@ export function availablePlaces(cfg: Pick<SessionCfg, "project">, env: NodeJS.Pr
   return places;
 }
 
-/** The place a start gets when it names none: defaults.json startPlace when offered and this harness can run there, else folder. */
+/**
+ * The place a start gets when it names none: defaults.json startPlace. Where that is OpenShell and this project or harness
+ * cannot use it, the folder when defaults.json hostStarts allows it, else "": the start is refused (noSandboxRefusal).
+ */
 export function defaultStartPlace(places: string[], harness: string, env: NodeJS.ProcessEnv = process.env): string {
   const preferred = startPlaceSetting(env);
-  if (!places.includes(preferred)) return "folder";
-  if (preferred === "openshell" && !openshellHarnesses(env).includes(harness)) return "folder";
-  return preferred;
+  if (preferred === "openshell" && !(places.includes(preferred) && openshellHarnesses(env).includes(harness))) return hostStartsAllowed(env) ? "folder" : "";
+  return places.includes(preferred) ? preferred : "folder";
 }
 
-/** The configured default place for a start that startSession launches itself: OpenShell only with a shared sandbox. */
+/** Why this project and harness have no usable sandbox, as a clause for the person reading it. */
+export function noSandboxReason(cfg: Pick<SessionCfg, "project">, harness: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (!openshellHarnesses(env).includes(harness)) return `${acpAgent(harness, env)?.label ?? harness} cannot run in the OpenShell sandbox`;
+  if (!findExecutable("openshell", childEnv(env).PATH)) return "OpenShell is not installed on this machine";
+  if (openshellRunner(env)) return "the sandbox is unavailable";
+  let root = "";
+  try { root = projectRoot(cfg.project, env); } catch { return "the project folder is unavailable"; }
+  if (!existsSync(join(root, ".git"))) return "the sandbox needs a git repository, and this project is not one";
+  return existsSync(runnerSocket(env)) ? "this start cannot use the runner's sandbox" : "the session runner, which starts the sandbox, is not running";
+}
+
+/** The refusal of a start whose place would be the sandbox and has none: why, and how the operator can allow it. */
+export function noSandboxRefusal(reason: string): string {
+  return `Not started, because there is no sandbox for it: ${reason}. To run it on this machine with no sandbox, turn on "Run without a sandbox" in Settings. The agent can then read and change anything your account can`;
+}
+
+/** The configured default place for a start that startSession launches itself: OpenShell only with a shared sandbox; "" when refused. */
 export function sessionStartPlace(cfg: Pick<SessionCfg, "project">, harness: string, env: NodeJS.ProcessEnv = process.env): string {
   return defaultStartPlace(availablePlaces(cfg, env).filter((place) => place !== "openshell" || openshellRunner(env)), harness, env);
 }
@@ -242,6 +265,17 @@ function readHead(file: string): string {
   }
 }
 
+// An OpenShell start with no shared sandbox is the runner's: one sandbox per project, as a start from the phone.
+async function startInRunner(cfg: SessionCfg, body: Record<string, unknown>, env: NodeJS.ProcessEnv): Promise<{ status: string; detail: string; session?: string }> {
+  for (let attempt = 1; ; attempt++) {
+    const reply = await runnerRequest("POST", "/v1/sessions", { project: cfg.project, place: "openshell", ...body }, { socket: runnerSocket(env), timeoutMs: SANDBOX_START_TIMEOUT_MS }).catch(() => null);
+    if (!reply) return { status: "failed", detail: "The session runner is unavailable" };
+    if (reply.status === 201 || reply.status === 202) return reply.body;
+    if (reply.status !== 429 || attempt === GAP_TRIES) return { status: "failed", detail: reply.body?.error ?? "The runner refused the start" };
+    await delay(GAP_WAIT_MS);
+  }
+}
+
 /** Spawns the harness detached with its log file, waits up to waitMs for its session id, and reports onEnd at exit. */
 export async function startSession(cfg: SessionCfg, { harness = "", prompt = "", model, mode = "agent", place = "folder", origin = "", codeMode, requireRunCode = false, system = false, claudePermission, managed = false, patternRole, pick, env = process.env, run: spawnChild = spawn, git = runGit, now = Date.now, waitMs = ID_WAIT_MS, onEnd }: {
   harness?: string; prompt?: string; model?: string; mode?: string; place?: string; origin?: string; codeMode?: unknown; requireRunCode?: boolean; system?: boolean; claudePermission?: string; managed?: boolean; patternRole?: string;
@@ -255,6 +289,12 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
   if (!START_PLACES.includes(place)) return { status: "failed", detail: "Unknown start place" };
   const refused = startRefusal(harness, mode, model);
   if (refused) return { status: "failed", detail: refused };
+  if (place === "openshell" && !openshellRunner(env)) {
+    const folder = startFolder(root, origin);
+    if (folder.error) return { status: "failed", detail: folder.error };
+    if (mode !== "agent") return { status: "failed", detail: `The runner's sandbox starts agent mode only, not ${mode}` };
+    return startInRunner(cfg, { harness, prompt, system, ...(managed ? { managed } : {}), ...(model !== undefined ? { model } : {}), ...(codeMode !== undefined ? { codeMode } : {}), ...(claudePermission ? { claudePermission } : {}), ...(patternRole ? { patternRole } : {}), ...(folder.cwd !== root ? { worktreePath: folder.cwd } : {}) }, env);
+  }
   // OpenShell is the boundary, as in the runner: an unnamed Claude start there runs with approvals off.
   const permission = claudePermissionFor(harness, cfg, env, { sandboxed: place === "openshell", setting: claudePermission ?? (place === "openshell" ? "bypassPermissions" : undefined) });
   if (permission.error) return { status: "failed", detail: permission.error };
@@ -296,7 +336,6 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
   const base = startCommand(harness, cwd, prompt + lessons + setupNote(setup), { worktree: ownTree && tree ? tree.name : "", model, mode, permission: permission.flag, requireRunCode, codeMode: resolveCodeMode(codeMode, env), managed });
   if (!base) return { status: "failed", detail: startRefusal(harness, mode, model) || "Unknown harness" };
   const sandbox = place === "openshell" ? openshellRunner(env) : null;
-  if (place === "openshell" && !sandbox) return { status: "failed", detail: "TEMMO_OPENSHELL_SANDBOX is not set" };
   const cmd = resolveStartBinary(harness, base, childVars.PATH);
   const refusal = hostAgentRefusal(cmd, { sandboxed: Boolean(sandbox), env });
   if (refusal) return { status: "failed", detail: refusal };

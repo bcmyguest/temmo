@@ -11,7 +11,7 @@ import { parseHarnessModel } from "../lib/harness.ts";
 import { classifyLimit, limitFromRunError } from "../lib/limits.ts";
 import { availableHarnesses, hostOnlyAgent, spawnHostRefusal, startRefusal } from "../lib/sessions/launch.ts";
 import { offersSessionGrant } from "../web/lib/a2ui.js";
-import { DEFAULT_MODEL_LABEL, flatModels, listsNoModels, modelGroups, modelLabel, runsOutsideSandbox } from "../web/lib/new-session.js";
+import { DEFAULT_MODEL_LABEL, flatModels, listsNoModels, modelGroups, modelLabel } from "../web/lib/new-session.js";
 import { quietEnv } from "./helpers/surface-env.mjs";
 import { snapshotMcp } from "./helpers/surface-snapshot.mjs";
 import { scaled } from "./helpers/time.mjs";
@@ -113,15 +113,6 @@ test("the model menu gives a harness with no model list one default-model row", 
   assert.deepEqual(modelGroups({ startable: ["codex", "gemini"], models, query: "gemini" }).map((group) => group.harness), ["gemini"]);
   assert.deepEqual(modelGroups({ startable: ["codex", "gemini"], models, query: DEFAULT_MODEL_LABEL }).map((group) => group.harness), ["gemini"]);
   assert.equal(modelLabel({ harness: "gemini", model: "" }), "gemini");
-});
-
-test("the composer says an agent runs outside the sandbox only when the sandbox is the default and offered", () => {
-  const base = { startPlace: "openshell", places: ["folder", "worktree", "openshell"], harness: "gemini", sandboxHarnesses: ["claude", "codex"] };
-  assert.equal(runsOutsideSandbox(base), true);
-  assert.equal(runsOutsideSandbox({ ...base, harness: "codex" }), false);
-  assert.equal(runsOutsideSandbox({ ...base, startPlace: "folder" }), false);
-  assert.equal(runsOutsideSandbox({ ...base, places: ["folder"] }), false);
-  assert.equal(runsOutsideSandbox({ ...base, harness: "" }), false);
 });
 
 test("an owned agent's permission card offers the session grant; the non-ACP built-ins do not", () => {

@@ -9,6 +9,7 @@ import { startCommand } from "../lib/sessions/launch.ts";
 import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8795";
 const CURSOR_LIST = "Available models\n\nauto - Auto (default)\ngpt-5.3-codex - Codex 5.3\nclaude-opus-5-thinking-high - Claude Opus 5 1M Thinking\n--yolo - bad\n";
@@ -25,6 +26,7 @@ console.log("Started background session 11111111-2222-4333-8444-555555555555");
 
 function home() {
   const dir = tempDir({ after }, "temmo-models-");
+  startInFolder(dir);
   const bin = path.join(dir, "bin");
   const record = path.join(dir, "record");
   const codex = path.join(dir, ".codex");

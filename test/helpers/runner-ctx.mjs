@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { loadConfig } from "../../lib/config.ts";
 import { openDurable } from "../../lib/durable.ts";
 import { createRunner } from "../../runner/runner.ts";
+import { startInFolder } from "./start-place.mjs";
 import { scaled } from "./time.mjs";
 import { fileEnd, tempDir } from "./tmp.mjs";
 
@@ -26,6 +27,7 @@ export function setup(fake) {
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
   writeFileSync(path.join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root, project: "demo" }]));
+  startInFolder(home);
   const env = {
     PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), TEMMO_URL: fake.url,
     TEMMO_PROJECT: "demo", TEMMO_PEER: "runner", TEMMO_PEERS: "codex,claude,operator,runner",

@@ -12,6 +12,7 @@ import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { tickFn } from "../runner/schedules.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const cli = fileURLToPath(new URL("../scripts/temmo.mjs", import.meta.url));
 const tmp = () => tempDir(fileEnd, "temmo-guard-");
@@ -53,6 +54,7 @@ test("outside openshell the operator may start or switch to full-access; a membe
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
   writeFileSync(path.join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root, project: "demo" }]));
+  startInFolder(home);
   const env = {
     PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), TEMMO_URL: fake.url,
     TEMMO_PROJECT: "demo", TEMMO_PEER: "runner", TEMMO_PEERS: "codex,claude,operator,runner",
