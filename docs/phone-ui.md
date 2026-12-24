@@ -105,7 +105,7 @@ Below 768 px there is no sidebar. A bottom bar sits under every screen, with the
 
 Home and a project's pages also have a row of projects above the bar (`web/app/project-row.tsx`): **All**, the projects waiting on you, then up to four you opened last, and **More**. One tap switches project and keeps the open tab; from Home it opens Threads. The order is set when Home opens and holds until Home opens again. With one project there is no row. Inside a project, session or thread chat the row holds that project's own pages instead, **Threads** (marked, because it lists every chat), **Tasks** and **PRs**, and both rows are 44 px high, so a 640 px screen keeps more than half its height for messages.
 
-Both rows step aside while a text box has focus and the on-screen keyboard is open, and return when the keyboard closes, even with the box still focused. The keyboard counts as open when the visible height is more than 120 px under the tallest seen at that width (`useKeyboard` in `web/app/phone-nav.tsx`).
+A chat showing its last message keeps showing it as the keyboard opens and closes. Both rows step aside while a text box has focus and the on-screen keyboard is open, and return when the keyboard closes, even with the box still focused. The keyboard counts as open when the visible height is more than 120 px under the tallest seen at that width (`useKeyboard` in `web/app/phone-nav.tsx`).
 
 **Projects** and **More** open the Projects page (`#level=projects`, `web/app/projects-page.tsx`): a search, then the projects waiting on you, those opened recently and the others by name. The recently opened list is kept in the browser and cleared at sign-out (`web/lib/recent-projects.js`).
 

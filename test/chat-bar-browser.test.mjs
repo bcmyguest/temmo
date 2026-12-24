@@ -1,6 +1,8 @@
 // A phone conversation keeps the project's pages and the bar under its composer, and gives their room to the keyboard.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buildActivity } from "../lib/activity.ts";
+import { activityTopic } from "../lib/config.ts";
 import { level, openPhone } from "./helpers/projects-fixture.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
@@ -78,4 +80,35 @@ test("from a chat, Threads, Tasks and PRs open the project's pages, and Projects
   await bar.getByRole("button", { name: "Projects", exact: true }).tap();
   await page.locator("main > header").getByRole("button", { name: "Back", exact: true }).tap();
   await level(page, "project");
+});
+
+test("a chat at its last message stays there as the keyboard opens and closes, and one scrolled up stays put", browserTest, async t => {
+  const { fixture, page, bar } = await openPhone(t, { width: 360, height: 640 });
+  await bar.waitFor();
+  const [peer, session] = fixture.address.split("#");
+  const say = output => fixture.inject(activityTopic(fixture.project), buildActivity({ project: fixture.project, peer, session }, peer, { type: "text", output }, new Date().toISOString()).message);
+  for (let line = 1; line <= 12; line++) await say("Report " + line + " is long enough to fill two lines of a small phone's screen.");
+  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, ...chats(fixture).session }));
+  const message = page.getByRole("textbox", { name: "Message", exact: true }), form = page.locator("form:has(#composer)");
+  const inView = text => page.waitForFunction(([want]) => {
+    const row = [...document.querySelectorAll("main p")].findLast(node => node.textContent.startsWith(want))?.getBoundingClientRect();
+    return row && row.top >= document.querySelector("main > header").getBoundingClientRect().bottom && row.bottom <= document.querySelector("form:has(#composer)").getBoundingClientRect().top;
+  }, [text]);
+  await inView("Report 12 ");
+  await message.tap();
+  await page.setViewportSize({ width: 360, height: 360 });
+  await bar.waitFor({ state: "detached" });
+  await inView("Report 12 ");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await bar.waitFor();
+  await say("Report 13 arrives after the keyboard closed.");
+  await inView("Report 13 ");
+  const list = page.locator("main [role=log] > div").first();
+  await list.hover();
+  await page.mouse.wheel(0, -400);
+  const top = await list.evaluate(node => new Promise(done => { let last = -1; const still = () => { if (node.scrollTop === last) done(last); else { last = node.scrollTop; setTimeout(still, 100); } }; still(); }));
+  await page.setViewportSize({ width: 360, height: 360 });
+  await bar.waitFor({ state: "detached" });
+  assert.equal(await list.evaluate(node => node.scrollTop), top, "reading older messages is not interrupted");
+  assert.ok(await form.isVisible());
 });

@@ -220,6 +220,18 @@ export function Console({ account }) {
     if (feed) { stick.current.scrollToBottom("instant"); return; }
     list.scrollTop = (memoryKey && views.get(memoryKey, {}).scrollTop) || 0;
   }, [ready, requested, feed, memoryKey, selected.subagent, finding]);
+  // The library follows new messages only; on a phone the keyboard shortens the list, and a chat at its end stays there.
+  useEffect(() => {
+    const list = stick.current?.scrollRef.current;
+    if (wide || !ready || !feed || finding || !list) return;
+    const observer = new ResizeObserver(() => {
+      const { state } = stick.current || {};
+      // Its setter marks the move as the library's own, so it is not read as the reader scrolling away.
+      if (state?.isAtBottom) state.scrollTop = state.targetScrollTop;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [wide, ready, requested, feed, finding]);
   useEffect(() => {
     const list = stick.current?.scrollRef.current;
     if (!ready || !memoryKey || !list) return;
