@@ -37,7 +37,7 @@ export function FleetRow({ row, now, open, current = false }: { row: FleetThread
       <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {row.harnesses.map(peer => <HarnessMark key={peer} peer={peer} className="size-3.5"/>)}
         <span className="min-w-0 truncate">{row.project}</span>
-        {row.state && <span className={cn("shrink-0", row.state === "waiting" && "text-primary", row.state === "working" && "text-live")}>· {STATE[row.state]}</span>}
+        {row.state && <span className={cn("shrink-0", !current && row.state === "waiting" && "text-primary", !current && row.state === "working" && "text-live")}>· {STATE[row.state]}</span>}
         {current && <span className="shrink-0 font-medium text-foreground">· Open now</span>}
       </span>
     </button>

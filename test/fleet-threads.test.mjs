@@ -49,7 +49,7 @@ test("the live list holds waiting threads by the longest wait, then working ones
 test("Next waiting visits every waiting thread before it returns to one, also when the open one was answered", () => {
   const [a, b, c] = [live("a", "x", "waiting", 10), live("b", "y", "waiting", 20), live("c", "x", "waiting", 30)], visits = new Map();
   let order = 0;
-  const visit = row => { visits.set(fleetKey(row), { order: ++order, activityAt: row.activityAt }); return row; };
+  const visit = row => { visits.set(fleetKey(row), ++order); return row; };
   assert.equal(nextWaiting([a, b, c], undefined, visits), a, "the longest wait first");
   visit(a);
   assert.equal(nextWaiting([a, b, c], a, visits), b);
@@ -58,11 +58,14 @@ test("Next waiting visits every waiting thread before it returns to one, also wh
   visit(c);
   assert.equal(nextWaiting([a, c], c, visits), a, "round again");
   assert.equal(nextWaiting([c], c, visits), undefined, "only the open one waits");
-  const asked = { ...b, activityAt: 40, at: 40 };
-  assert.equal(nextWaiting([a, asked, c], c, visits), asked, "a thread with something new comes before those already seen");
+  const again = { ...b, activityAt: 40, at: 40 };
+  visit(a);
+  assert.equal(nextWaiting([a, again, c], a, visits), again);
+  visit(again);
+  assert.equal(nextWaiting([{ ...a, activityAt: 50, at: 50 }, again, c], again, visits), c, "two busy threads do not hide the third");
 });
 
 test("threads with the same id in two projects count as two", () => {
   const [one, two] = [live("a", "x", "waiting", 10), live("a", "y", "waiting", 20)];
-  assert.equal(nextWaiting([one, two], one, new Map([[fleetKey(one), { order: 1, activityAt: 10 }]])), two);
+  assert.equal(nextWaiting([one, two], one, new Map([[fleetKey(one), 1]])), two);
 });

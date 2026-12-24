@@ -87,10 +87,23 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("on a phone, a tap while the list still slides in opens that thread", browserTest, async t => {
+  const { page, line, at, go, list } = await open(t, 390);
+  await go("Speed up the test run");
+  await line.getByRole("button", { name: "2 waiting · 2 working" }).tap();
+  const row = list.locator("[data-fleet-thread]").filter({ hasText: "Add rate limits" });
+  // A locator's tap waits for the slide to end; a finger does not.
+  const box = await row.evaluate(async node => {
+    for (;;) { const { x, y, height } = node.getBoundingClientRect(); if (y + height < innerHeight) return { x: x + 40, y: y + height / 2 }; await new Promise(requestAnimationFrame); }
+  });
+  await page.touchscreen.tap(box.x, box.y);
+  await at("Add rate limits");
+});
+
 test("by keyboard, Enter opens the list, Escape closes it and focus returns to the line", browserTest, async t => {
   const { page, line, go, list } = await open(t, 1440);
   await go("Speed up the test run");
-  const button = line.getByRole("button", { name: /waiting ·/ });
+  const button = line.getByRole("button", { name: /^\d+ waiting/ });
   await button.focus();
   await page.keyboard.press("Enter");
   await list.waitFor();
