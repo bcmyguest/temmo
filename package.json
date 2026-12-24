@@ -44,6 +44,7 @@
     "lint": "oxlint .",
     "typecheck": "tsc -p tsconfig.core.json",
     "build:package": "node tools/build-package.mjs",
+    "check:package": "node tools/check-package.mjs",
     "test": "node scripts/run-tests.mjs",
     "land": "node tools/land.mjs",
     "tlc": "node tools/tlc.mjs",

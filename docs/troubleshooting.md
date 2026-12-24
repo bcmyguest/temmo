@@ -8,7 +8,7 @@
 | `temmo-bus: no token` | The bus found no token. Set `tokenFile` in `defaults.json`, or `TEMMO_BUS_TOKEN`. |
 | `harnesses: none found on PATH` | Put `claude`, `codex`, `cursor-agent`, or `opencode` on `PATH` and rerun, or [install by hand](install.md). |
 | `ui: no systemd: run npm run ui in <checkout>` | Start the UI by hand; see [Install](install.md#the-ui-by-hand). |
-| `ui: build failed: …` | Run `npm run build` in the checkout and read its output. |
+| `ui: build failed: …` | Setup exits 1 and installs no UI. Run `npm run build` in the checkout, or in `~/.local/share/temmo/app` after `npx`, and read its output. |
 | `codex: installed; restart Codex and trust the hooks in /hooks` | Restart Codex and trust the plugin hooks in `/hooks`. |
 
 ## The plugin does nothing

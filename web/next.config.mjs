@@ -8,7 +8,8 @@ import { productionDistDir } from "../lib/ui-build-output.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 // The source tree runs server/ui.ts; the built package ships it compiled as server/ui.js.
 const source = fileURLToPath(new URL("server/ui.ts", import.meta.url));
-const server = existsSync(source) ? source : fileURLToPath(new URL("server/ui.js", import.meta.url));
+const fromSource = existsSync(source);
+const server = fromSource ? source : fileURLToPath(new URL("server/ui.js", import.meta.url));
 // One id per build; the page compares its own with the server's to offer a reload after a deploy.
 const build = Date.now().toString(36);
 
@@ -16,6 +17,8 @@ let serverDistDir;
 
 export default (phase) => ({
   turbopack: { root },
+  // The package ships web/lib compiled, without its types; CI checked them before it was packed.
+  typescript: { ignoreBuildErrors: !fromSource },
   outputFileTracingRoot: root,
   env: {
     TEMMO_UI_SERVER: server,
