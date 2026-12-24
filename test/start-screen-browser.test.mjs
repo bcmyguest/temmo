@@ -80,3 +80,48 @@ test("a slow start says so and never reloads by itself", browserTest, async (t) 
   await started(page);
   assert.equal(loads.length, 1);
 });
+
+test("a server that restarts during the start is tried again until it answers", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  let calls = 0;
+  await page.route(SCRIPTS, route => ++calls <= 30 ? route.fulfill({ status: 502, body: "" }) : route.continue());
+  await page.goto(url, { waitUntil: "commit" });
+  await started(page);
+  assert.ok(calls > 30);
+});
+
+test("a reload that hangs gives the button back", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  let calls = 0;
+  await page.route(SCRIPTS, route => ++calls === 1 ? route.fulfill({ status: 404, body: "" }) : route.request().resourceType() === "fetch" ? undefined : route.continue());
+  await page.goto(url, { waitUntil: "commit" });
+  await page.getByText("Temmo didn’t load").waitFor({ timeout: 25_000 });
+  assert.equal(await page.getByRole("button", { name: "Reload" }).isVisible(), true);
+});
+
+test("without storage the page never reloads by itself", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; });
+  const loads = [];
+  page.on("request", request => { if (request.isNavigationRequest()) loads.push(request.url()); });
+  await page.route(SCRIPTS, route => route.abort());
+  await page.goto(url, { waitUntil: "commit" });
+  await page.getByText("Temmo didn’t load").waitFor();
+  assert.equal(loads.length, 1);
+});
+
+test("a script that fails after the start changes nothing", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  const loads = [];
+  page.on("request", request => { if (request.isNavigationRequest()) loads.push(request.url()); });
+  await page.goto(url);
+  await started(page);
+  await page.evaluate(() => new Promise(done => {
+    const script = document.createElement("script");
+    script.src = "/_next/static/chunks/missing.js";
+    script.onerror = () => done();
+    document.body.append(script);
+  }));
+  assert.equal(loads.length, 1);
+  assert.equal(await page.getByText("Temmo didn’t load").count(), 0);
+});

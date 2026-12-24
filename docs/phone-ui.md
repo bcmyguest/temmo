@@ -6,7 +6,7 @@ The server serves every project in `~/.config/temmo/projects.json`, each resolve
 
 ## Starting
 
-The page draws nothing of its own until eight scripts have loaded, so `web/app/starting.tsx` shows "Loading Temmo…" from the server's HTML. When a script fails, the page fetches the scripts again past the browser's cache and reloads once. A second failure within a minute shows "Temmo didn’t load" with a Reload button. A start still going after 15 seconds shows the button without reloading.
+The page draws nothing of its own until eight scripts have loaded, so `web/app/starting.tsx` shows "Loading Temmo…" from the server's HTML. When a script fails, the page fetches the scripts again past the browser's cache, trying for 15 seconds because a deploy restarts the server, and reloads once per tab. If that fails, it shows "Temmo didn’t load" with a Reload button. A start still going after 15 seconds shows the button without reloading.
 
 ## UI settings
 
