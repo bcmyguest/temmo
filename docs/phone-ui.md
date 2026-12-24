@@ -344,6 +344,8 @@ A **Failed** session shows "Failed" and the reason above its messages, with thre
 | **Switch model** | Opens the [move form](#move-a-thread-to-another-model); shown for a thread you started |
 | **Check again** | `/api/check`: probes a loopback model again and puts the session back to work if a failed probe had marked it. Otherwise it reports how long the turn has been silent. Shown while a turn is open |
 
+A sandboxed session that is **Failed**, or whose last turn ended with an error, also shows above the message box what of its work is [saved on this computer](threads.md#saved-work) and whether the last save failed. **Continue in a new session** (`/api/continue`) starts a session of the same harness and model in its own worktree and sandbox from that work, puts it in the same thread and opens it. The old session and its sandbox stay. The new session reports to nobody when the old one was an agent's child. Team roles and builders continue through their run or task, so they show no notice.
+
 `TEMMO_STALL_MS` and the 3-minute first probe of a loopback model are in [configuration](configuration.md).
 
 ## Wake, compact, and context alerts

@@ -101,6 +101,7 @@ import { createPush, notice, type Notice } from "./push.ts";
 import { createDispatcher } from "./dispatch.ts";
 import { idleUnreachable } from "../../lib/deliver-push.ts";
 import { runnerClient, runnerUp } from "../../runner/client.ts";
+import { recoverSession, savedView } from "./recover.ts";
 import { MAX_REQUEST_BYTES, runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
@@ -146,9 +147,7 @@ const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 // A move waits for the old session to land its work and the new one to open.
 const HANDOFF_TIMEOUT_MS = 300_000;
-// Longer than the runner's one-minute model probe.
-const CHECK_TIMEOUT_MS = 90_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "continue", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const THREAD_ARCHIVE_MS = 60_000;
@@ -1947,7 +1946,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), ...(held?.address === agent.id ? savedView(held, Boolean(agent.offlineReason) && !agent.online) : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);
@@ -3194,14 +3193,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         broadcast();
         return json(200, { ...result.body, status: "Moved", detail: result.body.session });
       }
-      // Checks a session the runner marked offline again: Online when its model answers after a failed probe.
-      if (action === "check") {
+      if (action === "check" || action === "continue") {
         recipient(cfg, target, true);
-        if (!runnerHeld(cfg, target)) reject(404, "Select a session the runner holds");
-        const result = await runner({ socket: runnerSocket(env), timeoutMs: CHECK_TIMEOUT_MS }).check(target).catch(() => reject(503, "The session runner is unavailable"));
-        if (result.status !== 200) reject(result.status ?? 502, result.body?.error || "The runner refused the check");
+        const [status, body] = await recoverSession(action, { target, record: ownedRecord(cfg, target), env, runner, reject, succeed: project.threads?.succeed });
         broadcast();
-        return json(200, { ...result.body, status: result.body.status === "online" ? "Online" : "Still offline" });
+        return json(status, body);
       }
       if (action === "compact" || action === "wake") {
         recipient(cfg, target, true);
