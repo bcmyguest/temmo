@@ -165,7 +165,7 @@ async function cursorRunner(fake) {
 }
 
 test("closing a session the runner restored after a restart releases its sandbox", async (testCtx) => {
-  // The first runner still lives here, so a landing of its own may keep a sandbox-back dir; this folder catches it.
+  // The first runner still lives here, so a landing of its own may leave a temmo-sandbox-* temp dir; this folder catches it.
   const tmp = tempDir(testCtx, "temmo-team-tmp-");
   const savedTmp = process.env.TMPDIR;
   process.env.TMPDIR = tmp;
