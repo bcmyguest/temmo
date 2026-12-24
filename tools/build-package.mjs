@@ -40,11 +40,24 @@ export function findTsSpecifiers(dir) {
   return found;
 }
 
+/** Returns pkg with each dependency at the exact version lock holds; no npm-shrinkwrap.json, because npm 12 ignores it and npm 11 installs every platform's binaries from it. */
+export function pinDependencies(pkg, lock) {
+  const dependencies = {};
+  for (const name of Object.keys(pkg.dependencies)) {
+    const entry = lock.packages[`node_modules/${name}`];
+    if (!entry) throw new Error(`package-lock.json has no ${name}: run npm install`);
+    dependencies[name] = entry.name ? `npm:${entry.name}@${entry.version}` : entry.version;
+  }
+  return { ...pkg, dependencies };
+}
+
 function main() {
   // Copy every "files" entry first; tsc then overwrites the compiled .mjs files.
   packPluginCopy(root, dist);
   execFileSync(path.join(root, "node_modules", ".bin", "tsc"), ["-p", "tsconfig.build.json"], { cwd: root, stdio: "inherit" });
   removeTs(dist);
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(root, name), "utf8"));
+  fs.writeFileSync(path.join(dist, "package.json"), `${JSON.stringify(pinDependencies(read("package.json"), read("package-lock.json")), null, 2)}\n`);
   const bad = findTsSpecifiers(dist);
   if (bad.length) throw new Error(`dist still imports .ts modules:\n${bad.join("\n")}`);
   console.log(`dist: package at ${dist}`);
