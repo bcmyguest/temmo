@@ -26,3 +26,6 @@ export function createResendKeys() {
     },
   };
 }
+
+/** This page's keys. */
+export const resendKeys = createResendKeys();

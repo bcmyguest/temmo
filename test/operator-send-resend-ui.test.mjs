@@ -137,7 +137,7 @@ test("the page repeats a key only for the same answer with no settled outcome", 
 test("an agent's plain allow on a signed card never reads as the operator's signed one", async (t) => {
   const { cfg, topic, post, replies } = await setup(t);
   const id = "ccccccccccc1";
-  await publish(cfg, topic, `reply ${id} allow`);
+  assert.equal((await post("reply", { question: id, body: "allow" }, KEY)).status, 201);
   await publish(cfg, topic, encodeEnvelope("approval", {
     from: "alice", session: "0123456789abcdef", harness: "claude", id, tool: "Bash", summary: "ls", reason: "tidy",
     signed: { input: { command: "ls" } }, expiresAt: Date.now() + 60_000, ts: new Date().toISOString(),

@@ -3,7 +3,7 @@ import { recentProjects } from "@/lib/recent-projects";
 import { drafts, views } from "@/lib/view-memory";
 import { toast } from "sonner";
 import { parseSelection } from "@/lib/selection";
-import { RESEND_KEY_HEADER, createResendKeys } from "@/lib/resend-key";
+import { RESEND_KEY_HEADER, resendKeys } from "@/lib/resend-key";
 import { SEND_CONFIRMATION, readSendConfirmation } from "@/lib/send-confirmation";
 
 export const initial = { projects: [], harnesses: [], agents: [], messages: [] };
@@ -12,8 +12,6 @@ export const UPDATE_TOAST = "update";
 export const BUILD = process.env.TEMMO_BUILD;
 // Fired on a 401 or a closed stream; the sign-in gate asks /api/auth/me again.
 export const AUTH_CHECK = "temmo:auth-check";
-
-const resendKeys = createResendKeys();
 
 export function selection() {
   return parseSelection(location.hash.slice(1));

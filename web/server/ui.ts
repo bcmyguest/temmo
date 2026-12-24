@@ -1598,7 +1598,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     }
     const status = approval.questions ? "Answer sent" : decision === "allow" ? "Allow sent" : decision === "always" ? "Allow for this session sent" : "Deny sent";
     const reply = `reply ${id} ${answer}`, valid = (value: string) => replyDecision(approval, value);
-    if (await decisions.sentBefore(project, id, reply, by, key, valid, approval.expiresAt)) return { sent: true, status };
+    // Only a signature answers a signed card, so a plain reply sent to its id is no earlier try.
+    if (!approval.signed && await decisions.sentBefore(project, id, reply, by, key, valid, approval.expiresAt)) return { sent: true, status };
     findApproval(project, id);
     if (approval.tool === LIMIT_TOOL) return answerLimit(project, approval, answer);
     if (approval.tool === SANDBOX_CHANGE_TOOL) return answerSandboxChange(project, id, decision, by);
