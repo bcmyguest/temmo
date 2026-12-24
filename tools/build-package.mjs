@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { packPluginCopy } from "../lib/plugin-copy.ts";
+import { NPM_LOCK } from "../lib/npm-app.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -40,15 +41,11 @@ export function findTsSpecifiers(dir) {
   return found;
 }
 
-/** Returns pkg with each dependency at the exact version lock holds; no npm-shrinkwrap.json, because npm 12 ignores it and npm 11 installs every platform's binaries from it. */
-export function pinDependencies(pkg, lock) {
-  const dependencies = {};
-  for (const name of Object.keys(pkg.dependencies)) {
-    const entry = lock.packages[`node_modules/${name}`];
-    if (!entry) throw new Error(`package-lock.json has no ${name}: run npm install`);
-    dependencies[name] = entry.name ? `npm:${entry.name}@${entry.version}` : entry.version;
-  }
-  return { ...pkg, dependencies };
+/** Makes dir's package.json ask npm for nothing and ships the lock beside it; `temmo setup` installs from that (lib/npm-app.ts). */
+export function shipLock(root, dir) {
+  const { dependencies: _, ...pkg } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  fs.writeFileSync(path.join(dir, "package.json"), `${JSON.stringify({ ...pkg, files: [...pkg.files, NPM_LOCK] }, null, 2)}\n`);
+  fs.copyFileSync(path.join(root, "package-lock.json"), path.join(dir, NPM_LOCK));
 }
 
 function main() {
@@ -56,8 +53,7 @@ function main() {
   packPluginCopy(root, dist);
   execFileSync(path.join(root, "node_modules", ".bin", "tsc"), ["-p", "tsconfig.build.json"], { cwd: root, stdio: "inherit" });
   removeTs(dist);
-  const read = (name) => JSON.parse(fs.readFileSync(path.join(root, name), "utf8"));
-  fs.writeFileSync(path.join(dist, "package.json"), `${JSON.stringify(pinDependencies(read("package.json"), read("package-lock.json")), null, 2)}\n`);
+  shipLock(root, dist);
   const bad = findTsSpecifiers(dist);
   if (bad.length) throw new Error(`dist still imports .ts modules:\n${bad.join("\n")}`);
   console.log(`dist: package at ${dist}`);

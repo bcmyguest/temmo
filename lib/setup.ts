@@ -17,6 +17,7 @@ import { holdTurns, inFlight, releaseTurns } from "./deploy-tree.ts";
 import { legacyUnitsInstalled, migrateDirs, migrateRepoDirs, migrateUnits } from "./rename-migration.ts";
 import { installedServices, unitsDir } from "./names.ts";
 import { readJson } from "./store.ts";
+import { NPM_LOCK, appCurrent, appDir, installApp } from "./npm-app.ts";
 import { PLUGIN_COPY_MAX_BYTES, packPluginCopy, pluginUpdateCommands } from "./plugin-copy.ts";
 
 export { PLUGIN_COPY_MAX_BYTES, packPluginCopy };
@@ -36,14 +37,11 @@ const BUS_PORT = 8794;
 // Long enough for one service restart; a setup that dies in between leaves no lasting hold.
 const HOLD_MS = 120_000;
 const UI_PORT = 8795;
-// npx unpacks into a cache that npm may delete; setup moves itself here so plugins and the UI keep a stable path.
 const UI_URL = `http://127.0.0.1:${UI_PORT}`;
 // Set for the setup that runs from a fresh copy, so it restarts services still running the replaced one.
 const COPIED_ENV = "TEMMO_SETUP_COPIED";
-const APP_DIR = [".local", "share", "temmo", "app"];
 // Claude and Codex copy their marketplace folder; a checkout with worktrees once made a 42 GB plugin cache.
 const SHARE_DIR = [".local", "share", "temmo"];
-const SKIP_COPY = new Set(["node_modules", ".git", path.join("web", ".next"), path.join("web", ".next-demo"), path.join("web", ".next-builds"), "site"]);
 const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, "no-runner": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
 const HARNESSES = [
   { peer: "claude", bin: "claude" },
@@ -261,23 +259,30 @@ function buildUi(root: string, run: Run): string {
   return `build failed: ${cause ?? lines.at(-1) ?? `exit ${r.code}`}`;
 }
 
-// Copies the package out of the npx cache, installs its dependencies, and reruns setup from the copy.
-function relocate(root: string, home: string, argv: string[], { run, say }: { run: Run; say: (line: string) => void }): number {
-  const app = path.join(home, ...APP_DIR);
-  // Services may run from the installed copy, so the new one is completed beside it and then swapped in.
-  const dest = `${app}.new`;
-  const old = `${app}.old`;
-  say(`install: copying temmo to ${app}`);
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.cpSync(root, dest, { recursive: true, filter: (from) => !SKIP_COPY.has(path.relative(root, from)) });
-  // A published package carries no package-lock.json; a git checkout does.
-  const verb = fs.existsSync(path.join(dest, "package-lock.json")) ? "ci" : "install";
-  const npm = run("npm", [verb, "--omit=dev", "--no-audit", "--no-fund"], { cwd: dest });
-  if (npm.code !== 0) { say(`install: npm ci failed: ${(npm.stderr || npm.stdout).trim().split("\n").slice(-3).join(" ")}`); return 1; }
-  fs.rmSync(old, { recursive: true, force: true });
-  if (fs.existsSync(app)) fs.renameSync(app, old);
-  fs.renameSync(dest, app);
-  fs.rmSync(old, { recursive: true, force: true });
+// Points units an older `npm install -g` wrote at app: the global package no longer holds what the services import.
+function repointUnits(root: string, app: string, env: NodeJS.ProcessEnv, { run, say }: { run: Run; say: (line: string) => void }): void {
+  let moved = false;
+  for (const name of installedServices(env, ["bus", "runner", "ui"])) {
+    const unit = path.join(unitsDir(env), `${name}.service`);
+    if (!fs.existsSync(unit)) continue;
+    const text = fs.readFileSync(unit, "utf8");
+    if (!text.includes(`${root}/`)) continue;
+    fs.writeFileSync(unit, text.replaceAll(`${root}/`, `${app}/`).replaceAll(`WorkingDirectory=${root}\n`, `WorkingDirectory=${app}\n`));
+    say(`install: ${unit} now runs ${app}`);
+    moved = true;
+  }
+  if (moved) run("systemctl", ["--user", "daemon-reload"]);
+}
+
+// Installs the package in its own folder and reruns setup from there.
+function relocate(root: string, home: string, env: NodeJS.ProcessEnv, argv: string[], { run, say }: { run: Run; say: (line: string) => void }): number {
+  const app = appDir(home);
+  if (!appCurrent(root, app)) {
+    say(`install: copying temmo to ${app} and installing its dependencies`);
+    const failed = installApp(root, app, run);
+    if (failed) { say(`install: ${failed}`); return 1; }
+  }
+  repointUnits(root, app, env, { run, say });
   return run(process.execPath, [path.join(app, "scripts", "temmo.mjs"), "setup", ...argv], { stdio: "inherit", env: { [COPIED_ENV]: "1" } }).code;
 }
 
@@ -306,7 +311,7 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   } else for (const note of migrateDirs(homeEnv)) say(`rename: ${note}`);
   // Each joined repo's .ai-collab folder; a session reads through the link it leaves, so the runner need not be idle.
   for (const note of migrateRepoDirs(listProjects(homeEnv).map((project) => String(project.root)), run)) say(`rename: ${note}`);
-  if (root.split(path.sep).includes("_npx")) return relocate(root, home, argv, { run, say });
+  if (root.split(path.sep).includes("_npx") || fs.existsSync(path.join(root, NPM_LOCK))) return relocate(root, home, homeEnv, argv, { run, say });
   let found;
   try { found = chosenHarnesses(flags.agent, env, which); } catch (err) { say(`setup: ${(err as Error).message}`); return 2; }
   const defaultsFile = path.join(configDir({ ...env, HOME: home }), "defaults.json");
