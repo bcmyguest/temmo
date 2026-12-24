@@ -154,7 +154,7 @@ test("a long progress note is stored whole, in entries every reader accepts", as
     await backend.addProgress("one", { by: ADDRESS, text: "after" }, NOW);
     const { progress } = backend.get("one");
     assert.ok(progress.every((entry) => [...entry.text].length <= PROGRESS_MAX));
-    if (text !== "x".repeat(PROGRESS_MAX)) assert.deepEqual(wholeNotes(progress).map((entry) => entry.text), ["before", text, "after"]);
+    assert.deepEqual(wholeNotes(progress).map((entry) => entry.text), ["before", text, "after"]);
     if (text === words) assert.ok(progress.slice(1, -2).every((entry) => entry.text.endsWith(" ")), "cut between words");
   }
 });

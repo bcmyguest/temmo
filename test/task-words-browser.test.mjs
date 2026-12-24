@@ -87,6 +87,21 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
     await control.waitFor(WAIT);
     assert.ok(await control.isEnabled(), "a readable store takes the answer");
   }
+  // A note that fits in the folded lines of a wide card gets no button.
+  const middle = JSON.parse(good);
+  addProgress(middle, "building-0", { by: fixture.address, text: "Middle note. ".repeat(50) }, Date.now());
+  writeFileSync(store, JSON.stringify(middle));
+  for (const [width, buttons] of [[360, 1], [1440, 0]]) {
+    const tab = await open(browser, url, width, "light");
+    await tab.getByRole("button", { name: middle.tasks.find(task => task.id === "building-0").title, exact: true }).click();
+    const note = tab.getByText(/^Middle note\./);
+    await note.waitFor(WAIT);
+    await tab.waitForFunction(([node, want]) => (node.scrollHeight > node.clientHeight) === Boolean(want), [await note.elementHandle(), buttons]);
+    await settled(note);
+    assert.equal(await tab.getByRole("button", { name: /^Show the whole note on/ }).count(), buttons);
+    await tab.close();
+  }
+
   // A note stored as many entries is one folded note on its card.
   const long = JSON.parse(good), noted = long.tasks.find(task => task.id === "building-0");
   noted.progress = [];

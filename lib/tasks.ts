@@ -371,6 +371,9 @@ function splitNote(text: string): string[] {
   return [...pieces, rest.join("")].filter((piece, index) => index === 0 || piece.trim());
 }
 
+// Whether an entry's text says that a next entry with its time and writer continues it.
+const goesOn = (text: string): boolean => /\s$/.test(text) || codePoints(text) === PROGRESS_MAX;
+
 /** The progress entries with a note that addProgress stored in pieces joined again. */
 export function wholeNotes<T extends { at?: unknown; by?: unknown; text?: unknown }>(progress: T[] | undefined): T[] {
   const notes: T[] = [];
@@ -378,7 +381,7 @@ export function wholeNotes<T extends { at?: unknown; by?: unknown; text?: unknow
   for (const entry of progress ?? []) {
     const note = notes.at(-1);
     const text = String(entry?.text ?? "");
-    const more = note && note.at === entry?.at && note.by === entry?.by && (/\s$/.test(last) || codePoints(last) === PROGRESS_MAX);
+    const more = note && note.at === entry?.at && note.by === entry?.by && goesOn(last);
     if (more) notes[notes.length - 1] = { ...note, text: `${note.text}${text}` };
     else notes.push(entry);
     last = text;
@@ -396,7 +399,10 @@ export function addProgress(doc: TaskDoc, id: string, { by, text }: { by: string
     if (codePoints(pieces[end]) < PROGRESS_MAX) pieces[end] += "\n";
     pieces.push(`[${missing}]`);
   }
-  for (const piece of pieces) task.progress.push({ at: now, by, text: piece });
+  // One millisecond later where the writer's last note, whole at exactly PROGRESS_MAX, would take this one in.
+  const last = task.progress.at(-1);
+  const at = last && last.by === by && last.at === now && goesOn(last.text) ? now + 1 : now;
+  for (const piece of pieces) task.progress.push({ at, by, text: piece });
   task.updated = now;
   return task;
 }
