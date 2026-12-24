@@ -54,12 +54,14 @@ areas:
       - lib/approval*.ts
       - lib/bus.ts
       - lib/bus-postgres.ts
+      - lib/factory-board.ts
       - lib/lesson-evasion.ts
       - lib/mode.ts
       - lib/mode-record.ts
       - lib/operator.ts
       - lib/operator-token.ts
       - lib/permission-default.ts
+      - lib/questions.ts
       - lib/redact.ts
       - lib/run-terminal.ts
       - lib/signed-approval.ts
@@ -72,6 +74,7 @@ areas:
       - web/app/api/**
       - web/server/auth.ts
       - web/server/hosted.ts
+      - web/server/land-reviews.ts
       - web/server/preview-gateway.ts
       - web/server/run-terminal.ts
 
