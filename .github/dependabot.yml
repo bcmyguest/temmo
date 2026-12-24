@@ -18,12 +18,13 @@ updates:
     groups:
       npm-minor-patch:
         patterns: ["*"]
-        # A bump of this one needs `npm run vendor:mcp` too, so it must not hold up the group.
+        # A bump of this one needs `npm run vendor:mcp` too, so it must not hold up either group.
         exclude-patterns: ["@modelcontextprotocol/sdk"]
         update-types: [minor, patch]
       npm-security:
         applies-to: security-updates
         patterns: ["*"]
+        exclude-patterns: ["@modelcontextprotocol/sdk"]
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
