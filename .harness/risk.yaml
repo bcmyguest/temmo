@@ -15,7 +15,7 @@ areas:
       - .github/actions/**
       - .github/CODEOWNERS
       - .github/dependabot.yml
-      - .gitattributes
+      - "**/.gitattributes"
       - .harness/risk.yaml
       - .temmo/factory/**
       - .ai-collab/factory/**
@@ -49,7 +49,10 @@ areas:
       - lib/acp/permission.ts
       - lib/agent-guard.ts
       - lib/approval*.ts
+      - lib/bus.ts
+      - lib/bus-postgres.ts
       - lib/lesson-evasion.ts
+      - lib/operator.ts
       - lib/operator-token.ts
       - lib/permission-default.ts
       - lib/redact.ts
@@ -75,6 +78,11 @@ areas:
       - web/server/**
     lines:
       - bypass
+      - --dangerously
+      - permissionMode
+      - PermissionMode
+      - "verified:"
+      - .verified
       - full-access
       - fullAccess
       - FullAccess
@@ -98,6 +106,8 @@ areas:
       - lib/code-run.ts
       - lib/sandbox.ts
       - lib/sandbox-*.ts
+      - runner/adapters/**
+      - runner/sandbox-run.mjs
 
   sandbox-lines:
     level: high
@@ -242,10 +252,11 @@ uncounted:
 diff:
   medium: 300
 
-# files: what npm test runs (scripts/run-tests.mjs). removed: a test file ends with fewer cases, or leaves that set. skipped: a case is switched off for good.
+# files: what npm test (scripts/run-tests.mjs) and the site's tests run. removed: a test file ends with fewer cases, or leaves that set. skipped: a case is switched off for good.
 tests:
   files:
     - test/**/*.test.mjs
+    - site/**/*.test.mjs
   removed: high
   skipped: high
 

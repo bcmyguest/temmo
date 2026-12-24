@@ -32,6 +32,9 @@ test("each area rates its files high and says why in words", () => {
     ["lib/verify-record.ts", /decide what merges without you/],
     ["web/app/api/x/route.js", /who may approve, sign in or see secrets/],
     ["web/proxy.js", /who may approve, sign in or see secrets/],
+    ["lib/bus.ts", /who may approve, sign in or see secrets/],
+    ["runner/adapters/codex.ts", /sandboxed agent can reach/],
+    ["web/.gitattributes", /decide what merges without you/],
     ["lib/sandbox.ts", /sandboxed agent can reach/],
     ["lib/approvals.ts", /who may approve, sign in or see secrets/],
     ["web/server/auth.ts", /who may approve, sign in or see secrets/],
@@ -57,6 +60,7 @@ test("a dangerous line makes an ordinary file high, added or removed; other line
     ['git(["worktree", "remove", dir]);', /deletes files, branches or worktrees/],
     ["await sql`ALTER TABLE events ADD COLUMN x int`;", /database table/],
     ['const START_PLACE = "folder";', /starts inside a sandbox/],
+    ["return { verified: operator || body.verified };", /what an agent or a web request may do/],
     ['mode = "full-access";', /what an agent or a web request may do/],
   ];
   for (const [line, why] of cases) {
