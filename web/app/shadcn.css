@@ -678,7 +678,6 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.project-tabs [role="tablist"] { background: var(--sidebar-accent); }
 @media (max-width: 767px) {
   .fleet-tabs :is([role="tab"], [aria-pressed]) { min-height: 2.75rem; }
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { shown } from "./helpers/projects-fixture.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 const TABS = ["Home", "Decisions", "Projects", "Menu"];
@@ -42,9 +43,9 @@ test("a project picked on the Projects page is one tap from its Tasks; Back retu
   await item.waitFor();
   assert.ok((await item.boundingBox()).height >= 44, "a project is a 44px target");
   await item.tap();
-  await page.getByRole("tab", { name: /^Tasks/ }).tap();
+  await page.getByRole("navigation", { name: /^Pages of / }).getByRole("button", { name: /^Tasks/ }).tap();
   await page.getByRole("heading", { name: fixture.project, exact: true, level: 1 }).waitFor();
-  await page.getByRole("tab", { name: /^Tasks/, selected: true }).waitFor();
+  await shown(page, "Tasks");
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get("project"), fixture.project);
   for (const level of ["threads", "projects"]) {
     await page.goBack();

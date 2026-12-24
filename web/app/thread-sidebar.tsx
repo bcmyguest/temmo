@@ -1,6 +1,6 @@
 "use client";
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
-// Rendered beside the chat on a desktop; a phone shows only its threads, under the project's tabs or as All threads.
+// Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
@@ -24,6 +24,7 @@ import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { MessageSearch } from "./message-search";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
+import { SidebarPages } from "./project-tabs";
 import { FleetThreadList, UnreadCount, type UnreadFilter } from "./fleet-threads";
 import { openSessionPick } from "@/lib/session-panel-route";
 import type { FleetThreads } from "@/lib/fleet-threads";
@@ -51,7 +52,7 @@ export type SidebarProps = {
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
   openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openInfo?: (project: string) => void; openSettings?: () => void; signOut?: () => void; account?: string;
-  // On a phone the page's header, tabs and bottom bar hold everything but the threads.
+  // On a phone the page's header and bottom rows hold everything but the threads.
   phone?: boolean; openAlerts?: () => void; unreadFilter?: UnreadFilter;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
@@ -429,6 +430,7 @@ export function ThreadSidebar(props: SidebarProps) {
       <ProjectSwitcher data={data} current={current} navigate={navigate}/>
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
     </header>}
+    {!phone && current && <SidebarPages project={current} selected={selected} navigate={navigate}/>}
     {!phone && !home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
       openBoard={props.openTasks || (() => navigate({ project: current, level: "tasks" }))}/>}
     {current && <div className={cn("px-2 pb-2", phone && "pt-1")}>
@@ -436,10 +438,10 @@ export function ThreadSidebar(props: SidebarProps) {
         className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
         <Plus aria-hidden className="size-4 text-muted-foreground"/>New thread
       </button>}
-      <button type="button" onClick={() => navigate({ project: current, level: "project" })} aria-current={selected.level === "project" ? "page" : undefined}
-        className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11", selected.level === "project" && "bg-sidebar-accent/60")}>
+      {phone && <button type="button" onClick={() => navigate({ project: current, level: "project" })}
+        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent">
         <MessagesSquare aria-hidden className="size-4 text-muted-foreground"/>Project chat
-      </button>
+      </button>}
     </div>}
     {!data.hosted && !(phone && home) && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
     <div data-sidebar-list className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">

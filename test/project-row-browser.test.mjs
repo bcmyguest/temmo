@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { broadcastTopic } from "../lib/config.ts";
-import { LONG, level, openPhone } from "./helpers/projects-fixture.mjs";
+import { LONG, level, openPhone, shown } from "./helpers/projects-fixture.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 const FIRST = "decision-first", SECOND = "decision-second";
@@ -19,7 +19,7 @@ for (const [width, height] of [[320, 568], [390, 844], [412, 915]]) {
     const more = row.getByRole("button", { name: "More projects" });
     const [chip, end] = [await picked.boundingBox(), await more.boundingBox()];
     assert.ok(chip.x >= 0 && chip.x + chip.width <= end.x + 1, "the picked project is in view: " + JSON.stringify([chip, end]));
-    for (const button of [...await row.getByRole("button").all(), ...await bar.getByRole("button").all(), ...await page.getByRole("tab").all()]) {
+    for (const button of [...await row.getByRole("button").all(), ...await bar.getByRole("button").all(), ...await page.getByRole("navigation", { name: "Pages of " + LONG }).getByRole("button").all()]) {
       const box = await button.boundingBox();
       assert.ok(box.width >= 44 && box.height >= 44, await button.innerText() + ": " + JSON.stringify(box));
     }
@@ -32,12 +32,12 @@ for (const [width, height] of [[320, 568], [390, 844], [412, 915]]) {
 test("one tap switches project and keeps the tab; from Home it opens Threads, and All returns Home", browserTest, async t => {
   const { page, row } = await openPhone(t);
   await row.locator(`[data-project-chip="${FIRST}"]`).tap();
-  await page.getByRole("tab", { name: "Threads", exact: true, selected: true }).waitFor();
-  await page.getByRole("tab", { name: /^Tasks/ }).tap();
+  await shown(page, "Threads");
+  await page.getByRole("navigation", { name: /^Pages of / }).getByRole("button", { name: /^Tasks/ }).tap();
   await level(page, "tasks");
   await row.locator(`[data-project-chip="${SECOND}"]`).tap();
   await page.getByRole("heading", { level: 1, name: SECOND }).waitFor();
-  await page.getByRole("tab", { name: /^Tasks/, selected: true }).waitFor();
+  await shown(page, "Tasks");
   await row.getByRole("button", { name: "All projects" }).tap();
   await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
 });

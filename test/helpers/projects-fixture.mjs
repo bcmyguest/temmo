@@ -17,4 +17,7 @@ export async function openPhone(t, { width = 390, height = 844, hash = "home", m
   return { fixture, page, bar: page.getByRole("navigation", { name: "Sections" }), row: page.getByRole("navigation", { name: "Switch project" }) };
 }
 
+/** Waits until the project's menu marks this page as the open one. */
+export const shown = (page, name) => page.locator('nav[aria-label^="Pages of "] [aria-current=page]').filter({ hasText: name }).waitFor();
+
 export const level = (page, name) => page.waitForFunction(want => new URLSearchParams(location.hash.slice(1)).get("level") === want, name);

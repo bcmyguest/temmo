@@ -1,5 +1,5 @@
 "use client";
-// The task views as one button on a phone's Tasks tab, where the project's own tabs already stand on top.
+// The task views as one button on a phone's Tasks tab, which has no room for a second row of tabs.
 import { Check, ChevronDown } from "lucide-react";
 import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ITEM, MENU } from "./thread-sidebar";

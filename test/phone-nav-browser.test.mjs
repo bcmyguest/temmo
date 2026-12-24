@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
+import { shown } from "./helpers/projects-fixture.mjs";
 
 // Set TEMMO_SCREENSHOTS to a directory to keep the 360px chat and the desktop sidebar.
 const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
@@ -44,7 +45,7 @@ test("at 360px the chat keeps the bar and its menu opens the project's threads, 
   const barBox = await bar.boundingBox();
   const listBox = await sidebar.boundingBox();
   assert.equal(await bar.getByRole("button").count(), 4);
-  assert.equal(await page.getByRole("tab", { name: "Threads", exact: true }).getAttribute("aria-selected"), "true");
+  await shown(page, "Threads");
   assert.ok(listBox && barBox && listBox.y + listBox.height <= barBox.y + 0.5, "the list ends where the bar starts: " + JSON.stringify({ listBox, barBox }));
   assert.ok(barBox.y + barBox.height <= 780 + 0.5, "the bar sits inside the viewport");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
@@ -64,12 +65,12 @@ test("at 360px the chat keeps the bar and its menu opens the project's threads, 
   assert.equal(await decisions.getAttribute("aria-current"), null);
 });
 
-test("a chat's Tasks opens the project's Tasks tab and Menu opens the app menu", browserTest, async (t) => {
+test("a chat's Tasks opens the project's Tasks and Menu opens the app menu", browserTest, async (t) => {
   const { page } = await open(t, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true }, { level: "project" });
   const bar = page.getByRole("navigation", { name: "Sections" });
   await fromChat(page, "Tasks");
   await page.getByRole("heading", { name: "decision-first", exact: true, level: 1 }).waitFor();
-  await page.getByRole("tab", { name: /^Tasks/, selected: true }).waitFor();
+  await shown(page, "Tasks");
   assert.equal(await bar.getByRole("button", { name: "Projects", exact: true }).getAttribute("aria-current"), "page");
   await bar.getByRole("button", { name: "Menu", exact: true }).tap();
   const menu = page.getByRole("menu");
