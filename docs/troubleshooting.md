@@ -12,6 +12,7 @@
 | `temmo: … run temmo setup to switch to …` | `npm install -g` brings only the package. Run `temmo setup`: it installs that version's dependencies in `~/.local/share/temmo/app` and restarts the services. After an upgrade from 0.99 or older installed with `-g`, run it at once, because those services ran from the folder npm just replaced. |
 | `install: npm ci failed: …` | `~/.local/share/temmo/app` still holds the version it had. Fix the cause npm names (network, registry, disk) and rerun setup. |
 | `codex: installed; restart Codex and trust the hooks in /hooks` | Restart Codex and trust the plugin hooks in `/hooks`. |
+| A session says `… is not logged in` | Run the command it shows, then **Try again**; see [When an agent is not logged in](phone-ui.md#when-an-agent-is-not-logged-in). |
 
 To go back to an older version, run its setup through `npx`, for example `npx -p @temmo/cli@0.99.0 temmo setup`. Setup of 0.98.0 and older does not rebuild the UI or restart services; do it by hand:
 

@@ -32,6 +32,7 @@ import { canInterrupt, canStop, moveBlocked, sessionState, stalledTurns } from "
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
+import { LoginNotice } from "./login-notice";
 import { AutoMergeSetting } from "./auto-merge";
 import { HostStartsSetting } from "./no-sandbox";
 import { PreviewLinks, PreviewsSettings } from "./previews";
@@ -488,7 +489,7 @@ export function Console({ account }) {
   }, [visible, chat, selected.window]);
   const turns = useMemo(() => sessionTurns(rows), [rows]);
   // The project chat shows finished turns and busy sessions, not every tool call.
-  const live = useMemo(() => watching ? liveRows(turns, rows, now) : [], [turns, rows, watching, now]);
+  const live = useMemo(() => watching ? liveRows(turns, rows, now, new Set(data.agents?.filter(item => item.login).map(item => item.id))) : [], [turns, rows, watching, now, data.agents]);
   const thread = useMemo(() => markTurns(inline && selected.subagent ? (subagentRun ? subagentThread(subagentRun) : [])
     : inline ? chatThread(scoped, rows, selected.session)
     : watching ? projectThread(chat, turns)
@@ -809,8 +810,8 @@ export function Console({ account }) {
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
       {level === "thread" && <ThreadAgents thread={currentThread} agents={data.agents || []} now={now}
         open={session => openSession({ harness: session.split("#")[0], session })}/>}
-      <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 justify-end pb-3")}>
-        {composing && <div className="mx-auto w-full max-w-3xl px-1 pb-2">
+      <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
+        {composing && <div className="mx-auto mt-auto w-full max-w-3xl px-1 pb-2">
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>
         </div>}
@@ -829,6 +830,9 @@ export function Console({ account }) {
             switchModel={() => setMoving(item.id)} check={() => action("check", { target: item.id }, "Checked")}/>}
           {item.moveFrom && moving === item.id && <MoveModel from={item.moveFrom} mode={item.runnerMode} models={models} busy={working} move={to => moveThread(item.id, to)} close={closeMove}/>}
         </Fragment>)}
+        {agent?.login && !agent.offlineReason && <LoginNotice login={agent.login} next={"then try again." + (agent.runnerStatus ? " Your message is kept." : "")}>
+          <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" disabled={working} onClick={() => agent.runnerStatus ? action("wake", { target: agent.id }, "Trying again") : action("send", { target: agent.id, body: "Try again" }, "Trying again")}><RotateCw/>Try again</Button>
+        </LoginNotice>}
         {agent?.wake?.status === "failed" ? <div className="mx-auto mt-2 w-full max-w-3xl">
           <Problem text={"Wake failed" + (agent.wake.detail ? " · " + agent.wake.detail : "")}>
             {!agent.online && <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={working} onClick={() => action("wake", { target: selected.session }, "Wake requested")}>Retry wake</Button>}</Problem>

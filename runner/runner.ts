@@ -71,6 +71,7 @@ import { setupNote, setupWorktree, type WorktreeSetup } from "../lib/worktree-se
 import { copyIncludedFiles, INCLUDE_FILE } from "../lib/worktree-include.ts";
 import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spawnBriefNote, spawnReport, spawnSelfNote } from "../lib/spawn.ts";
 import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
+import { loginClause, loginFailure, loginNeed } from "../lib/agent-login.ts";
 import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
@@ -591,6 +592,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // Tool calls feed the pad's changes and verification lines; a pad-off session never buffers them (piece 3).
     if (!r.padOff && (e.type === EventType.TOOL_CALL_CHUNK || e.type === EventType.TOOL_CALL_RESULT)) trackEvent(s.padActivity ??= createPadActivity(), e);
     const cut = s.cutting && s.cutting === (e.runId ?? ourMetadata(e.metadata).runId) ? { cut: true } : {};
+    const noLogin = e.type === EventType.RUN_ERROR && loginFailure(r.harness, e.message, ourMetadata(e.metadata));
     switch (e.type) {
       case EventType.RUN_STARTED:
         r.status = "running";
@@ -622,8 +624,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         else holdForLanding(s);
         recordTurnUsage(s);
         for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
+        if (noLogin) needLogin(s);
         save(s);
-        if (e.type === EventType.RUN_ERROR) s.finished.set(ourMetadata(e.metadata).runId, { outcome: "error", ...cut, message: e.message, ...(r.builder && isBlockingLimit(limit) ? { usageLimit: true } : {}) });
+        if (e.type === EventType.RUN_ERROR) s.finished.set(ourMetadata(e.metadata).runId, { outcome: "error", ...cut, ...(noLogin ? { noLogin } : {}), message: e.message, ...(r.builder && isBlockingLimit(limit) ? { usageLimit: true } : {}) });
         else {
           const outcome = e.outcome?.type ?? "success";
           const handoff = outcome === "success" ? patternHandoff(s.lastReply?.text) : undefined;
@@ -854,6 +857,20 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     while ((s.record.run?.id === runId || s.turning) && !refused && Date.now() < end) await delay(STOP_POLL_MS);
     s.cutting = undefined;
     return s.record.run?.id !== runId && !s.turning;
+  }
+
+  // The harness has no login: the session waits on the operator, and its loop keeps the input for retry() or the next message.
+  function needLogin(s: Json) {
+    const { harness, model } = s.record;
+    s.record.login = { ...loginNeed(harness, { env: childEnv(env), model }), at: now() };
+  }
+
+  // The harness read its login when it started, so the turn after a login failure takes a new one.
+  async function afterLogin(s: Json) {
+    const { live } = s;
+    s.live = null;
+    delete s.record.login;
+    await live?.close({ keepWork: true }).catch((error: Json) => log(`${s.record.harness}: could not close ${s.record.address}: ${error.message}`));
   }
 
   // A harness that exited, or went silent past stallMs, shows offline with the reason; its input waits for restart().
@@ -1278,14 +1295,22 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const received = late ? carried : await wf.recv("input", { all: true });
         if (received.some((i: Json) => i.close)) {
           s.closing = true;
-          unread = [...overtaken, ...held, ...received.filter((i: Json) => !i.close)];
+          unread = [...overtaken, ...held, ...received.filter((i: Json) => !i.close && !i.retry)];
           break;
         }
+        const retried = received.some((i: Json) => i.retry);
+        let inputs = received.filter((i: Json) => !i.retry);
+        // Input kept by a login failure queues anew, ahead of what woke the loop: "Try again" or the next message.
+        if (retried || (held.some((i: Json) => !i.fyi) && !inputs.every((i: Json) => i.fyi))) {
+          inputs = [...held, ...inputs];
+          held = [];
+          if (!inputs.length) continue;
+        }
         // The harness reads "/name" as a command only when it is the whole message, so a command never joins a batch.
-        const command = received.findIndex((i: Json) => i.command);
-        const end = command < 0 ? received.length : command || 1;
-        const batch = received.slice(0, end);
-        carried = received.slice(end);
+        const command = inputs.findIndex((i: Json) => i.command);
+        const end = command < 0 ? inputs.length : command || 1;
+        const batch = inputs.slice(0, end);
+        carried = inputs.slice(end);
         if (command === 0) {
           if (late) waited = batch;
           sources = batch;
@@ -1298,11 +1323,16 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         }
         sources = [...held, ...batch];
         if (late) waited = sources;
-        next = merge(sources);
+        next = retried && sources.length === 1 ? sources[0] : merge(sources);
         held = [];
       }
       const turn = next;
       const parked = waited;
+      // No login: this turn's input, and what waited behind it, stays until the operator tries again.
+      const keepInput = () => {
+        held.push(...undelivered(queued), ...carried);
+        carried = [];
+      };
       const queued = sources.length ? sources : [turn];
       const key = `${wf.id}:${turns++}`;
       next = null;
@@ -1338,6 +1368,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           // Before the handle: a restart during the snapshot must not leave this turn on a closed one.
           if (s.firstTurnMarked) s.firstTurnMarked = false;
           else await markStart(s, turn.text, key);
+          if (s.record.login) await afterLogin(s);
           const handle = await liveHandle(s, staged);
           while (s.switchingModel) await s.switchingModel.catch(() => {});
           s.record.status = "running";
@@ -1358,12 +1389,14 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           // The run may have ended before the send failed: its hold would keep the row below, and every later one, waiting.
           settleLanding(s);
           s.record.status = "idle";
+          const noLogin = loginFailure(harness, error.message);
+          if (noLogin) needLogin(s);
           save(s);
           await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `input not delivered: ${error.message}` }));
           if (reports) await reportToParent(s, { outcome: "error", message: `input not delivered: ${error.message}` });
           // A pattern role whose harness refuses input fails over inside this step, so the recorded step sequence is unchanged.
           if (patternRun && !stopped && await failoverMember(s, `input not delivered: ${error.message}`)) return { error: error.message, replaced: true };
-          return { error: error.message };
+          return { error: error.message, ...(noLogin ? { noLogin } : {}) };
         }
       }, { onCut: async () => reportCut(await cut(null, "runner restarted before the harness accepted the input")) });
       // The cut may fall after the harness accepted the input, so the resend asks the child to check before redoing it.
@@ -1379,6 +1412,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         next = { ...turn, text: `${await resumePrompt(s)}\n\nThe input of that turn, in case it never arrived:\n${turn.text}` };
         continue;
       }
+      if (sent.noLogin) keepInput();
       if (!sent.runId && !builder) continue;
       const interrupted = () => cut(sent.runId, "runner restarted");
       const finished = sent.runId && await wf.step("run.wait", async () => {
@@ -1418,6 +1452,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         next = { text: [task, await sessionPad(s)].filter(Boolean).join("\n\n"), messageIds: [], system: true };
         continue;
       }
+      if (finished?.noLogin && !builder) keepInput();
       if (finished && !finished.cut && s.record.restartResumes) {
         delete s.record.restartResumes;
         save(s);
@@ -1996,7 +2031,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         error.stopped = releaseCancelled(project, workflowId);
       }
       if (error.status) throw error;
-      throw Object.assign(new Error(`${harness} failed to start: ${error.message}`), { status: 502, ...(error.stopped ? { stopped: error.stopped } : {}) });
+      const noLogin = loginFailure(harness, error.message) ? `. ${loginClause(loginNeed(harness, { env: childEnv(env), model }))}` : "";
+      throw Object.assign(new Error(`${harness} failed to start: ${error.message}${noLogin}`), { status: 502, ...(error.stopped ? { stopped: error.stopped } : {}) });
     } finally {
       timer.abort();
       claims.drop(workflowId);
@@ -2499,6 +2535,16 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     s.onRestart?.();
     s.onRestart = undefined;
     return { status: "restarted" };
+  }
+
+  /** "Try again" after a login failure: the loop runs the input it kept, on a harness that reads its login anew. */
+  async function retry(address: string) {
+    const s = find(address);
+    if (s.record.status === "ended") fail(409, "The owned session has ended");
+    if (s.closing) fail(409, "The owned session is closing");
+    if (!s.record.login) return { status: "online" };
+    await durable.send(s.workflowId, "input", { retry: true });
+    return { status: "retrying" };
   }
 
   // Stops the turn and closes the handle, so the next input resumes on a fresh one. A turn that does not confirm its end
@@ -3201,7 +3247,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   return {
     holdTurns: (ttlMs: number) => turnHold.hold(ttlMs), releaseTurns: () => turnHold.release(), turnHold: () => turnHold.state(),
-    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, check, handoff: moves.handoff, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
+    start, queuedStarts, cancelQueued, continueBuilder, startPattern, advancePattern, switchPattern, cancelPattern, reapPatternRuns, wakeOnFailedChecks, send, restart, retry, check, handoff: moves.handoff, interrupt, compact, sessionCommands, runCommand, respond, setModel, setMode, close, closeChild, boot, stop, addProjects, harnesses, deliveries, pump: pumpDeliveries, reapplyPolicies,
     refreshUsage: () => usagePoll.refresh(),
     list: () => [...sessions.values()].map(view),
     // Each schedule with the command and folder its schedules.json entry names, and the session it resumes.

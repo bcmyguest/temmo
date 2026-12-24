@@ -41,6 +41,8 @@ export type Session = Identity & {
   runningJobs?: unknown;
   online?: boolean;
   offlineReason?: string;
+  /** The runner's note that the harness has no login, until its next turn. */
+  login?: { name: string; command?: string; at: number };
 };
 type OwnedStatus = "starting" | "idle" | "running" | "ended";
 type OwnedRecord = { v: 1; label: string; status: OwnedStatus; updatedAt: number; [field: string]: unknown };
@@ -282,6 +284,7 @@ export function listSessions(cfg: Pick<SessionCfg, "stateDir" | "project" | "pee
       ...(running ? { runningJobs: running } : {}),
       online: !down && isOnline(session, sharesParentPid(session, parents.get(session.parent as string)), ownedEndedAt),
       ...(down ? { offlineReason: down } : {}),
+      ...(owned?.address === session.id && owned.status !== "ended" && owned.login ? { login: owned.login as Session["login"] } : {}),
       ...(owned?.address === session.id && typeof owned.model === "string" && owned.model ? { heldModel: owned.model } : {}),
       ...(owned?.address === session.id && typeof owned.status === "string" && owned.status !== "ended" ? { runnerStatus: owned.status } : {}),
     }];

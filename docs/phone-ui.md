@@ -71,7 +71,7 @@ Every screen takes a session's state from one rule, `sessionState` in `web/lib/s
 | State | Rule | Dot |
 |---|---|---|
 | Failed | offline with a reason from the runner | hollow ring |
-| Waiting on you | the operator owes it an answer: an open approval, choice, question or run request of its own, blocking or not, or an unanswered task question it asked or whose task it owns | primary |
+| Waiting on you | the operator owes it an answer: an open approval, choice, question or run request of its own, blocking or not, or an unanswered task question it asked or whose task it owns; or its agent [is not logged in](#when-an-agent-is-not-logged-in) | primary |
 | AFK hold | online, AFK mode not `off`, the latest row is `turn ended`, and the latest status is `hold`, which the Stop hook publishes only when it waits for the operator (after `wait_for_operator` or an important question). A `start` status ends it when the hold continues with a message or an answer, or at the session's next prompt (Cursor `beforeSubmitPrompt` included), tool call other than the temmo `wait_for_answer` and `wait_for_operator`, subagent start or compaction. A running job outranks a hold | foreground |
 | Working | the runner says the turn runs, however long it is silent; or a running job, an open tool call under 15 minutes old, a running subagent, or any activity in the last 60 seconds | live |
 | Idle | online, and none of the above | foreground |
@@ -311,6 +311,24 @@ A configured [ACP agent](owned-sessions-contract.md#acp-agents) has no sandbox i
 ## Move a thread to another model
 
 A session's ⋯ menu has **Move to another model** for a runner-owned session you started. It opens a form above the composer with every other harness:model the project offers; **Move thread** posts `/api/handoff` (`{target, switchTo}`) and the view follows the thread to its new session, which joins the same thread and becomes its lead if the old one led. The item is disabled while a healthy turn runs. A refused move shows the reason and leaves the thread as it was. Moving off Codex in accept-edits or auto, the form says that the new harness does not keep commands inside the folder. A move that outlasts the 5-minute request goes on: the thread follows it when the new session opens, and the old session's log records a failure. [Handoff](owned-sessions-contract.md#handoff-to-another-harness-or-model) lists what happens to a stalled turn, queued messages and approvals. A team role switches model on its run ([Patterns](#patterns)).
+
+## When an agent is not logged in
+
+A session whose agent CLI has no login reads **Waiting on you**, and Decisions lists it. Its chat shows the command to run in a terminal on the computer that runs Temmo, and **Try again**. The runner keeps the message that got no answer: **Try again** sends it again on a harness that reads the login anew, and a message you type instead carries it along. Closing the session drops it.
+
+| Agent | Command | Asked before a start |
+|---|---|---|
+| Claude Code | `claude auth login` | `claude auth status --json` |
+| Codex | `codex login` | `codex login status`; not with `CODEX_API_KEY`, `OPENAI_API_KEY`, or a `model_provider` or `profile` in its `config.toml` |
+| Cursor | `<its binary> login` | `<its binary> status --format json`; not with `CURSOR_API_KEY` |
+| Grok | `grok login` | no |
+| OpenCode | `opencode auth login` | no: it also runs without a login |
+| pi | `pi auth login <provider>`, with the provider of the session's model | no: its check needs a provider |
+| A configured [ACP agent](owned-sessions-contract.md#acp-agents) | its CLI's own | no |
+
+The composer asks when you choose an agent and when you come back to the page (`/api/login`), and shows the same command without blocking the start. Only the yes or no is kept from what the CLI prints. An agent that cannot open a session without a login, as Cursor, fails the start with the command, and your prompt stays in the composer.
+
+The runner recognizes a missing login by each CLI's own error (`lib/agent-login.ts`). A session the runner does not hold has no kept message: **Try again** sends it the words "Try again".
 
 ## Recover a stalled turn
 

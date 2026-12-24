@@ -101,12 +101,12 @@ function liveSummary(turn) {
   return latest ? clipSummary(summarize(latest.input)) : "";
 }
 
-/** One live row per busy session: its last turn has no stop and a row within WORKING_MS, or it has a running subagent. */
-export function liveRows(turnsByAgent, rows, now) {
+/** One live row per busy session: its last turn has no stop and a row within WORKING_MS, or it has a running subagent. One in noLogin waits on the operator instead. */
+export function liveRows(turnsByAgent, rows, now, noLogin = new Set()) {
   const busy = new Set(runningSubagents(rows, now).keys());
   for (const [agent, turns] of turnsByAgent) {
     const current = turns.at(-1);
     if (current && !current.stop && now - newestOf(current) * 1000 < WORKING_MS) busy.add(agent);
   }
-  return [...busy].sort().map(agent => ({ id: "live:" + agent, type: "live", agent, summary: liveSummary(turnsByAgent.get(agent)?.at(-1)) }));
+  return [...busy].filter(agent => !noLogin.has(agent)).sort().map(agent => ({ id: "live:" + agent, type: "live", agent, summary: liveSummary(turnsByAgent.get(agent)?.at(-1)) }));
 }

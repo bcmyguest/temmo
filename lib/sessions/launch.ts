@@ -20,6 +20,7 @@ import { lessonsNote } from "../lessons.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../worktree-setup.ts";
 import { copyIncludedFiles, INCLUDE_FILE } from "../worktree-include.ts";
 import { acpAgent, acpAgents } from "../acp-agents.ts";
+import { loginClause, loginFailure, loginNeed } from "../agent-login.ts";
 import { noSubagentArgs, noSubagentEnv } from "../subagent-guard.ts";
 import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { pickedWorktree, type WorktreePick } from "./git-refs.ts";
@@ -386,7 +387,10 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
       };
     }
     const ended = exit as { code: number | null; signal: string | null } | null;
-    if (ended && ended.code !== 0) return { status: "failed", detail: `${command[0]} exited ${ended.code ?? ended.signal}; see ${basename(log)}`, log: basename(log) };
+    if (ended && ended.code !== 0) {
+      const noLogin = readHead(log).split("\n").some((line) => loginFailure(harness, line.replace(/^Error: /, "")));
+      return { status: "failed", detail: noLogin ? loginClause(loginNeed(harness, { env: childVars, model })) : `${command[0]} exited ${ended.code ?? ended.signal}; see ${basename(log)}`, log: basename(log) };
+    }
     if (ended || now() >= deadline) {
       return { status: "started", detail: `${harness} started in ${where}; no session id printed yet`, log: basename(log) };
     }

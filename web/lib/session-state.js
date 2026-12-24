@@ -79,7 +79,7 @@ export function sessionState(s, now) {
 
 /** True when a session waiting on the operator goes on working: nothing it asked holds its turn. */
 export function stillWorking(s, now) {
-  return sessionState(s, now) === "waiting" && s.waiting !== true && !waitingOn(s.pending, now) && inTurn(s, now);
+  return sessionState(s, now) === "waiting" && s.waiting !== true && !s.login && !waitingOn(s.pending, now) && inTurn(s, now);
 }
 
 /** True when the session has a live turn, whether or not the operator also owes it an answer: what every "N working" counts. */
