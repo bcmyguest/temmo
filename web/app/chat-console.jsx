@@ -75,6 +75,7 @@ import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
+import { SessionFacts } from "./session-facts";
 import { ThreadAgents } from "./thread-agents";
 import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
@@ -617,7 +618,7 @@ export function Console({ account }) {
   </>;
   // On a phone the project's name in a chat leads to the other projects.
   const projectButton = <button type="button" data-tap onClick={() => navigate({ level: "projects", current: project, from: "chat" })} aria-label={project + ": switch project"}
-    className={cn("flex min-w-0 shrink-0 items-center gap-1 rounded-md font-medium text-foreground", level === "project" ? "max-w-full" : "max-w-[55%]")}><span className="truncate">{level === "project" ? "Project · " + project : project}</span><ChevronDown aria-hidden className="size-3.5 shrink-0"/></button>;
+    className={cn("flex min-w-0 shrink-0 items-center gap-1 rounded-md font-medium text-foreground", level === "project" || level === "session" ? "max-w-full" : "max-w-[55%]")}><span className="truncate">{level === "project" ? "Project · " + project : project}</span><ChevronDown aria-hidden className="size-3.5 shrink-0"/></button>;
   const switcher = <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
     open={session => session && openSession({ harness: session.split("#")[0], session })}/>;
   const appMenuRef = useRef(null);
@@ -722,17 +723,9 @@ export function Console({ account }) {
               {agent && <span className="shrink-0 max-md:hidden @max-[35rem]:hidden"><StateChip state={sessionState(agent, now)}/></span>}
               {agent && <span className="shrink-0 max-md:hidden @max-[48rem]:hidden"><RunningCount runs={agent.subagents} now={now}/></span>}
             </div>
-            <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
-              {wide ? <span className="max-w-[50%] shrink-0 truncate">{project}</span> : projectButton}
-              {currentThread && <button type="button" data-tap onClick={() => navigate({ project, level: "thread", thread: currentThread.id })}
-                aria-label={"Open the thread chat: " + (currentThread.title || currentThread.id)} title={"Open the thread chat: " + (currentThread.title || currentThread.id)}
-                className="min-w-0 shrink truncate rounded-md underline-offset-2 hover:text-foreground hover:underline"><span className={cn(agent?.parent && "max-md:hidden")}>· </span>{currentThread.title || "Untitled"}</button>}
-              {currentThread && <ThreadPlace place={currentThread.place} branch={currentThread.branch} className="shrink max-md:hidden @max-[35rem]:hidden"/>}
-              {level === "session" && (agent?.modelControl?.current || agent?.model) && <span className="shrink-0 truncate max-md:hidden @max-[35rem]:hidden" title="Model">{agent.modelControl?.current || agent.model}</span>}
-              {level === "session" && agent?.parent && <button type="button" data-tap onClick={() => openAddress(agent.parent)} title={"Started by " + agent.parent}
-                aria-label={"Back to parent " + agent.parent} className="flex min-w-0 items-center gap-1 underline-offset-2 hover:underline">
-                <CornerLeftUp className="size-3.5 shrink-0"/><span className="truncate">parent {short(agent.parent)}</span></button>}
-            </p>
+            <SessionFacts key={selected.session} agent={agent} thread={currentThread} wide={wide}
+              project={wide ? <span className="max-w-[50%] shrink-0 truncate">{project}</span> : projectButton}
+              openThread={() => navigate({ project, level: "thread", thread: currentThread.id })} parentName={agent?.parent && chatName(data.agents.find(item => item.id === agent.parent))} openParent={() => openAddress(agent.parent)}/>
           </> : level === "thread" ? <>
             <div className="flex min-w-0 items-center gap-1.5">
               <h1 className="min-w-0 truncate text-base font-semibold">{currentThread?.title || "Thread"}</h1>

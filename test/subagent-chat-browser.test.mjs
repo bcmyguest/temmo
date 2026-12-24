@@ -77,8 +77,12 @@ for (const [size, width, height] of SIZES) {
     await page.waitForFunction(id => location.hash.includes("session=" + encodeURIComponent(id)), child);
     const params = await hashParams(page);
     assert.deepEqual([params.level, params.harness, params.session], ["session", "codex", child]);
-    // The child's header leads back to its parent.
-    await page.getByRole("button", { name: "Back to parent " + lead }).waitFor();
+    // The child's header leads back to its parent, on a phone from Session details.
+    if (width < 768) {
+      await page.getByRole("button", { name: "Close panel" }).click();
+      await page.getByRole("button", { name: /session details$/ }).click();
+    }
+    await page.getByRole("button", { name: (width < 768 ? "Go to parent " : "Back to parent ") + lead }).waitFor();
     await shot(page, "spawn-child-" + size);
   });
 

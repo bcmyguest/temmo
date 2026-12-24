@@ -26,9 +26,13 @@ test("a chip in the thread chat's agent strip opens that agent's chat", browserT
     await strip.locator(`[data-thread-agent="${child}"]`).click();
     await page.waitForFunction(session => location.hash.includes(encodeURIComponent(session)), child);
     assert.match(page.url(), /level=session/);
-    // The session chat has no strip; its header links back to the thread.
+    // The session chat has no strip; its header links back to the thread, on a phone from Session details.
     await page.getByRole("navigation", { name: "Agents in this thread" }).waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Open the thread chat: UI redesign" }).waitFor();
+    if (viewport.width < 768) {
+      await page.getByRole("button", { name: "Close panel" }).click();
+      await page.getByRole("button", { name: /session details$/ }).click();
+    }
+    await page.getByRole("button", { name: viewport.width < 768 ? "Go to thread: UI redesign" : "Open the thread chat: UI redesign" }).waitFor();
     await page.close();
   }
 });
