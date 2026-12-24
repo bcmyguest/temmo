@@ -4,6 +4,10 @@ The operator UI is a Next.js (App Router) app in `web/`. [`setup`](quick-start.m
 
 The server serves every project in `~/.config/temmo/projects.json`, each resolved from its own `root` with its own URL, token file, and peers, plus every auto-joined repo (see [Configuration](configuration.md#auto-join-every-repo-defaultsjson)). It keeps the bus token and raw harness session IDs server-side. The browser sees only public `peer#label` identities.
 
+## Starting
+
+The page draws nothing of its own until eight scripts have loaded, so `web/app/starting.tsx` shows "Loading Temmo…" from the server's HTML. When a script fails, the page fetches the scripts again past the browser's cache, trying for 15 seconds because a deploy restarts the server, and reloads once per tab. If that fails, it shows "Temmo didn’t load" with a Reload button. The same screen stays until `/api/auth/me` answers. A start still going after 15 seconds shows the button without reloading.
+
 ## UI settings
 
 | Variable | Default | Meaning |

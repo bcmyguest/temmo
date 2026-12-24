@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { Providers } from "./providers";
+import { StartWatch } from "./starting";
 import { grotesk, plexMono } from "./fonts";
 import "./globals.css";
 
@@ -13,5 +14,5 @@ export const viewport = {
 export default async function RootLayout({ children }) {
   // next-themes injects an inline script, so it needs the CSP nonce set by proxy.js.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  return <html lang="en" suppressHydrationWarning className={grotesk.variable + " " + plexMono.variable}><body><Providers nonce={nonce}>{children}</Providers></body></html>;
+  return <html lang="en" suppressHydrationWarning className={grotesk.variable + " " + plexMono.variable}><body><StartWatch nonce={nonce}/><Providers nonce={nonce}>{children}</Providers></body></html>;
 }
