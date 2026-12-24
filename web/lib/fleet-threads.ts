@@ -80,3 +80,24 @@ export function fleetGroups(threads: FleetThread[]): Record<FleetGroupId, FleetT
   for (const row of threads) groups[row.state === "waiting" ? "waiting" : row.unread ? "unread" : row.state || "recent"].push(row);
   return groups;
 }
+
+export type LiveGroup = { id: "waiting" | "working"; label: string; rows: FleetThread[] };
+// What the operator last saw of a waiting thread: the visits in order, and its newest activity then.
+export type Visit = { order: number; activityAt: number };
+export const fleetKey = (row: Pick<FleetThread, "project" | "id">) => row.project + "/" + row.id;
+
+/** The live threads for a switch: the longest wait first, the working ones by project and title so a row stays put. */
+export function liveThreads(threads: FleetThread[]): LiveGroup[] {
+  const byName = (a: FleetThread, b: FleetThread) => a.project.localeCompare(b.project) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  const of = (state: FleetState) => threads.filter(row => row.state === state).sort((a, b) => (state === "waiting" ? a.at - b.at : 0) || byName(a, b));
+  return [{ id: "waiting" as const, label: "Waiting on you", rows: of("waiting") }, { id: "working" as const, label: "Working", rows: of("working") }].filter(group => group.rows.length);
+}
+
+/** The waiting thread to go to from here: one not seen since its newest activity, else the one visited longest ago. */
+export function nextWaiting(waiting: FleetThread[], here: FleetThread | undefined, visits: ReadonlyMap<string, Visit>): FleetThread | undefined {
+  const order = (row: FleetThread) => {
+    const visit = visits.get(fleetKey(row));
+    return visit && visit.activityAt >= row.activityAt ? visit.order : 0;
+  };
+  return waiting.filter(row => row !== here).reduce<FleetThread | undefined>((best, row) => best && order(best) <= order(row) ? best : row, undefined);
+}

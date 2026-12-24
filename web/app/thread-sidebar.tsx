@@ -22,6 +22,7 @@ import { MessageSearch } from "./message-search";
 import { ThreadPlace } from "./thread-place";
 import { TasksStrip } from "./tasks-strip";
 import { SidebarPages } from "./project-tabs";
+import { LiveLine } from "./live-line";
 import { FleetThreadList, UnreadCount, type UnreadFilter } from "./fleet-threads";
 import { openSessionPick } from "@/lib/session-panel-route";
 import type { FleetThreads } from "@/lib/fleet-threads";
@@ -377,6 +378,8 @@ export function ThreadSidebar(props: SidebarProps) {
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
     </header>}
     {!phone && current && <SidebarPages project={current} selected={selected} navigate={navigate}/>}
+    {/* Below the project's menu, which must not move when the last live thread ends. */}
+    {!phone && current && <LiveLine sidebar={props}/>}
     {!phone && !home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
       openBoard={props.openTasks || (() => navigate({ project: current, level: "tasks" }))}/>}
     {current && <div className={cn("px-2 pb-2", phone && "pt-1")}>

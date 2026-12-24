@@ -1,7 +1,7 @@
 // The thread list across projects: what each row says, what the snapshot keeps, and when a thread reads.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { capFleet, fleetGroups, projectFleet, readFleet } from "../web/lib/fleet-threads.ts";
+import { capFleet, fleetGroups, fleetKey, liveThreads, nextWaiting, projectFleet, readFleet } from "../web/lib/fleet-threads.ts";
 
 const NOW = 1_800_000_000_000;
 const thread = (id, fields = {}) => ({ id, title: "Title " + id, sessions: ["claude#" + id], status: "active", createdAt: NOW - 9_000_000, updatedAt: NOW - 1000, ...fields });
@@ -36,4 +36,33 @@ test("a thread this browser opened reads at once, until newer activity", () => {
   const fleet = { unread: 5, threads: [{ id: "a", unread: true, activityAt: 100 }, { id: "b", unread: true, activityAt: 100 }] };
   assert.deepEqual(readFleet(fleet, { a: 100, b: 99 }), { unread: 4, threads: [{ id: "a", unread: false, activityAt: 100 }, { id: "b", unread: true, activityAt: 100 }] });
   assert.deepEqual(readFleet(undefined, {}), { threads: [], unread: 0 });
+});
+
+const live = (id, project, state, at) => ({ id, project, title: id, state, unread: false, harnesses: [], activityAt: at, at });
+
+test("the live list holds waiting threads by the longest wait, then working ones by project, and no held or idle ones", () => {
+  const rows = [live("w-new", "a", "waiting", 30), live("run-b", "b", "working", 90), live("idle", "a", "", 99), live("held", "a", "afk", 5), live("w-old", "z", "waiting", 10), live("run-a", "a", "working", 1)];
+  assert.deepEqual(liveThreads(rows).map(group => [group.id, group.rows.map(row => row.id)]), [["waiting", ["w-old", "w-new"]], ["working", ["run-a", "run-b"]]]);
+  assert.deepEqual(liveThreads([live("idle", "a", "", 1)]), []);
+});
+
+test("Next waiting visits every waiting thread before it returns to one, also when the open one was answered", () => {
+  const [a, b, c] = [live("a", "x", "waiting", 10), live("b", "y", "waiting", 20), live("c", "x", "waiting", 30)], visits = new Map();
+  let order = 0;
+  const visit = row => { visits.set(fleetKey(row), { order: ++order, activityAt: row.activityAt }); return row; };
+  assert.equal(nextWaiting([a, b, c], undefined, visits), a, "the longest wait first");
+  visit(a);
+  assert.equal(nextWaiting([a, b, c], a, visits), b);
+  visit(b);
+  assert.equal(nextWaiting([a, c], { ...b, state: "" }, visits), c, "b was answered; a was passed over, so c comes first");
+  visit(c);
+  assert.equal(nextWaiting([a, c], c, visits), a, "round again");
+  assert.equal(nextWaiting([c], c, visits), undefined, "only the open one waits");
+  const asked = { ...b, activityAt: 40, at: 40 };
+  assert.equal(nextWaiting([a, asked, c], c, visits), asked, "a thread with something new comes before those already seen");
+});
+
+test("threads with the same id in two projects count as two", () => {
+  const [one, two] = [live("a", "x", "waiting", 10), live("a", "y", "waiting", 20)];
+  assert.equal(nextWaiting([one, two], one, new Map([[fleetKey(one), { order: 1, activityAt: 10 }]])), two);
 });
