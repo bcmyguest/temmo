@@ -37,7 +37,7 @@ To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy 
 |---|---|
 | `--agent a,b` | Install only these agents: `claude`, `codex`, `cursor`, `opencode` (default: every one on `PATH`) |
 | `--port N` | Publish the bus on `127.0.0.1:N` instead of 8794 |
-| `--no-ui` | Skip the UI service |
+| `--no-ui` | Install no UI service; an upgrade still updates one you have |
 | `--no-runner` | Skip the runner; most sessions then cannot start from the phone |
 
 ## Add a sandbox

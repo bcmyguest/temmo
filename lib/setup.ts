@@ -365,7 +365,9 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   parts.push(["session runner", runner]);
 
   let uiBuild = "";
-  if (!flags["no-ui"]) {
+  // A replaced copy has no UI build, so an installed UI is kept working even with --no-ui.
+  const hasUi = fs.existsSync(path.join(unitsDir(homeEnv), `${installedServices(homeEnv, ["ui"])[0]}.service`));
+  if (!flags["no-ui"] || (ctx.upgrade && hasUi)) {
     const ui = await ensureService({ role: "ui", text: () => uiUnit(root, homeEnv), manual: `run \`npm run build && npm run ui\` in ${root}`, where: UI_URL, answers: () => askUi(UI_URL), prepare: () => (uiBuild = buildUi(root, run)), adopt: true }, ctx);
     say(`ui: ${ui.note}`);
     parts.push(["web app", ui]);
