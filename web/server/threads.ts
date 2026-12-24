@@ -24,6 +24,11 @@ function reject(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
 }
 
+type OwnedRecords = ReturnType<typeof listOwned>;
+
+// True for a session a person continued from another one; an agent's child stays with its parent.
+const continues = (record: OwnedRecords[number]) => Boolean(record.continues) && !record.parent;
+
 /** A thread title from a first prompt: its first line, at most 60 characters, as sync gives (docs/threads.md "Naming"). */
 export function promptTitle(prompt: unknown): string {
   return sessionTitle({ prompt });
@@ -114,11 +119,10 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
   // The replaced session ends only after its move is final.
   // A session that continues another one (runner/continue.ts) joins its thread the first time it is seen in none, so a
   // start that waited in the queue gets there too and a later move by a person stands.
-  async function followMoves(): Promise<void> {
-    const owned = listOwned(cfg);
+  async function followMoves(owned: OwnedRecords): Promise<void> {
     const next = new Map(owned.flatMap(record => (record.replacedBy && record.status === "ended" ? [[record.address, record.replacedBy as string]] : [])) as [string, string][]);
     const placed = new Set(threads.flatMap(thread => thread.sessions));
-    const continued = owned.filter(record => record.continues && !record.parent && record.status !== "ended" && !placed.has(record.address));
+    const continued = owned.filter(record => continues(record) && !["starting", "ended"].includes(record.status) && !placed.has(record.address));
     if (!next.size && !continued.length) return;
     const all: Json[] = await client.list(cfg.project, { archived: true });
     for (const record of continued) {
@@ -135,18 +139,21 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
   async function syncNow(): Promise<void> {
     if (!available) return;
     try {
-      await followMoves();
+      const owned = listOwned(cfg);
+      await followMoves(owned);
+      // A continue still opening waits for its claim, which puts it in the old session's thread.
+      const opening = new Set(owned.filter(record => continues(record) && record.status === "starting").map(record => record.address));
       // Sessions of a thread without a worktree go too: the sync gives the thread their folder.
       const known = new Set(threads.filter(thread => thread.worktree).flatMap(thread => thread.sessions));
       const base = root();
-      const all = threadSessionsOf({ sessions: listSessions(cfg), owned: listOwned(cfg), root: base, prompts: prompts() });
+      const all = threadSessionsOf({ sessions: listSessions(cfg), owned, root: base, prompts: prompts() });
       // A known lead goes too when its thread's title would change, so the sync renames the thread.
       const byAddress = new Map(all.map(session => [session.address, session]));
       const retitle = new Set(threads.flatMap(thread => {
         const lead = byAddress.get(leadOf(thread));
         return lead && nextTitle(thread, lead, base) !== null ? [lead.address] : [];
       }));
-      const sessions = all.filter(session => !known.has(session.address) || retitle.has(session.address));
+      const sessions = all.filter(session => !opening.has(session.address) && !known.has(session.address) || retitle.has(session.address));
       if (sessions.length) await client.sync({ project: cfg.project, root: base, sessions });
     } catch { /* the next registry change retries */ }
     await refresh();

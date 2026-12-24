@@ -10,8 +10,8 @@ import { ask } from "./setting-switch";
 type SavedWork = { text?: string; at?: number; failed?: string };
 export type SavedAgent = { id: string; savedWork?: SavedWork };
 type Started = { session?: string; detail?: string };
-// A started Continue: busy until it answers, held while it waits in the queue, and what the notice says.
-type Progress = { busy?: boolean; held?: boolean; said?: string };
+// A started Continue: busy until it answers, and what the notice says.
+type Progress = { busy?: boolean; said?: string };
 
 const WIDE = "(min-width: 768px)";
 const IDLE: Progress = {};
@@ -36,7 +36,7 @@ function savedLine({ text, at, failed }: SavedWork, now: number): string {
 
 /** A failed or silent sandboxed session's saved work, and Continue, which opens a new session from it. */
 export function SavedWorkNotice({ agent, project, now }: { agent?: SavedAgent | false; project: string; now: number }) {
-  const { busy = false, held = false, said = "" } = useSyncExternalStore(subscribe, () => progress.get(agent ? agent.id : "") ?? IDLE, () => IDLE);
+  const { busy = false, said = "" } = useSyncExternalStore(subscribe, () => progress.get(agent ? agent.id : "") ?? IDLE, () => IDLE);
   if (!agent || !agent.savedWork) return null;
   const { id, savedWork } = agent;
   const start = async () => {
@@ -45,7 +45,7 @@ export function SavedWorkNotice({ agent, project, now }: { agent?: SavedAgent | 
     const answer = await ask<Started>("/api/continue", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project, target: id }) });
     if (!answer.ok) return report(id, { said: `Not continued: ${answer.error}` });
     const { session, detail } = answer.body;
-    if (!session) return report(id, { held: true, said: `Queued${detail ? `: ${detail}` : ""}` });
+    if (!session) return report(id, { said: `Queued${detail ? `: ${detail}` : ""}` });
     report(id, IDLE);
     // The reader may have opened another page while the sandbox was made.
     if (location.hash !== from) return;
@@ -57,6 +57,6 @@ export function SavedWorkNotice({ agent, project, now }: { agent?: SavedAgent | 
       <p>{savedLine(savedWork, now)}</p>
       <p role="status" className="text-muted-foreground">{said || `${savedWork.at ? "Continue starts a new session from it." : "Continue tries to save it once more, then starts a new session."} This session and its sandbox stay.`}</p>
     </div>
-    <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" disabled={busy || held} onClick={start}><GitBranchPlus/>Continue in a new session</Button>
+    <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" disabled={busy} onClick={start}><GitBranchPlus/>Continue in a new session</Button>
   </section>;
 }

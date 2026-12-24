@@ -6,7 +6,7 @@ import { recoverSession, savedView } from "../web/server/recover.ts";
 const TARGET = "claude#00000000000000aa", NEXT = "claude#00000000000000bb";
 const failed = { place: "openshell", project: "demo", harness: "claude", model: "claude-opus-5-5", status: "idle", lastReport: { outcome: "error", text: "" }, saved: { commits: 1, files: 1, names: ["a.ts"], at: 5 } };
 const reject = (status, message) => { throw Object.assign(new Error(message), { status }); };
-const call = (action, record, runner, succeed) => recoverSession(action, { target: TARGET, record, env: {}, runner: () => runner, reject, succeed });
+const call = (action, record, runner, succeed) => recoverSession(action, { target: TARGET, record, env: {}, runner: () => ({ queuedStarts: async () => ({ status: 200, body: { starts: [] } }), ...runner }), reject, succeed });
 
 test("only a failed, cut or offline sandboxed session shows its saved work", () => {
   assert.deepEqual(savedView(failed, false), { savedWork: { text: "1 commit and 1 uncommitted file (a.ts)", at: 5 } });
@@ -35,14 +35,18 @@ test("Continue starts the same harness and model from the session and hands over
   await assert.rejects(call("continue", null, answer({})), { status: 404 });
 });
 
-test("a second Continue is refused while the first one starts, and allowed after it", async () => {
+test("a second Continue is refused while the first one waits or starts, and allowed after it", async () => {
   let open;
+  const waiting = { queuedStarts: async () => ({ status: 200, body: { starts: [{ continues: TARGET }] } }) };
+  await assert.rejects(call("continue", failed, waiting), { status: 409, message: /already waits in the queue/ });
   const slow = { start: () => new Promise((resolve) => { open = () => resolve({ status: 201, body: { session: NEXT } }); }) };
   const first = call("continue", failed, slow);
   await assert.rejects(call("continue", failed, slow), { status: 409, message: /already starting/ });
+  await new Promise(setImmediate);
   open();
   assert.equal((await first)[0], 201);
   const again = call("continue", failed, slow);
+  await new Promise(setImmediate);
   open();
   assert.equal((await again)[0], 201);
 });

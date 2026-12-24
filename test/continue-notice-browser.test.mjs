@@ -15,7 +15,7 @@ const VIEWS = [["390", 390, 844, true], ["1440", 1440, 900, false]];
 test("a failed or stalled sandboxed session shows its saved work and continues in a new session", { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 240_000 }, async (t) => {
   const starts = [];
   let answer;
-  const fixture = await phoneFixture({ runner: () => ({ start: async (input) => { starts.push(input); return answer; } }) });
+  const fixture = await phoneFixture({ runner: () => ({ queuedStarts: async () => ({ status: 200, body: { starts: [] } }), start: async (input) => { starts.push(input); return answer; } }) });
   t.after(() => fixture.close());
   const label = fixture.address.split("#")[1];
   const file = join(fixture.stateDir, fixture.project, "owned", label + ".json");
@@ -51,6 +51,12 @@ test("a failed or stalled sandboxed session shows its saved work and continues i
     await button.click();
     await notice.getByText("Not continued: 6 sandboxes are open, the limit; close one first").waitFor();
     await shot("refused");
+
+    answer = { status: 202, body: { status: "queued", detail: "claude is at its limit of 3; this start waits in the queue (place 1) and starts when a session ends" } };
+    await button.click();
+    await notice.getByText(/^Queued: claude is at its limit of 3/).waitFor();
+    assert.ok(await button.isEnabled(), "a queued start that fails can be tried again");
+    await shot("queued");
 
     record({ status: "running", run: { id: "r1", startedAt: Date.now() }, down: { reason: "no activity for 30 minutes", at: Date.now() }, saveFailed: { at: Date.now(), reason: "sandbox aic-cl-demo: sandbox not found" } });
     await open();

@@ -2,6 +2,8 @@
 // session that opens joins the old one's thread.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { writeState } from "../lib/state.ts";
 import { listOwned, readOwned, writeOwned } from "../lib/sessions/registry.ts";
 import { lab, until } from "./helpers/sandbox-lab.mjs";
 import { startClock } from "./helpers/runner-ctx.mjs";
@@ -37,19 +39,27 @@ test("a continued session joins the old one's thread once, and a child stays wit
   const other = { ...thread, id: "th_00000000000000a2", title: "Other", sessions: [], leadSession: "" };
   // Each sync ends with a refresh, which reads the listeners.
   let syncs = 0;
+  const sent = [];
   const client = {
-    list: async () => structuredClone([thread, other]), listeners: async () => { syncs++; return null; }, sync: async () => ({}), update: async (_id, fields) => Object.assign(thread, fields),
+    list: async () => structuredClone([thread, other]), listeners: async () => { syncs++; return null; }, sync: async ({ sessions }) => { sent.push(...sessions.map((s) => s.address)); }, update: async (_id, fields) => Object.assign(thread, fields),
     moveSession: async (id, session) => { for (const item of [thread, other]) item.sessions = [...item.sessions.filter((s) => s !== session), ...(item.id === id ? [session] : [])]; },
   };
   const threads = projectThreads(cfg, { env, client, delayMs: 1 });
   t.after(() => threads.close());
   await threads.refresh();
   own(OLD);
-  own(NEXT, { continues: OLD });
+  own(NEXT, { continues: OLD, status: "starting" });
+  writeState(join(cfg.stateDir, cfg.project, "registry", `${NEXT}.json`), { id: NEXT, sessionId: "next", cwd: "/tmp", harness: "claude", event: "owned", seenAt: Date.now() });
   own("claude#00000000000000cc", { continues: OLD, parent: "claude#00000000000000dd" });
   syncs = 0;
   threads.sync();
   await until(() => syncs, "the first sync");
+  assert.deepEqual(thread.sessions, [OLD], "one still opening joins nothing");
+  assert.ok(!sent.includes(NEXT), "and gets no thread of its own");
+  own(NEXT, { continues: OLD });
+  syncs = 0;
+  threads.sync();
+  await until(() => syncs, "the sync after it opened");
   assert.deepEqual(thread.sessions, [OLD, NEXT]);
   assert.equal(thread.leadSession, NEXT);
 

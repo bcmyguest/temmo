@@ -46,10 +46,15 @@ export async function recoverSession(action: string, { target, record, env, runn
     return [200, { ...result.body, status: result.body.status === "online" ? "Online" : "Still offline" }];
   }
   if (!record) reject(404, "Select a session the runner started");
+  async function startContinue(): Promise<Json> {
+    const client = runner({ socket, timeoutMs: CONTINUE_TIMEOUT_MS });
+    const queue = await client.queuedStarts();
+    if (queue.body?.starts?.some((entry: Json) => entry.continues === target)) return { status: 409, body: { error: "A new session from this one already waits in the queue" } };
+    return client.start({ project: record.project, harness: record.harness, prompt: CONTINUE_PROMPT, place: "openshell", continue: target, system: false, ...(record.model ? { model: record.model } : {}) });
+  }
   if (starting.has(target)) reject(409, "A new session is already starting from this one");
   starting.add(target);
-  const result = await runner({ socket, timeoutMs: CONTINUE_TIMEOUT_MS })
-    .start({ project: record.project, harness: record.harness, prompt: CONTINUE_PROMPT, place: "openshell", continue: target, system: false, ...(record.model ? { model: record.model } : {}) })
+  const result = await startContinue()
     .catch(unavailable)
     .finally(() => { starting.delete(target); });
   // At a harness or model limit the runner queues the start; the thread sync places it when it opens.
