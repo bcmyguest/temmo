@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type pg from "pg";
 import { DEFAULT_RETENTION_MS, parseSince, type BusEvent, type PublishInput } from "./bus.ts";
+import { FILE_EXT, fileType } from "./bus-files.ts";
 import { PG_CONNECT_TIMEOUT_MS } from "./postgres.ts";
 import { THREAD_ID, createThreadStore, migrateThreads } from "./threads.ts";
 import { createThreadChannelStore, migrateThreadChannels } from "./thread-channel-store.ts";
@@ -19,19 +20,11 @@ import { createThreadChannelStore, migrateThreadChannels } from "./thread-channe
 const PUBLISH_LOCK = 7306457; // pg_advisory_xact_lock key: publishes commit in id order
 const SCHEMA_LOCK = 7306458; // serializes CREATE ... IF NOT EXISTS across processes
 const RECONNECT_MS = 1000;
-const FILE_EXT = /\.(png|jpe?g|gif|webp|txt)$/i;
-// oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime file extension
-const FILE_TYPES: Record<string, string | undefined> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8" };
 
 type EventRow = { id: string; topic: string; time: string; message: string; title: string; attachment: string | null; verified?: boolean };
 type FileRow = { id: string; name: string; type: string; size: string; created: string };
 type Stream = { topics: string[]; send: (ev: BusEvent) => void; cursor: string; busy: boolean; dirty: boolean };
 export type PostgresBusOptions = { url: string; filesDir?: string; retentionMs?: number; schema?: string; applicationName?: string; log?: (line: string) => void };
-
-function fileType(name: string): string {
-  const ext = String(name).slice(String(name).lastIndexOf(".")).toLowerCase();
-  return FILE_TYPES[ext] || "application/octet-stream";
-}
 
 const rowEvent = (row: EventRow): BusEvent => ({
   id: String(row.id),
@@ -84,6 +77,9 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
       )`);
       // Set only by the bus when the publish carried the operator token (lib/operator-token.ts).
       await client.query(`ALTER TABLE ${schema}.events ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT false`);
+      // One event per publish key, so a publish sent again after a lost connection is stored once (lib/bus-resend.ts).
+      await client.query(`ALTER TABLE ${schema}.events ADD COLUMN IF NOT EXISTS publish_key TEXT`);
+      await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS events_publish_key ON ${schema}.events(publish_key) WHERE publish_key IS NOT NULL`);
       await client.query(`CREATE INDEX IF NOT EXISTS events_topic_id ON ${schema}.events(topic, id)`);
       await client.query(`CREATE INDEX IF NOT EXISTS events_time ON ${schema}.events(time)`);
       await client.query(`CREATE TABLE IF NOT EXISTS ${schema}.files (
@@ -157,10 +153,10 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
     kind: "postgres",
     threads: createThreadStore({ pool, schema }),
     threadChannels: createThreadChannelStore({ pool, schema }),
-    async publish({ topic, message, title = "", attachment = null, threadId = null, verified = false }: Omit<PublishInput, "threadId"> & { threadId?: string | null }): Promise<BusEvent> {
+    async publish({ topic, message, title = "", attachment = null, threadId = null, verified = false, key }: Omit<PublishInput, "threadId"> & { threadId?: string | null }): Promise<BusEvent> {
       const time = Math.floor(Date.now() / 1000);
       const client = await pool.connect();
-      let id: string;
+      let id: string | undefined;
       try {
         // One statement for the lock, the insert and the wake. Ids must become visible in order, so the advisory lock
         // still covers the INSERT; keeping all three in one round trip shortens how long the lock is held, so a burst of
@@ -170,18 +166,20 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
         const { rows } = await client.query<{ id: string }>(
           `WITH locked AS (SELECT pg_advisory_xact_lock($1)),
                 ins AS (
-                  INSERT INTO ${schema}.events(topic, time, message, title, attachment, thread_id, verified)
-                  SELECT $2, $3, $4, $5, $6, $7, $8 FROM locked
+                  INSERT INTO ${schema}.events(topic, time, message, title, attachment, thread_id, verified, publish_key)
+                  SELECT $2, $3, $4, $5, $6, $7, $8, $10 FROM locked
+                  ON CONFLICT (publish_key) WHERE publish_key IS NOT NULL DO NOTHING
                   RETURNING id
                 )
            SELECT id, pg_notify($9, id::text) FROM ins`,
-          [PUBLISH_LOCK, topic, time, message, title, attachment ? JSON.stringify(attachment) : null, THREAD_ID.test(threadId ?? "") ? threadId : null, verified === true, channel],
+          [PUBLISH_LOCK, topic, time, message, title, attachment ? JSON.stringify(attachment) : null, THREAD_ID.test(threadId ?? "") ? threadId : null, verified === true, channel, key ?? null],
         );
-        id = String(rows[0].id);
+        id = rows[0]?.id;
+        if (id === undefined) return rowEvent((await client.query<EventRow>(`SELECT * FROM ${schema}.events WHERE publish_key = $1`, [key])).rows[0]);
       } finally {
         client.release();
       }
-      return { id, time, event: "message", topic, message, title, ...(attachment ? { attachment } : {}), ...(verified ? { verified: true as const } : {}) };
+      return { id: String(id), time, event: "message", topic, message, title, ...(attachment ? { attachment } : {}), ...(verified ? { verified: true as const } : {}) };
     },
     async resolve(topics: string[], since: string) {
       const s = parseSince(since);
