@@ -96,8 +96,10 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
   writeFileSync(store, JSON.stringify(middle));
   for (const [width, buttons] of [[360, 1], [1440, 0]]) {
     const tab = await open(browser, url, width, "light");
-    await tab.getByRole("button", { name: middle.tasks.find(task => task.id === "building-0").title, exact: true }).click();
-    const note = tab.getByText(/^Middle note\./);
+    const { title } = middle.tasks.find(task => task.id === "building-0");
+    await tab.getByRole("button", { name: title, exact: true }).click();
+    // The Agenda row shows this note too, until the task page replaces it.
+    const note = tab.getByRole("button", { name: "Message about " + title, exact: true }).getByText(/^Middle note\./);
     await note.waitFor(WAIT);
     await tab.waitForFunction(([node, want]) => (node.scrollHeight > node.clientHeight) === Boolean(want), [await note.elementHandle(), buttons]);
     await settled(note);
