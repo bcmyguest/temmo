@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "temmo-package-"));
-const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, HOME: scratch } });
+// CI=1: without it Next installs a missing TypeScript itself, which hides a gap in the package's dependencies.
+const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, HOME: scratch, CI: "1" } });
 
 try {
   run("npm", ["pack", "--silent", "--pack-destination", scratch], dist);
