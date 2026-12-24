@@ -70,7 +70,10 @@ for (const theme of ["light", "dark"]) {
       };
       await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "patterns", run: RUN }));
       await check("role", page.locator(`span[title="${lead}"] [data-state="working"]`).first());
-      if (width < 768) await page.getByRole("button", { name: /^Threads/ }).click();
+      if (width < 768) {
+        await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "threads" }));
+        await page.getByRole("button", { name: /^Show sessions/ }).first().click();
+      }
       await check("session", page.locator('[data-session] [data-state="working"]').locator("visible=true").first());
     });
   }

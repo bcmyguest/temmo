@@ -2,7 +2,7 @@
 // without opening it first (web/app/thread-sidebar.tsx).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { projectRows, projectSummary } from "../web/lib/project-rows.js";
+import { keepRow, projectGroups, projectRows, projectSummary, rowOrder } from "../web/lib/project-rows.js";
 
 test("a row carries each project's running, inactive and waiting counts", () => {
   const rows = projectRows(
@@ -30,4 +30,25 @@ test("the row's summary names running first, and is empty for a project with no 
   assert.equal(projectSummary({ running: 1, inactive: 0 }), "1 running");
   assert.equal(projectSummary({ running: 0, inactive: 0 }), "");
   assert.equal(projectSummary(undefined), "");
+});
+
+const PROJECTS = [["delta", 0], ["beta", 1], ["alpha", 0], ["gamma", 3], ["epsilon", 0], ["zeta", 0], ["eta", 0], ["theta", 0]].map(([id, waiting]) => ({ id, waiting }));
+const ids = groups => Object.fromEntries(Object.entries(groups).map(([name, rows]) => [name, rows.map(row => row.id)]));
+
+test("the Projects page lists what waits, then what was opened last, then the rest by name", () => {
+  assert.deepEqual(ids(projectGroups(PROJECTS, ["zeta", "gamma", "gone", "alpha"])), {
+    waiting: ["gamma", "beta"], opened: ["zeta", "alpha"], others: ["delta", "epsilon", "eta", "theta"],
+  });
+  assert.deepEqual(ids(projectGroups(PROJECTS, ["zeta"], " ETA ")), { waiting: ["beta"], opened: ["zeta"], others: ["eta", "theta"] });
+  assert.deepEqual(ids(projectGroups(PROJECTS, [], "a t")), { waiting: ["beta"], opened: [], others: ["delta", "eta", "theta", "zeta"] });
+});
+
+test("the row holds every waiting project and the four opened last", () => {
+  assert.deepEqual(rowOrder(PROJECTS, ["zeta", "beta", "eta", "alpha", "delta", "theta"]), ["gamma", "beta", "zeta", "eta", "alpha", "delta"]);
+});
+
+test("a kept order drops closed projects and gains the picked one, without sorting again", () => {
+  assert.deepEqual(keepRow(["zeta", "gone", "beta"], PROJECTS, "beta"), ["zeta", "beta"]);
+  assert.deepEqual(keepRow(["zeta", "beta"], PROJECTS, "alpha"), ["alpha", "zeta", "beta"]);
+  assert.deepEqual(keepRow(["zeta"], PROJECTS, "unknown"), ["zeta"]);
 });

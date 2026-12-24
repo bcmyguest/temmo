@@ -30,4 +30,5 @@ test("project, session and thread chats are chats; the session list and other le
   const chat = hash => isChat(parseSelection(hash));
   assert.ok(chat(CHAT) && chat("project=p") && chat("project=p&level=thread&thread=th_00000000000000a1"));
   assert.ok(!chat("project=p&level=session") && !chat("home") && !chat("project=p&level=tasks") && !chat("inbox"));
+  assert.ok(!chat("project=p&level=threads") && !chat("level=threads") && !chat("level=projects&from=chat"));
 });

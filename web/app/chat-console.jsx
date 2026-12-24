@@ -2,7 +2,7 @@
 // The console shell: hash routing, the header for each level, the streamed screen (via useStream),
 // pull-to-refresh, scroll memory, and the wiring from every action to its /api call.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, CircleStop, Coffee, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
+import { ChevronDown, ChevronLeft, CircleStop, Coffee, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
 import { ThreadPrimitive, getExternalStoreMessages } from "@assistant-ui/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,9 +52,10 @@ import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows
 import { openItems } from "@/lib/attention";
 import { readError, readResult } from "@/lib/action-result";
 import { diffRevision } from "@/lib/diff-revision";
-import { goPhone, isChat, openOnPhone, pushThreadList } from "@/lib/phone-history";
+import { goPhone, isChat, openOnPhone } from "@/lib/phone-history";
 import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-panel-route";
 import { keepScroll } from "@/lib/keep-scroll";
+import { recentProjects } from "@/lib/recent-projects";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { Dot, StateText, ago, peerOf, seatOf, short } from "./chat-shared";
@@ -65,6 +66,9 @@ import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
 import { FactoryControl, FactoryLine } from "./factory-control";
+import { MessageSearch } from "./message-search";
+import { ProjectTabs, isProjectTab } from "./project-tabs";
+import { ProjectsPage } from "./projects-page";
 import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
@@ -93,6 +97,8 @@ const PENDING_MS = 30_000;
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const WIDE = "(min-width: 768px)";
+// A longer project name takes the phone header's two lines for itself.
+const LONG_NAME = 20;
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
 function ContextChip({ context, rows, open, setOpen }) {
@@ -162,8 +168,6 @@ export function Console({ account }) {
   const [pullSide, setPullSide] = useState("top");
   const [outcomeProject, setOutcomeProject] = useState("");
   const [outcomeError, setOutcomeError] = useState("");
-  // A deep link lands on its content; the header back button opens the thread list.
-  const [navOpen, setNavOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const [concurrencyOpen, setConcurrencyOpen] = useState(false);
@@ -248,8 +252,6 @@ export function Console({ account }) {
       // Set now so the old stream's events, until its effect closes it, are dropped.
       route.current = nextStream;
       setSelected(next);
-      // The thread list is a step of its own: Back to it shows it again, any other step leaves it.
-      setNavOpen(Boolean(history.state?.threads));
       if (same) return;
       // A screen still in the cache is shown at once; the reconnected stream revalidates it. An uncached one keeps the
       // old snapshot's project list beside it until its own state frame arrives, so the sidebar never empties.
@@ -257,13 +259,10 @@ export function Console({ account }) {
       latestAction.current++;
       setNotice(""); setReplyTo(null);
     };
-    // Back from the list to the chat under it keeps the hash, so only popstate reports it.
-    const step = () => setNavOpen(Boolean(history.state?.threads));
     window.addEventListener("hashchange", change);
-    window.addEventListener("popstate", step);
     // A phone that loads a chat came from a link: Back leads Home. A reload keeps the steps it had.
     if (!window.matchMedia(WIDE).matches && performance.getEntriesByType("navigation")[0]?.type === "navigate") openOnPhone(location.hash.slice(1), { replace: true });
-    return () => { window.removeEventListener("hashchange", change); window.removeEventListener("popstate", step); };
+    return () => window.removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
     // Relative times only; no network.
@@ -301,10 +300,8 @@ export function Console({ account }) {
   function pullTo(px) { pullRef.current = px; setPull(px); }
 
   function navigate(next) {
-    setNavOpen(false);
     if (window.matchMedia(WIDE).matches) location.hash = selectionHash(next); else goPhone(selectionHash(next));
   }
-  const openList = () => { pushThreadList(); setNavOpen(true); };
   // The session tapped on a phone before the thread list loaded: its Diff may still open, until the next touch or key.
   const awaitsDiff = useRef("");
   useEffect(() => {
@@ -353,14 +350,16 @@ export function Console({ account }) {
   const patterns = level === "patterns";
   const inbox = level === "inbox";
   const progressView = level === "progress", prsView = level === "pull-requests";
-  // Home's own overview: the progress view and the inbox share its stream but not its cards.
-  const overview = home && !inbox && !progressView;
+  // Two pages only a phone has: a thread list and Projects.
+  const threadsView = level === "threads", projectsView = level === "projects";
+  // Home's own overview: the other views of every project share its stream but not its cards.
+  const overview = level === "home";
   const identity = agentName(agent);
   const sessionLabel = !agent?.generatedName ? agent?.name : "";
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -484,9 +483,7 @@ export function Console({ account }) {
     setStartThread(thread); setCreating(id); setComposerDraft("");
     const away = id !== project || level !== "project";
     composeFrom.current = away && id === project ? selected : null;
-    if (away) { navigate({ project: id, level: "project" }); return; }
-    setNavOpen(false);
-    if (history.state?.threads) history.back();
+    if (away) navigate({ project: id, level: "project" });
   };
   // Starting in another project: the composer reopens there with the prompt typed so far, so nothing is retyped.
   const switchProject = (id, draft) => {
@@ -513,7 +510,6 @@ export function Console({ account }) {
   // Close, reopen and delete a project; Delete asks first and leaves the repo, worktrees and message history alone.
   async function projectAction(path, name) {
     if (path === "request-outcome") {
-      setNavOpen(false);
       setOutcomeError("");
       setOutcomeProject(name);
       return;
@@ -522,9 +518,10 @@ export function Console({ account }) {
     const done = await action(path, { project: name }, path === "close" ? "Closed" : path === "reopen" ? "Reopened" : "Deleted");
     if (done && path !== "reopen" && name === (selected.project || data.project)) navigate({ level: "home" });
   }
-  const anyWaiting = counted.projects.some(project => project.waiting > 0);
   const panel = level === "session" && selected.session && PANEL.includes(selected.tab) ? selected.tab : "";
   const setPanel = tab => navigate({ ...selected, project, tab, run: "" });
+  // Every project's threads on a phone, all or only the unread.
+  const showThreads = unread => { setUnreadIn(unread ? "" : null); navigate({ level: "threads" }); };
   // What the Decisions page and the Agenda give each waiting item.
   const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
@@ -548,19 +545,23 @@ export function Console({ account }) {
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
-  // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
-  const listScreen = !wide && navOpen;
-  const phoneChat = !wide && !listScreen && isChat({ ...selected, project });
+  // A phone shows one screen at a time; only a chat hides the bottom bar.
+  const phoneChat = !wide && isChat({ ...selected, project });
+  // A project's Threads, Tasks and PRs stand as tabs under its name there, on the sidebar's tone with the thread lists and Projects.
+  const phoneTabs = !wide && Boolean(selected.project) && isProjectTab(level);
+  const phoneList = phoneTabs || (!wide && (threadsView || projectsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
   const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
   const headerRef = useRef(null);
   const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
-  const [awayOpen, setAwayOpen] = useState(false);
+  const [awayOpen, setAwayOpen] = useState(false), [alertsOpen, setAlertsOpen] = useState(false);
   const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
   const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
   const awayMark = awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
+  const alertProps = { level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
+    decisions: allDecisions, now, openInbox: () => navigate({ level: "inbox" }) };
   const threadProps = {
-    data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, away: listScreen ? awayControl : null, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
+    data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, phone: !wide, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
     newThread: newSession, projectAction,
     listen: (thread, session, on) => action("thread", { op: "listen", thread, session, on }, on ? "Listening" : "Muted"),
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
@@ -568,18 +569,14 @@ export function Console({ account }) {
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
     openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
-    controls: <>
-      {/* Before the first state frame the bell shows this browser's last choice. */}
-      <NotifyToggle level={data.alerts} levelDisabled={!ready || working} setLevel={level => action("alerts", { level }, "Alerts set")}
-        decisions={allDecisions} now={now} openInbox={() => navigate({ level: "inbox" })}/>
-    </>,
+    // Before the first state frame the bell shows this browser's last choice.
+    controls: wide && <NotifyToggle {...alertProps}/>, openAlerts: wide ? undefined : () => requestAnimationFrame(() => setAlertsOpen(true)),
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.
   const sessionName = level === "session" ? identity || chatName(agent, currentThread?.title) || short(selected.session) : "";
-  // A phone shows one screen at a time: the thread list, or the chat with its panel as a sheet.
   // A chat has no bottom bar on a phone, so its menu holds the bar's sections.
   const sections = <>
-    <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(openList)}><PanelLeft/>Threads</DropdownMenuItem>
+    <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(() => navigate({ project, level: "threads" }))}><PanelLeft/>Threads</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "inbox" })}><Inbox/>Decisions{allDecisions.length > 0 && <span className="ml-auto text-xs font-medium text-primary">{allDecisions.length} waiting on you</span>}</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "tasks" })}><ListTodo/>Tasks</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "pull-requests" })}><GitPullRequest/>PRs</DropdownMenuItem>
@@ -596,34 +593,41 @@ export function Console({ account }) {
     {sections}
     <DropdownMenuSeparator className="md:hidden"/>
   </>;
+  // On a phone the project's name in a chat leads to the other projects.
+  const projectButton = <button type="button" data-tap onClick={() => navigate({ level: "projects", current: project, from: "chat" })} aria-label={project + ": switch project"}
+    className={cn("flex min-w-0 shrink-0 items-center gap-1 rounded-md font-medium text-foreground", level === "project" ? "max-w-full" : "max-w-[55%]")}><span className="truncate">{level === "project" ? "Project · " + project : project}</span><ChevronDown aria-hidden className="size-3.5 shrink-0"/></button>;
   const switcher = <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
     open={session => session && openSession({ harness: session.split("#")[0], session })}/>;
   const appMenuRef = useRef(null);
-  const asideRef = useRef(null);
   const barRef = useRef(null);
-  const shownList = useRef(listScreen);
-  // Swapping screens hides the focused control, so focus moves to the first control of the screen now shown.
+  // What Menu's Alerts gives focus back to: the control Menu itself opened from.
+  const menuOpener = () => phoneChat ? chatMenu() : barRef.current?.querySelector('[aria-label="Menu"]');
+  const phoneScreen = wide ? "" : phoneChat ? "chat" : level;
+  const shownScreen = useRef(phoneScreen);
+  // Swapping a phone's screens can take the focused control away, so focus moves to the first control of the one now shown.
   useEffect(() => {
-    if (shownList.current === listScreen) return;
-    shownList.current = listScreen;
-    const hidden = listScreen ? headerRef.current?.closest("main") : asideRef.current;
-    const active = document.activeElement;
-    if (active && active !== document.body && !hidden?.contains(active) && !barRef.current?.contains(active) && !active.closest("[role=menu]")) return;
-    (listScreen ? asideRef : headerRef).current?.querySelector("button:not(:disabled)")?.focus();
-  }, [listScreen]);
-  // On a phone the panel covers the chat and the list replaces it, so what came of an action shows on the one in view.
-  const noticeIn = !wide && shownPanel ? "panel" : listScreen ? "list" : "main";
+    if (shownScreen.current === phoneScreen) return;
+    const swapped = Boolean(shownScreen.current && phoneScreen), active = document.activeElement;
+    shownScreen.current = phoneScreen;
+    if (swapped && (!active || active === document.body || !active.checkVisibility())) headerRef.current?.querySelector("button:not(:disabled)")?.focus();
+  }, [phoneScreen]);
+  // A link made on a phone can name one of its own pages; a desktop shows that list beside the chat or Home.
+  useEffect(() => {
+    if ((threadsView || projectsView) && window.matchMedia(WIDE).matches) location.replace("#" + selectionHash(selected.project ? { project: selected.project, level: "project" } : { level: "home" }));
+  }, [wide, threadsView, projectsView, selected.project]);
+  const opening = ready && data.projects.some(item => item.id === selected.project) ? selected.project : "";
+  useEffect(() => { recentProjects.open(opening); }, [opening]);
+  // On a phone the panel covers the chat, so what came of an action shows on the one in view.
+  const noticeIn = !wide && shownPanel ? "panel" : "main";
   const actionNotice = <ActionNotice notice={notice} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
   return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
     <UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
-    <aside ref={asideRef} aria-label="Projects and threads" className={cn("shrink-0 bg-sidebar text-sidebar-foreground", listScreen ? "flex w-full" : "hidden w-72 md:flex")}>
-      <div className="flex min-w-0 flex-1 flex-col"><div className="min-h-0 flex-1"><ThreadSidebar {...threadProps}/></div>{noticeIn === "list" && actionNotice}</div>
-    </aside>
+    {wide && <aside aria-label="Projects and threads" className="hidden w-72 shrink-0 bg-sidebar text-sidebar-foreground md:block"><ThreadSidebar {...threadProps}/></aside>}
     <Sheet open={schedulesOpen} onOpenChange={setSchedulesOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <SheetTitle className="sr-only">Scheduled jobs</SheetTitle>
         <SheetDescription className="sr-only">Scheduled jobs of the runner, read-only</SheetDescription>
-        <div className="pt-4"><ScheduledJobs project={home ? "" : project} openRun={hash => { setSchedulesOpen(false); setNavOpen(false); location.hash = hash.slice(1); }}/></div>
+        <div className="pt-4"><ScheduledJobs project={home ? "" : project} openRun={hash => { setSchedulesOpen(false); location.hash = hash.slice(1); }}/></div>
       </SheetContent>
     </Sheet>
     <Sheet open={lessonsOpen} onOpenChange={setLessonsOpen}>
@@ -680,14 +684,15 @@ export function Console({ account }) {
         } catch (err) { setOutcomeError(err.message); }
         finally { setWorking(false); }
       }}/>
-    <main className={cn("min-w-0 flex-1 flex-col", listScreen ? "hidden" : "flex")}>
+    <main className={cn("flex min-w-0 flex-1 flex-col", phoneList && "bg-sidebar")}>
       {!data.updatesPaused && <DeployedBanner deployed={data.deployed}/>}
-      <header ref={headerRef} className="@container relative z-10 flex min-h-12 shrink-0 items-center gap-2 bg-background px-3 py-1.5 shadow-surface">
+      <header ref={headerRef} className={cn("@container relative z-10 flex min-h-12 shrink-0 items-center gap-2 bg-background px-3 py-1.5 shadow-surface max-md:min-h-15 max-md:gap-1 max-md:px-2 max-md:shadow-[0_1px_0_var(--border)]", phoneList && "bg-sidebar")}>
         {isChat({ ...selected, project }) && <Button variant="ghost" size="icon" className={cn("relative -ml-1.5 justify-start md:hidden", allDecisions.length > 0 && "w-11")} title="Back"
           aria-label={"Back" + (allDecisions.length ? `, ${allDecisions.length} waiting on you` : "")} onClick={() => history.back()}><ChevronLeft/>
           {allDecisions.length > 0 && <span aria-hidden className="absolute right-0 top-1/2 min-w-4 -translate-y-1/2 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-medium leading-4 tabular-nums text-primary-foreground">{allDecisions.length}</span>}
         </Button>}
-        <div className="min-w-0 flex-1">
+        {projectsView && selected.from === "chat" && <Button variant="ghost" size="icon" className="md:hidden" aria-label="Back" title="Back" onClick={() => history.back()}><ChevronLeft/></Button>}
+        <div className={cn("min-w-0 flex-1", !phoneChat && !(projectsView && selected.from) && "max-md:pl-1.5")}>
           {level === "session" ? <>
             <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
               {/* The agent names the header; the thread sits under it as the way back to the thread chat (docs/threads.md "Thread view"). */}
@@ -699,7 +704,7 @@ export function Console({ account }) {
               {agent && <span className="shrink-0 max-md:hidden @max-[48rem]:hidden"><RunningCount runs={agent.subagents} now={now}/></span>}
             </div>
             <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
-              <span className={cn("max-w-[50%] shrink-0 truncate", agent?.parent && "max-md:hidden")}>{project}</span>
+              {wide ? <span className="max-w-[50%] shrink-0 truncate">{project}</span> : projectButton}
               {currentThread && <button type="button" data-tap onClick={() => navigate({ project, level: "thread", thread: currentThread.id })}
                 aria-label={"Open the thread chat: " + (currentThread.title || currentThread.id)} title={"Open the thread chat: " + (currentThread.title || currentThread.id)}
                 className="min-w-0 shrink truncate rounded-md underline-offset-2 hover:text-foreground hover:underline"><span className={cn(agent?.parent && "max-md:hidden")}>· </span>{currentThread.title || "Untitled"}</button>}
@@ -715,21 +720,27 @@ export function Console({ account }) {
               {switcher}
             </div>
             <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
-              <span className="truncate">{project}</span>
+              {wide ? <span className="truncate">{project}</span> : projectButton}
               {currentThread && <ThreadPlace place={currentThread.place} branch={currentThread.branch} className="shrink"/>}
             </p>
+          </> : phoneChat ? <>
+            <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
+            <p className="flex min-w-0 text-xs">{projectButton}</p>
+          </> : phoneTabs ? <>
+            {project.length <= LONG_NAME && <p className="text-xs text-muted-foreground">Project</p>}
+            <h1 className="line-clamp-2 text-base font-semibold leading-tight wrap-anywhere">{project}</h1>
           </> : <>
-            <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>
+            {!projectsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
         {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. With no project picked, its form names the project and picks another. */}
-        {project && !selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="order-2 md:hidden" aria-label="New thread" title="New thread"
+        {project && !selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="order-2 max-md:size-11 max-md:[&_svg]:size-5 md:hidden" aria-label="New thread" title="New thread"
           disabled={!ready || working} onClick={() => newSession(project)}><Plus/></Button>}
-        {selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className={cn("transition-colors md:hidden", level !== "project" && "order-2")} aria-label={"New thread in " + project}
+        {selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className={cn("transition-colors md:hidden", level !== "project" && "order-2 max-md:size-11 max-md:[&_svg]:size-5")} aria-label={"New thread in " + project}
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
-        {/* On a phone, only the screen's menu or its + stands right of the Away control. */}
-        {!listScreen && !phoneChat && awayControl}
+        {/* On a phone, only the screen's + stands right of the Away control. */}
+        {!phoneChat && awayControl}
         {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" className={cn("max-md:hidden", level === "session" && "@max-[35rem]:hidden")} aria-label={"Add agent to " + (currentThread.title || "this thread")}
           title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
         {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1 max-md:order-2 @max-[16rem]:-mr-2 @max-[16rem]:gap-0">
@@ -773,6 +784,10 @@ export function Console({ account }) {
           {level === "project" && <DropdownMenuItem disabled={!ready || working} onSelect={() => clearChat("")}>Clear chat</DropdownMenuItem>}
         </>}/></span>}
       </header>
+      {phoneTabs && <ProjectTabs project={project} level={level} tasks={viewCounts.tasks} navigate={navigate}/>}
+      {/* Kept while a chat shows, so Back finds its groups and sessions as they were left. */}
+      {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
+      {projectsView && <ProjectsPage data={threadProps.data} current={selected.current} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
       {level === "thread" && <ThreadAgents thread={currentThread} agents={data.agents || []} now={now}
         open={session => openSession({ harness: session.split("#")[0], session })}/>}
@@ -821,7 +836,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} taskId={selected.task}/></div> : prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} viewMenu={!wide} taskId={selected.task}/></div> : prsView || threadsView || projectsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
@@ -829,7 +844,7 @@ export function Console({ account }) {
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {!inbox && !progressView && <SessionList sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
+            {!inbox && !progressView && <SessionList waitingRow={overview && !wide} sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
@@ -837,7 +852,9 @@ export function Console({ account }) {
               dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
               openInbox={() => navigate({ level: "inbox" })}>
               {overview && <RecentThreads fleet={fleet} now={now} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}
-                filter={{ on: unreadOnly, set: on => { setUnreadOnly(on); if (on && !wide) openList(); } }}/>}
+                {...(wide ? { filter: { on: unreadOnly, set: setUnreadOnly } } : {
+                  filter: { on: false, set: () => showThreads(true) }, openAll: () => showThreads(false), search: !data.hosted && <MessageSearch icon now={now} navigate={navigate}/>,
+                })}/>}
             </SessionList>}
             {/* One list: on Home PrFlow is a line with the open count and the PRs that can land now; the PRs page has them all. */}
             {overview && <PrFlow/>}
@@ -895,7 +912,7 @@ export function Console({ account }) {
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
+      {!home && !listing && !patterns && !tasksView && !prsView && !threadsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
@@ -929,6 +946,8 @@ export function Console({ account }) {
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
     {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div>
-      : <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} threadsOpen={listScreen} openThreads={openList} waiting={anyWaiting}/></div>}
+      : !wide && <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps}/></div>}
+    {/* One bell stays mounted on every phone screen: it answers a tapped notification. */}
+    {!wide && <div className="sr-only"><NotifyToggle {...alertProps} open={alertsOpen} onOpenChange={setAlertsOpen} opener={menuOpener}/></div>}
   </div></SurfaceContext.Provider>;
 }

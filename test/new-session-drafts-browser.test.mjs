@@ -33,8 +33,8 @@ test("chat and New session drafts survive a reload, and a second thread starts w
   const prompt = page.getByRole("textbox", { name: "Prompt" });
   await prompt.fill("Fix the login test");
   await page.getByRole("button", { name: "Close new session" }).click();
+  // Closing returns to the project's threads, a page of its own on a phone.
   await page.reload();
-  await fromChat(page, "Threads");
   await create.click();
   assert.equal(await prompt.inputValue(), "Fix the login test");
 

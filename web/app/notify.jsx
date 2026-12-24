@@ -54,7 +54,8 @@ function decisionText(item) {
 }
 
 /** The one bell: pending decisions from every project with their count, then this browser's push and alert controls. */
-export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], unread = 0, now = 0, openInbox }) {
+// On a phone the trigger is concealed: Menu, the `opener`, opens it and gets focus back.
+export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], unread = 0, now = 0, openInbox, open, onOpenChange, opener }) {
   const [state, setState] = useState("loading");
   const [busy, setBusy] = useState(false);
 
@@ -157,14 +158,15 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   // Unread threads (docs/threads.md "Unread") count beside the decisions, capped at 99+.
   const unreadText = unread ? unread + (unread === 1 ? " unread thread" : " unread threads") + " · " : "";
   const summary = (count ? count + " waiting on you · " : "") + unreadText + "Notifications: " + label + " · phone alerts " + alerts;
-  return <DropdownMenu>
+  const refocus = event => { event.preventDefault(); opener()?.focus(); };
+  return <DropdownMenu open={open} onOpenChange={onOpenChange}>
     <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled}
+      <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled} {...(opener && { "aria-hidden": true, tabIndex: -1 })}
         className={cn((count > 0 || unread > 0) && "gap-1 px-2", count > 0 && "text-primary")}>
         <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}{unread > 0 && <span data-unread-threads className="flex items-center gap-0.5 text-xs font-semibold tabular-nums" aria-hidden><MessagesSquare aria-hidden className="size-3.5"/>{bellBadge(unread)}</span>}
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]">
+    <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]" onCloseAutoFocus={opener && refocus}>
       <DropdownMenuLabel>{count ? "Waiting on you · " + count : "Nothing waits on you"}</DropdownMenuLabel>
       {unread > 0 && <DropdownMenuLabel>{bellBadge(unread) + (unread === 1 ? " unread thread" : " unread threads")}</DropdownMenuLabel>}
       {pending.slice(0, BELL_ITEMS).map(item => <DropdownMenuItem key={item.project + ":" + item.key} onSelect={() => openInbox?.()} className="flex-col items-start gap-0.5">

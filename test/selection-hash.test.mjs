@@ -44,3 +44,11 @@ test("the name the composer hands to the DOT editor round-trips only with an edi
   // A name with no editor open would be a stale link; parseSelection drops it.
   assert.equal(parseSelection(selectionHash({ project: "demo", level: "patterns", authorName: "scout" })).authorName, undefined);
 });
+
+test("the phone's thread lists and Projects page round-trip, and the Projects page is inside no project", () => {
+  const page = { project: "", harness: "", session: "", tab: "chat", run: "" };
+  assert.deepEqual(parseSelection(selectionHash({ project: "de mo", level: "threads" })), { ...page, project: "de mo", level: "threads" });
+  assert.deepEqual(parseSelection(selectionHash({ level: "threads" })), { ...page, level: "threads" });
+  assert.deepEqual(parseSelection(selectionHash({ project: "demo", level: "projects" })), { ...page, level: "projects" });
+  assert.deepEqual(parseSelection(selectionHash({ level: "projects", current: "de mo", from: "chat" })), { ...page, level: "projects", current: "de mo", from: "chat" });
+});

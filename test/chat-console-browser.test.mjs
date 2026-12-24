@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { settled } from "./helpers/settled.mjs";
 import { scaled } from "./helpers/time.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
@@ -18,7 +19,10 @@ async function open(t) {
 test("a task action's result and error show on the Tasks view", browserTest, async (t) => {
   const { fixture, page } = await open(t);
   await page.goto(fixture.url + "/#project=" + fixture.project + "&level=tasks");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("button", { name: "View: Agenda" }).click();
+  const board = page.getByRole("menuitemradio", { name: "Board", exact: true });
+  await settled(board);
+  await board.click();
   const move = page.getByRole("combobox", { name: "Move Mobile layout" }).first();
   await move.waitFor();
   await page.route("**/api/move-task", route => route.fulfill({ status: 409, json: { error: "Move refused in fixture" } }), { times: 1 });

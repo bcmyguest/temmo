@@ -1,6 +1,6 @@
 "use client";
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
-// Rendered beside the chat on a desktop and as the whole screen on a phone.
+// Rendered beside the chat on a desktop; a phone shows only its threads, under the project's tabs or as All threads.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
@@ -28,7 +28,7 @@ import { FleetThreadList, UnreadCount, type UnreadFilter } from "./fleet-threads
 import { openSessionPick } from "@/lib/session-panel-route";
 import type { FleetThreads } from "@/lib/fleet-threads";
 type Project = { id: string; waiting?: number; paused?: boolean };
-type Selected = { level: string; project?: string; session?: string; tab?: string; thread?: string };
+type Selected = { level: string; current?: string; project?: string; session?: string; tab?: string; thread?: string };
 type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
   project?: string; projects: Project[]; factories?: Record<string, FactoryBrief>; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
@@ -51,8 +51,8 @@ export type SidebarProps = {
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
   openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openInfo?: (project: string) => void; openSettings?: () => void; signOut?: () => void; account?: string;
-  // The Away control, only while this list is the phone's whole screen; the main header holds it otherwise.
-  away?: ReactNode; unreadFilter?: UnreadFilter;
+  // On a phone the page's header, tabs and bottom bar hold everything but the threads.
+  phone?: boolean; openAlerts?: () => void; unreadFilter?: UnreadFilter;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   openFactory?: (project: string) => void;
@@ -196,9 +196,9 @@ function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; close: 
 }
 
 /** One thread: waiting mark, title, its age or working time, where it runs, harness marks and PRs, then every session it holds. */
-export function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop }: {
+export function ThreadItem({ row, all, selected, now, navigate, project, listen, disabled, act, rename, stop, folded = false }: {
   row: ThreadRow; all: Agent[]; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
-  act?: ThreadAction; rename: (row: ThreadRow) => void;
+  act?: ThreadAction; rename: (row: ThreadRow) => void; folded?: boolean;
 }) {
   const open = (selected.level === "thread" && selected.thread === row.id)
     || (selected.level === "session" && Boolean(selected.session) && (row.sessions || []).includes(selected.session || ""));
@@ -211,7 +211,7 @@ export function ThreadItem({ row, all, selected, now, navigate, project, listen,
   const sessions = (row.sessions || []).map(id => byId.get(id) || missingSession(id));
   const busy = workingCount(sessions, all, now);
   const held = sessions.some(agent => !agent.gone && sessionState(agent, now) === "afk");
-  const [shut, setShut] = useState(false);
+  const [shut, setShut] = useState(folded);
   // A run row opens the run's transcript as the chat (hash subagent=<run id>).
   const openRun: OpenSession = (session, run) => run
     ? navigate({ project, level: "session", harness: session.split("#")[0], session, subagent: run })
@@ -284,9 +284,9 @@ function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children 
   </section>;
 }
 
-/** The project the sidebar shows: none on Home, in the inbox or in Recent progress. */
+/** The project the sidebar shows: none on Home, in the inbox, in Recent progress or on the phone's Projects page. */
 export function sidebarProject(data: Data, selected: Selected) {
-  return ["home", "inbox", "progress"].includes(selected.level) || (selected.level === "pull-requests" && !selected.project) ? "" : selected.project || data.project || "";
+  return ["home", "inbox", "progress", "projects"].includes(selected.level) || (["pull-requests", "threads"].includes(selected.level) && !selected.project) ? "" : selected.project || data.project || "";
 }
 
 /** Opens the Decisions page; marked current while it is open. */
@@ -299,7 +299,7 @@ function DecisionsButton({ count, current, navigate }: { count: number; current:
   </button>;
 }
 
-export type MenuPlacement = { trigger: string; dot: string; side: "top"; align: "start" | "end"; children?: ReactNode };
+export type MenuPlacement = { trigger: string; side: "top"; align: "start" | "end"; children?: ReactNode };
 
 /** Finds the control that opened the menu when its own trigger is out of sight. */
 type Opener = () => HTMLElement | null | undefined;
@@ -317,7 +317,7 @@ export function SidebarMenu({ placement, opener, ...props }: SidebarProps & { pl
 }
 
 /** The app menu: project views, decisions, schedules, harness lessons, the project's factory, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, openInfo, projectAction, signOut, account, disabled, ready, inactive, askArchive, placement, opener }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement; opener?: Opener }) {
+function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, openInfo, projectAction, signOut, account, disabled, ready, inactive, askArchive, openAlerts, placement, opener }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement; opener?: Opener }) {
   const { theme, setTheme } = useTheme();
   const project = data.projects.find(item => item.id === current);
   const factory = data.factories?.[current];
@@ -325,7 +325,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
   return <Menu presentation="auto">
     <MenuTrigger aria-label="Menu" {...(opener && { "aria-hidden": true, tabIndex: -1 })} className={placement?.trigger || "flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:min-h-11"}>
       {placement?.children || <><Settings2 aria-hidden className="size-4"/>Menu</>}
-      {(decisions > 0 || counts.waiting > 0) && <span className={cn("size-1.5 rounded-full bg-primary", placement?.dot)} role="img" aria-label="Waiting on you"/>}
+      {!placement && (decisions > 0 || counts.waiting > 0) && <span className="size-1.5 rounded-full bg-primary" role="img" aria-label="Waiting on you"/>}
     </MenuTrigger>
     <MenuContent finalFocus={opener} side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
       <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
@@ -333,6 +333,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
       </MenuItem>
       {[["progress", "Recent progress"], ["pull-requests", "Pull requests"]].map(([level, label]) =>
         <MenuItem key={level} className={ITEM} onSelect={() => navigate({ project: current, level })}><span className="flex-1">{label}</span></MenuItem>)}
+      {openAlerts && <MenuItem className={ITEM} onSelect={openAlerts}><span className="flex-1">Alerts</span></MenuItem>}
       {current && <MenuGroup>
         <MenuGroupLabel className={LABEL}>{current}</MenuGroupLabel>
         <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "project" })}><span className="flex-1">Project chat</span></MenuItem>
@@ -398,7 +399,7 @@ function AppMenu({ data, current, navigate, counts, decisions, openFactory, open
 }
 
 export function ThreadSidebar(props: SidebarProps) {
-  const { data, selected, now, navigate, newThread, disabled, controls } = props;
+  const { data, selected, now, navigate, newThread, disabled, controls, phone } = props;
   const current = sidebarProject(data, selected);
   // Every view of no project lists the projects, All projects > Pull requests included.
   const home = selected.level === "home" || !current;
@@ -415,35 +416,35 @@ export function ThreadSidebar(props: SidebarProps) {
   const filter = props.unreadFilter;
   const unread = Object.values(threadGroups(threads, all, now, data.tasks?.tasks || [])).flat().filter(row => row.unread && row.status !== "archived");
   const threadRow = (row: ThreadRow) => <ThreadItem key={row.id} row={row} all={all} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
-    act={props.threadAction} rename={setRenaming} stop={props.stop}/>;
+    act={props.threadAction} rename={setRenaming} stop={props.stop} folded={phone}/>;
   const sessionRow = (agent: Agent) => <SessionItem key={agent.id} agent={agent} name={shortName(agent)} selected={selected} now={now}
     onOpen={() => navigate(openSessionPick({ project: current, threads, harness: agent.peer || agent.id.split("#")[0], session: agent.id }))}/>;
   return <div className="relative flex h-full min-h-0 flex-col">
-    <header className={cn("flex flex-col gap-1 px-2 pb-2", props.away ? "pt-1.5" : "pt-3")}>
-      <div className={cn("flex min-h-9 items-center gap-2 px-1", props.away && "pr-48")}>
+    {!phone && <header className="flex flex-col gap-1 px-2 pb-2 pt-3">
+      <div className="flex min-h-9 items-center gap-2 px-1">
         <Wordmark current={selected.level === "home"} navigate={navigate}/>
         {/* The deploy banner ("deployed: <branch>") renders into this slot. */}
         <div data-slot="deploy-banner" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground empty:hidden"/>
       </div>
       <ProjectSwitcher data={data} current={current} navigate={navigate}/>
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
-    </header>
-    {!home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
+    </header>}
+    {!phone && !home && current && <TasksStrip tasks={data.tasks?.tasks || []} openTask={id => navigate({ project: current, level: "tasks", task: id })}
       openBoard={props.openTasks || (() => navigate({ project: current, level: "tasks" }))}/>}
-    {current && <div className="px-2 pb-2">
-      <button type="button" aria-label={"New thread in " + current} onClick={() => newThread(current)} disabled={disabled || paused} title={paused ? "The factory control holds new work" : undefined}
+    {current && <div className={cn("px-2 pb-2", phone && "pt-1")}>
+      {!phone && <button type="button" aria-label={"New thread in " + current} onClick={() => newThread(current)} disabled={disabled || paused} title={paused ? "The factory control holds new work" : undefined}
         className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
         <Plus aria-hidden className="size-4 text-muted-foreground"/>New thread
-      </button>
+      </button>}
       <button type="button" onClick={() => navigate({ project: current, level: "project" })} aria-current={selected.level === "project" ? "page" : undefined}
         className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11", selected.level === "project" && "bg-sidebar-accent/60")}>
         <MessagesSquare aria-hidden className="size-4 text-muted-foreground"/>Project chat
       </button>
     </div>}
-    {!data.hosted && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
+    {!data.hosted && !(phone && home) && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
     <div data-sidebar-list className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">
     {home && data.fleet && filter && <FleetThreadList fleet={data.fleet} now={now} filter={filter} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}/>}
-    <nav aria-label="Threads" className="flex flex-col gap-2">
+    {!(phone && home) && <nav aria-label="Threads" className="flex flex-col gap-2">
       {home ? <><h2 className="px-2 text-xs font-medium text-foreground">Projects</h2><ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {
           const factory = data.factories?.[row.id];
@@ -487,16 +488,13 @@ export function ThreadSidebar(props: SidebarProps) {
         {!filter?.on && <AutomationRuns runs={automation} all={all} selected={selected} now={now} stop={props.stop}
           open={(session, run) => navigate(openSessionPick({ project: current, threads, harness: session.split("#")[0], session, ...(run ? { subagent: run } : {}) }))}/>}
       </>}
-    </nav>
+    </nav>}
     </div>
-    <footer className={cn("flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]", props.away && "hidden")}>
-      {/* Below md the bottom bar carries Menu. */}
-      <div className="max-md:hidden"><SidebarMenu {...props}/></div>
+    {!phone && <footer className="flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]">
+      <SidebarMenu {...props}/>
       <span className="flex-1"/>
-      {!props.away && controls}
-    </footer>
-    {/* On a phone these sit in the top row, last in tab order so the project comes first. */}
-    {props.away && <div className="absolute right-3 top-1.5 flex min-h-9 items-center gap-2">{props.away}<div className="order-2 flex">{controls}</div></div>}
+      {controls}
+    </footer>}
     <RenameDialog thread={renaming} close={() => setRenaming(null)} act={props.threadAction}/>
   </div>;
 }

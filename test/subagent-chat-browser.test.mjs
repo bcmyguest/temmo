@@ -101,7 +101,11 @@ for (const [size, width, height] of SIZES) {
     await page.waitForFunction(id => location.hash.includes("level=thread") && location.hash.includes("thread=" + id), thread.id);
     await page.getByRole("heading", { level: 1, name: "UI redesign" }).waitFor();
 
-    if (size === "phone") await fromChat(page, "Threads");
+    // A phone's threads start with their sessions closed.
+    if (size === "phone") {
+      await fromChat(page, "Threads");
+      await page.getByRole("button", { name: "Show sessions in UI redesign" }).click();
+    }
     await page.locator('aside button[data-run="run-tabs"]').click();
     await page.waitForFunction(() => location.hash.includes("subagent=run-tabs"));
     const bar = page.locator('main [data-subagent-chat="run-tabs"]');

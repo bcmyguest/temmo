@@ -431,19 +431,19 @@ export async function fromChat(page, section) {
 // The menu reaches each project view at phone and desktop width; New thread keeps a 44px tap target on a phone, where Menu sits in the bottom bar outside a chat.
 async function checkProjectNav(page, { project }) {
   const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
-  const threads = page.getByRole("button", { name: "Threads", exact: true });
   const bar = page.getByRole("navigation", { name: "Sections" });
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     await page.setViewportSize(viewport);
     const phone = viewport.width < 768;
     await page.goto(new URL("/#home", page.url()).href);
-    if (phone) await threads.click();
-    await sidebar.getByRole("navigation", { name: "Threads" }).getByRole("button").filter({ has: page.getByText(project, { exact: true }) }).first().click();
-    if (phone) await fromChat(page, "Threads");
-    const create = sidebar.getByRole("button", { name: "New thread in " + project });
+    if (phone) {
+      await bar.getByRole("button", { name: "Projects", exact: true }).click();
+      await page.locator(`[data-project-row="${project}"]`).click();
+    } else await sidebar.getByRole("navigation", { name: "Threads" }).getByRole("button").filter({ has: page.getByText(project, { exact: true }) }).first().click();
+    const create = (phone ? page.locator("main > header") : sidebar).getByRole("button", { name: "New thread in " + project });
     await create.waitFor();
     if (phone) assert.ok((await create.boundingBox()).height >= 44);
-    for (const [item, heading] of [["Tasks", "Tasks"], ["Teams", "Teams"], ["Project chat", "Chat"]]) {
+    for (const [item, heading] of [["Tasks", phone ? project : "Tasks"], ["Teams", "Teams"], ["Project chat", "Chat"]]) {
       await (phone ? bar : sidebar).getByRole("button", { name: "Menu", exact: true }).click();
       // A click during the menu's open animation scrolls it out of view and closes it.
       await page.getByRole("menu").evaluate(menu => Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished)));
@@ -457,14 +457,18 @@ async function checkProjectNav(page, { project }) {
 
 async function checkFactory(page, { project, stateDir }) {
   const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
-  const threads = page.getByRole("button", { name: "Threads", exact: true });
+  const bar = page.getByRole("navigation", { name: "Sections" });
   for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 1280, height: 900 }].entries()) {
     await page.setViewportSize(viewport);
     const phone = viewport.width < 768;
     await page.goto(new URL("/#home", page.url()).href);
-    if (phone) await threads.click();
     const [was, want, file] = index === 0 ? ["Off", "Running", "on\n"] : ["Running", "Off", "off\n"];
-    const button = state => sidebar.getByRole("button", { name: state === "Off" ? `Factory off in ${project}` : `Factory in ${project}: ${state}`, exact: true });
+    // On a phone the open project's Menu holds the factory; elsewhere its row does.
+    if (phone) {
+      await page.goto(new URL("/#" + new URLSearchParams({ project, level: "threads" }), page.url()).href);
+      await bar.getByRole("button", { name: "Menu", exact: true }).click();
+    }
+    const button = state => phone ? page.getByRole("menuitem", { name: /^Factory/ }) : sidebar.getByRole("button", { name: state === "Off" ? `Factory off in ${project}` : `Factory in ${project}: ${state}`, exact: true });
     await button(was).waitFor();
     if (phone) assert.ok((await button(was).boundingBox()).height >= 44);
     await button(was).click();
@@ -475,7 +479,7 @@ async function checkFactory(page, { project, stateDir }) {
     assert.equal(readFileSync(join(stateDir, project, "factory"), "utf8"), file);
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
-    await button(want).waitFor();
+    if (!phone) await button(want).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: (process.env.SMOKE_SCREENSHOT || "/tmp/temmo-factory") + "-" + viewport.width + ".png" });
   }
@@ -518,7 +522,14 @@ async function checkUiSdk(page, fixture) {
 
 async function checkKanban(page, fixture) {
   // main loads the board's route as the first page, so the hash is already set when the board renders. A reload opens the Agenda.
-  const openBoard = () => page.getByRole("button", { name: "Board", exact: true }).click();
+  // The phone's one view button names the view it shows; the bar of views is for wider screens.
+  const pick = async name => {
+    await page.getByRole("button", { name: /^View: / }).click();
+    const item = page.getByRole("menuitemradio", { name, exact: true });
+    await (await import("../test/helpers/settled.mjs")).settled(item);
+    await item.click();
+  };
+  const openBoard = () => pick("Board");
   await openBoard();
   const rail = page.getByLabel("Status columns");
   const column = status => rail.locator(`[data-task-column="${status}"]`);
@@ -578,7 +589,7 @@ async function checkKanban(page, fixture) {
   assert.equal(await board.evaluate(node => node.scrollTop), 0);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await board.getByRole("button", { name: "Graph", exact: true }).click();
+  await pick("Graph");
   const canvas = board.getByRole("region", { name: "Graph canvas" });
   const graph = canvas.getByRole("img", { name: "Task dependency graph" });
   assert.ok((await graph.boundingBox()).width <= (await canvas.boundingBox()).width);

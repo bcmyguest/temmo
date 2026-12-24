@@ -1,6 +1,7 @@
 "use client";
 // Threads of every project: the list above the projects in the sidebar, Home's recent ones, and the unread count that filters them.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FLEET_GROUPS, fleetGroups, type FleetThread, type FleetThreads } from "@/lib/fleet-threads";
 import { elapsed } from "@/lib/thread-groups";
@@ -19,7 +20,7 @@ export function UnreadCount({ count, filter }: { count: number; filter: UnreadFi
   if (!count && !filter.on) return null;
   return <button type="button" data-tap data-unread-count={count} aria-pressed={filter.on} onClick={() => filter.set(!filter.on)}
     title={filter.on ? "Show every thread" : "Show only unread threads"}
-    className={cn("shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent", filter.on && "bg-secondary")}>
+    className={cn("shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent max-md:rounded-lg max-md:px-3 max-md:py-1", filter.on && "bg-secondary")}>
     {bellBadge(count)} unread
   </button>;
 }
@@ -59,7 +60,7 @@ function FleetGroup({ id, label, rows, now, open }: { id: string; label: string;
 export function FleetThreadList({ fleet, now, open, filter }: { fleet: FleetThreads; now: number; open: Open; filter: UnreadFilter }) {
   const groups = fleetGroups(fleet.threads);
   const unread = fleet.threads.filter(row => row.unread);
-  return <section aria-label="Threads in every project" className="flex flex-col gap-2">
+  return <section aria-label="Threads in every project" className="flex flex-col gap-2 max-md:pt-2">
     <div className="flex min-h-7 items-center gap-2 px-2">
       <h2 className="flex-1 text-xs font-medium text-foreground">Threads</h2>
       <UnreadCount count={fleet.unread} filter={filter}/>
@@ -70,16 +71,22 @@ export function FleetThreadList({ fleet, now, open, filter }: { fleet: FleetThre
   </section>;
 }
 
-/** Home's threads: the ones no session card above already shows, unread first, with the count that opens the unread list. */
-export function RecentThreads({ fleet, now, open, filter }: { fleet: FleetThreads; now: number; open: Open; filter: UnreadFilter }) {
+/** Home's threads: the ones no session card above already shows, unread first, with the count that opens the unread list. A phone adds the search and the way to every thread. */
+export function RecentThreads({ fleet, now, open, filter, search, openAll }: { fleet: FleetThreads; now: number; open: Open; filter: UnreadFilter; search?: ReactNode; openAll?: () => void }) {
   const quiet = fleet.threads.filter(row => !row.state);
   const rows = [...quiet.filter(row => row.unread), ...quiet.filter(row => !row.unread)].slice(0, RECENT_ON_HOME);
-  if (!rows.length && !fleet.unread) return null;
+  if (!rows.length && !fleet.unread && !(openAll && fleet.threads.length)) return null;
   return <section aria-label="Recent threads" data-recent-threads>
     <div className="flex items-center gap-2 pb-2">
       <h2 className="flex-1 text-sm font-medium text-muted-foreground">Recent threads</h2>
+      {search}
       <UnreadCount count={fleet.unread} filter={filter}/>
     </div>
-    {rows.length > 0 && <ul className="flex flex-col rounded-2xl bg-card p-1 shadow-surface">{rows.map(row => <Row key={row.project + row.id} row={row} now={now} open={open}/>)}</ul>}
+    {(rows.length > 0 || openAll) && <ul className="flex flex-col rounded-2xl bg-card p-1 shadow-surface">
+      {rows.map(row => <Row key={row.project + row.id} row={row} now={now} open={open}/>)}
+      {openAll && <li><button type="button" onClick={openAll} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent">
+        <span className="flex-1">All threads</span><ChevronRight aria-hidden className="size-4"/>
+      </button></li>}
+    </ul>}
   </section>;
 }

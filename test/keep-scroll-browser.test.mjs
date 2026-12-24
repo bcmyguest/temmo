@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import { broadcastTopic, sessionLabel } from "../lib/config.ts";
 import { writeState } from "../lib/state.ts";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 180_000 };
 const DOWN = 500, PRS = 40, QUESTIONS = 12, POSTS = 60, IDLE = 60;
@@ -66,7 +67,12 @@ for (const [size, options] of Object.entries({
   };
   for (const [name, hash] of Object.entries(VIEWS)) {
     await page.goto(fixture.url + "/#" + hash);
-    if (name === "tasks") await page.getByRole("button", { name: "Board", exact: true }).click();
+    if (name === "tasks") {
+      if (options.isMobile) await page.getByRole("button", { name: "View: Agenda" }).click();
+      const board = page.getByRole(options.isMobile ? "menuitemradio" : "button", { name: "Board", exact: true });
+      await settled(board);
+      await board.click();
+    }
     const left = await scrollDown(name);
     assert.ok(left.top > 100 && left.row, name + " scrolled: " + JSON.stringify(left));
     await page.evaluate(() => { location.hash = "level=home"; });
@@ -78,7 +84,8 @@ for (const [size, options] of Object.entries({
   }
 
   // Tasks came back on the Board; its columns and a task page keep their own places.
-  assert.equal(await page.getByRole("button", { name: "Board", exact: true }).getAttribute("aria-pressed"), "true");
+  if (options.isMobile) await page.getByRole("button", { name: "View: Board" }).waitFor();
+  else assert.equal(await page.getByRole("button", { name: "Board", exact: true }).getAttribute("aria-pressed"), "true");
   const board = await place();
   await page.evaluate(() => { location.hash = "project=jev-debugger&level=tasks&task=open-3"; });
   await page.getByRole("button", { name: "Back to tasks" }).click();

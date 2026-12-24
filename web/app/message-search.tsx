@@ -50,8 +50,8 @@ function Result({ hit, now, open }: { hit: Hit; now: number; open: () => void })
   </li>;
 }
 
-/** The sidebar's Search messages button and its dialog, a sheet on a phone. The words stay typed for the next look. */
-export function MessageSearch({ now, navigate }: { now: number; navigate: (next: Record<string, unknown>) => void }) {
+/** The Search messages button, an icon alone on a phone's Home, and its dialog, a sheet on a phone. The words stay typed for the next look. */
+export function MessageSearch({ now, navigate, icon = false }: { icon?: boolean; now: number; navigate: (next: Record<string, unknown>) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState(NONE);
@@ -80,9 +80,10 @@ export function MessageSearch({ now, navigate }: { now: number; navigate: (next:
   // The last answer stays up while the next one loads, so the list does not blink at every key.
   const hits = query ? answer.hits : [];
   return <Dialog open={open} onOpenChange={next => setOpen(next)} presentation="auto">
-    <DialogTrigger className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11">
-      <Search aria-hidden className="size-4 text-muted-foreground"/>Search messages
-    </DialogTrigger>
+    {icon ? <DialogTrigger aria-label="Search messages" className="-my-2 grid size-11 shrink-0 place-items-center rounded-lg hover:bg-accent"><Search aria-hidden className="size-5"/></DialogTrigger>
+      : <DialogTrigger className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:min-h-11">
+        <Search aria-hidden className="size-4 text-muted-foreground"/>Search messages
+      </DialogTrigger>}
     <DialogContent initialFocus="#message-search"
       className="flex-col gap-2 bg-popover p-3 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40 data-open:flex data-[presentation=dialog]:mx-auto data-[presentation=dialog]:mt-[10dvh] data-[presentation=dialog]:max-h-[75dvh] data-[presentation=dialog]:w-[min(40rem,calc(100vw-2rem))] data-[presentation=dialog]:rounded-xl data-[presentation=sheet]:h-[85dvh] data-[presentation=sheet]:rounded-t-xl">
       <div className="flex items-center justify-between gap-2 pl-1">
