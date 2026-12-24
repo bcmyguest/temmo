@@ -30,9 +30,9 @@ export async function until(check, what, ms = 20000) {
 }
 
 // A fake Claude whose OpenShell sessions run in the real Claude sandbox host over the fake openshell. Each prompt line
-// "branch <name>" checks out a new branch in the sandbox clone and "commit <file>" commits a file there; prompts records
-// every text the session was sent.
-function sandboxedClaude(env, prompts) {
+// "branch <name>" checks out a new branch in the sandbox clone, "commit <file>" commits a file there and "loose <file>"
+// leaves one uncommitted; prompts records every text the session was sent, boxes each opened session's handle and clone.
+function sandboxedClaude(env, prompts, boxes) {
   const sandbox = createClaudeSandbox({ env });
   const adapter = createFakeAdapter({ harness: "claude", capabilities: { places: ["folder", "worktree", "openshell"] } });
   const open = adapter.open.bind(adapter);
@@ -42,6 +42,7 @@ function sandboxedClaude(env, prompts) {
     const box = await sandbox.open({ project: options.project, cwd: options.cwd, home: env.HOME, log: ctx.log });
     const clone = path.join(path.dirname(env.FAKE_OPENSHELL_STATE), "sandboxes", box.name, box.workdir.replace(/^\/sandbox\//, ""));
     const send = handle.send.bind(handle);
+    boxes.push({ handle, clone, name: box.name });
     return {
       ...handle,
       send(input) {
@@ -49,6 +50,8 @@ function sandboxedClaude(env, prompts) {
         for (const line of input.text.split("\n")) {
           const branch = /^branch (\S+)/.exec(line)?.[1];
           const commit = /^commit (\S+)/.exec(line)?.[1];
+          const loose = /^loose (\S+)/.exec(line)?.[1];
+          if (loose) writeFileSync(path.join(clone, loose), `${loose}\n`);
           if (branch) git(clone, "checkout", "--quiet", "-b", branch);
           if (commit) {
             writeFileSync(path.join(clone, commit), `${commit}\n`);
@@ -114,13 +117,14 @@ export async function lab(t, { threadBranch = "", watch = false, landRun, prIdle
   };
   const cfg = loadConfig(env, { cwd: root });
   const prompts = [];
+  const boxes = [];
   const runner = createRunner({
-    projects: [cfg], adapters: new Map([["codex", createFakeAdapter({ harness: "codex" })], ["claude", sandboxedClaude(env, prompts)]]),
+    projects: [cfg], adapters: new Map([["codex", createFakeAdapter({ harness: "codex" })], ["claude", sandboxedClaude(env, prompts, boxes)]]),
     durable: openDurable(":memory:"), env, startGapMs: 0, watch, startTimeoutMs: 15000, ...(landRun ? { landRun } : {}), ...(prIdleCloseMs ? { prIdleCloseMs } : {}), ...(prCloseTimer ? { prCloseTimer } : {}), ...(verifySweepMs ? { verifySweepMs } : {}),
   });
   await runner.boot();
   t.after(() => runner.stop());
-  return { fake, cfg, root, runner, prompts };
+  return { fake, cfg, root, runner, prompts, boxes, env };
 }
 
 export const idle = (runner, session) => until(() => runner.get(session).status === "idle", "idle");

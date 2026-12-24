@@ -15,6 +15,7 @@ import {
 import {
   claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, setAsideWork, sweepWork, syncBackWork, uploadClone, workdirName,
 } from "../../lib/sandbox-claims.ts";
+import { boxName, boxOwner } from "../../lib/session-box.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { MANAGED_ENV } from "../../lib/subagent-guard.ts";
@@ -136,7 +137,6 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
   const boxes = new Map<string, Box>(); // sandbox name -> its staged state, for this runner's lifetime
   const ledger = createClaimLedger(); // which sessions (and restored records) hold each sandbox
   const landing = { label, trailer };
-  const ownerOf = (project: string) => `${harness}-${project}`;
   const exec = makeExec(openshell, env);
 
   // Creates or reuses the sandbox under the harness policy, uploads the CLI when missing, and the harness's own login.
@@ -177,11 +177,11 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
     }
   }
 
-  async function boxFor(project: string, home: string, log: Log): Promise<Box> {
-    const name = harnessSandboxName(harness, project);
+  async function boxFor(project: string, cwd: string, home: string, log: Log): Promise<Box> {
+    const name = boxName(harness, project, cwd);
     const known = boxes.get(name);
     if (known) { await known.ready; return known; }
-    const box: Box = { name, project, owner: ownerOf(project), bin: "", launch: [], uploaded: new Set(), ready: Promise.resolve(), login: "" };
+    const box: Box = { name, project, owner: boxOwner(harness, project, cwd), bin: "", launch: [], uploaded: new Set(), ready: Promise.resolve(), login: "" };
     boxes.set(name, box);
     box.ready = startBox(box, home, log);
     try {
@@ -210,8 +210,8 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
   }
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
-  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log, opts: CloseOptions = {}) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell,
+  const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log, opts: CloseOptions = {}, staged = true) => releaseClaim({
+    openshell, env, ledger, name, id, project, owner: boxOwner(harness, project, cwd), cwd: staged ? cwd : "", log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { boxes.delete(name); },
   });
@@ -233,11 +233,11 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
      * resume passes its address, which a restored record already holds); a failed open drops a new claim, a failed resume keeps it.
      */
     async open({ project, cwd, home = env.HOME || homedir(), log, id = randomUUID(), resume = false }: { project: string; cwd: string; home?: string; log: Log; id?: string; resume?: boolean }) {
-      const name = harnessSandboxName(harness, project);
+      const name = boxName(harness, project, cwd);
       ledger.claim(name, id, workdirName(cwd));
       let box: Box | undefined;
       try {
-        box = await boxFor(project, home, log);
+        box = await boxFor(project, cwd, home, log);
         await ensureLogin(box, home);
         const workdir = await stageWork(box, cwd, resume, log);
         const launch = box.launch;
@@ -258,7 +258,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
           },
         };
       } catch (error) {
-        if (!resume) await releaseClaimFor(name, id, project, box ? cwd : "", log);
+        if (!resume) await releaseClaimFor(name, id, project, cwd, log, {}, Boolean(box));
         throw error;
       }
     },
@@ -284,12 +284,12 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
     /** A record restored after a runner restart holds its sandbox until it resumes or is released. */
     restore(record: Json) {
       if (!claimableRecord(record)) return;
-      ledger.claim(harnessSandboxName(harness, record.project), record.address, workdirName(record.cwd || ""));
+      ledger.claim(boxName(harness, record.project, record.cwd), record.address, workdirName(record.cwd || ""));
     },
     /** Ends a restored record that never resumed: lands its work and deletes the sandbox when no other session holds it. */
     release(record: Json, log: (line: string) => void = () => {}, opts?: CloseOptions) {
       if (!claimableRecord(record)) return Promise.resolve(true);
-      return releaseClaimFor(harnessSandboxName(harness, record.project), record.address, record.project, record.cwd, log, opts);
+      return releaseClaimFor(boxName(harness, record.project, record.cwd), record.address, record.project, record.cwd, log, opts);
     },
   };
 }

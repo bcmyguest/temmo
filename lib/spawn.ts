@@ -17,7 +17,7 @@ const CHILD_ADDRESS = /^(claude|codex|cursor|opencode|pi)#([a-f0-9]{16})$/;
 // Socket errors that mean no runner is listening.
 const DOWN_CODES = new Set(["ECONNREFUSED", "ENOENT"]);
 
-export type SpawnInput = { harness: string; model?: string; brief: string; worktree?: boolean; pad?: boolean; padRestart?: boolean };
+export type SpawnInput = { harness: string; model?: string; brief: string; worktree?: boolean; pad?: boolean; padRestart?: boolean; continueFrom?: string };
 export type SpawnResult = { status: "started"; session: string; harness: string; model: string; cwd: string; note: string }
   | { status: "queued"; queueId: string; harness: string; model: string; detail: string; note: string };
 export const SPAWN_QUEUED_NOTE = "It starts when a session of that harness or model ends; its report reaches you by message when its first run ends.";
@@ -39,6 +39,8 @@ export async function spawnAgent(cfg: SpawnCfg, input: SpawnInput, { env = proce
     // worktree: true keeps the child on its own branch, which it takes to a PR with request_pr (docs/threads.md).
     ...(input.worktree ? { ownBranch: true } : {}), managed: true, parent, spawn: true, system: false, ...(input.pad === false ? { pad: false } : {}),
     ...(input.padRestart === false ? { padRestart: false } : {}), ...(model ? { model } : {}),
+    // The runner starts it from that session's saved work, in its own sandbox (runner/continue.ts).
+    ...(input.continueFrom ? { continue: input.continueFrom } : {}),
   };
   let reply;
   try {
@@ -99,8 +101,8 @@ export function ownedSelfNote(address: string): string {
   return `\n\n[temmo] Your address is ${address}; pass session "${address.split("#")[1]}" to temmo tools. Any other session label in this prompt names another session, not you.`;
 }
 
-/** The direct message a child sends its parent when a run ends: the outcome and the reply's last REPORT_TEXT_MAX code units. */
-export function spawnReport(child: string, outcome: string, text: string): string {
+/** The direct message a child sends its parent when a run ends: the outcome, what was saved of its work, and the reply's last REPORT_TEXT_MAX code units. */
+export function spawnReport(child: string, outcome: string, text: string, saved = ""): string {
   const trimmed = text.trim();
   let kept = trimmed;
   if (trimmed.length > REPORT_TEXT_MAX) {
@@ -109,5 +111,5 @@ export function spawnReport(child: string, outcome: string, text: string): strin
     if (/^[\uDC00-\uDFFF]/.test(kept)) kept = kept.slice(1);
     kept = `…${kept}`;
   }
-  return `${REPORT_PREFIX} ${child} finished (${outcome}):\n${kept || "(no reply text)"}`;
+  return `${REPORT_PREFIX} ${child} finished (${outcome}):\n${saved ? `${saved}\n` : ""}${kept || "(no reply text)"}`;
 }

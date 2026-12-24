@@ -1,0 +1,135 @@
+// What a turn's end does with its work: the sandbox's commits land on the host worktree, a spawned child's merge into its
+// parent's branch, the loose edits are saved beside them (lib/saved-work.ts), and the parent gets the report.
+import { EventType } from "@ag-ui/core";
+import { sendMessage } from "../lib/messaging.ts";
+import { publishEvent } from "./publish.ts";
+import { NOTICE } from "./contract.ts";
+import { mergeIntoParent } from "../lib/thread-branch.ts";
+import { savedNote, saveWork } from "../lib/saved-work.ts";
+import { sessionSandbox } from "../lib/session-box.ts";
+import { REPORT_TEXT_MAX, spawnReport } from "../lib/spawn.ts";
+
+// oxlint-disable-next-line typescript/no-explicit-any -- session records, handles and run results are JSON
+type Json = any;
+
+/** The runner's effects a turn's end needs. */
+export type TurnEndSeams = {
+  env: NodeJS.ProcessEnv;
+  log: (line: string) => void;
+  save: (s: Json) => void;
+  enqueuePublish: (s: Json, task: () => Promise<Json>) => Promise<Json>;
+  hostGit: () => Json;
+  rootOf: (project: string) => string;
+};
+
+export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf }: TurnEndSeams) {
+  const saving = new Map<string, Promise<void>>();
+
+  // A spawned child's run ended: its parent gets the result as a direct message from the child (lib/spawn.ts spawnReport).
+  async function reportToParent(s: Json, finished: Json) {
+    const reply = finished?.outcome === "success" ? s.lastReply?.text ?? "" : finished?.message ?? "";
+    const text = finished?.merge ? `${finished.merge}\n${reply}` : reply;
+    await sendMessage(s.cfg, s.record.parent, spawnReport(s.record.address, finished?.outcome ?? "unknown", text, finished?.saved))
+      .catch((error: Json) => log(`spawn report failed: ${error.message}`));
+  }
+
+  // Merges a spawned child's commits into the branch it was cut from; a failure becomes the report line, never a throw.
+  // An OpenShell child's commits come back to its host worktree first; its branch stays as the sandbox has it (docs/threads.md).
+  async function mergeChild(s: Json): Promise<string> {
+    const run = hostGit();
+    if (!run) return "not merged: git is not installed";
+    const boxed = s.record.place === "openshell";
+    try {
+      if (boxed) {
+        if (!s.live?.syncBack) return `not merged: ${s.record.harness} cannot copy sandbox work to the host`;
+        await s.live.syncBack();
+      }
+      return await mergeIntoParent(run, s.record.cwd, s.record.spawn.mergeInto, { keepBranch: boxed });
+    } catch (error: Json) {
+      return `not merged: ${error.message}`;
+    }
+  }
+
+  // An OpenShell session's commits reach its host worktree branch when each turn ends, so the operator lands that branch
+  // by name like any worktree session's, or the agent opens its PR with request_pr. Pattern members (land finish), builders
+  // and spawned children with a merge target (mergeChild) land their own way; a child on its own branch lands here.
+  // Uncommitted work stays in the sandbox; a failure is noted once per distinct reason.
+  function landsTurn(s: Json) {
+    const r = s.record;
+    return r.place === "openshell" && !r.builder && !r.patternRun && !r.spawn?.mergeInto && Boolean(s.live?.syncBack);
+  }
+
+  // Idle means the host worktree is current: a turn that will land stays running, and its stop row waits, until settleLanding.
+  function holdForLanding(s: Json) {
+    if (!s.landsNext || s.landing || s.signal.aborted || !landsTurn(s)) return;
+    s.record.status = "running";
+    const landed = new Promise<void>((resolve) => { s.landing = resolve; });
+    const stopping = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
+    void enqueuePublish(s, () => Promise.race([landed, stopping]));
+  }
+
+  // Ends the hold whether the landing worked or not. A run that started meanwhile keeps the session running.
+  function settleLanding(s: Json) {
+    s.landsNext = false;
+    if (!s.landing) return;
+    s.landing();
+    s.landing = undefined;
+    if (s.record.status !== "running" || s.record.run) return;
+    s.record.status = "idle";
+    save(s);
+  }
+
+  async function landTurn(s: Json) {
+    const r = s.record;
+    if (!landsTurn(s)) return settleLanding(s);
+    try {
+      const landed = await s.live.syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
+      delete s.landNote;
+      if (typeof landed !== "number" || landed < 1) return;
+      const branch = (await hostGit()?.(["rev-parse", "--abbrev-ref", "HEAD"], r.cwd))?.stdout.trim();
+      const where = branch && branch !== "HEAD" ? `branch ${branch}` : r.cwd;
+      await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: `landed ${landed} commit${landed === 1 ? "" : "s"} from the sandbox on ${where}${branch && branch !== "HEAD" ? `; open its PR with: temmo land request ${branch}` : ""}` }));
+    } catch (error: Json) {
+      const note = `not copied to the host worktree yet: ${error.message}`;
+      if (s.landNote === note) return;
+      s.landNote = note;
+      await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: note }));
+    }
+  }
+
+  /** The sandbox a session's record names. */
+  const sandboxOf = (r: Json): string => sessionSandbox(r);
+
+  /**
+   * Saves the session's commits and loose edits on the host and notes the result on its record; never throws, and a
+   * failure keeps the last good save. One save per session at a time: a second caller waits for the running one.
+   */
+  function saveSession(s: Json, timeoutMs?: number): Promise<void> {
+    const r = s.record;
+    if (r.place !== "openshell" || r.builder || r.status === "ended" || !s.savable) return Promise.resolve();
+    const running = saving.get(r.address);
+    if (running) return running;
+    const done = saveWork({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, sandbox: sandboxOf(r), cwd: r.cwd, label: r.label, timeoutMs })
+      .then((saved) => { if (saved) r.saved = saved; delete r.saveFailed; }, (error: Json) => {
+        r.saveFailed = { at: Date.now(), reason: error.message };
+        log(`${r.address}: could not save the sandbox work: ${error.message}`);
+      })
+      .then(() => { save(s); })
+      .finally(() => { saving.delete(r.address); });
+    saving.set(r.address, done);
+    return done;
+  }
+
+  /** Saves a finished turn's work and puts what was saved in the run's result, for the report. */
+  async function saveTurn(s: Json, finished: Json) {
+    const r = s.record;
+    const text = String((finished?.outcome === "success" ? s.lastReply?.text : finished?.message) ?? "");
+    r.lastReport = { outcome: finished?.outcome ?? "unknown", text: text.slice(-REPORT_TEXT_MAX) };
+    save(s);
+    if (!s.savable) return;
+    await saveSession(s);
+    if (r.spawn) finished.saved = savedNote({ address: r.address, root: rootOf(r.project), sandbox: sandboxOf(r), saved: r.saved, failure: r.saveFailed });
+  }
+
+  return { reportToParent, mergeChild, landsTurn, holdForLanding, settleLanding, landTurn, saveSession, saveTurn, sandboxOf };
+}
