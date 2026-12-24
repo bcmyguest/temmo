@@ -10,7 +10,7 @@ import { checkPrompt } from "./sessions/launch.ts";
 export const SPAWN_MAX_CHILDREN = 4; // live spawned children per parent
 export const SPAWN_MAX_DEPTH = 2; // a spawned agent may spawn once more
 export const REPORT_PREFIX = "[spawn_agent]";
-export const REPORT_TEXT_MAX = 3500; // stays under BODY's 4000 (lib/surfaces/schema.ts)
+export const REPORT_TEXT_MAX = 3500; // keeps a report short; BODY (lib/surfaces/schema.ts) allows more
 export const SPAWN_NOTE = "It reports to you by message when each run ends; reply with send. wait until=message blocks for the report.";
 const RUNNER_DOWN = "spawn_agent needs the temmo runner (systemctl --user start temmo-runner)";
 const CHILD_ADDRESS = /^(claude|codex|cursor|opencode|pi)#([a-f0-9]{16})$/;
@@ -80,7 +80,7 @@ export async function closeAgent(cfg: SpawnCfg, to: string, { env = process.env,
   return { status: reply.body.status, session: to };
 }
 
-/** The brief with a line naming the parent, unless the brief already names it; the runner counts it against the prompt limit. */
+/** The brief with a line naming the parent, unless the brief already names it. */
 export function spawnBriefNote(brief: string, parent: string): string {
   if (brief.includes(parent)) return brief;
   return `${brief.trimEnd()}\n\n[temmo] You were started by ${parent}; your result reaches it automatically when your run ends.`;

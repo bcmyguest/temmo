@@ -49,7 +49,7 @@ Messages temmo sends on its own initiative travel under the operator's address, 
 
 ### Message size
 
-A message body may be 1–16000 characters (`MAX_BODY_CHARS`), and its encoded envelope up to 30000 bytes (`SEND_MAX_BYTES`): the bus takes 64 KB per publish and the client wraps the envelope in a second JSON string. A message with an attachment keeps 4095 encoded bytes, because it travels in the query string. The old 4000-character cap came from ntfy. A start prompt keeps its own 4000-character cap (`PROMPT_MAX_CHARS`).
+A message body may be 1–16000 characters (`MAX_BODY_CHARS`), and its encoded envelope up to 30000 bytes (`SEND_MAX_BYTES`): the bus takes 64 KB per publish and the client wraps the envelope in a second JSON string. A message with an attachment keeps 4095 encoded bytes, because it travels in the query string. The old 4000-character cap came from ntfy. A start prompt has the same cap (`PROMPT_MAX_CHARS`); the notes temmo adds to it come on top.
 
 ### Screenshots
 

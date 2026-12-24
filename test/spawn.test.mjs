@@ -41,7 +41,7 @@ test("spawnAgent takes the model from harness:model, an explicit model wins, and
 test("spawnAgent refuses without a session, with a long brief and with an unknown harness", async () => {
   const runner = stub();
   await assert.rejects(spawnAgent({ ...cfg, session: "" }, { harness: "codex", brief: "x" }, { env, request: runner.request }), /needs this session's address/);
-  await assert.rejects(spawnAgent(cfg, { harness: "codex", brief: "a".repeat(4001) }, { env, request: runner.request }), /1–4000/);
+  await assert.rejects(spawnAgent(cfg, { harness: "codex", brief: "a".repeat(16001) }, { env, request: runner.request }), /1–16000 characters/);
   await assert.rejects(spawnAgent(cfg, { harness: "vim", brief: "x" }, { env, request: runner.request }), /not a harness/);
   await assert.rejects(spawnAgent(cfg, { harness: "codex", model: "bad model", brief: "x" }, { env, request: runner.request }), /model name/);
   assert.equal(runner.seen.length, 0);

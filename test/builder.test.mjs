@@ -112,7 +112,7 @@ test("MCP builder_start runs the agent in its own sandbox and lands its commit o
   await assert.rejects(client.callTool("builder_start", { ...args, branch: "main" }), /not a known argument/);
   await assert.rejects(client.callTool("builder_start", { ...args, model: "--force" }), /Invalid builder model/);
   await assert.rejects(client.callTool("builder_start", { ...args, brief: "--config=value" }), /Start the builder brief/);
-  await assert.rejects(client.callTool("builder_start", { ...args, harness: "codex", brief: "a".repeat(4000) }), /brief and sandbox notes/);
+  await assert.rejects(client.callTool("builder_start", { ...args, harness: "codex", brief: "a".repeat(16000) }), /brief and sandbox notes/);
   await assert.rejects(hostCaller({ client, session })("builder_start", args), /not available in run_code/);
   const sandbox = toolClient({ env: { ...l.env, TEMMO_BUILDER: "parent" }, cwd: l.root });
   assert.ok(!sandbox.listTools().some((tool) => tool.name === "builder_start"));

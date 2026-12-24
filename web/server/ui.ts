@@ -101,7 +101,7 @@ import { createPush, notice, type Notice } from "./push.ts";
 import { createDispatcher } from "./dispatch.ts";
 import { idleUnreachable } from "../../lib/deliver-push.ts";
 import { runnerClient, runnerUp } from "../../runner/client.ts";
-import { runnerSocket } from "../../runner/control.ts";
+import { MAX_REQUEST_BYTES, runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
@@ -161,7 +161,6 @@ const STARTABLE_CACHE_MS = 60_000;
 const GATEWAY_UP_MS = 30_000;
 const GATEWAY_DOWN_MS = 5_000;
 const ANSWER_MAX_CHARS = 2000;
-const MAX_REQUEST_BYTES = 32768;
 const ONLINE_MS = 30 * 60_000;
 const KEEPALIVE_MS = 25_000;
 // Finished subagent runs the sidebar lists per session.
