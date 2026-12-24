@@ -1,4 +1,4 @@
-// What a phone shows until the app's own scripts run (docs/phone-ui.md "Starting"). Nothing here may need those scripts.
+// What a phone shows until the app's own scripts run and the server says who is signed in (docs/phone-ui.md "Starting"). Nothing here may need those scripts.
 
 /** How long a start or a reload may take before the page offers the button. */
 const SLOW_MS = 15_000;
@@ -16,14 +16,20 @@ const watch = `(() => {
     const answers = await Promise.all(urls.map(url => fetch(url, { cache: "reload", signal }).then(async answer => { await answer.arrayBuffer(); return answer.status; })));
     if (answers.some(status => status >= 500)) throw new Error("server");
   };
-  let busy = false;
+  let busy = false, begun = Date.now();
   const reload = async () => {
     if (busy) return;
     busy = true;
     show("loading");
     const end = Date.now() + ${SLOW_MS}, signal = AbortSignal.timeout(${SLOW_MS});
-    for (;;) {
-      try { await fetchAll(signal); location.reload(); return; } catch {}
+    while (starting()) {
+      try {
+        await fetchAll(signal);
+        begun = Date.now();
+        busy = false;
+        if (starting()) location.reload();
+        return;
+      } catch {}
       if (Date.now() + ${RETRY_MS} > end) break;
       await new Promise(done => setTimeout(done, ${RETRY_MS}));
     }
@@ -49,28 +55,30 @@ const watch = `(() => {
     if (document.readyState === "loading") addEventListener("DOMContentLoaded", fail, { once: true }); else fail();
   }, true);
   addEventListener("click", event => { if (event.target?.closest?.("[data-start-reload]")) reload(); });
-  setTimeout(() => {
-    if (!starting()) { try { sessionStorage.removeItem(KEY); } catch {} }
-    else if (!failed && !busy) show("slow");
-  }, ${SLOW_MS});
+  // Checked every second: the app replaces the start screen with a fresh one while it asks who is signed in.
+  const timer = setInterval(() => {
+    if (Date.now() - begun < ${SLOW_MS}) return;
+    if (!starting()) { clearInterval(timer); try { sessionStorage.removeItem(KEY); } catch {} }
+    else if (!busy && !starting().querySelector('[data-start-part="loading"]').hidden) show("slow");
+  }, 1000);
 })();`;
 
 export function StartWatch({ nonce }: { nonce?: string }) {
   return <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: watch }}/>;
 }
 
-const reloadButton = <button type="button" data-start-reload="" className="mt-4 min-h-11 rounded-lg bg-primary px-5 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Reload</button>;
+const reloadButton = <button type="button" data-start-reload="" className="mt-4 min-h-11 rounded-md bg-primary hover:bg-primary/90 px-5 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Reload</button>;
 
 export function Starting() {
   return <main data-starting="" className="grid min-h-dvh place-items-center px-6 text-center">
     <p role="status" data-start-part="loading" className="text-sm text-muted-foreground">Loading Temmo…</p>
     <div role="status" data-start-part="slow" hidden>
-      <p className="text-base font-medium">Still loading</p>
+      <h1 className="text-base font-medium">Still loading</h1>
       <p className="mt-1 text-sm text-balance text-muted-foreground">This is taking longer than usual. Keep waiting, or reload to start again.</p>
       {reloadButton}
     </div>
     <div role="status" data-start-part="failed" hidden>
-      <p className="text-base font-medium">Temmo didn’t load</p>
+      <h1 className="text-base font-medium">Temmo didn’t load</h1>
       <p className="mt-1 text-sm text-balance text-muted-foreground">Make sure Temmo is running on your computer and this device can reach it, then reload.</p>
       {reloadButton}
     </div>

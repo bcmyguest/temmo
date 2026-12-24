@@ -25,7 +25,8 @@ async function shot(page, name) {
   await page.screenshot({ path: join(SHOTS, name + ".png") });
 }
 
-const started = page => page.locator("[data-starting]").waitFor({ state: "detached" });
+// The app itself is drawn; an empty page also has no start screen.
+const started = page => page.waitForFunction(() => !document.querySelector("[data-starting]") && document.body?.innerText.trim().length > 20);
 
 test("a script that fails once reloads the page and the app starts", browserTest, async (t) => {
   const { page, url } = await open(t);
@@ -124,4 +125,35 @@ test("a script that fails after the start changes nothing", browserTest, async (
   }));
   assert.equal(loads.length, 1);
   assert.equal(await page.getByText("Temmo didn’t load").count(), 0);
+});
+
+test("a sign-in check that never answers shows the start screen with a Reload button", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  let hang = true;
+  await page.route("**/api/auth/me", route => hang ? undefined : route.continue());
+  await page.goto(url);
+  await page.getByText("Loading Temmo…").waitFor();
+  await page.getByText("Still loading").waitFor({ timeout: 25_000 });
+  hang = false;
+  await page.getByRole("button", { name: "Reload" }).click();
+  await started(page);
+});
+
+test("an app that starts while the scripts are fetched again is not reloaded", browserTest, async (t) => {
+  const { page, url } = await open(t);
+  const loads = [];
+  page.on("request", request => { if (request.isNavigationRequest()) loads.push(request.url()); });
+  const held = [];
+  await page.route(SCRIPTS, route => route.request().resourceType() === "fetch" ? void held.push(route) : route.continue());
+  let answer;
+  await page.route("**/api/auth/me", async route => { await new Promise(done => { answer = done; }); await route.continue(); });
+  await page.goto(url);
+  await page.getByText("Loading Temmo…").waitFor();
+  await page.evaluate(() => { const script = document.createElement("script"); script.src = "/missing.js"; document.body.append(script); });
+  while (!held.length || !answer) await page.waitForTimeout(20);
+  answer();
+  await started(page);
+  await Promise.all(held.map(route => route.continue()));
+  await page.waitForFunction(() => performance.getEntriesByType("resource").filter(entry => entry.initiatorType === "fetch" && entry.name.endsWith(".js")).length > 0);
+  assert.equal(loads.length, 1);
 });
