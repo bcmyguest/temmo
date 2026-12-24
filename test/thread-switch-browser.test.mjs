@@ -111,3 +111,17 @@ test("by keyboard, Enter opens the list, Escape closes it and focus returns to t
   await list.waitFor({ state: "detached" });
   assert.equal(await button.evaluate(node => node === document.activeElement), true);
 });
+
+test("on a phone, the list's Close takes a tap over 44px, and focus returns to the line", browserTest, async t => {
+  const { page, line, go, list } = await open(t, 390);
+  await go("Speed up the test run");
+  const button = line.getByRole("button", { name: "2 waiting · 2 working" });
+  await button.tap();
+  const close = list.getByRole("button", { name: "Close" });
+  await close.tap({ trial: true });
+  // Chromium moves a near miss onto the button, so the hit area is read from the page.
+  assert.equal(await close.evaluate(node => { const { x, y, height } = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(x - 6, y + height / 2)); }), true);
+  await close.tap();
+  await list.waitFor({ state: "detached" });
+  assert.equal(await button.evaluate(node => node === document.activeElement), true);
+});
