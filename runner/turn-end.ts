@@ -106,7 +106,7 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf,
       const where = branch && branch !== "HEAD" ? `branch ${branch}` : r.cwd;
       await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: `landed ${landed} commit${landed === 1 ? "" : "s"} from the sandbox on ${where}${branch && branch !== "HEAD" ? `; open its PR with: temmo land request ${branch}` : ""}` }));
     } catch (error: Json) {
-      if (stopping() || error instanceof LandingDeferred) return;
+      if (stopping() || s.ending || error instanceof LandingDeferred) return;
       delete r.landing;
       save(s);
       const note = `not copied to the host worktree yet: ${error.message}`;

@@ -24,8 +24,7 @@ import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
-import { claimableRecord, LandingDeferred, landingsSettled, track, workdirName } from "../lib/sandbox-claims.ts";
-import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
+import { claimableRecord, LandingDeferred, landingsSettled, workdirName } from "../lib/sandbox-claims.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
 import { refreshRedVerifies } from "../lib/verify-refresh.ts";
@@ -921,6 +920,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
     // Sandbox work a stop leaves unlanded keeps the record open, so the next start lands it and ends the session.
     if (stopped && s.record.place === "openshell") throw new LandingDeferred();
+    // The release lands a turn's left commits too, so landLeft leaves this session to it.
+    s.ending = true;
     if (s.live) await s.live.close({ tell: tellKept(s) }).catch((error: Json) => { if (error instanceof LandingDeferred) throw error; });
     else {
       await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell: tellKept(s) })).catch((error: Json) => {
@@ -960,7 +961,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function landLeft() {
     for (const s of [...sessions.values()]) {
       const landBack = adapters.get(s.record.harness)?.syncBack;
-      if (!s.record.landing || s.record.closing || s.live || s.record.status === "ended" || !landBack) continue;
+      if (!s.record.landing || s.record.closing || s.ending || s.live || s.record.status === "ended" || !landBack) continue;
       await landCommitsOf(s, (opts) => landBack(s.record, (line: string) => log(`${s.record.harness}: ${line}`), opts))
         .catch((error: Json) => log(`could not land ${s.record.address}: ${error.message}`));
     }
