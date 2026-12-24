@@ -36,15 +36,16 @@ const MISSING_LISTED = 3;
 // What openshell 0.1.9 answers for a command in a sandbox the gateway could not start.
 const IN_ERROR = /phase: (error|failed)/i;
 
-// The last landing queued on each host worktree.
+// The last landing queued on each host worktree, by its real path: a symlinked path names the same worktree.
 const landsInFlight = new Map<string, Promise<void>>();
 
 /** Runs landings on one worktree one at a time: two git fetches and merges into it race, and the loser reads as work that did not land. */
 function landInTurn<T>(cwd: string, land: () => Promise<T>): Promise<T> {
-  const landed = (landsInFlight.get(cwd) ?? Promise.resolve()).then(land);
+  const worktree = real(cwd) || cwd;
+  const landed = (landsInFlight.get(worktree) ?? Promise.resolve()).then(land);
   const tail = landed.then(() => undefined, () => undefined);
-  landsInFlight.set(cwd, tail);
-  void tail.then(() => { if (landsInFlight.get(cwd) === tail) landsInFlight.delete(cwd); });
+  landsInFlight.set(worktree, tail);
+  void tail.then(() => { if (landsInFlight.get(worktree) === tail) landsInFlight.delete(worktree); });
   return landed;
 }
 
