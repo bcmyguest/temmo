@@ -62,7 +62,7 @@ const execWord = (text: string) => unitWord(text).replace(/\$/g, "$$$$");
 
 /** The runner's user unit for this copy of temmo and this node. */
 export function runnerUnit(root: string, env: Env): string {
-  // No start limit: a runner that exits while Postgres is down retries until Postgres is back.
+  // No start limit: a runner that exits while Postgres is down retries until Postgres is back. KillMode: see deploy/temmo-runner.service.
   return `[Unit]
 Description=Temmo session runner
 StartLimitIntervalSec=0
@@ -74,7 +74,7 @@ Environment=${unitWord(`PATH=${servicePath(env)}`)}
 ExecStart=${execWord(process.execPath)} ${execWord(path.join(root, "runner", "main.mjs"))}
 Restart=on-failure
 RestartSec=2
-KillMode=control-group
+KillMode=mixed
 TimeoutStopSec=15
 UMask=0077
 

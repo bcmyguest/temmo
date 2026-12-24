@@ -360,7 +360,7 @@ export default function cursorAdapter(config = {}) {
     connections.add(conn);
     ctx.signal.addEventListener("abort", () => conn.kill(), { once: true });
     // A CLI that dies on its own (crash, sandbox delete) gives up its claim too, so no sandbox is left behind.
-    conn.closed.then(() => { if (session.sandbox) void closeSandbox(session); });
+    conn.closed.then(() => { if (session.sandbox) closeSandbox(session).catch(() => {}); });
     try {
       const init = await conn.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
@@ -435,7 +435,7 @@ export default function cursorAdapter(config = {}) {
     const log = session.ctx.log;
     if (!name) return true;
     const own = ownCopy(session.cwd);
-    const landed = !session.cwd || await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log });
+    const landed = !session.cwd || await syncSandboxBack({ openshell: openshellBin, env: session.env, sandbox: name, cwd: session.cwd, log, stopping: () => suspended });
     session.landed = landed;
     const known = sandboxes.get(name);
     const at = known ? known.open.indexOf(session.cwd) : -1;
@@ -471,7 +471,7 @@ export default function cursorAdapter(config = {}) {
         if (!session.sandbox || !session.cwd) throw new Error("this session has no sandbox to copy back");
         return syncBackWork({
           openshell: openshellBin, env: session.env, exec: makeExec(openshellBin, session.env), sandbox: session.sandbox, cwd: session.cwd,
-          log: session.ctx.log, landing: { label: "cursor", trailer: "Assisted-by: Cursor:cursor-agent" }, ...opts,
+          log: session.ctx.log, landing: { label: "cursor", trailer: "Assisted-by: Cursor:cursor-agent" }, stopping: () => suspended, ...opts,
         });
       },
       // Closing a sandbox session ends its CLI, copies its edits back, then deletes the sandbox.
@@ -563,6 +563,15 @@ export default function cursorAdapter(config = {}) {
       const name = sandboxOf(record);
       claim(name, record.cwd);
       restored.set(record.address, { sessionId: record.nativeId, sandbox: name, cwd: record.cwd, env: { ...env, ...OWNED }, ctx, approvals: new Map(), closed: false, project: record.project, owned: ownerOf(record) });
+    },
+
+    /** Lands a restored session's work, as its live handle's syncBack does. */
+    syncBack(record, log, opts) {
+      const env = { ...envOf, ...OWNED };
+      return syncBackWork({
+        openshell: openshellBin, env, exec: makeExec(openshellBin, env), sandbox: sandboxOf(record), cwd: record.cwd,
+        log, landing: { label: "cursor", trailer: "Assisted-by: Cursor:cursor-agent" }, stopping: () => suspended, ...opts,
+      });
     },
 
     /** Ends a restored session that never resumed: copies its edits back and deletes the sandbox when no other session holds it. */

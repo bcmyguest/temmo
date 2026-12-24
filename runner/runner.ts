@@ -24,7 +24,8 @@ import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
-import { claimableRecord, workdirName } from "../lib/sandbox-claims.ts";
+import { claimableRecord, LandingDeferred, landingsSettled, track, workdirName } from "../lib/sandbox-claims.ts";
+import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
 import { refreshRedVerifies } from "../lib/verify-refresh.ts";
@@ -774,6 +775,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       });
       await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: NOTICE, value: "land finish: " + describeFinish(result) }));
     } catch (error: Json) {
+      if (error instanceof LandingDeferred) throw error;
       await enqueuePublish(s, () => publishEvent(s.cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: "land finish refused: " + error.message }));
     }
   }
@@ -884,10 +886,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function endSession(s: Json, reason: Json) {
     delete s.record.down;
-    delete s.record.closing;
     for (const card of [...s.record.approvals]) closeApproval(s, card.id, "cancelled");
-    if (s.live) await s.live.close({ tell: tellKept(s) }).catch(() => {});
-    else await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell: tellKept(s) })).catch((error: Json) => log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`));
+    // Sandbox work a stop leaves unlanded keeps the record open, so the next start lands it and ends the session.
+    if (stopped && s.record.place === "openshell") throw new LandingDeferred();
+    if (s.live) await s.live.close({ tell: tellKept(s) }).catch((error: Json) => { if (error instanceof LandingDeferred) throw error; });
+    else {
+      await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell: tellKept(s) })).catch((error: Json) => {
+        if (error instanceof LandingDeferred) throw error;
+        log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`);
+      });
+    }
+    delete s.record.closing;
+    delete s.record.landing;
     s.live = null;
     const wasLive = s.record.status !== "ended";
     s.record.status = "ended";
@@ -933,8 +943,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (!s.live?.syncBack) return `not merged: ${s.record.harness} cannot copy sandbox work to the host`;
         await s.live.syncBack();
       }
-      return await mergeIntoParent(run, s.record.cwd, s.record.spawn.mergeInto, { keepBranch: boxed });
+      if (stopped) throw new LandingDeferred();
+      return await track(mergeIntoParent(run, s.record.cwd, s.record.spawn.mergeInto, { keepBranch: boxed }));
     } catch (error: Json) {
+      if (stopped || error instanceof LandingDeferred) throw error;
       return `not merged: ${error.message}`;
     }
   }
@@ -971,14 +983,37 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function landTurn(s: Json) {
     const r = s.record;
     if (!landsTurn(s)) return settleLanding(s);
+    // On the record until the landing ends, so the next start lands what a stop cut or deferred (landLeft).
+    r.landing = true;
+    save(s);
+    await landCommitsOf(s, (opts) => s.live.syncBack(opts));
+  }
+
+  // Lands the turns the last stop left in their sandboxes.
+  async function landLeft() {
+    for (const s of [...sessions.values()]) {
+      const landBack = adapters.get(s.record.harness)?.syncBack;
+      if (!s.record.landing || s.live || s.record.status === "ended" || !landBack) continue;
+      await landCommitsOf(s, (opts) => landBack(s.record, (line: string) => log(`${s.record.harness}: ${line}`), opts))
+        .catch((error: Json) => log(`could not land ${s.record.address}: ${error.message}`));
+    }
+  }
+
+  async function landCommitsOf(s: Json, syncBack: (opts: SyncBackOpts) => Promise<number | string | void>) {
+    const r = s.record;
     try {
-      const landed = await s.live.syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
+      const landed = await syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
+      delete r.landing;
+      save(s);
       delete s.landNote;
       if (typeof landed !== "number" || landed < 1) return;
       const branch = (await hostGit()?.(["rev-parse", "--abbrev-ref", "HEAD"], r.cwd))?.stdout.trim();
       const where = branch && branch !== "HEAD" ? `branch ${branch}` : r.cwd;
       await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: `landed ${landed} commit${landed === 1 ? "" : "s"} from the sandbox on ${where}${branch && branch !== "HEAD" ? `; open its PR with: temmo land request ${branch}` : ""}` }));
     } catch (error: Json) {
+      if (stopped || error instanceof LandingDeferred) return;
+      delete r.landing;
+      save(s);
       const note = `not copied to the host worktree yet: ${error.message}`;
       if (s.landNote === note) return;
       s.landNote = note;
@@ -2029,6 +2064,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       try {
         await endSession(late, "start timed out");
       } catch (error: Json) {
+        if (error instanceof LandingDeferred) return;
         // A part-way failure still ends it: the cap counts it until its status is ended, and its harness must stop.
         log(`could not end ${late.record.address}: ${error.message}`);
         late.record.status = "ended";
@@ -2737,7 +2773,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     await reconcileFailedBuilder(s.record);
     // The workflow already ended (or never recovered) and left the record open: nothing else will end it.
     // A stopping runner's engine answers nothing, so the restarted runner finishes the close.
-    if (!stopped && s.record.status !== "ended" && !(await workflowOpen(s.workflowId))) await endSession(s, "closed by the operator");
+    if (!stopped && s.record.status !== "ended" && !(await workflowOpen(s.workflowId))) {
+      await endSession(s, "closed by the operator").catch((error: Json) => { if (!(error instanceof LandingDeferred)) throw error; });
+    }
     return { status: s.record.status === "ended" ? "ended" : "closing" };
   }
 
@@ -2830,6 +2868,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       for (const record of listOwned(cfg)) await reconcileFailedBuilder(record);
     }
     await reconcileGhostRuns();
+    void landLeft();
     startQueue.open();
     // Most slots free through endSession and start(); this pass also catches an edited limit and any other way a session ends.
     queueTimer = setInterval(() => startQueue.pump(), QUEUE_PUMP_MS);
@@ -3153,7 +3192,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   /** Stops watching, aborts workflows where they wait (open steps are cut at the next boot), closes handles. */
   async function stop() {
     stopped = true;
-    // Closing a handle must not release its sandbox: sessions idle across a restart resume into theirs.
+    // From here no landing starts and closing a handle keeps its sandbox: the next start resumes or closes those sessions.
     for (const adapter of adapters.values()) adapter.suspend?.();
     clearInterval(pumpTimer);
     pumpTimer = null;
@@ -3178,6 +3217,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     while (snapshots.size) await Promise.allSettled(snapshots);
     for (const adapter of adapters.values()) await adapter.shutdown().catch(() => {});
+    // The process exits next, which would cut a landing under way in the middle of its merge.
+    await landingsSettled();
   }
 
   async function harnesses() {

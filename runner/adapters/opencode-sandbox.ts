@@ -22,6 +22,7 @@ import { findExecutable } from "../../lib/sessions/scope.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 
 import type { CloseOptions, SessionContext } from "../types.d.ts";
+import { childExits } from "./child-exit.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- session records, runner options and adapter handles are JSON
 type Json = any;
@@ -140,6 +141,8 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
 }) {
   const openshell = env.TEMMO_OPENSHELL_BIN || "openshell";
   const boxes = new Map<string, Box>(); // sandbox name -> its running server
+  let suspended = false; // set when the runner stops
+  const stopping = () => suspended;
   const ledger = createClaimLedger(); // which sessions (and restored records) hold each sandbox
   const landing = { label: LABEL, trailer: TRAILER };
 
@@ -282,7 +285,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
   const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: (line: string) => void, opts: CloseOptions = {}) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell,
+    openshell, env, ledger, name, id, project, owner: ownerOf(project), cwd, log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell, stopping,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { const box = boxes.get(name); if (box) await stopBox(box); },
   });
@@ -292,7 +295,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
     let closed = false;
     return {
       ...handle,
-      syncBack: (opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, landing, ...opts }),
+      syncBack: (opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, landing, stopping, ...opts }),
       fetchOrigin: (ref: string) => fetchIntoSandbox({ openshell, env, exec, sandbox: box.name, cwd, log: ctx.log, ref }),
       async close(opts?: CloseOptions) {
         if (closed) return;
@@ -362,11 +365,15 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    /** The runner is stopping: no landing starts any more, and the next start picks up those left. */
+    suspend() { suspended = true; },
     /** A record restored after a runner restart holds its sandbox until it resumes or is released. */
     restore(record: Json) {
       if (!claimableRecord(record)) return;
       ledger.claim(opencodeSandboxName(record.project), record.address, workdirName(record.cwd || ""));
     },
+    /** Lands a restored record's work, as its live handle's syncBack does. */
+    syncBack: (record: Json, log: (line: string) => void = () => {}, opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: opencodeSandboxName(record.project), cwd: record.cwd, log, landing, stopping, ...opts }),
     /** Ends a restored record that never resumed: lands its work and deletes the sandbox when no other session holds it. */
     async release(record: Json, log: (line: string) => void = () => {}, opts?: CloseOptions) {
       if (!claimableRecord(record)) return true;
@@ -374,7 +381,9 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
     },
     // Stops every server and forward; the sandboxes stay, so their sessions resume after a restart.
     async shutdown() {
+      const children = [...boxes.values()].flatMap((box) => [box.forward, box.serve]);
       await Promise.allSettled([...boxes.values()].map((box) => stopBox(box)));
+      await childExits(children);
     },
   };
 }

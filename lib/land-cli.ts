@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
-import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, unitsInstalled } from "./deploy-tree.ts";
+import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, runnerUnitNote, unitsInstalled } from "./deploy-tree.ts";
 import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, deployName, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
 import { verifyFailure } from "./deploy-verify.ts";
 import { operatorConfigs } from "./mode.ts";
@@ -258,6 +258,8 @@ export async function deploy(args: string[], {
     return 0;
   }
   const result = locked.value;
+  const unitNote = result.status === "deployed" ? runnerUnitNote(env) : "";
+  if (unitNote) err.write(`temmo: deploy: ${unitNote}\n`);
   // A hold stays on only while a drain is still waiting, or for the restart that ends it; anything else lifts it.
   const keepHold = result.status === "deployed" || (result.status === "deferred" && Boolean(result.drainingSince));
   if (drained.holding && !keepHold) await drain.release(env);

@@ -16,7 +16,8 @@ ExecStart=/usr/bin/node %h/ai-collab/runner/main.mjs
 Restart=on-failure
 RestartSec=2
 # Adapter children live in this unit's cgroup, so a UI restart never touches them; runner stops cut transcript runs.
-KillMode=control-group
+# Mixed: only the runner gets SIGTERM and it stops its children; a git merge that gets one leaves the worktree half updated.
+KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=15
 UMask=0077
