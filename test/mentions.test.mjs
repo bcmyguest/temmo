@@ -10,6 +10,7 @@ import { createUi, mentionedNames, startOnlyMentions } from "../web/server/ui.ts
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8795";
 
@@ -37,6 +38,7 @@ test("an @harness post reaches its running session, or starts one with the post 
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(t, "temmo-mention-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "codex"), "#!/bin/sh\n");
@@ -74,6 +76,7 @@ test("a post that only @harness:model-starts a session starts it and stays out o
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(t, "temmo-mention-start-only-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "codex"), "#!/bin/sh\n");
@@ -113,6 +116,7 @@ test("a post that tags a running agent as well as starting one still reaches tha
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(t, "temmo-mention-mixed-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "codex"), "#!/bin/sh\n");

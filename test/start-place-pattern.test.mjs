@@ -15,7 +15,7 @@ const TEAM = `digraph "duo" {
 const MODELS = { codex: [] };
 
 // A project home whose defaults.json names startPlace, with a git checkout, the "duo" team file and fake openshell, git and codex.
-function projectSetup(t, { startPlace, sandbox = "" }) {
+function projectSetup(t, { startPlace, sandbox = "", hostStarts }) {
   const home = tempDir(t, "start-place-pattern-");
   const bin = path.join(home, "bin");
   mkdirSync(bin);
@@ -28,7 +28,7 @@ function projectSetup(t, { startPlace, sandbox = "" }) {
   const config = path.join(home, ".config", "temmo");
   mkdirSync(config, { recursive: true });
   writeFileSync(path.join(config, "projects.json"), JSON.stringify([{ root, project: "demo", url: "http://127.0.0.1:9", peers: "claude,codex" }]));
-  writeFileSync(path.join(config, "defaults.json"), JSON.stringify({ startPlace }));
+  writeFileSync(path.join(config, "defaults.json"), JSON.stringify({ startPlace, hostStarts }));
   const file = teamFilePath(projectTeamsDir(root), "duo");
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, TEAM);
@@ -41,11 +41,34 @@ function projectSetup(t, { startPlace, sandbox = "" }) {
 }
 
 test("a pattern role started without the runner takes the configured start place", async (t) => {
-  for (const [startPlace, sandbox, expected] of [["openshell", "shared-box", "openshell"], ["worktree", "", "worktree"], ["folder", "shared-box", "folder"], ["openshell", "", "folder"]]) {
+  for (const [startPlace, sandbox, expected] of [["openshell", "shared-box", "openshell"], ["worktree", "", "worktree"], ["folder", "shared-box", "folder"]]) {
     const { env, cfg } = projectSetup(t, { startPlace, sandbox });
     const starts = [];
     await startRun(cfg, "duo", "ship it", env, { start: async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0123456789abcdef" }; }, models: MODELS });
     assert.equal(starts[0].place, expected, `startPlace ${startPlace}, shared sandbox ${sandbox || "none"}`);
     assert.equal(starts[0].patternRun, undefined, "only a runner run names its pattern run");
   }
+});
+
+const started = (starts) => async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0123456789abcdef", detail: "ok" }; };
+
+test("a pattern that wants the sandbox and cannot have it is refused, and the refusal names the one setting", async (t) => {
+  for (const startPlace of [undefined, "openshell"]) {
+    const { env, cfg } = projectSetup(t, { startPlace });
+    const starts = [];
+    const run = await startRun(cfg, "duo", "ship it", env, { start: started(starts), models: MODELS });
+    assert.deepEqual([run.status, starts], ["failed", []]);
+    assert.match(run.detail, /there is no sandbox for it: .*turn on "Run without a sandbox" in Settings \(hostStarts in defaults\.json\)/);
+  }
+});
+
+test("a pattern still runs where the machine already allows starts without a sandbox, and says so", async (t) => {
+  for (const [allowed, place] of [[{ startPlace: "openshell", hostStarts: true }, "folder"], [{ hostStarts: true }, "folder"], [{ startPlace: "folder" }, "folder"], [{ startPlace: "worktree" }, "worktree"]]) {
+    const { env, cfg } = projectSetup(t, allowed);
+    const starts = [];
+    const run = await startRun(cfg, "duo", "ship it", env, { start: started(starts), models: MODELS });
+    assert.deepEqual([run.status, starts[0].place, run.detail], ["running", place, "ok; Runs on this machine, no sandbox"], JSON.stringify(allowed));
+  }
+  const { env, cfg } = projectSetup(t, { startPlace: "openshell", sandbox: "shared-box" });
+  assert.equal((await startRun(cfg, "duo", "ship it", env, { start: started([]), models: MODELS })).detail, "ok", "a sandboxed role carries no notice");
 });

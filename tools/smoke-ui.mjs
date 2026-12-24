@@ -49,8 +49,8 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   // The first project gets a scheduled factory tick, so the home project list shows its switch.
   if (factory) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "schedules.json"), JSON.stringify([
     { name: "factory", everyMinutes: 10, cwd: projectsConfig[0].root, command: ["node", "runner/factory-tick.mjs"], timeoutSec: 540 }]));
-  // openRepo: defaults.json gives opened repos their bus settings (lib/open-repo.ts).
-  if (openRepo) writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ url: fake.url, peers }));
+  // The fixture's machine chose host runs, so no test here meets the no-sandbox question. openRepo: opened repos get their bus settings (lib/open-repo.ts).
+  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ startPlace: "folder", ...(openRepo ? { url: fake.url, peers } : {}) }));
   const projects = loadProjects(env, { host: "operator" });
   // attention: the attention fixture (test/attention-browser.test.mjs) injects its own items below, from live sessions only.
   if (!attention) {

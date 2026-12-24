@@ -8,6 +8,7 @@ import { checkPrompt, outputId, startCommand } from "../lib/sessions/launch.ts";
 import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8795";
 const IDS = {
@@ -30,6 +31,7 @@ async function setup(t, { harnesses = ["claude", "codex", "cursor"] } = {}) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir({ after }, "temmo-start-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   const root = path.join(home, "project");
   const record = path.join(home, "record");

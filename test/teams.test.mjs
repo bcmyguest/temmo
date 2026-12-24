@@ -12,6 +12,7 @@ import { sessionLabel } from "../lib/config.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 test("parseMember accepts harness and harness:model", () => {
   assert.equal(parseMember("claude"), "claude");
@@ -37,6 +38,7 @@ test("team CLI create, list, delete, start and status", async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(t, "temmo-team-cli-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "codex"), "#!/bin/sh\n");

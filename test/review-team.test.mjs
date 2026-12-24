@@ -10,6 +10,7 @@ import { teamStart } from "../lib/catalog/roster.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const LIMIT = { window: "five_hour", windowName: "5-hour", resetsAt: null, wording: true, verified: true, source: "test" };
 const FALLBACK = `${CURSOR_FALLBACK.harness}:${CURSOR_FALLBACK.model}`;
@@ -30,6 +31,7 @@ async function fixture(t) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir({ after }, "temmo-review-team-");
+  startInFolder(home);
   const root = path.join(home, "repo");
   const stateDir = path.join(home, "state");
   mkdirSync(root);
@@ -65,6 +67,7 @@ test("the review team validates and a limited role names its fallback", async (t
   const sent = [];
   const result = await alertLimit({ ...cfg, peer, session: label }, {
     harness: reviewer.harness,
+    env,
     limit: LIMIT,
     auto: true,
     start: async (_cfg, options) => {

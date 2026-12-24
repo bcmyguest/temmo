@@ -37,7 +37,7 @@ The quick start installs the message bus, the phone app and the agent plugins, s
 
 Two parts are [separate installs](docs/quick-start.md#add-the-runner-and-a-sandbox):
 
-- **The runner** starts sessions from the phone. By itself it runs them in your project folder, as you.
+- **The runner** starts sessions from the phone. Without a sandbox, New session asks before it runs one on your machine, as you.
 - **OpenShell**, added to the runner, puts the sessions you start from the phone in a sandbox.
 
 [What setup installs](docs/quick-start.md#what-setup-does) · [Flags](docs/quick-start.md) · [Phone access](docs/quick-start.md#phone-access)

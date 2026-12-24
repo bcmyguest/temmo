@@ -9,11 +9,13 @@ import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 test("stop() calls suspend() on every adapter before closing a live handle", async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir(t, "temmo-runner-suspend-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root, { recursive: true });
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

@@ -9,6 +9,7 @@ import { resetScopeProbe, scopeAvailable, systemdRunOnPath } from "../lib/sessio
 import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8795";
 const ID = "77777777-2222-4333-8444-555555555555";
@@ -51,6 +52,7 @@ function unitEnv(files) {
 // A directory layout for one test: a bin with an optional systemd-run and a fake claude, a root, and a record file.
 function setupFiles({ systemdRun = true } = {}) {
   const home = tempDir({ after }, "temmo-scope-ui-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   const root = path.join(home, "project");
   const record = path.join(home, "record.jsonl");

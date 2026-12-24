@@ -13,10 +13,12 @@ import { openDurable } from "../lib/durable.ts";
 import { createRunner, WAKE } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 // The state dir is the default one under HOME, so the child's env (which drops TEMMO_*) finds the same records.
 function setup(t, fake) {
   const home = tempDir({ after }, "temmo-managed-start-");
+  startInFolder(home);
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = path.join(home, "demo");
   mkdirSync(root);

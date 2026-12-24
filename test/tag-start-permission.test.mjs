@@ -10,6 +10,7 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8798";
 const THREAD = "th_" + "1".padStart(16, "0");
@@ -32,10 +33,11 @@ async function world(t, defaults) {
   const root = path.join(home, "project");
   const worktree = path.join(root, ".claude", "worktrees", "wt-tag");
   mkdirSync(worktree, { recursive: true });
-  const xdg = path.join(home, "config");
+  const xdg = path.join(home, ".config");
   mkdirSync(path.join(xdg, "temmo"), { recursive: true });
   writeFileSync(path.join(xdg, "temmo", "projects.json"), JSON.stringify([{ project: "demo", root }]));
   if (defaults) writeFileSync(path.join(xdg, "temmo", "defaults.json"), JSON.stringify(defaults));
+  startInFolder(home);
   const env = {
     ...peerEnv(fake, { peer: "operator", stateDir: path.join(home, "state"), TEMMO_PEERS: "claude", XDG_CONFIG_HOME: xdg }),
     HOME: home, PATH: [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter), TEMMO_SCOPE: "off", TEMMO_UI_ORIGIN: "x",
@@ -78,6 +80,7 @@ test("a configured claudePermissionMode still decides a tag start's mode", async
 
 test("a Claude CLI start in OpenShell runs with bypassPermissions", async (t) => {
   const home = tempDir({ after }, "temmo-openshell-perm-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   const record = path.join(home, "record");
   const root = path.join(home, "project");

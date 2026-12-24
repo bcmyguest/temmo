@@ -6,10 +6,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo, hasLogo } from "./logos";
 import { cn } from "@/lib/utils";
-import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, DEFAULT_MODEL_LABEL, runsOutsideSandbox } from "@/lib/new-session";
+import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, DEFAULT_MODEL_LABEL } from "@/lib/new-session";
 import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { modelStore, recentModels, rememberModel } from "@/lib/model-memory";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
+import { NoSandboxNotice } from "./no-sandbox";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
 import { conversationKey, drafts } from "@/lib/view-memory";
@@ -244,7 +245,7 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * The new-agent dialogue, shaped like Cursor's composer: the prompt first, then one pill row (mode, model, place) with
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
-export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
+export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
   // The project's recent picks, newest first; the console remounts the composer on a project switch.
   const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
   const first = useMemo(() => [...recent, ...(startDefault ? [startDefault] : [])], [recent, startDefault]);
@@ -255,6 +256,10 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const [env, setEnv] = useState(() => envChoice("", envOptions(places), startPlace));
   // An env picked on the toolbar outranks the configured place while the harness can still use it.
   const envPicked = useRef(false);
+  // Why this harness has no sandbox here; the start waits for the person's yes unless Settings remembers it.
+  const [accepted, setAccepted] = useState("");
+  const unsandboxed = noSandbox[choice.harness] || "";
+  const blocked = Boolean(unsandboxed) && !hostStarts && accepted !== unsandboxed;
   const [pick, setPick] = useState(EMPTY_PICK);
   const [current, setCurrent] = useState("");
   const place = env === "existing" ? "worktree" : env;
@@ -298,10 +303,18 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
 
   // A start in a thread runs in that thread's worktree, so place and code mode drop out (web/server/ui.ts start).
   const inThread = Boolean(thread) && threads.some(item => item.id === thread);
-  const canSend = !busy && Boolean(text.trim()) && Boolean(choice.harness) && (inThread || env !== "existing" || Boolean(pick.worktreePath));
+  const canSend = !busy && !blocked && Boolean(text.trim()) && Boolean(choice.harness) && (inThread || env !== "existing" || Boolean(pick.worktreePath));
   const codeOn = !inThread && codeModeField(choice.harness, codeMode, mode, place).codeMode === true;
   const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
   const failure = result && result.status !== "started" ? [result.status, result.detail].filter(Boolean).join(" · ") : "";
+
+  // The notice waits for the next prompt after a start, so it does not read as a fault of the one that went through.
+  const justStarted = !text.trim() && Boolean(added || result?.status === "started");
+  function accept() {
+    setAccepted(unsandboxed);
+    // The button that had the focus goes away; a phone keeps its keyboard closed.
+    if (!coarse) document.getElementById("new-agent-prompt")?.focus();
+  }
 
   function choose(item) {
     picked.current = true;
@@ -318,11 +331,13 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     try {
       // A new worktree always names its base, so the toolbar's "from main" is what git uses.
       const where = envPayload(env, env === "worktree" ? { ...pick, base: pick.base || current || "HEAD" } : pick);
-      const payload = { harness: choice.harness, prompt, startMode: mode, ...(inThread ? { thread } : where), ...(choice.model ? { model: choice.model } : {}), ...(inThread ? {} : codeModeField(choice.harness, codeMode, mode, place)), ...(permission?.send || {}) };
+      const payload = { harness: choice.harness, prompt, startMode: mode, ...(inThread ? { thread } : where), ...(unsandboxed && accepted === unsandboxed ? { noSandbox: true } : {}), ...(choice.model ? { model: choice.model } : {}), ...(inThread ? {} : codeModeField(choice.harness, codeMode, mode, place)), ...(permission?.send || {}) };
       const next = await start(payload);
       const started = next?.status === "started";
       if (another && started) setAdded({ session: next.session, prompt, warning: next.warning }); else setResult(next);
       if (started) setDraft("");
+      // One yes covers one start, also one the runner still has to make.
+      if (started || next?.status === "queued") setAccepted("");
     } catch (error) {
       setResult({ status: "failed", detail: error.message });
     } finally {
@@ -367,10 +382,11 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           </div>
         </>}
     </div>
-    {startable.length > 0 && !inThread && <SessionToolbar project={project} places={places} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
+    {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} disabled={busy} accept={accept}/>}
+    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={places} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
-    {startable.length > 0 && runsOutsideSandbox({ startPlace, places: offered, harness: choice.harness, sandboxHarnesses }) && <p data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
-      {modelLabel({ harness: choice.harness })} has no sandbox install: it runs on this machine, not in OpenShell.</p>}
+    {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
+      Runs on this machine, no sandbox: {unsandboxed}.</p>}
     {added && <p role="status" data-new-session-status="added" className="flex min-w-0 items-center gap-1 px-2 pt-1.5 text-xs text-muted-foreground">
       <span className="min-w-0 truncate">Started “{added.prompt}”{added.warning ? " · " + added.warning : ""}</span>
       {addedReady && <Button type="button" variant="link" size="xs" className="min-h-11 shrink-0 md:min-h-0" onClick={() => { close(); open(added.session); }}>Open</Button>}</p>}

@@ -61,7 +61,7 @@ test("a pattern takeover's first prompt names the replacement's own address, not
   git("init");
   git("-c", "user.name=Tests", "-c", "user.email=tests@example.test", "commit", "--allow-empty", "-m", "initial");
   mkdirSync(join(ctx.home, ".config", "temmo"), { recursive: true });
-  writeFileSync(join(ctx.home, ".config", "temmo", "defaults.json"), JSON.stringify({ fallbacks: [] }));
+  writeFileSync(join(ctx.home, ".config", "temmo", "defaults.json"), JSON.stringify({ fallbacks: [], startPlace: "folder" }));
   await saveTeamText(ctx.cfg, "duo", `digraph duo {
     pm [agent=cursor, prompt="Plan", fallback=claude];
     pm -> done [on="planned"];

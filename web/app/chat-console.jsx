@@ -33,6 +33,7 @@ import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
 import { AutoMergeSetting } from "./auto-merge";
+import { HostStartsSetting } from "./no-sandbox";
 import { PreviewLinks, PreviewsSettings } from "./previews";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
@@ -664,8 +665,8 @@ export function Console({ account }) {
     <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle>Settings</SheetTitle>
-        <SheetDescription>Fallback models for every team, in the order they are tried, auto-merge and dev server previews</SheetDescription></div>
-        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><AutoMergeSetting className="border-t px-4 py-4"/><PreviewsSettings/></>}</div>
+        <SheetDescription>Fallback models for every team, in the order they are tried, starts without a sandbox, auto-merge and dev server previews</SheetDescription></div>
+        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><HostStartsSetting className="border-t px-4 py-4"/><AutoMergeSetting className="border-t px-4 py-4"/><PreviewsSettings/></>}</div>
       </SheetContent>
     </Sheet>
     <OutcomeRequest project={outcomeProject} close={() => setOutcomeProject("")} disabled={working} error={outcomeError}
@@ -780,7 +781,7 @@ export function Console({ account }) {
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>
         </div>}
-        {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={counted.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []}
+        {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={counted.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []} noSandbox={data.noSandbox} hostStarts={data.hostStarts === true}
           startDefault={data.startDefault} codeModeDefault={data.codeModeDefault !== false} permissionDefaults={data.permissionDefaults} agents={data.agents} models={models} disabled={!ready} start={startSession} close={closeComposer}
           threads={openThreads} thread={startThread} setThread={setStartThread} open={openAddress} switchProject={switchProject} draft={composerDraft}/>}
         {level === "session" && selected.subagent && <div data-subagent-chat={selected.subagent} className="mx-auto mt-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-sm">

@@ -39,8 +39,8 @@ Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFil
 
 | You have | A session you start from the phone |
 |---|---|
-| The quick start alone | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, any Ask or Plan start, and a tag such as `@claude` in a chat do start, in the project folder, as you |
-| The runner | Runs in the project folder or a new git worktree, as you |
+| The quick start alone | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
+| The runner | Runs in the project folder or a new git worktree, as you, once you choose **Run on this machine, no sandbox** ([When there is no sandbox](phone-ui.md#when-there-is-no-sandbox)) |
 | The runner and [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), in a git repo | Runs in an OpenShell sandbox unless you pick another place |
 
 1. **Install the runner**, the service that starts and holds sessions. Setup from npm puts Temmo in `~/.local/share/temmo/app`; from a clone, set `app` to the clone's path.

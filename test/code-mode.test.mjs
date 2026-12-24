@@ -23,6 +23,7 @@ import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { makeRunner, setup } from "./helpers/runner-ctx.mjs";
 import { sessionLabel } from "../lib/config.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const FAKE_CODEX = fileURLToPath(new URL("./helpers/fake-codex-app-server.mjs", import.meta.url));
 const MODELS = { claude: ["claude-haiku-5-5"], codex: ["gpt-5"], cursor: ["deepseek-v41-flash-1017-high"] };
@@ -135,7 +136,7 @@ test("the runner resolves code mode per start, records it, and hands it to the a
   try {
     const first = await runner.start({ project: "demo", harness: "claude", prompt: "hello" });
     const second = await runner.start({ project: "demo", harness: "claude", prompt: "hello", codeMode: false });
-    writeFileSync(join(ctx.home, ".config", "temmo", "defaults.json"), JSON.stringify({ codeMode: false }));
+    writeFileSync(join(ctx.home, ".config", "temmo", "defaults.json"), JSON.stringify({ codeMode: false, startPlace: "folder" }));
     await runner.start({ project: "demo", harness: "claude", prompt: "hello" });
     assert.deepEqual(opened, [true, false, false]);
     assert.equal(readOwned(ctx.cfg, sessionLabel(first.nativeId)).codeMode, true);
@@ -163,6 +164,7 @@ test("team.dot code_mode=on|off parses, round-trips, rejects other values, and r
   assert.equal(parseDot(TEAM.replace(', code_mode="off"', "")).nodes[0].codeMode, undefined);
 
   const env = configHome(t);
+  startInFolder(env.HOME);
   const root = join(env.HOME, "repo");
   mkdirSync(root);
   writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify([{ root, project: "demo", url: "http://127.0.0.1:9", peers: "claude,codex,cursor" }]));

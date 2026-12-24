@@ -29,7 +29,7 @@ async function world(t, { extra = {}, defaults, reply = { status: 201, body: { s
   const xdg = path.join(home, "config");
   mkdirSync(path.join(xdg, "temmo"), { recursive: true, mode: 0o700 });
   writeFileSync(path.join(xdg, "temmo", "projects.json"), JSON.stringify([{ project: "demo", root }]));
-  if (defaults) writeFileSync(path.join(xdg, "temmo", "defaults.json"), JSON.stringify(defaults));
+  writeFileSync(path.join(xdg, "temmo", "defaults.json"), JSON.stringify({ hostStarts: true, ...defaults }));
   const socket = path.join(home, "runner.sock");
   writeFileSync(socket, "");
   const env = {

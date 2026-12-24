@@ -9,6 +9,7 @@ import { staleRoles, unsettledLine } from "../lib/pattern-stall.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const MODELS = { claude: ["claude-haiku-5-5", "claude-opus-5-5"], codex: ["gpt-6.2-sol"], cursor: ["auto", "deepseek-v41-flash-1017-high"] };
 const TEAM = `digraph "duo" {
@@ -28,6 +29,7 @@ async function fixture(t, fallbacks = ["codex:gpt-6.2-sol", "cursor:auto", "clau
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });
   writeFileSync(path.join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root, project: "demo", url: fake.url, peers: "claude,codex,cursor" }]));
   writeFileSync(path.join(home, ".config", "temmo", "defaults.json"), JSON.stringify({ fallbacks }));
+  startInFolder(home);
   const env = { ...peerEnv(fake, { peer: "operator", stateDir: path.join(home, "state"), TEMMO_PEERS: "claude,codex,cursor", TEMMO_PROJECT: "demo" }), HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
   return { env, cfg: loadConfig(env) };
 }

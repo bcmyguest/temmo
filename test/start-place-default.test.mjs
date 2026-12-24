@@ -57,10 +57,11 @@ test("a runner start with no place goes to openshell with full access when the h
   assert.deepEqual([record.place, record.permissionMode], ["openshell", "full-access"]);
 });
 
-test("a runner start with no place stays in the folder when startPlace is folder, openshell is missing, or the harness cannot", async (t) => {
+test("a runner start with no place and no usable sandbox is refused, and uses the folder only where the machine chose it", async (t) => {
   assert.equal((await startWith(t, { harness: "cursor", defaults: { startPlace: "folder" } })).record.place, "folder");
-  assert.equal((await startWith(t, { harness: "cursor", openshell: false })).record.place, "folder");
-  assert.equal((await startWith(t, { harness: "claude", capabilities: {} })).record.place, "folder");
-  // Codex runs in OpenShell only as a tracked builder, so a plain start keeps the folder.
-  assert.equal((await startWith(t, { harness: "codex" })).record.place, "folder");
+  // Codex with this adapter runs in OpenShell only as a tracked builder.
+  for (const [start, why] of [[{ harness: "cursor", openshell: false }, /OpenShell is not installed on this machine/], [{ harness: "claude", capabilities: {} }, /claude cannot run in the OpenShell sandbox here/], [{ harness: "codex" }, /codex cannot run in the OpenShell sandbox here/]]) {
+    await assert.rejects(startWith(t, start), (error) => error.status === 409 && why.test(error.message) && /read and change anything your account can/.test(error.message));
+    assert.equal((await startWith(t, { ...start, defaults: { hostStarts: true } })).record.place, "folder");
+  }
 });

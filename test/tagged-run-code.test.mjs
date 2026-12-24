@@ -32,7 +32,7 @@ for (const tag of ["@codex:gpt-6.2-sol", "@codex"]) {
     const root = join(home, "project");
     mkdirSync(root);
     writeFileSync(join(config, "projects.json"), JSON.stringify([{ root, project: "demo", url: fake.url, peers: "codex" }]));
-    writeFileSync(join(config, "defaults.json"), JSON.stringify({ readsThroughRunCode: false }));
+    writeFileSync(join(config, "defaults.json"), JSON.stringify({ readsThroughRunCode: false, startPlace: "folder" }));
     writeFileSync(join(bin, "codex"), `#!${process.execPath}
 const { spawnSync } = require("node:child_process");
 const { writeFileSync } = require("node:fs");
