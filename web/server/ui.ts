@@ -3609,9 +3609,10 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (shownMode && shownMode !== nowMode) broadcast();
     shownMode = nowMode;
     tendTerminalPrompts(mode.mode);
-    const askEvery = gateway.down ? GATEWAY_DOWN_MS : GATEWAY_UP_MS;
-    if (!hosted && (clients.size || !gateway.checkedAt) && Date.now() - gateway.checkedAt > askEvery && [...projects.values()].some(project => startPlaces(project).includes("openshell"))) void checkGateway();
     if (!clients.size) return;
+    // Only an open page has the gateway asked; a start asks for itself.
+    const askEvery = gateway.down ? GATEWAY_DOWN_MS : GATEWAY_UP_MS;
+    if (!hosted && Date.now() - gateway.checkedAt > askEvery && [...projects.values()].some(project => startPlaces(project).includes("openshell"))) void checkGateway();
     void updatesHold?.refresh().then(changed => { if (changed) broadcast(); });
     for (const project of projects.values()) {
       try { cardWork.refresh(project, groupSubagents(activityRows(activityList(project)))); }
