@@ -262,7 +262,9 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   // A stopped sandbox: the start takes a host place, and the OpenShell choice returns once the sandbox answers.
   const stopped = sandboxDown && unsandboxed === sandboxDown.reason ? sandboxDown : null;
   const usable = stopped ? places.filter(id => id !== "openshell") : places;
-  const env = envChoice(chosenEnv, envOptions(usable));
+  // A place picked meanwhile holds only while the sandbox is stopped.
+  const [hostPick, setHostPick] = useState("");
+  const env = envChoice((stopped && hostPick) || chosenEnv, envOptions(usable));
   const blocked = Boolean(unsandboxed) && !hostStarts && accepted !== unsandboxed;
   const [pick, setPick] = useState(EMPTY_PICK);
   const [current, setCurrent] = useState("");
@@ -387,7 +389,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
         </>}
     </div>
     {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
-    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
+    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { if (stopped) return setHostPick(next); envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
     {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
       Runs on this machine, no sandbox: {unsandboxed}.{stopped && <> {stopped.lead}: <code className="font-mono break-words">{stopped.command}</code></>}</p>}

@@ -1,5 +1,6 @@
 // Loads the UI at phone width. Pass --decisions, --composer, --home-sessions, --inactive, --kanban, --project-nav, --factory, or --ui-sdk.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -16,7 +17,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, previewAddress, runner, moreProjects = [], moreThreads = [] } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, gitRepo = false, previewAddress, runner, moreProjects = [], moreThreads = [] } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -30,6 +31,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   const projectsConfig = names.map(project => {
     const root = join(dir, project);
     mkdirSync(root);
+    if (gitRepo) for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init"]]) execFileSync("git", args, { cwd: root });
     const doc = { v: 1, tasks: [] };
     addTask(doc, { id: project, title: project === names[0] ? "Mobile layout" : "Publish draft", priority: "P1" });
     if (kanban) {

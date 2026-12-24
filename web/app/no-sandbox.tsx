@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { Check } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,8 @@ export function NoSandboxNotice({ reason, fix, disabled, accept }: { reason: str
     <h3 id={id} className="font-medium">No sandbox for this session</h3>
     <p role="status" className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. {fix ? fix.lead + ":" : `You can still run it without one. ${RISK}`}</p>
     {fix && <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3">
-      <code className="min-w-0 flex-1 py-2 font-mono text-xs break-words">{fix.command}</code>
+      {/* A flag such as --local stays on one line. */}
+      <code className="min-w-0 flex-1 py-2 font-mono text-xs">{fix.command.split(" ").map((word, at) => <Fragment key={at}>{at > 0 && " "}<span className="whitespace-nowrap">{word}</span></Fragment>)}</code>
       <CopyButton text={fix.command} className="shrink-0 pointer-coarse:[&_button]:size-11"/>
     </div>}
     {fix && <p className="text-muted-foreground">You can still run it without one. {RISK}</p>}

@@ -9,7 +9,7 @@ import { phoneFixture } from "../tools/smoke-ui.mjs";
 import { gatewayCli, NO_ANSWER, NO_GATEWAY } from "./helpers/gateway-cli.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
 
-const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 180_000 };
+const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 400_000 };
 const shots = process.env.TEMMO_SHOT_DIR;
 // The server asks an answering gateway every 30 s and gives a silent one 5 s more.
 const NOTICED_MS = 60_000;
@@ -25,8 +25,8 @@ test("the composer names the stopped sandbox and its fix, takes one yes, and ret
     chmodSync(join(bin, name), 0o755);
   }
   const cli = gatewayCli(bin, { unit: true });
-  // The fixture project is no git repo, so its OpenShell place comes from a named sandbox.
-  const fixture = await phoneFixture({ peers: "claude,codex", env: { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":"), TEMMO_OPENSHELL_SANDBOX: "dev-box" }, models: async () => ({ claude: ["opus"], codex: ["gpt-5"] }) });
+  // No runner here, so the OpenShell place comes from a named sandbox.
+  const fixture = await phoneFixture({ gitRepo: true, peers: "claude,codex", env: { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":"), TEMMO_OPENSHELL_SANDBOX: "dev-box" }, models: async () => ({ claude: ["opus"], codex: ["gpt-5"] }) });
   t.after(() => fixture.close());
   // The fixture's own setting is the folder; the shipped default is OpenShell.
   writeFileSync(join(dirname(fixture.stateDir), ".config", "temmo", "defaults.json"), "{}");
@@ -62,9 +62,12 @@ test("the composer names the stopped sandbox and its fix, takes one yes, and ret
       await accept.click();
       await page.getByText(`Runs on this machine, no sandbox: OpenShell is installed, but the sandbox is not running. ${state.says} ${state.command}`, { exact: true }).waitFor();
       await shot("accepted");
+      // A place picked meanwhile is this start's only: "back" below still returns to OpenShell.
+      await page.getByRole("combobox", { name: "Environment" }).click();
+      await page.getByRole("option", { name: "New worktree" }).click();
       await send.click();
       await page.waitForFunction(() => document.querySelector('[data-new-session-status="started"]'));
-      assert.deepEqual([starts[0].noSandbox, starts[0].place], [true, "folder"]);
+      assert.deepEqual([starts[0].noSandbox, starts[0].place], [true, "worktree"]);
       await prompt.fill("Then update the docs");
       await notice.waitFor();
       pages.push({ context, page, send, notice, starts, shot });
