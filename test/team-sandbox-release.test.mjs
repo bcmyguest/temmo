@@ -165,7 +165,7 @@ async function cursorRunner(fake) {
 }
 
 test("closing a session the runner restored after a restart releases its sandbox", async (testCtx) => {
-  // The first runner still lives here; its landing and the second's take turns on the worktree.
+  // The first runner still lives here, so a landing of its own may keep a sandbox-back dir; this folder catches it.
   const tmp = tempDir(testCtx, "temmo-team-tmp-");
   const savedTmp = process.env.TMPDIR;
   process.env.TMPDIR = tmp;
@@ -194,7 +194,7 @@ test("closing a session the runner restored after a restart releases its sandbox
     assert.equal(second.runner.get(started.session).status, "idle");
     assert.deepEqual(await second.runner.close(started.session), { status: "ended" });
 
-    // Whichever runner lands first brings the file; the other finds nothing new.
+    // Only the second runner's close brings this uncommitted file: the first is suspended, and turn landings carry commits only.
     await until(() => existsSync(path.join(cwd, "made-inside.txt")), "the synced-back file on the host worktree");
     assert.equal(readFileSync(path.join(cwd, "made-inside.txt"), "utf8"), "from the sandbox\n");
     assert.deepEqual(names(t), [], "the sandbox is deleted");
