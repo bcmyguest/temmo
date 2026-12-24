@@ -30,7 +30,10 @@ areas:
       - lib/land-cli.ts
       - lib/land-sweep.ts
       - lib/merge-*.ts
+      - lib/pr-flow.ts
+      - lib/thread-branch.ts
       - lib/verify-record.ts
+      - lib/verify-refresh.ts
       - scripts/git-hooks/**
       - scripts/install-git-hooks.sh
       - scripts/run-tests.mjs
@@ -46,12 +49,14 @@ areas:
       - .claude/settings.json
       - .codex/config.toml
       - opencode.json
-      - lib/acp/permission.ts
+      - lib/acp/**
       - lib/agent-guard.ts
       - lib/approval*.ts
       - lib/bus.ts
       - lib/bus-postgres.ts
       - lib/lesson-evasion.ts
+      - lib/mode.ts
+      - lib/mode-record.ts
       - lib/operator.ts
       - lib/operator-token.ts
       - lib/permission-default.ts
@@ -60,10 +65,13 @@ areas:
       - lib/signed-approval.ts
       - lib/subagent-guard.ts
       - lib/team-permission.ts
+      - runner/control.ts
+      - scripts/temmo-bus.mjs
       - web/*.js
       - web/*.mjs
       - web/app/api/**
       - web/server/auth.ts
+      - web/server/hosted.ts
       - web/server/preview-gateway.ts
       - web/server/run-terminal.ts
 
@@ -101,7 +109,7 @@ areas:
     level: high
     why: changes what a sandboxed agent can reach, or when its unsaved work is deleted
     paths:
-      - lib/builder/policy.ts
+      - lib/builder/**
       - lib/code-read-policy.yaml
       - lib/code-run.ts
       - lib/sandbox.ts
@@ -185,6 +193,7 @@ areas:
       - lib/deploy-tree.ts
       - lib/hook.mjs
       - lib/install-*.ts
+      - lib/npm-app.ts
       - lib/opencode-plugin.mjs
       - lib/pi-extension.mjs
       - lib/plugin-copy.ts
