@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { sendMessage } from "./messaging.ts";
 import { DONE, requiredHandoffs } from "./catalog/pattern-model.ts";
 import { getPattern, validatePatternModels } from "./catalog/patterns.ts";
-import { checkPrompt, noSandboxReason, noSandboxRefusal, sessionStartPlace, startSession } from "./sessions/launch.ts";
+import { checkPrompt, NO_SANDBOX_NOTICE, noSandboxReason, noSandboxRefusal, sessionStartPlace, startSession } from "./sessions/launch.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { withLock, writeState } from "./state.ts";
 import { autoDefaults } from "./config.ts";
@@ -258,7 +258,9 @@ async function launchRole(cfg: Cfg, run: Run, role: Role, env: Env, start: Start
   if (!place) return { status: "failed", detail: noSandboxRefusal(noSandboxReason(cfg, role.harness, env)) };
   const board = await boardLines(cfg, run, role, env);
   const prompt = checkBrief(roleBrief(run, role, arrival, index, takeover) + board);
-  return start(cfg, { harness: role.harness, prompt, system: true, env, managed: true, patternRole: role.id, claudePermission: run.definition?.permission ?? "auto", place, ...(run.openshell ? { patternRun: run.id } : {}), ...(role.model ? { model: role.model } : {}), ...(typeof role.codeMode === "boolean" ? { codeMode: role.codeMode } : {}) });
+  const result = await start(cfg, { harness: role.harness, prompt, system: true, env, managed: true, patternRole: role.id, claudePermission: run.definition?.permission ?? "auto", place, ...(run.openshell ? { patternRun: run.id } : {}), ...(role.model ? { model: role.model } : {}), ...(typeof role.codeMode === "boolean" ? { codeMode: role.codeMode } : {}) });
+  if (!result || result.status === "failed" || place === "openshell") return result;
+  return { ...result, detail: [result.detail, NO_SANDBOX_NOTICE].filter(Boolean).join("; ") };
 }
 
 async function launchOnce(cfg: Cfg, run: Run, role: Role, env: Env, start: Start, arrival: Arrival | undefined, index: number, takeover?: string): Promise<Json> {

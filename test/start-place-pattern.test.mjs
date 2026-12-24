@@ -50,15 +50,25 @@ test("a pattern role started without the runner takes the configured start place
   }
 });
 
-test("a pattern role with no usable sandbox does not start, unless the machine lets it run without one", async (t) => {
-  for (const hostStarts of [undefined, true]) {
-    const { env, cfg } = projectSetup(t, { startPlace: "openshell", hostStarts });
+const started = (starts) => async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0123456789abcdef", detail: "ok" }; };
+
+test("a pattern that wants the sandbox and cannot have it is refused, and the refusal names the one setting", async (t) => {
+  for (const startPlace of [undefined, "openshell"]) {
+    const { env, cfg } = projectSetup(t, { startPlace });
     const starts = [];
-    const run = await startRun(cfg, "duo", "ship it", env, { start: async (_cfg, options) => { starts.push(options); return { status: "started", session: "codex#0123456789abcdef" }; }, models: MODELS }).catch((error) => error);
-    if (hostStarts) assert.equal(starts[0].place, "folder");
-    else {
-      assert.deepEqual(starts, []);
-      assert.match(run.message ?? JSON.stringify(run), /there is no sandbox for it/);
-    }
+    const run = await startRun(cfg, "duo", "ship it", env, { start: started(starts), models: MODELS });
+    assert.deepEqual([run.status, starts], ["failed", []]);
+    assert.match(run.detail, /there is no sandbox for it: .*turn on "Run without a sandbox" in Settings \(hostStarts in defaults\.json\)/);
   }
+});
+
+test("a pattern still runs where the machine already allows starts without a sandbox, and says so", async (t) => {
+  for (const [allowed, place] of [[{ startPlace: "openshell", hostStarts: true }, "folder"], [{ hostStarts: true }, "folder"], [{ startPlace: "folder" }, "folder"], [{ startPlace: "worktree" }, "worktree"]]) {
+    const { env, cfg } = projectSetup(t, allowed);
+    const starts = [];
+    const run = await startRun(cfg, "duo", "ship it", env, { start: started(starts), models: MODELS });
+    assert.deepEqual([run.status, starts[0].place, run.detail], ["running", place, "ok; Runs on this machine, no sandbox"], JSON.stringify(allowed));
+  }
+  const { env, cfg } = projectSetup(t, { startPlace: "openshell", sandbox: "shared-box" });
+  assert.equal((await startRun(cfg, "duo", "ship it", env, { start: started([]), models: MODELS })).detail, "ok", "a sandboxed role carries no notice");
 });

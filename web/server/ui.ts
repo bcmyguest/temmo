@@ -845,7 +845,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   }
 
   // @pattern in any chat starts a run of the saved pattern with the text after the tag as its task.
-  async function routePatternMentions(project: Json, body: Json) {
+  async function routePatternMentions(project: Json, body: Json, target: Json) {
     const { cfg } = project;
     const patterns = listPatterns(cfg, env);
     const notes = [];
@@ -853,6 +853,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       const task = teamTask(body, name);
       const started = await startRun(cfg, name, task, env, { start, models: await models(cfg.stateDir, env, { peers: cfg.peers }) }).catch((error) => ({ status: "failed", detail: error.message }));
       notes.push(`@${name} run ${started.id ?? ""} ${started.status}${started.detail ? ": " + started.detail : ""}`);
+      if (started.status === "failed") await refuseStart(project, target, "@" + name, started.detail);
     }
     return notes;
   }
@@ -892,7 +893,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const direct = (to: Json, forSubagent?: Json) => sendMessage(operator, to, body, { operatorThread: true, mentionedIn: target, attachment, ...(broadcastId ? { mentionOf: broadcastId } : {}), ...(by ? { by } : {}), ...(forSubagent ? { forSubagent } : {}) });
     const notes = attachment
       ? mentionedTeams(body, teamNames).map(name => "@" + name + " needs a text-only message to start")
-      : [...(await routeTeamMentions(project, body, target, by, thread)), ...(await routePatternMentions(project, body))];
+      : [...(await routeTeamMentions(project, body, target, by, thread)), ...(await routePatternMentions(project, body, target))];
     for (const name of mentionedNames(body, cfg.peers, teamNames)) {
       if (name === target) continue;
       if (name.includes(":")) {

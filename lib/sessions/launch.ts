@@ -183,9 +183,12 @@ export function noSandboxReason(cfg: Pick<SessionCfg, "project">, harness: strin
   return existsSync(runnerSocket(env)) ? "this start cannot use the runner's sandbox" : "the session runner, which starts the sandbox, is not running";
 }
 
+/** Said with a start that has no composer to show it and runs outside the sandbox because the machine's settings allow it. */
+export const NO_SANDBOX_NOTICE = "Runs on this machine, no sandbox";
+
 /** The refusal of a start whose place would be the sandbox and has none: why, and how the operator can allow it. */
 export function noSandboxRefusal(reason: string): string {
-  return `Not started, because there is no sandbox for it: ${reason}. To run it on this machine with no sandbox, turn on "Run without a sandbox" in Settings. The agent can then read and change anything your account can`;
+  return `Not started, because there is no sandbox for it: ${reason}. To run it on this machine with no sandbox, turn on "Run without a sandbox" in Settings (hostStarts in defaults.json). The agent can then read and change anything your account can`;
 }
 
 /** The configured default place for a start that startSession launches itself: OpenShell only with a shared sandbox; "" when refused. */

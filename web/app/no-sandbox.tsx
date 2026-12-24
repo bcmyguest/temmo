@@ -41,7 +41,7 @@ export function NoSandboxNotice({ reason, disabled, accept }: { reason: string; 
   }
   return <section aria-labelledby={id} data-new-session-status="no-sandbox" className="mt-2 flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
     <h3 id={id} className="font-medium">No sandbox for this session</h3>
-    <p className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. You can still run it without one. {RISK}</p>
+    <p role="status" className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. You can still run it without one. {RISK}</p>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy} onClick={() => void run()}>Run on this machine, no sandbox</Button>
       <Checkbox checked={remember} onCheckedChange={next => setRemember(next === true)} disabled={disabled || busy}

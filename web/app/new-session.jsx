@@ -308,6 +308,14 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
   const failure = result && result.status !== "started" ? [result.status, result.detail].filter(Boolean).join(" · ") : "";
 
+  // The notice waits for the next prompt after a start, so it does not read as a fault of the one that went through.
+  const justStarted = !text.trim() && Boolean(added || result?.status === "started");
+  function accept() {
+    setAccepted(unsandboxed);
+    // The button that had the focus goes away; a phone keeps its keyboard closed.
+    if (!coarse) document.getElementById("new-agent-prompt")?.focus();
+  }
+
   function choose(item) {
     picked.current = true;
     setChoice(item);
@@ -327,7 +335,8 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
       const next = await start(payload);
       const started = next?.status === "started";
       if (another && started) setAdded({ session: next.session, prompt, warning: next.warning }); else setResult(next);
-      if (started) setDraft("");
+      // One yes covers one start.
+      if (started) { setDraft(""); setAccepted(""); }
     } catch (error) {
       setResult({ status: "failed", detail: error.message });
     } finally {
@@ -372,7 +381,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           </div>
         </>}
     </div>
-    {startable.length > 0 && blocked && <NoSandboxNotice reason={unsandboxed} disabled={busy} accept={() => setAccepted(unsandboxed)}/>}
+    {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} disabled={busy} accept={accept}/>}
     {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={places} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
     {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">

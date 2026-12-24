@@ -270,7 +270,8 @@ With `startPlace` `openshell` (the default), a session is never moved to your pr
 |---|---|
 | **New session** | The composer says why and disables Send. **Run on this machine, no sandbox** allows this one start; the agent can then read and change anything your account can. **Remember on this machine** (off by default) also turns on the setting below |
 | A tag such as `@codex` | Nothing starts; a note in the chat says why |
-| Team member, pattern role, replacement at a usage limit, any runner request that names no place | Refused with the reason |
+| A pattern saved in `projects.json`, from a chat tag or `temmo pattern start` | Refused with the reason and the setting below; its roles cannot use the runner's sandbox. Where that setting or `startPlace` allows it, the pattern runs and says "Runs on this machine, no sandbox". `team.dot` and built-in patterns run in the runner's sandbox |
+| Team member, replacement at a usage limit, any runner request that names no place | Refused with the reason |
 | `spawn_agent`, `temmo builder start` | Refused, whatever the setting says |
 
 **Settings > Run without a sandbox** (`defaults.json` `hostStarts`) allows every row but the last to run on this machine without asking; turn it off to be asked again. A start that names Folder or Worktree, a `startPlace` of `folder` or `worktree`, and sessions that already run on this machine are never asked.

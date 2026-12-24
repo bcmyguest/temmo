@@ -52,11 +52,20 @@ test("a start waits for the person's yes when no sandbox is usable, and Settings
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
     await shot("composer-asks");
 
-    // One yes covers this composer only, and nothing is stored.
+    // One yes covers one start, and nothing is stored.
     await accept.focus();
     await page.keyboard.press("Enter");
     await line.waitFor();
+    if (!phone) assert.equal(await page.evaluate(() => document.activeElement?.id), "new-agent-prompt", "the focus returns to the prompt");
     await shot("composer-accepted");
+    await page.getByRole("button", { name: "Start and add another" }).click();
+    await page.waitForFunction(() => document.querySelector('[data-new-session-status="added"]'));
+    assert.equal(await notice.count(), 0, "no question until there is another prompt");
+    await page.getByRole("textbox", { name: "Prompt" }).fill("Then update the docs");
+    await notice.waitFor();
+    assert.equal(await send.isDisabled(), true);
+    assert.equal(starts.length, 1);
+    await accept.click();
     await send.click();
     await page.waitForFunction(() => document.querySelector('[data-new-session-status="started"]'));
     assert.deepEqual([starts[0].noSandbox, starts[0].place], [true, "folder"]);
