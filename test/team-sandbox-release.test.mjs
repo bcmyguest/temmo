@@ -108,6 +108,36 @@ test("two restored sessions share one claim count: the sandbox goes with the sec
   await before.shutdown();
 });
 
+test("two sessions on one worktree that close at once land one after the other and free the sandbox", async () => {
+  const t = lab();
+  const before = cursorAdapter({ env: t.env });
+  await before.open(openOptions(t), ctx());
+  const [sandbox] = names(t);
+  writeFileSync(path.join(inside(t, sandbox, t.root), "made-inside.txt"), "from the sandbox\n");
+  // A git that notes each landing's merge among the openshell calls.
+  const shim = path.join(t.home, "shim");
+  mkdirSync(shim);
+  writeFileSync(path.join(shim, "git"), `#!/bin/sh
+case " $* " in *" --ff-only "*) echo '["merge"]' >> "$FAKE_OPENSHELL_LOG" ;; esac
+PATH="\${PATH#*:}" exec git "$@"
+`, { mode: 0o755 });
+  const env = { ...t.env, PATH: `${shim}:${t.env.PATH}` };
+
+  const after = cursorAdapter({ env });
+  const [one, two] = ["cursor#1111111111111111", "cursor#2222222222222222"].map((address) => record(t, { address }));
+  for (const session of [one, two]) after.restore(session, ctx(), env);
+  rmSync(t.env.FAKE_OPENSHELL_LOG);
+  assert.deepEqual(await Promise.all([after.release(one), after.release(two)]), [true, true], "both land");
+
+  const steps = readFileSync(t.env.FAKE_OPENSHELL_LOG, "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    .map((args) => (args[0] === "merge" ? "merge" : args[1])).filter((step) => step === "merge" || step === "download");
+  assert.deepEqual(steps.slice(0, 3), ["download", "merge", "download"], "the second landing starts after the first merge");
+  assert.equal(readFileSync(path.join(t.root, "made-inside.txt"), "utf8"), "from the sandbox\n");
+  assert.deepEqual(names(t), [], "the sandbox is deleted");
+  before.suspend();
+  await before.shutdown();
+});
+
 test("a restored session that is not in OpenShell, or already ended, claims nothing", async () => {
   const t = lab();
   const adapter = cursorAdapter({ env: t.env });
@@ -143,7 +173,8 @@ test("closing a session the runner restored after a restart releases its sandbox
   testCtx.after(() => { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp; });
   const fake = await startFakeNtfy();
   const t = await cursorRunner(fake);
-  const first = makeRunner(t, [cursorAdapter({ env: t.env })]);
+  const firstAdapter = cursorAdapter({ env: t.env });
+  const first = makeRunner(t, [firstAdapter]);
   let second;
   try {
     await first.runner.boot();
@@ -155,6 +186,8 @@ test("closing a session the runner restored after a restart releases its sandbox
     writeFileSync(path.join(inside(t, sandbox, cwd), "made-inside.txt"), "from the sandbox\n");
 
     // A restart without a clean stop: the durable log and the sandbox survive, the process and its claims do not.
+    // This process still runs the first runner, so its adapter must not release the sandbox when its CLI dies.
+    firstAdapter.suspend();
     await first.durable.close();
     second = makeRunner(t, [cursorAdapter({ env: t.env })]);
     assert.equal((await second.runner.boot()).length, 1);

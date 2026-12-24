@@ -36,6 +36,18 @@ const MISSING_LISTED = 3;
 // What openshell 0.1.9 answers for a command in a sandbox the gateway could not start.
 const IN_ERROR = /phase: (error|failed)/i;
 
+// The last landing queued on each host worktree.
+const landsInFlight = new Map<string, Promise<void>>();
+
+/** Runs landings on one worktree one at a time: two git fetches and merges into it race, and the loser reads as work that did not land. */
+function landInTurn<T>(cwd: string, land: () => Promise<T>): Promise<T> {
+  const landed = (landsInFlight.get(cwd) ?? Promise.resolve()).then(land);
+  const tail = landed.then(() => undefined, () => undefined);
+  landsInFlight.set(cwd, tail);
+  void tail.then(() => { if (landsInFlight.get(cwd) === tail) landsInFlight.delete(cwd); });
+  return landed;
+}
+
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
 // Runs git with a fixed argv; throws with its stderr on one line, minus git's hint: advice, on a non-zero exit.
@@ -159,7 +171,7 @@ export async function syncSandboxBack({ openshell, env, sandbox, cwd, log = () =
   openshell: string; env: Env; sandbox: string; cwd: string; log?: Log; label?: string; trailer?: string;
 }): Promise<boolean> {
   try {
-    if (existsSync(join(cwd, ".git"))) return await landClone({ openshell, env, sandbox, cwd, log, label, trailer });
+    if (existsSync(join(cwd, ".git"))) return await landInTurn(cwd, () => landClone({ openshell, env, sandbox, cwd, log, label, trailer }));
     await downloadTree({ openshell, env, sandbox, remote: `${WORK}/${basename(cwd)}`, local: cwd });
     return true;
   } catch (error) {
@@ -419,20 +431,14 @@ export async function linkDeps(a: {
  * Lands the sandbox clone's commits on the host worktree without downloading the clone (a clone with its history runs to
  * gigabytes): one git bundle of what is new since the host HEAD travels alone. Uncommitted work stays in the sandbox.
  * Returns how many commits landed; throws when the host worktree moved on or cannot fast-forward.
- * Lands on one worktree run one at a time: the turn-end land and request_pr's land can overlap, and two git fetches and
- * merges into one worktree race. A later land finds the earlier one's commits already there.
+ * Takes its turn on the worktree (landInTurn): the turn-end land, request_pr's land and a close can overlap. A later land finds
+ * the earlier one's commits already there.
  */
 export function landCommits(a: LandArgs): Promise<number> {
-  const prior = landsInFlight.get(a.cwd) ?? Promise.resolve();
-  const landed = prior.then(() => landCommitsNow(a));
-  const tail = landed.then(() => undefined, () => undefined);
-  landsInFlight.set(a.cwd, tail);
-  void tail.then(() => { if (landsInFlight.get(a.cwd) === tail) landsInFlight.delete(a.cwd); });
-  return landed;
+  return landInTurn(a.cwd, () => landCommitsNow(a));
 }
 
 type LandArgs = { openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing };
-const landsInFlight = new Map<string, Promise<void>>();
 
 /** The host's newest commits (up to HOST_ONLY_SCAN) that the sandbox clone lacks: those before the first one it has. */
 async function sandboxLacks(a: LandArgs, repo: string, sandboxGit: string): Promise<[string, string][]> {
@@ -493,12 +499,7 @@ export type SyncBackOpts = { commitsOnly?: boolean; branch?: BranchLanding };
  * landCommits's per-worktree queue. Returns the landed sha.
  */
 export function landSandboxBranch(a: LandArgs & { branch: BranchLanding }): Promise<string> {
-  const prior = landsInFlight.get(a.cwd) ?? Promise.resolve();
-  const landed = prior.then(() => landBranchNow(a));
-  const tail = landed.then(() => undefined, () => undefined);
-  landsInFlight.set(a.cwd, tail);
-  void tail.then(() => { if (landsInFlight.get(a.cwd) === tail) landsInFlight.delete(a.cwd); });
-  return landed;
+  return landInTurn(a.cwd, () => landBranchNow(a));
 }
 
 async function landBranchNow(a: LandArgs & { branch: BranchLanding }): Promise<string> {
