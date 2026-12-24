@@ -807,11 +807,11 @@ A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary,
 
 The sidebar (**Projects and threads**, `web/app/thread-sidebar.tsx`) lists projects on Home and a project's threads once
 one is picked. On a computer it sits left of the main column; on a phone it fills the screen, and **Threads** in the
-bottom bar or in a chat's **…** menu opens it. A picked project adds **New thread in <project>** at the top of its thread
+project's menu above the bottom bar opens it. A picked project adds **New thread in <project>** at the top of its thread
 list, a 44 px tap target on a phone.
 
-From a project page load, Tab reaches **New thread** in 3 stops on a computer (wordmark, project switcher, New thread)
-and 2 on a phone (Back, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
+From a project page load, Tab reaches **New thread** in 9 stops on a computer (wordmark, project switcher, Decisions, the
+project's three pages, the tasks strip and its one task, New thread) and 3 on a phone (Back, project name, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
 in the accent (`--ring` is `--primary`). When a phone swaps the thread list and the chat, focus moves to the first
 control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the Menu's keyboard
 behaviour.

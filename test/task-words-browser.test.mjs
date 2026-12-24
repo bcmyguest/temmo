@@ -53,9 +53,12 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
   for (const width of [360, 1024]) {
     const page = await open(browser, url, width, "dark");
     const phone = width === 360;
-    const views = phone ? page.getByRole("tablist") : page.getByRole("group", { name: "View" });
-    const [bar, column] = await Promise.all([views, page.locator("[data-agenda]")].map(part => part.boundingBox()));
-    assert.ok(Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1, `the switch and the list line up at ${width}px: ${JSON.stringify([bar, column])}`);
+    const views = page.getByRole("group", { name: "View" });
+    // A phone's views are one button above the list, so only a wide screen has a switch to line up.
+    if (!phone) {
+      const [bar, column] = await Promise.all([views, page.locator("[data-agenda]")].map(part => part.boundingBox()));
+      assert.ok(Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1, `the switch and the list line up at ${width}px: ${JSON.stringify([bar, column])}`);
+    }
     if (width === 1024) await page.getByLabel(`${left} tasks not done`).waitFor(WAIT);
     if (phone) {
       const view = page.getByRole("button", { name: "View: Agenda" });
