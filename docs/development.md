@@ -250,7 +250,7 @@ git -C /home/b/ai-collab ls-remote origin refs/heads/main   # confirm the pushed
 
 `.github/workflows/tests.yml` runs prek, `npm test` with an empty `HOME`, and `npm run build` on every push and pull request.
 
-`.github/workflows/pages.yml` builds this site from `docs/*.md` with Astro and Starlight in `site/` and deploys it to GitHub Pages on a push to `main` that touches `docs/`, `site/`, or the workflow. Build it locally with Node 24 and pnpm:
+`.github/workflows/pages.yml` builds this site from `docs/*.md` with Astro and Starlight in `site/` and deploys it to GitHub Pages on a push to `main` that touches `docs/`, `site/`, or the workflow. `.github/workflows/site.yml` tests and builds it on a pull request that touches the same paths, and deploys nothing. Build it locally with Node 24 and pnpm:
 
 ```sh
 cd site
