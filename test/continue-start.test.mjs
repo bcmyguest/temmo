@@ -2,8 +2,6 @@
 // session that opens joins the old one's thread.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { writeState } from "../lib/state.ts";
 import { listOwned, readOwned, writeOwned } from "../lib/sessions/registry.ts";
 import { lab, until } from "./helpers/sandbox-lab.mjs";
 import { startClock } from "./helpers/runner-ctx.mjs";
@@ -13,7 +11,7 @@ import { fileEnd, tempDir } from "./helpers/tmp.mjs";
 import { loadConfig } from "../lib/config.ts";
 import { projectThreads } from "../web/server/threads.ts";
 
-const OLD = "claude#00000000000000aa", NEXT = "claude#00000000000000bb";
+const OLD = "claude#00000000000000aa", NEXT = "claude#00000000000000bb", CHILD = "claude#00000000000000cc";
 
 test("a continue gets four start timeouts, and one that runs out of them leaves no session", async (t) => {
   const clock = startClock();
@@ -34,7 +32,7 @@ test("a continued session joins the old one's thread once, and a child stays wit
   t.after(() => fake.close());
   const env = peerEnv(fake, { peer: "operator", TEMMO_PEERS: "claude", stateDir: tempDir(fileEnd, "temmo-state-") });
   const cfg = loadConfig(env);
-  const own = (address, extra) => writeOwned(cfg, { label: address.split("#")[1], address, harness: "claude", nativeId: address, project: cfg.project, status: "idle", run: null, approvals: [], ...extra });
+  const own = (address, extra) => writeOwned(cfg, { label: address.split("#")[1], address, harness: "claude", nativeId: address, project: cfg.project, status: "idle", cwd: "/tmp", run: null, approvals: [], ...extra });
   const thread = { id: "th_00000000000000a1", project: cfg.project, title: "Parser", sessions: [OLD], leadSession: OLD, status: "active", worktree: "", createdAt: 1, updatedAt: 1 };
   const other = { ...thread, id: "th_00000000000000a2", title: "Other", sessions: [], leadSession: "" };
   // Each sync ends with a refresh, which reads the listeners.
@@ -49,13 +47,12 @@ test("a continued session joins the old one's thread once, and a child stays wit
   await threads.refresh();
   own(OLD);
   own(NEXT, { continues: OLD, status: "starting" });
-  writeState(join(cfg.stateDir, cfg.project, "registry", `${NEXT}.json`), { id: NEXT, sessionId: "next", cwd: "/tmp", harness: "claude", event: "owned", seenAt: Date.now() });
-  own("claude#00000000000000cc", { continues: OLD, parent: "claude#00000000000000dd" });
+  own(CHILD, { continues: OLD, parent: "claude#00000000000000dd" });
   syncs = 0;
   threads.sync();
   await until(() => syncs, "the first sync");
   assert.deepEqual(thread.sessions, [OLD], "one still opening joins nothing");
-  assert.ok(!sent.includes(NEXT), "and gets no thread of its own");
+  assert.ok(sent.includes(CHILD) && !sent.includes(NEXT), "and gets no thread of its own");
   own(NEXT, { continues: OLD });
   syncs = 0;
   threads.sync();
