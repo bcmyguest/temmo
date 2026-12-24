@@ -34,6 +34,7 @@ export const runnerClient = (options: ClientOptions = {}) => ({
   interrupt: (address: string) => runnerRequest("POST", `${sessionPath(address)}/interrupt`, {}, options),
   check: (address: string) => runnerRequest("POST", `${sessionPath(address)}/check`, {}, options),
   restart: (address: string) => runnerRequest("POST", `${sessionPath(address)}/restart`, {}, options),
+  retry: (address: string) => runnerRequest("POST", `${sessionPath(address)}/retry`, {}, options),
     handoff: (address: string, to: string) => runnerRequest("POST", `${sessionPath(address)}/handoff`, { to }, options),
   compact: (address: string) => runnerRequest("POST", `${sessionPath(address)}/compact`, {}, options),
   sessionCommands: (address: string) => runnerRequest("GET", `${sessionPath(address)}/commands`, undefined, options),

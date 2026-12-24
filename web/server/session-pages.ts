@@ -11,6 +11,7 @@ type Card = {
   waiting?: boolean;
   taskQuestion?: boolean;
   offlineReason?: string;
+  login?: unknown;
   runningJobs?: number;
 };
 
@@ -18,7 +19,7 @@ const PAGE_AFTER = 40;
 const ACTIVE_MS = 60_000;
 
 function active(card: Card, now: number) {
-  return Boolean(card.online || card.afkHold || card.openCallAt || card.pending?.length || card.waiting || card.taskQuestion || card.offlineReason || card.runningJobs
+  return Boolean(card.online || card.afkHold || card.openCallAt || card.pending?.length || card.waiting || card.login || card.taskQuestion || card.offlineReason || card.runningJobs
     || (card.lastActivityAt && now - card.lastActivityAt < ACTIVE_MS));
 }
 

@@ -22,7 +22,7 @@ function outlivesSession(item) {
 /**
  * Everything that waits on the operator, for the snapshot's lists and for attentionCount. A session's pending items
  * (approvals and questions) wait; after a crash, or once its worktree is gone, only those that outlive it do. A live session
- * the operator is asked about with no pending item is a RunRequest, answered in its chat. taskQuestions are unanswered task
+ * the operator is asked about with no pending item is a RunRequest, answered in its chat; one whose agent has no login is a Login. taskQuestions are unanswered task
  * questions: the answer goes to the task store, so each waits whatever became of its asker. others wait whoever sent them:
  * builds to review, suspended runs and prompts from sessions the registry no longer lists.
  */
@@ -31,7 +31,10 @@ export function waitingItems(agents = [], now, taskQuestions = [], others = []) 
     ...agents.flatMap(agent => {
       const open = openItems(agent.pending, now);
       if (agent.gone || isCrashed(agent)) return open.filter(outlivesSession);
-      return open.length || agent.waiting !== true ? open : [{ kind: "RunRequest", from: agent.id }];
+      return [
+        ...(open.length || agent.waiting !== true ? open : [{ kind: "RunRequest", from: agent.id }]),
+        ...(agent.login ? [{ kind: "Login", from: agent.id, login: agent.login }] : []),
+      ];
     }),
     ...taskQuestions,
     ...openItems(others, now),

@@ -42,6 +42,7 @@ export interface ControlRunner {
   interrupt(target: string): Awaitable<Json>;
   closeChild(target: string, parent: unknown): Awaitable<Json>;
   restart(target: string): Awaitable<Json>;
+  retry(target: string): Awaitable<Json>;
   check(target: string): Awaitable<Json>;
   handoff(target: string, to: unknown): Awaitable<Json>;
   compact(target: string): Awaitable<Json>;
@@ -175,6 +176,7 @@ export async function route(runner: ControlRunner, method: string | undefined, u
   if (action === "close-child") return [200, await runner.closeChild(target, input.parent)];
   if (action === "interrupt") return [202, await runner.interrupt(target)];
   if (action === "restart") return [200, await runner.restart(target)];
+  if (action === "retry") return [200, await runner.retry(target)];
   if (action === "check") return [200, await runner.check(target)];
   if (action === "handoff") return [200, await runner.handoff(target, input.to)];
   // Real in-place compaction through the harness's own trigger (Claude /compact, Codex thread/compact/start, OpenCode

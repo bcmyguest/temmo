@@ -11,6 +11,7 @@ import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-mode
 import { modelStore, recentModels, rememberModel } from "@/lib/model-memory";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { NoSandboxNotice } from "./no-sandbox";
+import { LoginNotice, useMissingLogin } from "./login-notice";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
 import { conversationKey, drafts } from "@/lib/view-memory";
@@ -264,6 +265,8 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const usable = stopped ? places.filter(id => id !== "openshell") : places;
   // A place picked meanwhile holds only while the sandbox is stopped.
   const [hostPick, setHostPick] = useState("");
+  // A yes answers one outage: it goes when the sandbox comes back.
+  useEffect(() => { if (!unsandboxed) { setAccepted(""); setHostPick(""); } }, [unsandboxed]);
   const env = envChoice((stopped && hostPick) || chosenEnv, envOptions(usable));
   const blocked = Boolean(unsandboxed) && !hostStarts && accepted !== unsandboxed;
   const [pick, setPick] = useState(EMPTY_PICK);
@@ -282,6 +285,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   // A picked model or harness outranks the configured default when the model lists arrive later.
   const picked = useRef(false);
   const busy = disabled || posting;
+  const login = useMissingLogin(project, choice.harness, choice.model || "", result);
   const coarse = useCoarsePointer();
   // The session's chat opens once its status arrives, as the old panel did; a failed start keeps the panel.
   const joined = result?.session && agents.some(agent => agent.id === result.session) ? result.session : "";
@@ -388,6 +392,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           </div>
         </>}
     </div>
+    {startable.length > 0 && login && <LoginNotice login={login} next="then start the session."/>}
     {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
     {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { if (stopped) return setHostPick(next); envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}

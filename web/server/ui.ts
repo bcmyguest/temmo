@@ -87,6 +87,7 @@ import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { capFleet, projectFleet } from "../lib/fleet-threads.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
+import { hasLogin, loginFailure, loginNeed } from "../../lib/agent-login.ts";
 import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
@@ -147,7 +148,7 @@ const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 const HANDOFF_TIMEOUT_MS = 300_000;
 // Longer than the runner's one-minute model probe.
 const CHECK_TIMEOUT_MS = 90_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const THREAD_ARCHIVE_MS = 60_000;
@@ -1084,9 +1085,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     // Hooks refresh seenAt on every event; minute resolution keeps snapshot pushes to one per agent per minute.
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
-    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus } of listSessions(cfg)) {
+    const newest = latestActivity(project);
+    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus, login: heldLogin } of listSessions(cfg)) {
       // The runner's model for a session it holds, else the one its hooks last recorded.
       const model = heldModel || hookModel;
+      const login = heldLogin ?? (online && !runnerStatus ? reportedLogin(newest.get(id)) : null);
       const where = sessionPlace({ cwd, sandbox }, root), checkout = typeof cwd === "string" && isAbsolute(cwd) ? checkoutOf(cwd) : null;
       const started = typeof parent === "string" && PARENT.test(parent) ? parent : found.get(id)?.parent;
       found.set(id, {
@@ -1101,6 +1104,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         ...(where ? { where: cleanText(where, ACTIVITY_NAME_MAX) } : {}), ...(checkout ? { checkout: { ...(checkout.branch ? { branch: cleanText(checkout.branch, ACTIVITY_NAME_MAX) } : {}), head: checkout.head.slice(0, 12), ...(checkout.detached ? { detached: true } : {}) } } : {}),
         ...(typeof model === "string" && model ? { model: cleanText(model, ACTIVITY_NAME_MAX) } : {}),
         ...(offlineReason ? { offlineReason: cleanText(offlineReason, ACTIVITY_NAME_MAX) } : {}),
+        ...(login ? { login } : {}),
       });
     }
     const prompts = firstPrompts(project);
@@ -1119,6 +1123,22 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       if (wake) data.wake = wake;
     }
     return [...found.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt || b.seenAt - a.seenAt || a.id.localeCompare(b.id));
+  }
+
+  // Each session's newest activity row in memory.
+  function latestActivity(project: Json) {
+    const newest = new Map<string, Json>();
+    for (const event of project.hub.events(project.activity)) {
+      const item = activityItem(event);
+      if (item && !item.subagent) newest.set(item.agent, item);
+    }
+    return newest;
+  }
+
+  // A session the runner does not hold ends its failed turn with the login error as its last row.
+  function reportedLogin(row: Json) {
+    if (row?.type !== "error" || row.tool || !loginFailure(peerOf(row.agent), row.output)) return null;
+    return { ...loginNeed(peerOf(row.agent), { env: childEnv(env) }), at: row.time * 1000 };
   }
 
   // First prompt per session in activity history held in memory.
@@ -1267,7 +1287,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const pending = pendingBySender(project, list);
     // A run request puts its session in Waiting on you, as an approval or a question does.
     const asking = runAskers(project);
-    return new Set(list.filter((agent: Json) => waitingOn(pending.get(agent.id), Date.now()) || asking.has(agent.id)).map((agent: Json) => agent.id));
+    return new Set(list.filter((agent: Json) => agent.login || waitingOn(pending.get(agent.id), Date.now()) || asking.has(agent.id)).map((agent: Json) => agent.id));
   }
 
   // What waits on the operator in one project, and how many (web/lib/attention.js). The snapshot sends both, so the
@@ -1279,7 +1299,9 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const given: [Json[], number, Json[], Json[]] = [list.map((agent: Json) => ({ ...agent, pending: prompts.get(agent.id), waiting: asking.has(agent.id) })), Date.now(),
       questions, [...(prompts.get("") ?? []), ...projectReviews(project)]];
     const names = new Map(list.map((agent: Json) => [agent.id, agent.name]));
-    const items = waitingItems(...given).map((item: Json) => item.kind !== "RunRequest" ? item
+    const items = waitingItems(...given).map((item: Json) => item.kind === "Login"
+      ? { kind: "Login", key: "login:" + item.from, project: project.cfg.project, agentName: names.get(item.from), from: item.from, time: item.login.at / 1000, body: item.login.name + " is not logged in" }
+      : item.kind !== "RunRequest" ? item
       : { ...item, key: "run:" + item.from, project: project.cfg.project, agentName: names.get(item.from), time: 0, body: "Asks to run a script" });
     return { items, count: attentionCount(...given) };
   }
@@ -2803,6 +2825,11 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         return json(201, await answerSurface(project, answer, by));
       }
       if (action === "models") return json(200, await models(cfg.stateDir, env, { peers: cfg.peers }));
+      // The composer's question before a start: null when the agent has a login or its CLI cannot say.
+      if (action === "login") {
+        const vars = childEnv(env);
+        return json(200, { login: await hasLogin(harness, vars) === false ? loginNeed(harness, { env: vars, model }) : null });
+      }
       if (action === "team") {
         if (deleteTeamName) {
           return json(201, deleteTeam(cfg, String(deleteTeamName), env));
@@ -3186,6 +3213,12 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
           if (r.status !== 200) reject(r.status ?? 502, r.body?.error || "The runner refused the restart");
           broadcast();
           return json(200, { status: "Restarting", detail: "Queued messages go to the restarted session" });
+        }
+        // On one waiting for a login it is "Try again": the runner sends the message it kept.
+        if (action === "wake" && runnerHeld(cfg, target) && ownedRecord(cfg, target)?.login) {
+          const r = await runner({ socket: runnerSocket(env) }).retry(target).catch(() => reject(503, "The session runner is unavailable"));
+          if (r.status !== 200) reject(r.status ?? 502, r.body?.error || "The runner refused the retry");
+          return json(200, { status: "Trying again" });
         }
         if (action === "wake") return json(200, wakeAgent(project, target, session));
         // The runner owns the harness trigger for a session it started; a terminal session falls back to controls.

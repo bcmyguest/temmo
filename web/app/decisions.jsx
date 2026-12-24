@@ -37,6 +37,7 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
       : item.kind === "Review" ? <ul><ReviewTask task={item.taskRow} review={item.taskRow.review} age={age}
         decide={(id, decision, note, packet) => action("review", { project, id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned")}/></ul>
       : item.kind === "RunRequest" ? <div className={note}><p>Asks to run a script. <a className="font-medium underline" href={session}>Open the session</a> to read it, then run or deny it.</p>{asked}</div>
+      : item.kind === "Login" ? <div className={note}><p>{item.body}. <a className="font-medium underline" href={session}>Open the session</a> for the command, then try again.</p></div>
       : item.kind === "Suspension" ? <SuspensionCard suspension={item.suspension} asked={asked} disabled={disabled}
         resume={() => action("pattern", { project, advanceRun: item.run, advanceConfirmation: item.suspension.id }, "Resumed")}/>
       : item.onMachine ? <div className={note}><p>{item.approval.summary} Answer it on the agent machine.</p>{asked}</div>

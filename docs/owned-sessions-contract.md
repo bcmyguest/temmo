@@ -308,6 +308,7 @@ Rules for every adapter:
 
 - Emit only the events below, through `ctx.emit`. The runner validates each with `eventProblem` and drops malformed ones.
 - When the harness process ends without a `handle.close()`, emit `RUN_ERROR` for an open run, then call `ctx.exited(reason)`: the session shows offline with the reason, and input waits until the operator restarts it (`POST .../restart`). A restart interrupts a running turn first and goes on after 10 s without a confirmation; a handoff is then refused until a later turn ends. A running turn silent past `TEMMO_STALL_MS` is marked offline the same way. The claude, codex and fake adapters call it.
+- When a turn fails because the CLI has no login, pass its own error text on in `RUN_ERROR`, or throw it from `open` or `send`. The runner matches it (`lib/agent-login.ts`), sets `login` on the owned record and keeps the input; `POST .../retry` sends it again on a new harness.
 - Spawn children with `options.env`, `shell: false`, and argv from a fixed template; the prompt is never an argv element that a CLI could read as a flag (`checkPrompt` already rejects a leading `-`).
 - Export `TEMMO_PARENT=<harness>#<label>` (`label` = `sessionLabel(nativeId)`) into the shell environment the agent runs commands in, as `lib/family.ts` does for hook-driven sessions, so an agent it starts registers as the owned session's child.
 - Map `options.permission` (from the permission table) onto the harness; never widen it.
