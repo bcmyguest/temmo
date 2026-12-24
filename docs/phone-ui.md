@@ -278,17 +278,19 @@ The server validates the place against that list; a failed `git worktree add` st
 
 ### When there is no sandbox
 
-With `startPlace` `openshell` (the default), a session is never moved to your project folder silently. The sandbox is unusable when `openshell` is not installed, the runner is not running (and `TEMMO_OPENSHELL_SANDBOX` names no shared sandbox), the project is not a git repo, or the harness has no sandbox install (a [configured ACP agent](owned-sessions-contract.md#acp-agents)). Then:
+With `startPlace` `openshell` (the default), a session is never moved to your project folder silently. The sandbox is unusable when `openshell` is not installed, its gateway does not answer, the runner is not running (and `TEMMO_OPENSHELL_SANDBOX` names no shared sandbox), the project is not a git repo, or the harness has no sandbox install (a [configured ACP agent](owned-sessions-contract.md#acp-agents)). Then:
 
 | Start | What happens |
 |---|---|
-| **New session** | The composer says why and disables Send. **Run on this machine, no sandbox** allows this one start; the agent can then read and change anything your account can. **Remember on this machine** (off by default) also turns on the setting below |
+| **New session** | The composer says why, with the command that fixes a stopped gateway, and disables Send. **Run on this machine, no sandbox** allows this one start; the agent can then read and change anything your account can. **Remember on this machine** (off by default) also turns on the setting below |
 | A tag such as `@codex` | Nothing starts; a note in the chat says why |
 | A pattern saved in `projects.json`, from a chat tag or `temmo pattern start` | Refused with the reason and the setting below; its roles cannot use the runner's sandbox. Where that setting or `startPlace` allows it, the pattern runs and says "Runs on this machine, no sandbox". `team.dot` and built-in patterns run in the runner's sandbox |
 | Team member, replacement at a usage limit, any runner request that names no place | Refused with the reason |
 | `spawn_agent`, `temmo builder start` | Refused, whatever the setting says |
 
 **Settings > Run without a sandbox** (`defaults.json` `hostStarts`) allows every row but the last to run on this machine without asking; turn it off to be asked again. A start that names Folder or Worktree, a `startPlace` of `folder` or `worktree`, and sessions that already run on this machine are never asked.
+
+**When OpenShell is installed but its gateway is down**, the app and the runner ask `openshell sandbox list` before a start. A gateway that answers again within 5 seconds, as in a restart, does not count as down. OpenShell stays among the places while it is down; an open page asks again every 5 seconds and returns to OpenShell once the gateway answers. A start that names `place: "openshell"` is refused with the command, even with `noSandbox: true` or `hostStarts` on. The command is `openshell gateway add …` when no gateway is registered, `systemctl --user restart openshell-gateway` when this user has that unit, else `openshell status`.
 
 ### What each harness needs in the runner's sandbox
 

@@ -49,7 +49,7 @@ import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
-import { START_HARNESSES, availableHarnesses, availablePlaces, hostOnlyAgent, claudePermissionFor, defaultStartPlace, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
+import { START_HARNESSES, availableHarnesses, availablePlaces, childEnv, hostOnlyAgent, claudePermissionFor, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
 import { cleanName } from "../../lib/sessions/registry.ts";
@@ -87,6 +87,7 @@ import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
 import { capFleet, projectFleet } from "../lib/fleet-threads.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
+import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, type Auth } from "./auth.ts";
@@ -126,7 +127,7 @@ export type UiOptions = {
   setMode?: typeof publishMode; env?: NodeJS.ProcessEnv; start?: typeof startSession;
   // Codex, Cursor and OpenCode agent starts go to the runner; the served UI turns it on.
   runnerStarts?: boolean; models?: typeof listModels; push?: Push | null;
-  auth?: Auth | null; runner?: typeof runnerClient; hasDraft?: typeof terminalHasDraft; hosted?: boolean; landingCheckout?: string;
+  auth?: Auth | null; runner?: typeof runnerClient; hasDraft?: typeof terminalHasDraft; hosted?: boolean; gateway?: Gateway; landingCheckout?: string;
   runMergeReview?: typeof mergeReview; land?: typeof hostLand; prFlow?: typeof hostPrFlow; now?: () => number;
   /** The thread store client per project; tests and the UI fixture pass an in-memory one. */
   threadClient?: (cfg: Json) => Json;
@@ -155,6 +156,9 @@ const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REFRESH_MS = 10_000;
 const PARENT = /^[a-z0-9-]{1,24}#[a-f0-9]{16}$/;
 const STARTABLE_CACHE_MS = 60_000;
+// How often an open page has the OpenShell gateway asked: rarely while it answers, soon again while it does not.
+const GATEWAY_UP_MS = 30_000;
+const GATEWAY_DOWN_MS = 5_000;
 const ANSWER_MAX_CHARS = 2000;
 const MAX_REQUEST_BYTES = 32768;
 const ONLINE_MS = 30 * 60_000;
@@ -632,7 +636,7 @@ function permissionView(project: string, env: NodeJS.ProcessEnv) {
   return { project, key: PERMISSION_DEFAULT_KEY, order: PERMISSION_ORDER, global: set.global, value: set.project, problems: set.problems, harnesses };
 }
 
-export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf, projectsNow, previewAddress = tailnetAddress }: UiOptions) {
+export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, gateway: givenGateway, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf, projectsNow, previewAddress = tailnetAddress }: UiOptions) {
   if (!configs.length) throw new Error("No temmo project is configured");
   for (const item of configs) if (!item.enabled) throw new Error(item.reason);
   if (allowedOrigin && (!allowedOrigin.startsWith("https://") || new URL(allowedOrigin).origin !== allowedOrigin)) {
@@ -659,6 +663,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   let pushCost = 0;
   let lastStartAt = 0;
   let closed = false;
+  const gateway: Gateway = givenGateway ?? createGateway({ env: childEnv(env) });
   let usageRefresh = false;
   let landing: Landing = { running: false, receipts: [] };
   // Reviews whose PR this server opened; they stay in review, so without this the button would offer them again.
@@ -972,8 +977,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     const threadTree = inThread?.worktree && inThread.worktree !== taskRoot(report.project) ? inThread.worktree : "";
     // The place a tag start takes: the configured default place (OpenShell unless defaults.json names another), never a
     // hardcoded folder. In a thread it runs on the thread's worktree: in OpenShell there, else on the host.
-    const preferred = defaultStartPlace(startPlaces(report.project), options.harness, env);
-    if (!preferred) return refuse(": no sandbox", noSandboxRefusal(noSandboxReason(cfg, options.harness, env)).replace(/^Not started, because /, "") + '. New session also offers "Run on this machine, no sandbox" for one start.');
+    const { place: preferred, reason: noPlace } = await resolveStartPlace(cfg, options.harness, env, { places: startPlaces(report.project), check: checkGateway });
+    if (!preferred) return refuse(": no sandbox", noSandboxRefusal(noPlace).replace(/^Not started, because /, "") + '. New session also offers "Run on this machine, no sandbox" for one start.');
     const where = threadTree && preferred !== "openshell" ? "worktree" : preferred;
     if (now() - lastStartAt < START_GAP_MS) return refuse(": wait 10 seconds between starts", "wait 10 seconds between starts");
     lastStartAt = now();
@@ -1801,10 +1806,21 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
   function noSandboxHarnesses(project: Json): Record<string, string> {
     if (hosted || startPlaceSetting(env) !== "openshell") return {};
     const sandboxed = startPlaces(project).includes("openshell") ? openshellHarnesses(env) : [];
-    return Object.fromEntries(startable(project).filter((harness: string) => !sandboxed.includes(harness)).map((harness: string) => [harness, noSandboxReason(project.cfg, harness, env)]));
+    return Object.fromEntries(startable(project).flatMap((harness: string) => {
+      const reason = sandboxed.includes(harness) ? gateway.down?.reason : noSandboxReason(project.cfg, harness, env);
+      return reason ? [[harness, reason]] : [];
+    }));
   }
 
-  // Start places (folder, worktree, openshell) for the project, cached like startable().
+  // Asks the gateway now; every open page follows a changed answer.
+  async function checkGateway() {
+    const before = gateway.down?.command;
+    const down = await gateway.check();
+    if (down?.command !== before && !closed) broadcast();
+    return down;
+  }
+
+  // Start places (folder, worktree, openshell) for the project, cached like startable(). OpenShell stays listed while its gateway is down.
   function startPlaces(project: Json) {
     if (hosted) return [];
     if (!project.places || Date.now() - project.places.at > STARTABLE_CACHE_MS) project.places = { at: Date.now(), list: availablePlaces(project.cfg, env) };
@@ -1956,6 +1972,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
       openshellHarnesses: startPlaces(project).includes("openshell") ? openshellHarnesses(env) : [],
       hostStarts: hostStartsAllowed(env),
       noSandbox: noSandboxHarnesses(project),
+      // Set while OpenShell is installed and its gateway does not answer: the reason and the command that fixes it.
+      sandboxDown: startPlaces(project).includes("openshell") ? gateway.down : null,
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
       patterns: hosted ? [] : teamsPage ? patternRows(project.cfg, env) : slimPatterns(patternRows(project.cfg, env)),
       templates: teamsPage ? teamTemplates() : [],
@@ -2876,11 +2894,15 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (inThread && codeMode === true) reject(400, "A start in a thread cannot use code mode yet");
         // A start in a thread takes the default place like a tag posted there: OpenShell on the thread's worktree when
         // the project and harness offer it, else a folder start on the host.
-        const preferred = defaultStartPlace(startPlaces(project), harness, env);
+        const unnamed = Boolean(inThread) || named === undefined;
+        const { place: preferred, reason: noPlace } = unnamed ? await resolveStartPlace(cfg, harness, env, { places: startPlaces(project), check: checkGateway }) : { place: named, reason: "" };
         // noSandbox is the person's "Run on this machine, no sandbox" for this one start.
-        if ((inThread || named === undefined) && !preferred && noSandbox !== true) reject(409, noSandboxRefusal(noSandboxReason(cfg, harness, env)));
+        if (unnamed && !preferred && noSandbox !== true) reject(409, noSandboxRefusal(noPlace));
         const where = inThread ? (preferred === "openshell" ? "openshell" : "folder") : named ?? (preferred || "folder");
         if (where === "openshell" && !openshellHarnesses(env).includes(harness)) reject(400, `${harness} cannot start in OpenShell yet; pick Folder or Worktree`);
+        // A start that names OpenShell is bound to it: noSandbox does not move it to the host.
+        const down = !unnamed && where === "openshell" ? await checkGateway() : null;
+        if (down) reject(409, gatewayRefusal(down));
         const pick = pickOf({ base, branch, worktreePath });
         if (Object.keys(pick).length && where !== "worktree") reject(400, "base, branch and worktreePath need place worktree");
         if (Object.keys(pick).length) {
@@ -2903,7 +2925,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         if (agent && !(runnerStarts && launch === startSession)) reject(503, `${agent.label} starts only through the session runner, which this server does not use`);
         if (agent && codeMode === true) reject(400, `${agent.label} has no code mode`);
         // A start that named no place would have taken the sandbox: the answer says it runs here instead.
-        const hostOnly = inThread || named === undefined ? hostOnlyAgent(harness, startPlaces(project).includes("openshell"), env) : "";
+        const hostOnly = unnamed ? hostOnlyAgent(harness, startPlaces(project).includes("openshell"), env) : "";
         if (codeMode !== undefined && codeMode !== null && typeof codeMode !== "boolean") reject(400, "codeMode must be true or false");
         if (harness === "claude" && codeMode === true && (chosenMode !== "agent" || where === "openshell")) {
           reject(400, "Claude code mode requires Agent mode in a folder or worktree");
@@ -3586,6 +3608,8 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
     if (shownMode && shownMode !== nowMode) broadcast();
     shownMode = nowMode;
     tendTerminalPrompts(mode.mode);
+    const askEvery = gateway.down ? GATEWAY_DOWN_MS : GATEWAY_UP_MS;
+    if (!hosted && (clients.size || !gateway.checkedAt) && Date.now() - gateway.checkedAt > askEvery && [...projects.values()].some(project => startPlaces(project).includes("openshell"))) void checkGateway();
     if (!clients.size) return;
     void updatesHold?.refresh().then(changed => { if (changed) broadcast(); });
     for (const project of projects.values()) {

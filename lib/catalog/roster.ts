@@ -1,6 +1,7 @@
 /** Team operations that also read patterns: create a team and start one. Patterns import teams, never the reverse. */
 import { isValidName } from "../config.ts";
-import { availablePlaces, checkPrompt, defaultStartPlace, noSandboxReason, noSandboxRefusal, startSession } from "../sessions/launch.ts";
+import { resolveStartPlace } from "../sandbox-gateway.ts";
+import { checkPrompt, noSandboxRefusal, startSession } from "../sessions/launch.ts";
 import { parseHarnessModel } from "../harness.ts";
 import { entryTeams, updateProject } from "./projects.ts";
 import { allPatternNames, getPattern } from "./patterns.ts";
@@ -61,8 +62,8 @@ export async function teamStart(cfg: CatalogConfig, name: string, member: string
   if (checked.error) throw new Error(checked.error);
   const parsed = parseHarnessModel(member);
   if (!parsed) throw new Error(`"${member}" is not a harness or harness:model`);
-  const place = defaultStartPlace(availablePlaces(cfg, env), parsed.harness, env);
-  if (!place) return { team: name, member, status: "failed", detail: noSandboxRefusal(noSandboxReason(cfg, parsed.harness, env)) };
+  const { place, reason } = await resolveStartPlace(cfg, parsed.harness, env);
+  if (!place) return { team: name, member, status: "failed", detail: noSandboxRefusal(reason) };
   const result = await start(cfg, { harness: parsed.harness, prompt: checked.text, system: true, env, place, managed: true, claudePermission: permission ?? "auto", ...(parsed.model ? { model: parsed.model } : {}) });
   if (typeof result.session === "string") await recordTeamSession(cfg, name, member, result.session);
   return { team: name, member, ...result };

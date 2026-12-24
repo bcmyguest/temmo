@@ -245,7 +245,7 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * The new-agent dialogue, shaped like Cursor's composer: the prompt first, then one pill row (mode, model, place) with
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
-export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
+export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, sandboxDown = null, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
   // The project's recent picks, newest first; the console remounts the composer on a project switch.
   const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
   const first = useMemo(() => [...recent, ...(startDefault ? [startDefault] : [])], [recent, startDefault]);
@@ -253,12 +253,16 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const [codeMode, setCodeMode] = useState(codeModeDefault !== false);
   const [mode, setMode] = useState(() => modeChoice("agent", choice.harness));
   const places = harnessPlaces(offered, choice.harness, sandboxHarnesses);
-  const [env, setEnv] = useState(() => envChoice("", envOptions(places), startPlace));
+  const [chosenEnv, setEnv] = useState(() => envChoice("", envOptions(places), startPlace));
   // An env picked on the toolbar outranks the configured place while the harness can still use it.
   const envPicked = useRef(false);
   // Why this harness has no sandbox here; the start waits for the person's yes unless Settings remembers it.
   const [accepted, setAccepted] = useState("");
   const unsandboxed = noSandbox[choice.harness] || "";
+  // A stopped sandbox: the start takes a host place, and the OpenShell choice returns once the sandbox answers.
+  const stopped = sandboxDown && unsandboxed === sandboxDown.reason ? sandboxDown : null;
+  const usable = stopped ? places.filter(id => id !== "openshell") : places;
+  const env = envChoice(chosenEnv, envOptions(usable));
   const blocked = Boolean(unsandboxed) && !hostStarts && accepted !== unsandboxed;
   const [pick, setPick] = useState(EMPTY_PICK);
   const [current, setCurrent] = useState("");
@@ -382,8 +386,8 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           </div>
         </>}
     </div>
-    {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} disabled={busy} accept={accept}/>}
-    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={places} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
+    {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
+    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { envPicked.current = true; setEnv(next); }}
       pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
     {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
       Runs on this machine, no sandbox: {unsandboxed}.</p>}
