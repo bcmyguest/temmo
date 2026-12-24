@@ -242,12 +242,11 @@ test("close-child refuses a session that is not the caller's spawned child", (t)
   assert.notEqual(runner.get(child).status, "ended");
 }));
 
-test("a spawn brief counts both spawn notes against the 4000-character prompt limit", (t) => withRunner(t, async ({ runner, adapter }) => {
-  // The child runs in OpenShell, so its first prompt also carries the sandbox git note.
-  const overhead = spawnBriefNote("x", PARENT).length - 1 + spawnSelfNote(`codex#${"0".repeat(16)}`).length + SANDBOX_GIT_NOTE.length;
-  const longest = PROMPT_MAX_CHARS - overhead;
-  await assert.rejects(runner.start(spawnInput("y".repeat(longest + 1))), { status: 400 });
-  await runner.start(spawnInput("z".repeat(longest)));
+test("a full brief starts with every note added after it, and one character more is refused", (t) => withRunner(t, async ({ runner, adapter }) => {
+  await assert.rejects(runner.start(spawnInput("y".repeat(PROMPT_MAX_CHARS + 1))), { status: 400, message: /1–16000 characters/ });
+  const brief = "z".repeat(PROMPT_MAX_CHARS);
+  const { session } = await runner.start(spawnInput(brief));
   const first = await until(() => adapter.calls.filter((c) => c.op === "send").map((c) => c.text).find((text) => text.startsWith("zzz")), "first prompt");
-  assert.equal(first.length, PROMPT_MAX_CHARS);
+  // The child runs in OpenShell, so its first prompt also carries the sandbox git note.
+  assert.equal(first, spawnBriefNote(brief, PARENT) + spawnSelfNote(session) + SANDBOX_GIT_NOTE);
 }));

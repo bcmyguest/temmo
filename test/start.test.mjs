@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadProjects, sessionLabel } from "../lib/config.ts";
-import { checkPrompt, outputId, startCommand } from "../lib/sessions/launch.ts";
+import { checkPrompt, outputId, PROMPT_MAX_CHARS, startCommand } from "../lib/sessions/launch.ts";
 import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
@@ -70,7 +70,7 @@ test("argv templates, prompt checks, and id parsing", () => {
   assert.deepEqual(startCommand("cursor", "/r", "hi"), ["cursor-agent", ["-p", "--trust", "--output-format", "stream-json", "--workspace", "/r", "hi"]]);
   assert.equal(startCommand("bash", "/r", "hi"), null);
   assert.equal(checkPrompt("  fix it  ").text, "fix it");
-  for (const bad of ["", "   ", "--dangerously-skip-permissions", "a\0b", "x".repeat(4001), 42]) assert.ok(checkPrompt(bad).error, String(bad));
+  for (const bad of ["", "   ", "--dangerously-skip-permissions", "a\0b", "x".repeat(PROMPT_MAX_CHARS + 1), 42]) assert.ok(checkPrompt(bad).error, String(bad));
   assert.equal(outputId("codex", '{"type":"thread.started","thread_id":"t-1"}\n'), "t-1");
   assert.equal(outputId("cursor", 'noise\n{"type":"system","session_id":"c-1"}\n'), "c-1");
   assert.equal(outputId("claude", "no id here\n"), "");

@@ -105,7 +105,7 @@ Rollback: remove the `pm` entry, then re-enable the timer with `systemctl --user
 
 ### Starting builders from the PM
 
-Allow the `builder_start` tool on the `temmo` MCP server in the host PM's tool guard. Pass the task ID as `task`, the brief itself as `brief` (up to 4,000 characters), and the calling PM's 16-character lowercase hexadecimal hook label as `session`. Start the brief with a heading or sentence. For Codex, the brief and the appended sandbox notes must fit within 4,000 characters.
+Allow the `builder_start` tool on the `temmo` MCP server in the host PM's tool guard. Pass the task ID as `task`, the brief itself as `brief` (up to 16,000 characters), and the calling PM's 16-character lowercase hexadecimal hook label as `session`. Start the brief with a heading or sentence. For Codex, the brief and the appended sandbox notes must fit within 16,000 characters.
 
 ```json
 {"task":"fix-build","brief":"Fix the failing build and run the test suite.","session":"0123456789abcdef","harness":"codex","model":"gpt-6.2-sol"}

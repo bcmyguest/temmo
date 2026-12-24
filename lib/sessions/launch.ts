@@ -10,6 +10,7 @@ import { SYSTEM_PROMPT_ENV } from "../machine-prompt.ts";
 import { isAway, recordedMode, WAKE_ENV } from "../mode.ts";
 import { isOwnEnvKey } from "../names.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../project-pause.ts";
+import { checkPrompt, sandboxArgRefusal } from "../prompt-limit.ts";
 import { runnerRequest, runnerSocket } from "../runner-request.ts";
 import { argv, childPath, claudePermissionError, claudePermissionFlag, CURSOR_BINARIES, cursorCommandFor, type Command, HARNESSES, type Harness, LAUNCH_BINARY, modelShape } from "../harness.ts";
 import { modeFlags } from "../../web/lib/start-mode.js";
@@ -25,6 +26,7 @@ import { noSubagentArgs, noSubagentEnv } from "../subagent-guard.ts";
 import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { pickedWorktree, type WorktreePick } from "./git-refs.ts";
 
+export { checkPrompt, PROMPT_MAX_CHARS } from "../prompt-limit.ts";
 export const START_HARNESSES = HARNESSES;
 const START_PLACES = ["folder", "worktree", "openshell"];
 // Harnesses the runner can start in its own per-project OpenShell sandbox (runner/adapters capabilities.places).
@@ -34,7 +36,6 @@ const SANDBOX_START_TIMEOUT_MS = 300_000;
 // The runner takes one ungated start per 10 s (runner/runner.ts START_GAP_MS); a limit card can start several.
 const GAP_WAIT_MS = 10_000;
 const GAP_TRIES = 6;
-export const PROMPT_MAX_CHARS = 4000;
 const ID_WAIT_MS = 15_000;
 const ID_POLL_MS = 200;
 const LOG_READ_MAX = 64 * 1024;
@@ -221,15 +222,6 @@ export function startFolder(root: string, origin = ""): { cwd: string; error?: u
   return { error: `The original folder is gone: ${folder}; start the session by hand` };
 }
 
-/** The prompt trimmed, or an error message: 1-4000 characters, no NUL, and no leading "-" that a CLI could read as a flag. */
-export function checkPrompt(prompt: unknown): { text: string; error?: undefined } | { error: string; text?: undefined } {
-  if (typeof prompt !== "string" || !prompt.trim() || prompt.trim().length > PROMPT_MAX_CHARS) return { error: "Enter a first prompt of 1–4000 characters" };
-  const text = prompt.trim();
-  if (text.includes("\0")) return { error: "The prompt contains a NUL character" };
-  if (text.startsWith("-")) return { error: "The prompt cannot start with \"-\"" };
-  return { text };
-}
-
 /** Session or thread id in a harness's first output; "" when none is printed yet. */
 export function outputId(harness: string, text: string): string {
   for (const line of text.split("\n")) {
@@ -343,6 +335,8 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
   const cmd = resolveStartBinary(harness, base, childVars.PATH);
   const refusal = hostAgentRefusal(cmd, { sandboxed: Boolean(sandbox), env });
   if (refusal) return { status: "failed", detail: refusal };
+  const tooWide = sandbox ? sandboxArgRefusal(base[1]) : "";
+  if (tooWide) return { status: "failed", detail: tooWide };
   const command = sandbox ? placeCommand(cmd as Command, cwd, sandbox) : cmd as Command;
   const file = findExecutable(command[0], childVars.PATH);
   if (!file) return { status: "failed", detail: `${command[0]} is not installed` };

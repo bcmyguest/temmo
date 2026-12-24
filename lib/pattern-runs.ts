@@ -13,7 +13,8 @@ import { dirname, join } from "node:path";
 import { sendMessage } from "./messaging.ts";
 import { DONE, requiredHandoffs } from "./catalog/pattern-model.ts";
 import { getPattern, validatePatternModels } from "./catalog/patterns.ts";
-import { checkPrompt, NO_SANDBOX_NOTICE, noSandboxRefusal, sessionPlaces, startSession } from "./sessions/launch.ts";
+import { NO_SANDBOX_NOTICE, noSandboxRefusal, sessionPlaces, startSession } from "./sessions/launch.ts";
+import { checkBrief, checkPrompt } from "./prompt-limit.ts";
 import { resolveStartPlace } from "./sandbox-gateway.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { withLock, writeState } from "./state.ts";
@@ -216,13 +217,6 @@ export function roleBrief(run: Run, role: Role, arrival: Arrival | undefined, in
   else lines.push(`To finish your committed work on team/${run.id} under the team's landing policy, put this line last in your reply, or just before the PATTERN_ADVANCE line: LAND_FINISH {"proof":"<commands you ran and their output>"}`);
   lines.push(`Events you can send: ${events.length ? events.join("; ") : "none"}`);
   return lines.join("\n");
-}
-
-/** Throws before anything is written when the brief does not fit one prompt or message. */
-function checkBrief(text: string): string {
-  const checked = checkPrompt(text);
-  if (checked.error) throw new Error(`role brief: ${checked.error}`);
-  return checked.text as string;
 }
 
 /** The task a call role's child run gets: the role's prompt, the parent's task, and the note that brought it in. */

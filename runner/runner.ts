@@ -51,7 +51,7 @@ import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../li
 import { ACCOUNT_USAGE, TURN_USAGE } from "./contract.ts";
 import { recordAccountUsage } from "../lib/account-usage.ts";
 import { parseCodeMode, resolveCodeMode } from "../lib/code-mode.ts";
-import { clipProgress, openTasks, wholeNotes } from "../lib/tasks.ts";
+import { openTasks, wholeNotes } from "../lib/tasks.ts";
 import { describeFinish, finishMemberBranch, landFinishRequest } from "../lib/land-member.ts";
 import { listOwned, nextPermission, ownedFile, readOwned, sessionRecords, writeOwned } from "../lib/sessions/registry.ts";
 import { extractConstraints, padText, readPad, recordRunnerConstraints, recordRunnerSections } from "../lib/pad.ts";
@@ -188,6 +188,8 @@ const MANAGED_COMMANDS = new Set(["config", "auto-mode-setup", "autocompact", "m
 const merge = (batch: Json) => ({ text: batch.map((i: Json) => i.text).join("\n\n"), messageIds: batch.flatMap((i: Json) => i.messageIds || []) });
 // Input a replaced session leaves behind: reported, and never a wake of the session that was replaced.
 const undelivered = (batch: Json[]) => batch.map(({ wake: _, ...input }: Json) => input);
+// The caller's brief, with the line naming the parent when the session was spawned.
+const openingBrief = (input: Json): string => (input.spawn && input.parent ? spawnBriefNote(input.prompt, input.parent) : input.prompt);
 // The takeover note a session's first prompt carries when it replaced another one (runner/handoff.ts); "" otherwise.
 const handoffContext = (input: Json) => (input.continuation?.context ? `\n\n${input.continuation.context}` : "");
 // The code-mode setting a record and adapter options carry; omitted when unknown (records from before the setting).
@@ -367,7 +369,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (!input) return "";
     const self = r.spawn ? spawnSelfNote(r.address) : r.builder ? "" : ownedSelfNote(r.address);
     const boxed = r.place === "openshell";
-    return input.prompt + self + (boxed ? input.lessons ?? "" : "") + (boxed && !r.builder ? SANDBOX_GIT_NOTE : "") + handoffContext(input);
+    return openingBrief(input) + self + (boxed ? input.lessons ?? "" : "") + (boxed && !r.builder ? SANDBOX_GIT_NOTE : "") + handoffContext(input);
   }
   // The text a turn sends: after a lost conversation, the brief and the pad lead the turn's own text (once per conversation).
   async function freshBrief(s: Json, text: string, pad?: string): Promise<string> {
@@ -1275,7 +1277,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const member = Boolean(s.record.managed || patternRun || acpAgent(s.record.harness, env));
     // Every OpenShell session but a builder learns how its work leaves the sandbox: it has no remote (lib/sandbox-pr.ts).
     const gitNote = place === "openshell" && !builder ? SANDBOX_GIT_NOTE : "";
-    let next: Json = { text: input.prompt + (spawn || member ? selfNote() : "") + sandboxLessons + gitNote + setupNote(setup) + handoffContext(input), messageIds: [], system: input.system ?? Boolean(builder || patternRun) };
+    let next: Json = { text: openingBrief(input) + (spawn || member ? selfNote() : "") + sandboxLessons + gitNote + setupNote(setup) + handoffContext(input), messageIds: [], system: input.system ?? Boolean(builder || patternRun) };
     let unread: Json[] = [];
     // fyi input never starts a turn: an fyi-only batch waits here and runs ahead of the next other input but a command.
     let held: Json[] = [];
@@ -1448,7 +1450,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       if (finished?.restart) {
         // The fresh conversation opens on the original task and the pad. It runs under a new native id, so the self note
         // names the address the runner and registry keep, not a label derived from that id.
-        const task = input.prompt + selfNote() + sandboxLessons + gitNote + handoffContext(input);
+        const task = openingBrief(input) + selfNote() + sandboxLessons + gitNote + handoffContext(input);
         next = { text: [task, await sessionPad(s)].filter(Boolean).join("\n\n"), messageIds: [], system: true };
         continue;
       }
@@ -1935,13 +1937,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const memberMode = adapter.capabilities.permissionModes.includes("auto") ? "auto" : defaultPermission(harness, place);
     const mode = place === "openshell" ? OPENSHELL_PERMISSION : permissionMode ?? defaultMode ?? configuredMode ?? mappedMode ?? (member ? memberMode : "supervised");
     checkMode(harness, mode, place, !member);
-    const checked: Json = checkPrompt(spawned && typeof prompt === "string" ? spawnBriefNote(prompt, parent) : prompt);
+    // The limit covers the caller's text; the notes temmo adds when the session opens do not count against it.
+    const checked: Json = checkPrompt(prompt);
     if (checked.error) fail(400, checked.error);
-    // The self note joins the first prompt once the address is known; every label is 16 hex digits, so its length is known now.
-    const selfNote = spawned ? spawnSelfNote(`${harness}#${"0".repeat(16)}`).length : builderId === undefined && (managedInput === true || patternRun || acpAgent(harness, env)) ? ownedSelfNote(`${harness}#${"0".repeat(16)}`).length : 0;
-    // An OpenShell session's first prompt also carries the sandbox git note (lib/sandbox-pr.ts).
-    const notes = selfNote + (place === "openshell" && builderId === undefined ? SANDBOX_GIT_NOTE.length : 0);
-    if (checked.text.length + notes > PROMPT_MAX_CHARS) fail(400, `The brief is ${checked.text.length + notes - PROMPT_MAX_CHARS} characters over the ${PROMPT_MAX_CHARS}-character first prompt once the spawn notes are added`);
     if (model !== undefined && (typeof model !== "string" || !MODEL.test(model))) fail(400, "Invalid model name");
     if (codeMode !== undefined && parseCodeMode(codeMode) === undefined) fail(400, "codeMode must be on or off");
     if (pad !== undefined && typeof pad !== "boolean") fail(400, "pad must be true or false");
@@ -2187,7 +2185,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     }
     let originalBrief = "";
     try { originalBrief = readFileSync(builderPaths(previous.id, env).brief, "utf8").split("\n## Builder sandbox\n")[0]; } catch { /* Older records may lack a brief. */ }
-    const prompt = [
+    const full = [
       `Continue task #${task.id} on branch ${previous.branch}. Inspect git status and preserve existing changes.`,
       `Previous session: ${address || previous.unit}`,
       `Latest recorded oncebitten result: ${previous.oncebitten == null ? "unavailable" : "exit " + previous.oncebitten} ${previous.checkText || ""}`,
@@ -2196,8 +2194,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       task.question?.answer && `Operator decision: ${task.question.text} → ${task.question.answer.text}`,
       `Read the full task history with temmo task show ${task.id}. Verify your changes and update the task when finished.`,
       originalBrief,
-      ...wholeNotes(task.progress).slice(-5).map((entry: Json) => clipProgress(entry.text).text),
-    ].filter(Boolean).join("\n").slice(0, 4000);
+      ...wholeNotes(task.progress).slice(-5).map((entry: Json) => entry.text),
+    ].filter(Boolean).join("\n");
+    const cut = `\n[temmo] Cut here. The rest is in ${builderPaths(previous.id, env).brief} and temmo task show ${task.id}.`;
+    const prompt = full.length > PROMPT_MAX_CHARS ? full.slice(0, PROMPT_MAX_CHARS - cut.length) + cut : full;
     continuing.add(key);
     try {
       return await start({ project, taskId, harness, prompt, place: "folder" }, undefined, { worktree: key });

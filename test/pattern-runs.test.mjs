@@ -167,7 +167,14 @@ test("a run uses the pattern it started with, not a later edit", async (t) => {
 test("a brief that does not fit one prompt refuses the start and leaves no run", async (t) => {
   const { env, cfg } = await fixture(t);
   const { start } = fakeStart();
-  await assert.rejects(startRun(cfg, "fix-and-review", "x".repeat(3990), env, { start, models: MODELS, now: clock() }), /role brief/);
+  await assert.rejects(startRun(cfg, "fix-and-review", "x".repeat(15990), env, { start, models: MODELS, now: clock() }), /role brief/);
+  assert.deepEqual(listRuns(cfg), []);
+});
+
+test("a brief too wide for one message refuses the start and leaves no run", async (t) => {
+  const { env, cfg } = await fixture(t);
+  const { start } = fakeStart();
+  await assert.rejects(startRun(cfg, "fix-and-review", "漢".repeat(12000), env, { start, models: MODELS, now: clock() }), /role brief: \d+ encoded bytes/);
   assert.deepEqual(listRuns(cfg), []);
 });
 
