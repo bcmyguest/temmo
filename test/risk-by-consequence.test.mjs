@@ -38,8 +38,6 @@ test("each area rates its files high and says why in words", () => {
     ["lib/sandbox.ts", /sandboxed agent can reach/],
     ["lib/verify-refresh.ts", /decide what merges without you/],
     ["lib/thread-branch.ts", /decide what merges without you/],
-    ["lib/factory-board.ts", /who may approve, sign in or see secrets/],
-    ["lib/questions.ts", /who may approve, sign in or see secrets/],
     ["lib/mode.ts", /who may approve, sign in or see secrets/],
     ["scripts/temmo-bus.mjs", /who may approve, sign in or see secrets/],
     ["lib/approvals.ts", /who may approve, sign in or see secrets/],
@@ -66,6 +64,7 @@ test("a dangerous line makes an ordinary file high, added or removed; other line
     ['git(["worktree", "remove", dir]);', /deletes files, branches or worktrees/],
     ["await sql`ALTER TABLE events ADD COLUMN x int`;", /database table/],
     ['const START_PLACE = "folder";', /starts inside a sandbox/],
+    ['const kind = MERGE_ASKERS.includes(question.by) ? "merge" : undefined;', /questions answer themselves/],
     ["return { verified: operator || body.verified };", /what an agent or a web request may do/],
     ['mode = "full-access";', /what an agent or a web request may do/],
   ];

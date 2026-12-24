@@ -54,14 +54,12 @@ areas:
       - lib/approval*.ts
       - lib/bus.ts
       - lib/bus-postgres.ts
-      - lib/factory-board.ts
       - lib/lesson-evasion.ts
       - lib/mode.ts
       - lib/mode-record.ts
       - lib/operator.ts
       - lib/operator-token.ts
       - lib/permission-default.ts
-      - lib/questions.ts
       - lib/redact.ts
       - lib/run-terminal.ts
       - lib/signed-approval.ts
@@ -107,6 +105,23 @@ areas:
       - authorized
       - OperatorToken
       - operatorToken
+
+  answer-lines:
+    level: high
+    why: changes which of your questions answer themselves while you are away
+    paths:
+      - lib/**
+      - runner/**
+      - web/server/**
+    lines:
+      - ASKERS
+      - autoAnswer
+      - 'kind = "'
+      - options.kind
+      - q.kind
+      - RISK_KINDS
+      - 'kind: "merge"'
+      - "answer: {"
 
   sandbox:
     level: high
