@@ -545,7 +545,7 @@ export function Console({ account }) {
   const shownPanel = panel || (level === "project" && projectPanel ? "tasks" : "");
   const closePanel = () => level === "session" ? setPanel("activity") : setProjectPanel(false);
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
-  // A phone shows one screen at a time; only a chat hides the bottom bar.
+  // A phone shows one screen at a time.
   const phoneChat = !wide && isChat({ ...selected, project });
   // A project's Threads, Tasks and PRs stand as tabs under its name there, on the sidebar's tone with the thread lists and Projects.
   const phoneTabs = !wide && Boolean(selected.project) && isProjectTab(level);
@@ -945,8 +945,8 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div>
-      : !wide && <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps}/></div>}
+    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
+    {!wide && <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} chat={phoneChat}/></div>}
     {/* One bell stays mounted on every phone screen: it answers a tapped notification. */}
     {!wide && <div className="sr-only"><NotifyToggle {...alertProps} open={alertsOpen} onOpenChange={setAlertsOpen} opener={menuOpener}/></div>}
   </div></SurfaceContext.Provider>;

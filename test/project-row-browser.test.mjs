@@ -65,15 +65,19 @@ test("the row lists what waits, then the last four opened, and sorts again only 
   assert.deepEqual(sorted.slice(4), ["river-maps", "seed-vault", "moss-notes", "anchor-cli"]);
 });
 
-test("the row and the bar step aside while a text box has focus", browserTest, async t => {
+test("the row and the bar step aside for the keyboard and return when it closes, focus or not", browserTest, async t => {
   const { page, bar, row } = await openPhone(t, { width: 320, height: 568, hash: "project=PROJECT&level=tasks" });
   await row.waitFor();
   const answer = page.getByRole("textbox", { name: /^Answer/ }).first();
   await answer.tap();
+  assert.equal(await bar.count(), 1, "focus alone keeps the bar");
+  // Chromium headless has no soft keyboard, so the window takes the height one would leave.
+  await page.setViewportSize({ width: 320, height: 308 });
   await bar.waitFor({ state: "detached" });
   assert.equal(await row.count(), 0);
-  await answer.blur();
+  await page.setViewportSize({ width: 320, height: 568 });
   await bar.waitFor();
+  assert.equal(await answer.evaluate(node => node === document.activeElement), true, "the box keeps its focus");
   await row.waitFor();
 });
 

@@ -164,17 +164,18 @@ test("the chat fits every size, theme and harness", browserTest, async t => {
   }
 });
 
-test("a phone's chat has no bottom bar; its menu reaches the bar's sections and Back retraces the steps", browserTest, async t => {
+test("a phone's chat keeps the bottom bar under its composer; its menu reaches the bar's sections and Back retraces the steps", browserTest, async t => {
   const { fixture, lead } = await longChat(t);
   const page = await openChat(t, fixture, lead, 412);
   const header = page.locator("main > header");
   const bar = page.getByRole("navigation", { name: "Sections" });
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   const back = header.getByRole("button", { name: /^Back, \d+ waiting on you$/ });
-  assert.equal(await bar.count(), 0, "no bar in a session chat");
+  assert.equal(await bar.getByRole("button").count(), 4, "a session chat has the bar");
   const waiting = Number((await back.getAttribute("aria-label")).match(/\d+/)[0]);
   const box = await page.locator("form:has(#composer)").boundingBox();
-  assert.ok(box.y + box.height > 915 - 24 && box.y + box.height <= 915, "the composer takes the bar's place");
+  const pages = await page.getByRole("navigation", { name: "Pages of " + fixture.project }).boundingBox();
+  assert.ok(box.y + box.height <= pages.y && box.y + box.height > pages.y - 24, "the composer sits right above the project's pages");
 
   // Opened from a link, the chat has Home under it; the count on the arrow is Home's own.
   await back.tap();
@@ -188,7 +189,7 @@ test("a phone's chat has no bottom bar; its menu reaches the bar's sections and 
   assert.equal(await bar.count(), 1, "the list keeps the bar");
   await list.getByRole("button", { name: "Project chat", exact: true }).tap();
   await composer.waitFor();
-  assert.equal(await bar.count(), 0, "no bar in a project chat");
+  assert.equal(await bar.count(), 1, "a project chat has the bar");
   await back.tap();
   await list.waitFor();
   await page.goBack();
@@ -231,7 +232,9 @@ test("the first Back closes a chat's Diff sheet and the second leaves the chat",
   const page = await openChat(t, fixture, lead, 412);
   const sheet = page.getByRole("dialog", { name: "Thread panel" });
   const header = page.locator("main > header");
-  await page.goto(fixture.url + "/#home");
+  // Home folds waiting sessions into one row; the project's sessions keep their cards.
+  const sessions = "#" + new URLSearchParams({ project: fixture.project, level: "session" });
+  await page.goto(fixture.url + "/" + sessions);
   await page.locator(`[data-session="${lead}"]`).getByRole("button", { name: /^Open / }).first().tap();
   await sheet.getByRole("tab", { name: "Diff", selected: true }).waitFor();
   await page.goBack();
@@ -246,7 +249,7 @@ test("the first Back closes a chat's Diff sheet and the second leaves the chat",
   await page.keyboard.press("Escape");
   await sheet.waitFor({ state: "hidden" });
   await header.getByRole("button", { name: /^Back/ }).tap();
-  await page.waitForFunction(() => location.hash === "#home");
+  await page.waitForFunction(hash => location.hash === hash, sessions);
 });
 
 test("New thread on a project's page leaves no empty Back step", browserTest, async t => {

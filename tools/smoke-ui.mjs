@@ -528,6 +528,7 @@ async function checkKanban(page, fixture) {
     const item = page.getByRole("menuitemradio", { name, exact: true });
     await (await import("../test/helpers/settled.mjs")).settled(item);
     await item.click();
+    await page.getByRole("menu").waitFor({ state: "detached" });
   };
   const openBoard = () => pick("Board");
   await openBoard();

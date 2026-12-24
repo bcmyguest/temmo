@@ -1,27 +1,45 @@
 "use client";
-// The phone's bottom bar: the same four buttons on every screen but a chat, under a row of projects. Hidden from md up, where the sidebar holds them.
+// The phone's bottom bar: the same four buttons on every screen, under a row of projects or, in a chat, the project's own pages. Hidden from md up, where the sidebar holds them.
 import { useEffect, useState, type ReactNode } from "react";
 import { Folders, House, Inbox, Settings2 } from "lucide-react";
 import { SidebarMenu, sidebarProject, type SidebarProps } from "./thread-sidebar";
 import { CountBadge, ProjectRow } from "./project-row";
+import { ProjectPages } from "./project-tabs";
+import { cn } from "@/lib/utils";
 
 const TAB = "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground";
 const MENU_TAB = TAB + " data-open:bg-sidebar-accent data-open:text-foreground";
 const TEXT_BOX = "textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file], [type=range])";
 
-/** True while a text box has focus, when a phone's keyboard needs the room. */
-function useTyping() {
-  const [typing, setTyping] = useState(false);
+// More than a browser's own toolbars take, less than any keyboard.
+const KEYBOARD = 120;
+// The tallest window seen at each width, which is the height without a keyboard.
+const tallest = new Map<number, number>();
+
+function keyboardOpen() {
+  const view = window.visualViewport;
+  // Scale undoes a pinch zoom, which also shrinks the visible part.
+  const height = view ? view.height * view.scale : window.innerHeight, full = Math.max(height, tallest.get(window.innerWidth) || 0);
+  tallest.set(window.innerWidth, full);
+  return full - height > KEYBOARD && Boolean(document.activeElement?.matches(TEXT_BOX));
+}
+
+/** True while the on-screen keyboard is up for a text box; closing it with the box still focused reads false. */
+function useKeyboard() {
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    const read = () => setTyping(Boolean(document.activeElement?.matches(TEXT_BOX)));
+    const read = () => setOpen(keyboardOpen());
     // A tap that takes focus off the box is still under way, and the bar must not appear under it.
     let frame = 0;
     const left = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(read); };
+    const view = window.visualViewport || window;
+    read();
+    view.addEventListener("resize", read);
     document.addEventListener("focusin", read);
     document.addEventListener("focusout", left);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener("focusin", read); document.removeEventListener("focusout", left); };
+    return () => { cancelAnimationFrame(frame); view.removeEventListener("resize", read); document.removeEventListener("focusin", read); document.removeEventListener("focusout", left); };
   }, []);
-  return typing;
+  return open;
 }
 
 function Tab({ label, name, icon, current, onClick, children }: { label: string; name?: string; icon: ReactNode; current: boolean; onClick: () => void; children?: ReactNode }) {
@@ -31,16 +49,17 @@ function Tab({ label, name, icon, current, onClick, children }: { label: string;
   </button>;
 }
 
-export function PhoneNav({ sidebar }: { sidebar: SidebarProps }) {
-  const { selected, navigate, decisions } = sidebar;
-  const typing = useTyping();
+export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; chat?: boolean }) {
+  const { selected, navigate, decisions, counts } = sidebar;
+  const keyboard = useKeyboard();
   const project = sidebarProject(sidebar.data, selected);
   const { level } = selected;
   const here = level === "inbox" ? "Decisions" : level === "projects" || project ? "Projects" : "Home";
-  const projects = () => navigate({ level: "projects", current: project });
-  if (typing) return null;
-  return <div className="flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden">
-    {(project || level === "home" || level === "progress") && <ProjectRow sidebar={sidebar} project={project} more={projects}/>}
+  const projects = () => navigate({ level: "projects", current: project, ...(chat && { from: "chat" }) });
+  if (keyboard) return null;
+  // A chat gives its messages the room, so its two rows are 44 px each.
+  return <div className={cn("flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden", chat && "[&>nav:last-child>button]:min-h-11 [&>nav:last-child>button]:gap-0 [&>nav:last-child>button]:text-[0.6875rem]")}>
+    {chat ? <ProjectPages project={project} tasks={counts.tasks} navigate={navigate}/> : (project || level === "home" || level === "progress") && <ProjectRow sidebar={sidebar} project={project} more={projects}/>}
     <nav aria-label="Sections" className="flex gap-1 px-1 shadow-[0_-1px_0_var(--sidebar-border)]">
       <Tab label="Home" current={here === "Home"} onClick={() => navigate({ level: "home" })} icon={<House aria-hidden className="size-5"/>}/>
       <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting on you` : undefined} current={here === "Decisions"} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>

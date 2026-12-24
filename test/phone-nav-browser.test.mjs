@@ -1,4 +1,4 @@
-// The phone's bottom bar (Home, Decisions, Projects, Menu) outside a chat, the chat menu that replaces it there, and the desktop sidebar's Decisions button.
+// The phone's bottom bar (Home, Decisions, Projects, Menu) on every screen, the chat menu that reaches the same pages, and the desktop sidebar's Decisions button.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,16 +19,16 @@ async function open(t, options, hash) {
   return { fixture, page };
 }
 
-test("at 360px the chat takes the bar's place and its menu opens the project's threads, where the bar has 44px tabs and opens Decisions", browserTest, async (t) => {
+test("at 360px the chat keeps the bar and its menu opens the project's threads, where the bar has 44px tabs and opens Decisions", browserTest, async (t) => {
   const { page } = await open(t, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true }, { level: "project" });
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.waitFor();
   const bar = page.getByRole("navigation", { name: "Sections" });
   await page.getByRole("button", { name: "Chat actions" }).waitFor();
-  assert.equal(await bar.count(), 0, "no bar in a chat");
-  const [composerBox, mainBox] = [await composer.boundingBox(), await page.locator("main").boundingBox()];
+  assert.equal(await bar.getByRole("button").count(), 4, "the chat has the bar");
+  const [composerBox, mainBox, pagesBox] = [await composer.boundingBox(), await page.locator("main").boundingBox(), await page.getByRole("navigation", { name: /^Pages of / }).boundingBox()];
   assert.ok(composerBox && composerBox.y + composerBox.height <= 780 + 0.5, "the composer sits inside the viewport: " + JSON.stringify(composerBox));
-  assert.ok(mainBox && Math.abs(mainBox.y + mainBox.height - 780) <= 0.5, "the main column reaches the bottom edge");
+  assert.ok(mainBox && Math.abs(mainBox.y + mainBox.height - pagesBox.y) <= 0.5, "the main column ends where the project's pages start");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "phone-nav-360-chat.png") });
 

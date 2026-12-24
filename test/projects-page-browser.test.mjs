@@ -27,9 +27,9 @@ test("on a 320 px phone with its keyboard open the search shows three results wh
   await page.locator('[data-project-row="harbor-api"]').waitFor();
   await search.tap();
   await search.fill("ar");
-  await bar.waitFor({ state: "detached" });
   // Chromium headless has no soft keyboard, so the window takes the height one would leave.
   await page.setViewportSize({ width: 320, height: 308 });
+  await bar.waitFor({ state: "detached" });
   await page.getByRole("heading", { name: "3 of 15 projects" }).waitFor();
   const found = page.locator("[data-project-row]");
   assert.deepEqual(await rows(page), ["harbor-api", "marsh-birds", "orchard-sync"]);
