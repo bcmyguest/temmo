@@ -52,7 +52,12 @@ test("a session killed mid-turn with its sandbox continues in a new one", { skip
   const boxes = [];
   const sandbox = createClaudeSandbox({ env });
   const inBox = (box, script) => runTool(OPENSHELL, execArgv({ openshell: OPENSHELL, sandbox: box.name, command: ["sh", "-c", `export GIT_EXEC_PATH=${TOOLS}/git-core LD_LIBRARY_PATH=${TOOLS}/lib PATH=${TOOLS}/bin:$PATH; cd ${box.workdir}; ${script}`] }).slice(1), { env, timeoutMs: 60_000 });
-  t.after(async () => { for (const { box } of boxes) await runTool(OPENSHELL, ["sandbox", "delete", box.name], { env, timeoutMs: 60_000 }); });
+  // The scratch home, with the wrapper in it, is gone by now: call openshell itself. Only these two names are deleted.
+  t.after(async () => {
+    for (const { box } of boxes) await runTool("openshell", ["sandbox", "delete", box.name], { env: process.env, timeoutMs: 60_000 });
+    const left = (await runTool("openshell", ["sandbox", "list"], { env: process.env })).stdout.split("\n").filter((line) => boxes.some(({ box }) => line.startsWith(`${box.name} `) && !line.includes("Deleting")));
+    assert.deepEqual(left, [], "the throwaway sandboxes are deleted");
+  });
   const claude = createFakeAdapter({ harness: "claude", capabilities: { places: ["folder", "openshell"] } });
   const open = claude.open.bind(claude);
   claude.open = async (options, ctx) => {
