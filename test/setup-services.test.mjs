@@ -40,7 +40,7 @@ test("setup writes, enables and starts the runner for this copy and this node, a
   assert.match(text, /^runner: running$/m);
   assert.equal(asked, 3, "asked before the install, then until it answered");
   const unit = readFileSync(m.unit("runner"), "utf8");
-  assert.ok(unit.includes(`ExecStart=${process.execPath} ${path.join(ROOT, "runner", "main.mjs")}\n`));
+  assert.ok(unit.includes(`ExecStart=${process.execPath} ${ROOT}/runner/main.mjs\n`));
   assert.ok(unit.includes(`WorkingDirectory=${ROOT}\n`));
   assert.ok(m.calls.includes("systemctl --user enable --now temmo-runner"));
   assert.match(text, /works now: message bus, session runner$/m);
