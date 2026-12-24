@@ -68,16 +68,16 @@ waiting (after `--once` or at `--timeout`); 2 a usage or gh error.
 ## Risk floor and gating review
 
 ```
-harness risk <pr> [--json]                    the floor and the rules that set it, from .harness/risk.yaml
+harness risk <pr> [--json]                    the floor and the rules that set it, from the base branch's .harness/risk.yaml
 harness review <pr> --level <low|medium|high> --reason <text> --author <model> --reviewer <model> [--dry-run]
 harness gate <pr> [--sha <head>] [--json]      whether the PR may merge on its own; --sha refuses a head that moved
 ```
 
-`.harness/risk.yaml` is a small YAML subset (`key: value`, indented `key:` blocks, `- item` lists) so the
-core needs no dependency. It sets `paths` per level (globs: `*` stays in one segment, `**` crosses them),
-`diff` thresholds in changed lines (additions plus deletions), and what a failed check and a missing recorded
-verify raise to. The highest level any fired rule sets is the floor; no rule fired is low. `harness risk`
-prints every rule that fired and the file it matched.
+The rules are `.harness/risk.yaml` as committed on the PR's base branch, read through `gh api`, so a PR cannot lower its
+own risk. The file is a small YAML subset (`key: value`, indented `key:` blocks, `- item` lists), so the core needs no
+dependency. `docs/harness2-v2.md` "Risk rules" gives its sections. The highest level any fired rule sets is the floor; no
+rule fired is low. An incomplete file list or unreadable rules make the floor high. `harness risk` prints every fired
+rule in words with the files it matched, and `gate` repeats the reasons when a high PR waits.
 
 `harness review` is the reviewer's verdict. The reviewer must run on a model other than the author's
 (`--author` and `--reviewer` are both required and must differ). It may set the level at or above the floor;

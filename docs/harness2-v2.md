@@ -21,7 +21,7 @@ temmo; (c) projects that use `~/personal-skills`; (d) projects with neither.
 | Q3 | Proof | Recorded verify: one command runs the declared checks and records output and HEAD sha; a PR check fails when the sha differs from the branch head. |
 | Q4 | Review | A gating reviewer on a different model. Review sets risk; risk decides what merges. |
 | Q5 | Lessons | One shared library with harness tags, replacing per-harness libraries. |
-| R2.1 | Risk source | A script sets a floor from facts (paths, diff size, checks); the reviewer may raise it, never lower it, and cites why. |
+| R2.1 | Risk source | A script sets a floor from facts (areas by consequence, lines changed, tests removed, checks; see Risk rules); the reviewer may raise it, never lower it, and cites why. |
 | R2.2 | Merge threshold | Low and medium auto-merge; high waits for the operator. |
 | R2.3 | Reviewer model | Per project. This repo: Halogen or Opus, whichever differs from the author. |
 | R2.4 | CI | A script waits for every run, classifies failures (flake when a sibling run of the same commit passed), reruns a flake once, and wakes the author only on a real failure, with the failing log excerpt. In this repo a commit has one `tests` run, so no sibling can clear it: `npm test` itself reruns failed files one at a time, and what fails again wakes the author. |
@@ -124,6 +124,27 @@ risk tiers with auto-merge, flags and rollback runbook, restore-tested backups, 
    operator's call).
 5. **Shared lessons.** One library with harness tags; the per-harness libraries migrate into it. Built: one `lessons.json` per project at `<stateDir>/<project>/harness-lessons/`, each lesson tagged with its harnesses (or `all`); a start injects its harness's and `all` lessons; `migrated.json` marks the one-time fold of the old per-harness files, which a second run leaves alone.
 
+## Risk rules
+
+`harness risk`, `review` and `gate` read `.harness/risk.yaml` from the PR's base branch on GitHub, never from the
+checkout they run in. The highest level any rule sets is the floor, and each rule prints its reason.
+
+| Section | Meaning |
+|---|---|
+| `areas.<name>` | `level`, `why` (the words the operator reads) and `paths`. With `lines`, it fires only when an added or removed line holds one of the texts; `removes` reads removed lines alone. |
+| `uncounted.<kind>` | Files whose lines do not count toward size: tests, docs, lockfile, generated files, pictures. Every other rule still reads them. |
+| `diff` | Changed lines of code per level. temmo sets only `medium`: size alone never waits. |
+| `tests` | `removed`: a test file loses cases, or stops being a test. `skipped`: a case is switched off for good. |
+| `checks` | What a failed check and a missing recorded verify raise to. |
+| `paths.<level>` | Plain globs without a reason, for a small repo. |
+
+It fails closed. The floor is high when the file list is incomplete, the PR names no base, the rules cannot be fetched
+or parsed, or they rate nothing high. A patch GitHub leaves out counts as holding every listed line. A rename counts at
+both names. A base branch without the file gets the default rules in `harness-core/bin/harness.mjs`.
+
+The script cannot see a weakened assertion, a missing check in a new route, or a danger spelled another way. The
+reviewer looks for those and may raise the level.
+
 ## Flow
 
 ```mermaid
@@ -155,6 +176,6 @@ flowchart LR
 
 ## Open
 
-- The risk rules: paths and facts per level. (First set in `.harness/risk.yaml`; the operator should confirm them.)
+- How many high PRs the operator wants to see: the areas in `.harness/risk.yaml` set it (docs/adr/0007).
 - PR template contents and where the reviewer's verdict is posted.
 - Rollout order and what ships first.

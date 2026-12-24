@@ -113,4 +113,4 @@
 - name: harness
   summary: The ship-time harness, guidance loaded at the moment it applies, recorded verify, and a risk call that decides what merges.
   roots: [.harness/**, docs/harness2-v2.md]
-  adrs: [docs/adr/0001-harness2-v2-portable-core.md, docs/adr/0002-separate-risk-map.md]
+  adrs: [docs/adr/0001-harness2-v2-portable-core.md, docs/adr/0002-separate-risk-map.md, docs/adr/0007-risk-by-consequence.md]
