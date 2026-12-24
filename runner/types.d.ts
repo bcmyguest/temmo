@@ -1,5 +1,6 @@
 // Shared contract for owned-session adapters; prose and rules live in docs/owned-sessions-contract.md.
 import type { AGUIEventOf, CustomEvent, EventType } from "@ag-ui/core";
+import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
 
 export type Harness = "claude" | "codex" | "cursor" | "opencode" | "pi";
 export type PermissionMode = "supervised" | "accept-edits" | "auto" | "full-access";
@@ -95,6 +96,8 @@ export interface OwnedRecord {
   status: SessionStatus;
   run: { id: string; startedAt: number } | null;
   cut?: { runId: string; at: number; reason: string };
+  // A turn's landing on the host worktree is under way; still set after a stop, so the next boot lands it.
+  landing?: boolean;
   approvals: { id: string; interruptId: string; tool: string; summary: string }[];
   // Adapter-private resume data from SessionHandle.resumeData (JSON only).
   resume?: Record<string, unknown>;
@@ -169,8 +172,11 @@ export interface Adapter {
   // Replaces the policy on the existing sandboxes of these projects. The runner calls it once at boot, after a deploy restart.
   // keep: per project, the workdirs of open sessions whose sandbox claims are not restored yet; the sweep keeps them.
   reapplyPolicy?(projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>): Promise<void>;
-  // Called before a runner stop closes the session handles: handles closed after it leave their sandbox in place for the next boot.
+  // Called before a runner stop closes the session handles. From then on no landing starts: a queued one rejects with
+  // LandingDeferred, and the sandbox and its claim stay for the next boot.
   suspend?(): void;
+  // Lands a restored record's sandbox work with no open handle: the next boot finishes the landings a stop deferred.
+  syncBack?(record: OwnedRecord, log: (line: string) => void, opts?: SyncBackOpts): Promise<number | string | void>;
   // Stops shared children (one Codex app-server, one ACP process) once every session closed.
   shutdown(): Promise<void>;
 }

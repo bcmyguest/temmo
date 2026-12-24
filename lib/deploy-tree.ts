@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameS
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { stateDir, stallLimitMs } from "./config.ts";
-import { PACKAGE_NAME } from "./names.ts";
+import { installedServices, PACKAGE_NAME } from "./names.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 
 export const DROP_IN = "deploy-tree.conf";
@@ -18,7 +18,7 @@ export type RunResult = { status: number | null; stdout: string; stderr: string 
 export type Run = (file: string, args: string[], options: { cwd?: string; encoding?: "utf8" }) => Promise<RunResult>;
 export type DeploySource = { kind: "path" | "branch"; tree: string; ref: string };
 type Env = NodeJS.ProcessEnv;
-type ServiceLines = { workingDirectory: string | null; execStart: string[] };
+type ServiceLines = { workingDirectory: string | null; execStart: string[]; killMode: string };
 
 /** Escape a literal string for use inside a RegExp. */
 function escapeRegExp(text: string): string {
@@ -81,6 +81,7 @@ export function unitsDir(env: Env): string {
 function parseService(unitText: string, dropIns: string[]): ServiceLines {
   let workingDirectory: string | null = null;
   let execStart: string[] = [];
+  let killMode = "";
   for (const text of [unitText, ...dropIns]) {
     let section = "";
     for (const raw of text.split(/\r?\n/)) {
@@ -92,10 +93,12 @@ function parseService(unitText: string, dropIns: string[]): ServiceLines {
       } else if (section === "[Service]" && line.startsWith("ExecStart=")) {
         const value = line.slice("ExecStart=".length).trim();
         execStart = value === "" ? [] : [...execStart, value];
+      } else if (section === "[Service]" && line.startsWith("KillMode=")) {
+        killMode = line.slice("KillMode=".length).trim();
       }
     }
   }
-  return { workingDirectory, execStart };
+  return { workingDirectory, execStart, killMode };
 }
 
 /** Matches the checkout path (absolute or %h form) only at a token boundary. */
@@ -121,6 +124,18 @@ export function unitDropIn({ unitText, dropIns, hostCheckout, home, link }: { un
     `ExecStart=${rewritten}`,
     "",
   ].join("\n");
+}
+
+/** The command an installed runner unit needs when its stop still signals the runner's git too; "" when it needs none. */
+export function runnerUnitNote(env: Env): string {
+  const service = installedServices(env, ["runner"])[0];
+  const unitPath = join(unitsDir(env), `${service}.service`);
+  if (!existsSync(unitPath)) return "";
+  const dir = `${unitPath}.d`;
+  const names = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".conf")).sort() : [];
+  const { killMode } = parseService(readFileSync(unitPath, "utf8"), names.map((name) => readFileSync(join(dir, name), "utf8")));
+  if (killMode && killMode !== "control-group") return "";
+  return `${service} can cut a landing when it stops; run once: mkdir -p '${dir}' && printf '[Service]\\nKillMode=mixed\\n' > '${join(dir, "kill-mode.conf")}' && systemctl --user daemon-reload`;
 }
 
 /** Write the deploy drop-in for each service and reload systemd. */

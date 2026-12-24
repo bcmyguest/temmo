@@ -328,6 +328,8 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
       return [];
     },
     restore: (record: Json) => sandbox?.restore(record),
+    suspend: () => sandbox?.suspend(),
+    ...(sandbox ? { syncBack: sandbox.syncBack } : {}),
     reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
     release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
     // Sandboxes outlive the runner, so boxed sessions resume after a restart.
