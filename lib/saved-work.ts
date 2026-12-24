@@ -24,24 +24,27 @@ export const savedRef = (label: string): string => `${SAVED_NS}/${label}`;
 
 // Prints HEAD, the snapshot's sha and its loose paths, and packs what the host lacks. New objects and the index live in a
 // scratch folder, so nothing in the clone's .git changes. The commit carries HEAD's date: unchanged work keeps its sha.
-const SNAPSHOT = String.raw`export GIT_EXEC_PATH="$1" LD_LIBRARY_PATH="$2"; g="$3" r="$4" d="$5" host="$7" last="$8"; set -e
-rm -rf "$d"; mkdir -p "$d/objects" "$d/out"; printf '%s\n' "$6" > "$d/exclude"; cd "$r"
-h=$("$g" rev-parse --verify HEAD); i=$("$g" rev-parse --git-path index); o=$("$g" rev-parse --git-path objects)
-[ ! -f "$i" ] || cp "$i" "$d/index"
-export GIT_INDEX_FILE="$d/index" GIT_OBJECT_DIRECTORY="$d/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$(cd "$o" && pwd)"
-"$g" -c core.excludesFile="$d/exclude" add -A >&2; t=$("$g" write-tree); s="$h"
-if [ "$t" != "$("$g" rev-parse "$h^{tree}")" ]; then
-  export GIT_AUTHOR_NAME=temmo GIT_AUTHOR_EMAIL=temmo@localhost GIT_COMMITTER_NAME=temmo GIT_COMMITTER_EMAIL=temmo@localhost
-  GIT_AUTHOR_DATE=$("$g" show -s --format=%cI "$h"); GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"; export GIT_AUTHOR_DATE GIT_COMMITTER_DATE
-  s=$("$g" commit-tree "$t" -p "$h" -m "$9")
-fi
-if [ "$s" != "$host" ] && [ "$s" != "$last" ]; then
-  { echo "$s"; for k in "$host" "$last"; do if "$g" cat-file -e "$k^{commit}" 2>/dev/null; then echo "^$k"; fi; done; } > "$d/revs"
-  "$g" pack-objects --revs --stdout -q < "$d/revs" > "$d/out/save.pack"
-fi
-echo "$h"; echo "$s"; "$g" diff-tree -r --name-only "$h" "$s"`;
+// One line: OpenShell may refuse an argument with a line break.
+const SNAPSHOT = [
+  'export GIT_EXEC_PATH="$1" LD_LIBRARY_PATH="$2"; g="$3" r="$4" d="$5" host="$7" last="$8"; set -e',
+  'rm -rf "$d"; mkdir -p "$d/objects" "$d/out"; printf "%b" "$6" > "$d/exclude"; cd "$r"',
+  'h=$("$g" rev-parse --verify HEAD); i=$("$g" rev-parse --git-path index); o=$("$g" rev-parse --git-path objects)',
+  'if [ -f "$i" ]; then cp "$i" "$d/index"; fi',
+  'export GIT_INDEX_FILE="$d/index" GIT_OBJECT_DIRECTORY="$d/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$(cd "$o" && pwd)"',
+  '"$g" -c core.excludesFile="$d/exclude" add -A >&2; t=$("$g" write-tree); s="$h"; ht=$("$g" rev-parse "$h^{tree}")',
+  'export GIT_AUTHOR_NAME=temmo GIT_AUTHOR_EMAIL=temmo@localhost GIT_COMMITTER_NAME=temmo GIT_COMMITTER_EMAIL=temmo@localhost',
+  'GIT_AUTHOR_DATE=$("$g" show -s --format=%cI "$h"); GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"; export GIT_AUTHOR_DATE GIT_COMMITTER_DATE',
+  'if [ "$t" != "$ht" ]; then s=$("$g" commit-tree "$t" -p "$h" -m "$9"); fi',
+  'echo "$s" > "$d/revs"',
+  'for k in "$host" "$last"; do if [ -n "$k" ] && "$g" cat-file -e "$k^{commit}" 2>/dev/null; then echo "^$k" >> "$d/revs"; fi; done',
+  'if [ "$s" != "$host" ] && [ "$s" != "$last" ]; then "$g" pack-objects --revs --stdout -q < "$d/revs" > "$d/out/save.pack"; fi',
+  'echo "$h"; echo "$s"; "$g" diff-tree -r --name-only "$h" "$s"',
+].join("; ");
 
 type SaveArgs = { openshell: string; env: Env; sandbox: string; cwd: string; label: string; timeoutMs?: number; now?: () => number };
+
+// Text as printf %b reads it back, on one line.
+const escaped = (text: string) => text.replaceAll("\\", "\\\\").replaceAll("\n", "\\n");
 
 const why = (out: Run) => out.stderr.trim().split("\n").at(-1) || `exit ${out.code}`;
 
@@ -87,7 +90,7 @@ export async function saveWork({ openshell, env, sandbox, cwd, label, timeoutMs 
   const incoming = mkdtempSync(join(tmpdir(), "temmo-saved-work-"));
   let head = "", sha = "", loose: string[] = [];
   try {
-    [head, sha = "", ...loose] = await run(SNAPSHOT, remote, await hostExcludes(cwd, env), host, last, SAVE_MESSAGE);
+    [head, sha = "", ...loose] = await run(SNAPSHOT, remote, escaped(await hostExcludes(cwd, env)), host, last, SAVE_MESSAGE);
     if (!SHA.test(head) || !SHA.test(sha)) throw new Error(`sandbox ${sandbox}: the snapshot named no commit`);
     if (sha !== host && sha !== last) {
       await downloadTree({ openshell, env, sandbox, remote: `${remote}/out`, local: incoming, timeoutMs });

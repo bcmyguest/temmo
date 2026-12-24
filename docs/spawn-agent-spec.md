@@ -339,7 +339,7 @@ Take the model pattern from the runner's `MODEL` regex (`runner/runner.ts`, cons
 Syntax:
 
 ```
-temmo spawn <harness[:model]> [--model <id>] [--worktree] (--brief <text> | --brief-file <path|->)
+temmo spawn <harness[:model]> [--model <id>] [--worktree] [--continue <session>] (--brief <text> | --brief-file <path|->)
 ```
 
 1. USAGE (lines 34-~110): one line after the `team` lines: `  spawn <harness[:model]> --brief <text>|--brief-file <path|-> [--model <id>] [--worktree]   start a child agent that reports back`.

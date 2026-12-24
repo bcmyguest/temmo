@@ -2,7 +2,7 @@
 // new session continues from them in a sandbox of its own when the first one is dead (docs/threads.md "Saved work").
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { boxName, boxOf, boxOwner, newBoxSuffix } from "../lib/session-box.ts";
 import { harnessSandboxName } from "../lib/sandbox.ts";
@@ -22,11 +22,13 @@ const gitFiles = (clone) => Object.fromEntries(readdirSync(path.join(clone, ".gi
   .filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name)).sort().map((f) => [f, readFileSync(f).toString("base64")]));
 
 test("a turn's end saves commits and loose edits on a side ref and leaves branch, index and host files alone", async (t) => {
-  const { cfg, root, runner, fake, boxes } = await lab(t);
+  const { cfg, root, runner, fake, boxes, env } = await lab(t);
   writeFileSync(path.join(root, ".gitignore"), "secret.env\n");
   git(root, "add", ".gitignore");
   git(root, "commit", "--quiet", "-m", "ignore");
-  const { session } = await runner.start(child("commit one.txt\nloose two.txt\nloose secret.env", await parentOf(runner)));
+  mkdirSync(path.join(env.XDG_CONFIG_HOME, "git"));
+  writeFileSync(path.join(env.XDG_CONFIG_HOME, "git", "ignore"), "# mine\n*.local\n");
+  const { session } = await runner.start(child("commit one.txt\nloose two.txt\nloose secret.env\nloose key.local", await parentOf(runner)));
   const report = await reportFrom(fake, session);
   const record = readOwned(cfg, label(session));
   assert.deepEqual({ commits: record.saved.commits, files: record.saved.files, names: record.saved.names }, { commits: 1, files: 1, names: ["two.txt"] });
@@ -34,7 +36,7 @@ test("a turn's end saves commits and loose edits on a side ref and leaves branch
   assert.deepEqual(git(root, "ls-tree", "--name-only", refOf(session)).split("\n"), [".gitignore", "one.txt", "two.txt"], "ignored files stay in the sandbox");
   assert.equal(git(record.cwd, "log", "--format=%s", "-1"), "add one.txt", "the branch holds only the agent's commits");
   assert.ok(!existsSync(path.join(record.cwd, "two.txt")), "no loose file reaches the host worktree");
-  assert.equal(git(boxes[0].clone, "status", "--porcelain"), "?? two.txt", "the agent's index is as it left it");
+  assert.equal(git(boxes[0].clone, "status", "--porcelain"), "?? key.local\n?? two.txt", "the agent's index is as it left it");
   const read = /git -C (\S+) diff (\S+) (refs\/\S+)\./.exec(report);
   assert.ok(read, `the report says how to read the work: ${report}`);
   assert.match(git(read[1], "diff", "--name-only", read[2], read[3]), /two\.txt/);
