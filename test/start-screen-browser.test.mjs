@@ -77,6 +77,7 @@ test("a slow start says so and never reloads by itself", browserTest, async (t) 
   await page.getByText("Still loading").waitFor();
   await shot(page, "slow");
   hold = false;
+  hold = false;
   await Promise.all(held.map(route => route.continue()));
   await started(page);
   assert.equal(loads.length, 1);
@@ -144,16 +145,28 @@ test("an app that starts while the scripts are fetched again is not reloaded", b
   const loads = [];
   page.on("request", request => { if (request.isNavigationRequest()) loads.push(request.url()); });
   const held = [];
-  await page.route(SCRIPTS, route => route.request().resourceType() === "fetch" ? void held.push(route) : route.continue());
+  let hold = true;
+  await page.route(SCRIPTS, route => hold && route.request().resourceType() === "fetch" ? void held.push(route) : route.continue());
   let answer;
   await page.route("**/api/auth/me", async route => { await new Promise(done => { answer = done; }); await route.continue(); });
   await page.goto(url);
   await page.getByText("Loading Temmo…").waitFor();
-  await page.evaluate(() => { const script = document.createElement("script"); script.src = "/missing.js"; document.body.append(script); });
+  const scripts = await page.evaluate(() => {
+    const count = document.querySelectorAll('script[src*="/_next/static/"]').length;
+    const script = document.createElement("script");
+    script.src = "/missing.js";
+    document.body.append(script);
+    return count;
+  });
+  assert.ok(scripts > 0);
   while (!held.length || !answer) await page.waitForTimeout(20);
   answer();
   await started(page);
+  hold = false;
   await Promise.all(held.map(route => route.continue()));
-  await page.waitForFunction(() => performance.getEntriesByType("resource").filter(entry => entry.initiatorType === "fetch" && entry.name.endsWith(".js")).length > 0);
+  // Every script is fetched again, so a reload would have begun by now.
+  await page.waitForFunction(count => performance.getEntriesByType("resource")
+    .filter(entry => entry.initiatorType === "fetch" && entry.name.includes("/_next/static/")).length >= count, scripts);
+  await page.evaluate(() => new Promise(done => setTimeout(done)));
   assert.equal(loads.length, 1);
 });
