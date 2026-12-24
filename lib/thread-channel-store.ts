@@ -54,6 +54,8 @@ export async function migrateThreadChannels(client: Queryable, schema: string): 
     updated_at BIGINT NOT NULL,
     PRIMARY KEY (thread_id, session)
   )`);
+  // Few events belong to a thread; without this index each thread read scans every event and can hold the whole pool.
+  await client.query(`CREATE INDEX IF NOT EXISTS events_thread_id ON ${schema}.events(thread_id, id) WHERE thread_id IS NOT NULL`);
 }
 
 /** The channel store over one pool; `schema` is already validated by the caller. */
