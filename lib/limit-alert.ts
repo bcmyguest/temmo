@@ -11,7 +11,8 @@ import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { publish } from "./messaging.ts";
 import { listModels } from "./models.ts";
 import { publishActivity } from "./activity.ts";
-import { START_HARNESSES, availableHarnesses, availablePlaces, defaultStartPlace, noSandboxReason, noSandboxRefusal, startSession } from "./sessions/launch.ts";
+import { START_HARNESSES, availableHarnesses, noSandboxRefusal, startSession } from "./sessions/launch.ts";
+import { resolveStartPlace } from "./sandbox-gateway.ts";
 import { modelShape } from "./harness.ts";
 import { fallbackList, parseHarnessModel } from "./harness.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
@@ -425,9 +426,9 @@ export async function chooseLimit(cfg: Cfg, {
     const from = `${member.peer}#${member.session}`;
     const prompt = handoffPrompt({ from, harness: card.harness, model: member.model || card.model, windowName: card.windowName, name: member.name, activity: member.activity });
     // The replacement runs in the folder the session ran in, in OpenShell when that is the configured place; a worktree stays a worktree.
-    const preferred = defaultStartPlace(availablePlaces(cfg, env), option.harness, env);
+    const { place: preferred, reason } = await resolveStartPlace(cfg, option.harness, env);
     if (!preferred) {
-      results.push({ from, status: "failed", detail: noSandboxRefusal(noSandboxReason(cfg, option.harness, env)) });
+      results.push({ from, status: "failed", detail: noSandboxRefusal(reason) });
       continue;
     }
     const place = preferred === "openshell" ? "openshell" : "folder";

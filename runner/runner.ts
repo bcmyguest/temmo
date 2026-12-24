@@ -70,6 +70,7 @@ import { createTurnHold } from "../lib/turn-hold.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../lib/worktree-setup.ts";
 import { copyIncludedFiles, INCLUDE_FILE } from "../lib/worktree-include.ts";
 import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spawnBriefNote, spawnReport, spawnSelfNote } from "../lib/spawn.ts";
+import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
 import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
@@ -1104,16 +1105,20 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * adapter can run there and openshell is installed. With no usable sandbox the start is refused, unless defaults.json
    * hostStarts lets it use the project folder. A Codex adapter that cannot stage its own sandbox runs in OpenShell only as a builder.
    */
-  function defaultPlace(harness: string) {
+  async function defaultPlace(harness: string) {
     const preferred = startPlaceSetting(env);
     if (preferred === "folder") return "folder";
     const places = adapterOf(harness).capabilities.places ?? ["folder", "worktree"];
     if (preferred !== "openshell") return places.includes(preferred) ? preferred : "folder";
     const able = places.includes("openshell") && openshellStarts(harness);
-    if (able && openshellInstalled()) return "openshell";
+    const installed = able && openshellInstalled();
+    const down = installed ? await gateway.check() : null;
+    if (installed && !down) return "openshell";
     if (hostStartsAllowed(env)) return "folder";
-    return fail(409, noSandboxRefusal(able ? "OpenShell is not installed on this machine" : `${harness} cannot run in the OpenShell sandbox here`));
+    return fail(409, noSandboxRefusal(down ? gatewayClause(down) : able ? "OpenShell is not installed on this machine" : `${harness} cannot run in the OpenShell sandbox here`));
   }
+
+  const gateway = createGateway({ env, bin: env.TEMMO_OPENSHELL_BIN || "openshell" });
 
   function openshellInstalled() {
     const bin = env.TEMMO_OPENSHELL_BIN || "openshell";
@@ -1855,7 +1860,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (spawned && !SPAWN_IN_OPENSHELL.has(harness)) fail(409, spawnHostRefusal(harness, env));
     const hostOnly = named === undefined && !hostStartsAllowed(env) ? hostOnlyAgent(harness, openshellInstalled(), env) : "";
     if (hostOnly) fail(409, `${hostOnly} cannot run in the OpenShell sandbox: temmo has no install for it there. It was not started on the host instead; name place folder or worktree to run it on this machine`);
-    const place = spawned ? "openshell" : named ?? defaultPlace(harness);
+    const place = spawned ? "openshell" : named ?? await defaultPlace(harness);
     // Full access is granted only inside the container, so a missing OpenShell refuses the spawn instead of a host fallback.
     if (spawned && !openshellInstalled()) {
       fail(409, `spawn_agent runs ${harness} children in OpenShell with full access, and OpenShell is not installed on the runner host (set TEMMO_OPENSHELL_BIN or install openshell)`);
@@ -1919,6 +1924,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     checkOpenShellLaunch(harness, place, builder);
     // A builder passed the cap at `builder start`; any other OpenShell start that would add a sandbox is checked here.
     if (place === "openshell" && !builder) {
+      // Only an unnamed start may move to the host, and defaultPlace asked the gateway for it.
+      const down = (spawned || named !== undefined) && openshellInstalled() ? await gateway.check() : null;
+      if (down) fail(409, gatewayRefusal(down));
       // Only a Cursor team role gets the team sandbox; a Claude role runs in the project box aic-cl-<project>.
       const capped = await sandboxCapRefusal({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, name: patternRun && harness === "cursor" ? teamSandboxName(project, patternRun) : harnessSandboxName(harness, project) });
       if (capped) fail(409, capped);

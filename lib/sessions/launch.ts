@@ -191,9 +191,9 @@ export function noSandboxRefusal(reason: string): string {
   return `Not started, because there is no sandbox for it: ${reason}. To run it on this machine with no sandbox, turn on "Run without a sandbox" in Settings (hostStarts in defaults.json). The agent can then read and change anything your account can`;
 }
 
-/** The configured default place for a start that startSession launches itself: OpenShell only with a shared sandbox; "" when refused. */
-export function sessionStartPlace(cfg: Pick<SessionCfg, "project">, harness: string, env: NodeJS.ProcessEnv = process.env): string {
-  return defaultStartPlace(availablePlaces(cfg, env).filter((place) => place !== "openshell" || openshellRunner(env)), harness, env);
+/** The places of a start that startSession launches itself: OpenShell only with a shared sandbox. */
+export function sessionPlaces(cfg: Pick<SessionCfg, "project">, env: NodeJS.ProcessEnv = process.env): string[] {
+  return availablePlaces(cfg, env).filter((place) => place !== "openshell" || openshellRunner(env));
 }
 
 // Worktree name and branch for one start: temmo-<harness>-<UTC stamp> on branch temmo/<harness>-<stamp>.

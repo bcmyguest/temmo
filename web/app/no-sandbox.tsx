@@ -1,10 +1,12 @@
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { Check } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { ask, SettingSwitch, useSetting } from "./setting-switch";
 
 type Settings = { hostStarts: boolean };
+type Fix = { lead: string; command: string };
 
 const URL = "/api/host-starts";
 // Fired on window once the setting is stored elsewhere, so an open Settings page reads it again.
@@ -24,7 +26,7 @@ export function HostStartsSetting({ className }: { className?: string }) {
 }
 
 /** Shown in the composer in place of a silent host start: why there is no sandbox, and the choice to go on without one. */
-export function NoSandboxNotice({ reason, disabled, accept }: { reason: string; disabled?: boolean; accept: () => void }) {
+export function NoSandboxNotice({ reason, fix, disabled, accept }: { reason: string; fix?: Fix | null; disabled?: boolean; accept: () => void }) {
   const id = useId();
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,7 +43,13 @@ export function NoSandboxNotice({ reason, disabled, accept }: { reason: string; 
   }
   return <section aria-labelledby={id} data-new-session-status="no-sandbox" className="mt-2 flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
     <h3 id={id} className="font-medium">No sandbox for this session</h3>
-    <p role="status" className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. You can still run it without one. {RISK}</p>
+    <p role="status" className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. {fix ? fix.lead + ":" : `You can still run it without one. ${RISK}`}</p>
+    {fix && <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3">
+      {/* A flag such as --local stays on one line. */}
+      <code className="min-w-0 flex-1 py-2 font-mono text-xs">{fix.command.split(" ").map((word, at) => <Fragment key={at}>{at > 0 && " "}<span className="whitespace-nowrap">{word}</span></Fragment>)}</code>
+      <CopyButton text={fix.command} className="shrink-0 pointer-coarse:[&_button]:size-11"/>
+    </div>}
+    {fix && <p className="text-muted-foreground">You can still run it without one. {RISK}</p>}
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy} onClick={() => void run()}>Run on this machine, no sandbox</Button>
       <Checkbox checked={remember} onCheckedChange={next => setRemember(next === true)} disabled={disabled || busy}
