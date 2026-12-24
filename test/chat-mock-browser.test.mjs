@@ -124,12 +124,12 @@ test("a permission shows its command literally, in the code font", browserTest, 
   assert.match(await command.evaluate(node => getComputedStyle(node).fontFamily), /mono/i);
 });
 
-test("a phone's chat header holds a title, a subtitle and one menu with the rest", browserTest, async t => {
+test("a phone's chat header holds a title, a subtitle with the project's button and one menu with the rest", browserTest, async t => {
   const { fixture, lead } = await longChat(t);
   const page = await openChat(t, fixture, lead, 360);
   const header = page.locator("main > header");
   const names = await header.getByRole("button").evaluateAll(nodes => nodes.filter(node => node.offsetParent).map(node => node.getAttribute("aria-label")));
-  assert.deepEqual(names.map(name => name.replace(/\d+/, "N").split(/[ :]/).slice(0, 2).join(" ")), ["Back, N", "Switch agent", "Open the", "Session actions"]);
+  assert.deepEqual(names.map(name => name.replace(/\d+/, "N").split(/[ :]/).slice(0, 2).join(" ")), ["Back, N", "Switch agent", "decision-first ", "Open the", "Session actions"]);
   assert.ok(await header.evaluate(node => node.scrollWidth <= node.clientWidth), "the header fits");
   await header.getByRole("button", { name: "Session actions for " + lead }).tap();
   for (const name of ["New thread", "Add agent to this thread", "Open panel"]) await page.getByRole("menuitem", { name, exact: true }).waitFor();
@@ -164,31 +164,32 @@ test("the chat fits every size, theme and harness", browserTest, async t => {
   }
 });
 
-test("a phone's chat has no bottom bar; its menu reaches the bar's sections and Back retraces the steps", browserTest, async t => {
+test("a phone's chat keeps the bottom bar under its composer; its menu reaches the bar's sections and Back retraces the steps", browserTest, async t => {
   const { fixture, lead } = await longChat(t);
   const page = await openChat(t, fixture, lead, 412);
   const header = page.locator("main > header");
   const bar = page.getByRole("navigation", { name: "Sections" });
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   const back = header.getByRole("button", { name: /^Back, \d+ waiting on you$/ });
-  assert.equal(await bar.count(), 0, "no bar in a session chat");
+  assert.equal(await bar.getByRole("button").count(), 4, "a session chat has the bar");
   const waiting = Number((await back.getAttribute("aria-label")).match(/\d+/)[0]);
   const box = await page.locator("form:has(#composer)").boundingBox();
-  assert.ok(box.y + box.height > 915 - 24 && box.y + box.height <= 915, "the composer takes the bar's place");
+  const pages = await page.getByRole("navigation", { name: "Pages of " + fixture.project }).boundingBox();
+  assert.ok(box.y + box.height <= pages.y && box.y + box.height > pages.y - 24, "the composer sits right above the project's pages");
 
   // Opened from a link, the chat has Home under it; the count on the arrow is Home's own.
   await back.tap();
   await page.waitForFunction(() => location.hash === "#home");
   await bar.getByRole("button", { name: `Decisions, ${waiting} waiting on you` }).waitFor();
 
-  // A chat picked in the thread list returns to the list.
-  await bar.getByRole("button", { name: "Threads", exact: true }).tap();
+  // A chat opened from its project's page returns to that page.
+  await page.getByRole("navigation", { name: "Switch project" }).locator(`[data-project-chip="${fixture.project}"]`).tap();
   const list = page.locator('aside[aria-label="Projects and threads"]');
   await list.waitFor();
   assert.equal(await bar.count(), 1, "the list keeps the bar");
-  await list.getByRole("navigation", { name: "Threads" }).getByRole("button").filter({ has: page.getByText(fixture.project, { exact: true }) }).first().tap();
+  await list.getByRole("button", { name: "Project chat", exact: true }).tap();
   await composer.waitFor();
-  assert.equal(await bar.count(), 0, "no bar in a project chat");
+  assert.equal(await bar.count(), 1, "a project chat has the bar");
   await back.tap();
   await list.waitFor();
   await page.goBack();
@@ -206,7 +207,8 @@ test("a phone's chat has no bottom bar; its menu reaches the bar's sections and 
   await page.goBack();
   await composer.waitFor();
   await open("Tasks");
-  await page.getByRole("heading", { name: "Tasks", exact: true, level: 1 }).waitFor();
+  await page.getByRole("heading", { name: fixture.project, exact: true, level: 1 }).waitFor();
+  await page.getByRole("tab", { name: /^Tasks/, selected: true }).waitFor();
   await open("PRs");
   await page.waitForFunction(() => location.hash.includes("level=pull-requests"));
   await open("Threads");
@@ -230,7 +232,9 @@ test("the first Back closes a chat's Diff sheet and the second leaves the chat",
   const page = await openChat(t, fixture, lead, 412);
   const sheet = page.getByRole("dialog", { name: "Thread panel" });
   const header = page.locator("main > header");
-  await page.goto(fixture.url + "/#home");
+  // Home folds waiting sessions into one row; the project's sessions keep their cards.
+  const sessions = "#" + new URLSearchParams({ project: fixture.project, level: "session" });
+  await page.goto(fixture.url + "/" + sessions);
   await page.locator(`[data-session="${lead}"]`).getByRole("button", { name: /^Open / }).first().tap();
   await sheet.getByRole("tab", { name: "Diff", selected: true }).waitFor();
   await page.goBack();
@@ -245,19 +249,23 @@ test("the first Back closes a chat's Diff sheet and the second leaves the chat",
   await page.keyboard.press("Escape");
   await sheet.waitFor({ state: "hidden" });
   await header.getByRole("button", { name: /^Back/ }).tap();
-  await page.waitForFunction(() => location.hash === "#home");
+  await page.waitForFunction(hash => location.hash === hash, sessions);
 });
 
-test("New thread in the thread list leaves no empty Back step", browserTest, async t => {
+test("New thread on a project's page leaves no empty Back step", browserTest, async t => {
   const { fixture, lead } = await longChat(t);
   const page = await openChat(t, fixture, lead, 412);
+  const header = page.locator("main > header");
   await page.goto(fixture.url + "/#home");
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
   await page.getByRole("button", { name: "Chat actions" }).tap();
   await page.getByRole("menuitem", { name: "Threads", exact: true }).tap();
-  await page.getByRole("complementary", { name: "Projects and threads" }).getByRole("button", { name: "New thread in " + fixture.project }).tap();
+  await header.getByRole("button", { name: "New thread in " + fixture.project }).tap();
   await page.getByRole("textbox", { name: "Prompt", exact: true }).waitFor();
-  await page.waitForFunction(() => !history.state?.threads);
+  await page.goBack();
+  await page.waitForFunction(() => location.hash.includes("level=threads"));
+  await page.goBack();
+  await page.waitForFunction(() => location.hash.includes("level=project"));
   await page.goBack();
   await page.waitForFunction(() => location.hash === "#home");
 });

@@ -23,7 +23,7 @@ for (const [size, options] of Object.entries({
   await page.goto(fixture.url + "/#home");
   const main = page.getByRole("main"), sidebar = page.getByRole("complementary", { name: "Projects and threads" });
   const list = sidebar.getByRole("region", { name: "Threads in every project" });
-  const openList = async () => { if (phone) await page.getByRole("button", { name: "Threads", exact: true }).click(); };
+  const openList = async () => { if (phone) await main.getByRole("button", { name: "All threads", exact: true }).click(); };
 
   // Home: what waits, then what works, then recent threads, then one line for the pull requests.
   const line = main.locator("[data-home-prs]");
@@ -48,9 +48,10 @@ for (const [size, options] of Object.entries({
   // With no project picked, every group shows, each row names its project, and the projects follow.
   assert.deepEqual(await list.locator("[data-fleet-group]").evaluateAll(nodes => nodes.map(node => node.dataset.fleetGroup)), ["unread", "recent"]);
   await list.getByRole("button", { name: /Unread change 1 / }).getByText("billing-api").waitFor();
+  // A phone lists the projects on their own page.
   const projects = sidebar.getByRole("navigation", { name: "Threads" });
-  assert.equal(await projects.locator("[data-project-row]").count(), 7);
-  assert.ok((await projects.boundingBox()).y >= (await list.boundingBox()).y + (await list.boundingBox()).height, "projects sit below the threads");
+  assert.equal(await page.locator("[data-project-row]").count(), phone ? 0 : 7);
+  if (!phone) assert.ok((await projects.boundingBox()).y >= (await list.boundingBox()).y + (await list.boundingBox()).height, "projects sit below the threads");
   if (phone) assert.ok((await list.locator("[data-fleet-thread]").first().boundingBox()).height >= 44);
 
   // Opening an unread thread reads it, here and in the count. Its project's list shows every thread, and Back returns to the unread ones.
@@ -74,11 +75,10 @@ for (const [size, options] of Object.entries({
     assert.ok(box && box.x >= 0 && box.x + box.width <= options.viewport.width, where + " shows it whole");
     spots.push([where, Math.round(box.x + box.width), Math.round(box.y + box.height / 2)]);
   };
-  await openList();
-  await spot("thread list");
+  if (phone) { await openList(); await list.waitFor(); await spot("thread list"); }
   for (const [view, title] of Object.entries(VIEWS)) {
     await page.goto(fixture.url + "/#" + view);
-    await main.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+    await main.getByRole("heading", { level: 1, name: phone && title === "Tasks" ? "jev-debugger" : title, exact: true }).waitFor();
     if (!phone || !/level=(thread|project)/.test(view)) await spot(view);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, view + " does not scroll sideways");
   }
@@ -112,9 +112,9 @@ for (const [size, options] of Object.entries({
   await page.goto(fixture.url + "/#level=pull-requests");
   await main.getByRole("heading", { level: 1, name: "Pull requests" }).waitFor();
   assert.equal(await page.getByRole("button", { name: /^New thread in / }).count(), 0);
-  await openList();
-  await list.waitFor();
-  assert.equal(await projects.locator("[data-project-row]").count(), 7);
+  if (phone) await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await page.locator("[data-project-row]").first().waitFor();
+  assert.equal(await page.locator("[data-project-row]").count(), 7);
 
   await page.goto(fixture.url + "/#home");
   await away.click();

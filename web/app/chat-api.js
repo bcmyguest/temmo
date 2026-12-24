@@ -1,4 +1,5 @@
 // The console's network layer: the POST helper, the build check, the auth ping, and what each hash selection streams.
+import { recentProjects } from "@/lib/recent-projects";
 import { drafts, views } from "@/lib/view-memory";
 import { toast } from "sonner";
 import { parseSelection } from "@/lib/selection";
@@ -18,8 +19,8 @@ export function selection() {
 /** The /api/events query for a selection, and which view it shows. */
 export function streamOf(selected) {
   const stream = new URLSearchParams();
-  // Home, the Decisions page and Recent progress read the cross-project home stream.
-  const home = selected.level === "home" || selected.level === "inbox" || selected.level === "progress";
+  // Home, the Decisions page, Recent progress, All threads and Projects read the cross-project home stream.
+  const home = ["home", "inbox", "progress", "projects"].includes(selected.level) || (selected.level === "threads" && !selected.project);
   const session = selected.level === "session" && Boolean(selected.session);
   // The thread view streams its thread topic as the feed; the project's threads and agents ride along.
   const threadView = selected.level === "thread" && Boolean(selected.thread);
@@ -41,7 +42,8 @@ export function streamOf(selected) {
   if (watching || inline || subagents || raw) stream.set("view", "activity");
   else if (home) stream.set("view", "home");
   else if (listing || compactions) stream.set("view", "sessions");
-  else if (tasks || selected.level === "pull-requests") stream.set("view", "board");
+  // One view for a project's three phone tabs, so switching between them keeps the stream.
+  else if (tasks || selected.level === "pull-requests" || selected.level === "threads") stream.set("view", "board");
   if (compactions) stream.set("history", "1");
   if (selected.level === "progress") stream.set("progress", "1");
   return { home, watching, subagents, inline, raw, listing, tasks, compactions, threadView, requested: stream.toString() };
@@ -81,6 +83,7 @@ export async function checkBuild() {
 export async function signOut() {
   drafts.clear();
   views.clear();
+  recentProjects.clear();
   await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   window.dispatchEvent(new Event(AUTH_CHECK));
 }

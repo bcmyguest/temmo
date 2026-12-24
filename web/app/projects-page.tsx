@@ -1,0 +1,56 @@
+"use client";
+// The phone's Projects page: a search over every project, grouped by what needs the operator (docs/phone-ui.md "Levels").
+import { useState } from "react";
+import { Check, Plus, Search } from "lucide-react";
+import { Input } from "@ui-sdk/react/input";
+import { cn } from "@/lib/utils";
+import { heldNote } from "@/lib/factory-state";
+import { projectGroups, projectRows, projectSummary } from "@/lib/project-rows";
+import { recentProjects } from "@/lib/recent-projects";
+import { CountBadge, type Project } from "./project-row";
+import type { SidebarProps } from "./thread-sidebar";
+
+const ROW = "flex min-h-13 w-full items-center gap-2 rounded-[10px] px-3 py-1 text-left hover:bg-accent focus-visible:-outline-offset-2";
+
+export function ProjectsPage({ data, current, ready, disabled, navigate, openRepo }: Pick<SidebarProps, "data" | "ready" | "disabled" | "navigate" | "openRepo"> & { current?: string }) {
+  const [query, setQuery] = useState("");
+  // Read once, so a project opened from here does not move while the page slides away.
+  const [recent] = useState(recentProjects.read);
+  const rows = projectRows(data.projects, data.projectCounts, data.projectQuiet);
+  const groups: Record<"waiting" | "opened" | "others", Project[]> = projectGroups(rows, recent, query);
+  // A search shows one list under its count, so a short phone with its keyboard open still fits three results.
+  const found = [...groups.waiting, ...groups.opened, ...groups.others];
+  const lists: [string, string, Project[]][] = query.trim() ? [["found", `${found.length} of ${rows.length} projects`, found]]
+    : [["waiting", "Waiting on you", groups.waiting], ["opened", "Opened recently", groups.opened], ["others", "Other projects, A to Z", groups.others]];
+  return <div className="flex min-h-0 flex-1 flex-col pt-2">
+    <div className="relative mx-3 mb-1 shrink-0">
+      <Search aria-hidden className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground"/>
+      <Input type="search" aria-label="Find a project" placeholder="Find a project" enterKeyHint="search" autoComplete="off" autoCapitalize="none" spellCheck={false} value={query} onChange={event => setQuery(event.target.value)}
+        className="h-11 w-full rounded-[10px] border border-input bg-background pl-9 pr-3 text-base placeholder:text-muted-foreground"/>
+    </div>
+    <p role="status" className="sr-only">{query.trim() ? `${found.length} of ${rows.length} projects` : ""}</p>
+    <div data-projects className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 pb-3">
+      {lists.map(([id, label, list]) => (id === "found" || list.length > 0) && <section key={id} aria-label={label} data-project-group={id}>
+        <h2 className="px-3 pb-0.5 pt-2.5 text-xs text-muted-foreground">{label}</h2>
+        <ul>{list.map(row => {
+          const summary = [projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ");
+          return <li key={row.id}>
+            <button type="button" data-project-row={row.id} aria-current={row.id === current ? "true" : undefined} onClick={() => navigate({ project: row.id, level: "threads" })}
+              className={cn(ROW, row.id === current && "bg-accent")}>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[0.875rem] font-medium leading-5 wrap-anywhere">{row.id}</span>
+                {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
+              </span>
+              {row.waiting > 0 && <><CountBadge count={row.waiting}/><span className="sr-only">{row.waiting} waiting on you</span></>}
+              {row.id === current && <Check aria-hidden className="size-4 shrink-0"/>}
+            </button>
+          </li>;
+        })}</ul>
+      </section>)}
+      {!ready && !rows.length && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">Loading projects…</p>}
+      {openRepo && <button type="button" onClick={openRepo} disabled={disabled} className={cn(ROW, "mt-1 text-sm disabled:opacity-50")}>
+        <Plus aria-hidden className="size-4 text-muted-foreground"/>Open a repo
+      </button>}
+    </div>
+  </div>;
+}

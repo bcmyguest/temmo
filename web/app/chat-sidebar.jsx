@@ -46,7 +46,7 @@ export function AfkToggle({ mode, scope, afk, now, disabled, set, open, onOpenCh
   return <DropdownMenu open={open} onOpenChange={onOpenChange}>
     {reason && <span id={reasonId} data-away-reason className="min-w-0 truncate text-xs text-muted-foreground max-lg:hidden @max-[44rem]:hidden">{reason}</span>}
     <DropdownMenuTrigger asChild>
-      <Button ref={trigger} data-away-control {...(concealed && { "aria-hidden": true, tabIndex: -1 })} aria-describedby={reason ? reasonId : undefined} variant="outline" size="sm" className={cn("h-8 max-w-30 shrink-0 transition-colors max-md:order-1 gap-1 px-2 md:@max-[16rem]:invisible md:@max-[16rem]:absolute md:@max-[16rem]:right-3",
+      <Button ref={trigger} data-away-control {...(concealed && { "aria-hidden": true, tabIndex: -1 })} aria-describedby={reason ? reasonId : undefined} variant="outline" size="sm" className={cn("h-8 max-w-30 shrink-0 transition-colors max-md:order-1 max-md:h-11 max-md:gap-1.5 min-[360px]:max-md:px-2.5 gap-1 px-2 md:@max-[16rem]:invisible md:@max-[16rem]:absolute md:@max-[16rem]:right-3",
         compact && mode === "off" && "md:@max-[35rem]:invisible md:@max-[35rem]:absolute md:@max-[35rem]:right-3")} aria-label={`${label}${held ? ", held" : ""}. AFK settings`} disabled={disabled}>
         <Icon/><span className={cn("min-w-0 truncate text-xs", compact && "@max-[35rem]:hidden")}>{label}</span>{held && <Hand aria-hidden="true" className={cn("size-3 text-muted-foreground", compact && "@max-[35rem]:hidden")}/>}
       </Button>

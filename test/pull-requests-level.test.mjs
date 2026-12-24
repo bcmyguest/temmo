@@ -2,8 +2,8 @@
 // only be seen and landed from Home (operator, 2026-12-20: "needing a way to land changes more directly and see PRs
 // outside of the home view").
 //
-// This renders the phone bar directly: a `pull-requests` tab that navigates to the level, and the level parsing that
-// gives the deep link its project.
+// This renders the phone's project tabs directly: a PRs tab beside Threads and Tasks, and the level parsing that gives
+// the deep link its project.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -33,19 +33,13 @@ function load(file) {
   return exports;
 }
 
-test("the phone bar offers PRs and it navigates to the pull-requests level", (t) => {
+test("a phone's project page offers PRs beside Threads and Tasks", (t) => {
   const saved = { HTMLElement: globalThis.HTMLElement, customElements: globalThis.customElements };
   t.after(() => Object.assign(globalThis, saved));
   Object.assign(globalThis, { HTMLElement: class {}, customElements: { define() {}, get() {} } });
-  const { PhoneNav } = load(path.join(WEB, "app/phone-nav.tsx"));
-  const seen = [];
-  const sidebar = {
-    data: { projects: [{ id: "demo" }], threads: [], agents: [], projectCounts: {} },
-    selected: { level: "project", project: "demo", tab: "chat" },
-    navigate: next => seen.push(next), decisions: 0, counts: { tasks: 0, waiting: 0, patterns: 0 },
-  };
-  const html = renderToStaticMarkup(createElement(PhoneNav, { sidebar, threadsOpen: false, openThreads: () => {}, waiting: false }));
-  assert.match(html, /data-phone-tab="PRs"/, "the bar has a PRs tab");
+  const { ProjectTabs } = load(path.join(WEB, "app/project-tabs.tsx"));
+  const html = renderToStaticMarkup(createElement(ProjectTabs, { project: "demo", level: "pull-requests", tasks: 0, navigate: () => {} }));
+  assert.match(html, /aria-selected="true"[^>]*>PRs</, "PRs is the picked tab");
 });
 
 test("a pull-requests deep link parses and round-trips with its project", () => {

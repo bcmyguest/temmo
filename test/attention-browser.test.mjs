@@ -25,8 +25,9 @@ test("the attention count is 3 on the switcher, Needs you, the tab badge and Hom
     // On a phone the thread list is behind the chat menu's Threads.
     if (phone) await fromChat(page, "Threads");
     const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
-    // The project switcher's number.
-    await sidebar.locator('[aria-label="3 waiting on you"]').waitFor();
+    // The project switcher's number, which a phone shows on Decisions.
+    if (phone) await bar.getByRole("button", { name: "Decisions, 3 waiting on you" }).waitFor();
+    else await sidebar.locator('[aria-label="3 waiting on you"]').waitFor();
     // The Needs you header in the thread list.
     await sidebar.getByRole("button", { name: /Waiting on you\s*3/ }).waitFor();
     // Exactly one Failed row, with the crash reason in it.

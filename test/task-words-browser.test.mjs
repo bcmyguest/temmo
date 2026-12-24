@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { taskStoreFile } from "../lib/tasks.ts";
 import { longAgenda } from "./helpers/long-agenda.mjs";
+import { settled } from "./helpers/settled.mjs";
 import { scaled } from "./helpers/time.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 180_000 };
@@ -39,7 +40,10 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
       await page.getByRole("heading", { name: /^In progress · \d+/ }).scrollIntoViewIfNeeded();
       await shot("tasks-progress");
       for (const name of ["Board", "Graph", "Shipped"]) {
-        await page.getByRole("button", { name, exact: true }).click();
+        if (width === 360) await page.getByRole("button", { name: /^View: / }).click();
+        const view = page.getByRole(width === 360 ? "menuitemradio" : "button", { name, exact: true });
+        await settled(view);
+        await view.click();
         await shot("tasks-" + name.toLowerCase());
       }
       await page.close();
@@ -48,15 +52,26 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
 
   for (const width of [360, 1024]) {
     const page = await open(browser, url, width, "dark");
-    const views = page.getByRole("group", { name: "View" });
+    const phone = width === 360;
+    const views = phone ? page.getByRole("tablist") : page.getByRole("group", { name: "View" });
     const [bar, column] = await Promise.all([views, page.locator("[data-agenda]")].map(part => part.boundingBox()));
     assert.ok(Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1, `the switch and the list line up at ${width}px: ${JSON.stringify([bar, column])}`);
     if (width === 1024) await page.getByLabel(`${left} tasks not done`).waitFor(WAIT);
-    const board = views.getByRole("button", { name: "Board", exact: true });
-    if (width === 360) assert.ok((await board.boundingBox()).height >= 44, "a view button is 44 px tall");
-    await board.focus();
-    await page.keyboard.press("Enter");
-    assert.equal(await board.getAttribute("aria-pressed"), "true");
+    if (phone) {
+      const view = page.getByRole("button", { name: "View: Agenda" });
+      assert.ok((await view.boundingBox()).height >= 44, "the view button is 44 px tall");
+      await view.focus();
+      await page.keyboard.press("Enter");
+      const board = page.getByRole("menuitemradio", { name: "Board", exact: true });
+      await settled(board);
+      await board.click();
+      await page.getByRole("button", { name: "View: Board" }).waitFor();
+    } else {
+      const board = views.getByRole("button", { name: "Board", exact: true });
+      await board.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await board.getAttribute("aria-pressed"), "true");
+    }
     if (width === 360) assert.ok((await page.getByRole("combobox", { name: /^Move / }).first().boundingBox()).height >= 44, "a Move list is 44 px tall");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
     await page.close();

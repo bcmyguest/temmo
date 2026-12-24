@@ -163,11 +163,12 @@ export async function scenario({ page, rec, agents, fake, screenshot, project, p
   return { skipped, clipped };
 }
 
-// Opens the project chat through the Projects menu, falling back to the URL hash.
+// Opens the project chat through the Projects page, falling back to the URL hash.
 async function goProject(page, project) {
   try {
     await page.getByRole("button", { name: "Projects", exact: true }).click({ timeout: 2000 });
-    await page.getByRole("dialog").getByRole("button", { name: project, exact: true }).click({ timeout: 2000 });
+    await page.locator(`[data-project-row="${project}"]`).click({ timeout: 2000 });
+    await page.getByRole("button", { name: "Project chat", exact: true }).click({ timeout: 2000 });
   } catch {
     await page.keyboard.press("Escape").catch(() => {});
     await page.evaluate((name) => { location.hash = "project=" + encodeURIComponent(name); }, project);
@@ -242,10 +243,8 @@ async function approval({ page, rec, claude, pings, project, show }) {
   return true;
 }
 
-// Shows the Threads list: every session with its harness, state and last line; false when the bar has no Threads button.
+// Shows the threads of every project; false when the page does not come up.
 async function overview(page) {
-  const threads = page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: /^Threads/ });
-  if (!(await threads.count())) return false;
-  await threads.click();
-  return true;
+  await page.evaluate(() => { location.hash = "level=threads"; });
+  return page.getByRole("region", { name: "Threads in every project" }).waitFor({ timeout: 2000 }).then(() => true, () => false);
 }

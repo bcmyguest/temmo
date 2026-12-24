@@ -1,4 +1,4 @@
-// The phone's Back: each screen, the thread list and a chat's panel sheet are one step, so the browser's back gesture and the header arrow agree (docs/phone-ui.md "Levels").
+// The phone's Back: each screen and a chat's panel sheet are one step, so the browser's back gesture and the header arrow agree (docs/phone-ui.md "Levels").
 import { parseSelection, selectionHash } from "./selection.js";
 
 const CHATS = ["project", "session", "thread"];
@@ -31,7 +31,6 @@ export function phoneSteps(from, to, previous = "") {
 
 /** Moves a phone to a hash, leaving the chat itself under its panel sheet. */
 export function goPhone(to) {
-  if (history.state?.threads && to === current()) { history.back(); return; }
   const entry = window.navigation?.currentEntry?.index;
   const url = entry > 0 ? window.navigation.entries()[entry - 1]?.url || "" : "";
   const steps = phoneSteps(current(), to, window.navigation ? url.split("#")[1] || "" : below);
@@ -48,9 +47,4 @@ export function openOnPhone(hash, { replace = false } = {}) {
   if (!isChat(parseSelection(hash))) { if (!replace) location.hash = hash; return; }
   if (replace) location.replace("#home"); else location.hash = "home";
   goPhone(hash);
-}
-
-/** Opens the thread list as its own step, so Back leaves it and a chat opened from it returns to it. */
-export function pushThreadList() {
-  if (!history.state?.threads) history.pushState({ threads: true }, "", location.href);
 }

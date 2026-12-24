@@ -177,7 +177,7 @@ export function InactiveSessions({ count, failed = 0, open, onToggle, children }
 const addresses = nodes => nodes.flatMap(node => [node.id, ...addresses(node.children)]);
 
 /** Session cards grouped Waiting on you, Failed in the last day, Working, and AFK hold, then children. Older failures and Idle join Offline in the collapsed inactive section; Offline splits a Dead section (silent a day) behind one tap. */
-export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, waiting = [], pending, children }) {
+export function SessionList({ sessions, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact, empty, inactiveOpen, onInactiveToggle, deadOpen, onDeadToggle, waiting = [], pending, children, waitingRow = false }) {
   const tree = sessionTree(sessions || [], now, { separateOffline: true });
   if (!tree.length && !waiting.length) return <><p role={pending ? "status" : undefined} className="py-16 text-center text-sm text-muted-foreground">{pending ? "Loading more sessions…" : empty}</p>{children}</>;
   const card = node => <SessionCard key={node.project + node.id} node={node} now={now} open={open} openAddress={openAddress} openInbox={openInbox} dispose={dispose} raw={raw} disabled={disabled} showProject={showProject} compact={compact}/>;
@@ -191,6 +191,11 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
       const list = openGroups.get(group) || [];
       const elsewhere = group === "waiting" ? waitingElsewhere(waiting, addresses(list)) : 0;
       if (!list.length && !elsewhere) return null;
+      if (waitingRow && group === "waiting") return <section key={group} data-group={group} aria-label={title} className="relative flex min-h-13 items-center gap-2 rounded-2xl bg-card px-3.5 shadow-surface">
+        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATE_DOT[group])}/>
+        <h2 className="flex-1 text-sm font-medium text-primary">{title} · {waiting.length || list.length}</h2>
+        <button type="button" onClick={openInbox} data-waiting-elsewhere={elsewhere} className="flex items-center gap-2 text-sm text-muted-foreground after:absolute after:inset-0 after:rounded-2xl">Open Decisions<ChevronRight aria-hidden className="size-4 text-foreground"/></button>
+      </section>;
       const body = <ul className="flex flex-col gap-2">{list.map(card)}</ul>;
       return <section key={group} data-group={group} aria-label={title}>
         <h2 className={cn("flex items-center gap-2 pb-2 text-sm font-medium", group === "waiting" ? "text-primary" : "text-muted-foreground")}><span aria-hidden className={cn("size-2 rounded-full", STATE_DOT[group])}/>{title} · {group === "waiting" ? waiting.length || list.length : list.length}</h2>{list.length > 0 && body}

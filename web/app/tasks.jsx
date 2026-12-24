@@ -348,17 +348,17 @@ function AgendaRow({ task, now, inspect }) {
 }
 
 /** An Agenda group: its heading with the full count, and its first rows; Show more adds SHOW_MORE at a time. */
-function AgendaGroup({ id, name, dot, first, folded = false, items, row, empty }) {
+function AgendaGroup({ id, name, dot, first, folded = false, items, row, empty, control }) {
   const [shown, setShown] = useState(first);
   const [open, setOpen] = useState(!folded);
   const heading = <>{dot && <span aria-hidden className={cn("size-2 rounded-full", dot)}/>}{name} · {items.length}</>;
   const rest = items.length - shown;
   return <section aria-label={name} data-agenda-group={id} className="flex min-w-0 flex-col gap-2">
-    <h2 className={cn("flex items-center gap-2 text-sm font-medium", id === "waiting" && items.length ? "text-primary" : "text-muted-foreground")}>
+    <div className="flex items-center justify-between gap-2"><h2 className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm font-medium", id === "waiting" && items.length ? "text-primary" : "text-muted-foreground")}>
       {folded ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 py-1 max-md:min-h-11">
         {heading}<span aria-hidden className="ml-auto">{open ? "−" : "+"}</span>
       </button> : heading}
-    </h2>
+    </h2>{control}</div>
     {!items.length && empty && <p className="text-sm text-muted-foreground">{empty}</p>}
     {open && items.length > 0 && <ul className={cn("flex min-w-0 flex-col", id === "waiting" ? "gap-4" : "gap-2")}>{items.slice(0, shown).map(row)}</ul>}
     {open && rest > 0 && <Button type="button" size="sm" variant="outline" className="self-start max-md:min-h-11"
@@ -378,7 +378,7 @@ function StateCard({ title, error = false, busy = false, children }) {
  * The default task view: what waits on the operator first, then the tasks by what they need. waiting is this project's
  * part of the one waiting list, so its count is the count every badge shows. A task answered there is not repeated below.
  */
-function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect }) {
+function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect, control }) {
   // One string, so a clock tick that rebuilds waiting does not regroup every task.
   const asked = waiting.filter(item => ["TaskQuestion", "Review"].includes(item.kind)).map(item => item.task.id).join(" ");
   const groups = useMemo(() => {
@@ -387,8 +387,8 @@ function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect }) {
     rows.get("done")?.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     return rows;
   }, [tasks, asked]);
-  return <div data-agenda data-keep-scroll="agenda" className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4">
-    <AgendaGroup id="waiting" name="Waiting on you" first={WAITING_SHOWN} items={waiting} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
+  return <div data-agenda data-keep-scroll="agenda" className={cn("mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4", control && "-mt-2.5 pt-2.5")}>
+    <AgendaGroup id="waiting" name="Waiting on you" control={control} first={WAITING_SHOWN} items={waiting} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
     {!tasks.length && <StateCard title="No tasks yet">File one with <span className="font-mono">temmo task add</span>, or let a factory run scout one. New tasks show here as soon as the store changes.</StateCard>}
     {AGENDA.map(([id, name, dot, first, folded]) => groups.get(id) && <AgendaGroup key={id} id={id} name={name} dot={dot} first={first} folded={folded}
@@ -432,7 +432,7 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen }) {
+export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, ViewMenu }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const viewKey = "task view " + project;
@@ -520,8 +520,12 @@ export function TaskBoard({ project, board, ownerDot = () => null, now, open, co
   const message = useCallback(id => composeRef.current(id), []);
   const recoverTask = useCallback((id, harness) => recoverRef.current?.(id, harness), []);
   const task = taskId && tasks.find(item => item.id === taskId);
+  const pickView = id => { views.set(viewKey, id); setView(id); };
+  const viewControl = ViewMenu && <ViewMenu views={VIEWS} view={view} setView={pickView}/>;
+  // The Agenda holds the button beside its first heading; every other screen of the board gives it a line.
+  const inAgenda = view === "agenda" && board !== null && (kept || !board?.error);
   return <OwnerDots.Provider value={ownerDot}><section key={taskId || "board"} aria-label="Task board" data-keep-scroll={taskId ? "task " + taskId : undefined} className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4",
-    taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden")}>
+    taskId ? "max-w-6xl overflow-y-auto overscroll-contain" : "overflow-hidden", ViewMenu && !taskId && "px-2")}>
     {board?.error && <StateCard error title="Task store is invalid">{board.error}. {kept && "The tasks below are the last good copy. "}Fix the file or restore it; this page reloads on its own. Task questions and builds cannot be answered until then.</StateCard>}
     {taskId ? <>
       <Button type="button" size="sm" variant="outline" className="self-start max-md:h-11" onClick={back}>Back to tasks</Button>
@@ -538,13 +542,13 @@ export function TaskBoard({ project, board, ownerDot = () => null, now, open, co
         {outcomeControls && <OutcomeCards outcomes={shown?.outcomes} tasks={tasks} inspect={inspect} controls={outcomeControls}/>}
       </div>
       {/* Home's joined switch (.fleet-tabs in shadcn.css). */}
-      <div className="fleet-tabs mx-auto w-full max-w-3xl shrink-0">
+      {ViewMenu ? !inAgenda && <div className="flex shrink-0 justify-end">{viewControl}</div> : <div className="fleet-tabs mx-auto w-full max-w-3xl shrink-0">
         <div role="group" aria-label="View">
-          {VIEWS.map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { views.set(viewKey, id); setView(id); }}>{name}</button>)}
+          {VIEWS.map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => pickView(id)}>{name}</button>)}
         </div>
-      </div>
+      </div>}
       {board === null ? <StateCard busy>Reading the task store for {project}.</StateCard> : view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={shown} now={clock} markSeen={markSeen}/> : view === "agenda"
-        ? (kept || !board?.error) && <Agenda tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
+        ? inAgenda && <Agenda control={viewControl} tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}
