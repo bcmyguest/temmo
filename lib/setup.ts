@@ -13,7 +13,7 @@ import { productionDistDir } from "./ui-build-output.ts";
 import { configDir, listProjects } from "./config.ts";
 import { ensureOperatorToken, operatorTokenFile } from "./operator-token.ts";
 import { pgReachable } from "./postgres.ts";
-import { inFlight } from "./deploy-tree.ts";
+import { holdTurns, inFlight, releaseTurns } from "./deploy-tree.ts";
 import { legacyUnitsInstalled, migrateDirs, migrateRepoDirs, migrateUnits } from "./rename-migration.ts";
 import { installedServices, unitsDir } from "./names.ts";
 import { readJson } from "./store.ts";
@@ -33,6 +33,8 @@ interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.Wr
 interface Answers { bus: typeof busAnswers; runner: typeof runnerAnswers; ui: typeof uiAnswers }
 
 const BUS_PORT = 8794;
+// Long enough for one service restart; a setup that dies in between leaves no lasting hold.
+const HOLD_MS = 120_000;
 const UI_PORT = 8795;
 // npx unpacks into a cache that npm may delete; setup moves itself here so plugins and the UI keep a stable path.
 const UI_URL = `http://127.0.0.1:${UI_PORT}`;
@@ -312,7 +314,10 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
 
   const { bus: askBus, runner: askRunner, ui: askUi } = { bus: busAnswers, runner: runnerAnswers, ui: uiAnswers, ...answers };
   const pgUp = await pgReachable(env);
-  const ctx: ServiceContext = { env: homeEnv, root, run, which, pgUp, upgrade: env[COPIED_ENV] ? { busy: flags.force ? [] : await turns(homeEnv) } : null };
+  const ctx: ServiceContext = { env: homeEnv, root, run, which, pgUp, upgrade: env[COPIED_ENV] ? {
+    hold: async () => { if (flags.force) return []; await holdTurns(homeEnv, HOLD_MS); return turns(homeEnv); },
+    release: () => releaseTurns(homeEnv),
+  } : null };
   const busService = (url: string, tokenFile: string, port: number) => ensureService({
     role: "bus", text: () => busUnit(root, port), manual: `run \`node ${path.join(root, "scripts", "temmo-bus.mjs")}\` in the background`, where: url, answers: () => askBus(url, tokenFile),
   }, ctx);

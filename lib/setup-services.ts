@@ -17,12 +17,18 @@ export type Run = (cmd: string, args: string[], opts?: RunOptions) => RunResult;
 export type Which = (bin: string, env: Env) => string;
 /** One line of the setup report: what happened, whether the part works now, and the command that fixes it if not. */
 export interface Part { note: string; works: boolean; fix?: string }
+export interface Upgrade {
+  /** Stops new turns and returns the running ones, which forbid a restart; [] when none run. */
+  hold: () => Promise<string[]>;
+  /** Lifts the hold. */
+  release: () => Promise<void>;
+}
 export interface ServiceContext {
   env: Env; root: string; run: Run; which: Which;
   /** Whether Postgres answers; the bus and the runner exit without it and retry until it does. */
   pgUp: boolean;
-  /** Set when this run replaced the installed copy: the running turns that forbid a restart, or [] for none. */
-  upgrade: { busy: string[] } | null;
+  /** Set when this run replaced the installed copy, whose services then restart. */
+  upgrade: Upgrade | null;
 }
 interface Service { role: ServiceRole; text: () => string; manual: string; answers: () => Promise<boolean>; where?: string; prepare?: () => string; adopt?: boolean }
 
@@ -129,17 +135,22 @@ export async function ensureService(service: Service, { env, root, run, which, p
   if (fs.existsSync(unit)) {
     let did = `kept ${unit}`;
     let up: boolean | undefined;
-    // A replaced copy leaves the old code running, and the UI without its build.
-    if (upgrade && which("systemctl", env) && run("systemctl", ["--user", "show", "-p", "ExecStart", "--value", name]).stdout.includes(`${root}${path.sep}`)) {
+    // A replaced copy leaves the old code running, and the UI without its build; a UI that is down may never have had one.
+    const down = prepare !== undefined && !(await answers());
+    if ((upgrade || down) && which("systemctl", env) && run("systemctl", ["--user", "show", "-p", "ExecStart", "--value", name]).stdout.includes(`${root}${path.sep}`)) {
       const failed = prepare?.();
       if (failed) return { works: false, note: `${did}; ${failed}`, fix: "rerun setup" };
-      if (role !== "ui" && upgrade.busy.length) did += `; still on the old version while ${upgrade.busy.length} turn(s) run, later: ${restart}`;
-      else {
-        const r = run("systemctl", ["--user", "try-restart", name]);
-        if (r.code !== 0) return { works: false, note: `${did}; restart failed: ${r.stderr.trim()}`, fix: restart };
-        did += "; restarted on the new version";
-        up = await waitForAnswer(name, answers, run, timeoutMs);
-      }
+      // Asked right before the restart: a turn may have started since setup began.
+      const busy = role === "ui" ? [] : await upgrade?.hold() ?? [];
+      try {
+        if (busy.length) did += `; still on the old version while ${busy.length} turn(s) run: rerun setup when they end`;
+        else {
+          const r = run("systemctl", ["--user", down ? "restart" : "try-restart", name]);
+          if (r.code !== 0) return { works: false, note: `${did}; restart failed: ${r.stderr.trim()}`, fix: restart };
+          did += upgrade ? "; restarted on the new version" : "; restarted";
+          up = await waitForAnswer(name, answers, run, timeoutMs);
+        }
+      } finally { if (role !== "ui") await upgrade?.release(); }
     }
     return up ?? await answers() ? { works: true, note: `${did}; running${where}` } : silent(did, `${restart} (if it stays down: ${log})`);
   }

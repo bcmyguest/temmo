@@ -31,7 +31,7 @@ Setup says `running` only after the service itself answers, and waits up to a mi
 
 Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFile` keeps that bus, and setup only checks that it answers.
 
-To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy in `~/.local/share/temmo/app`, keeps your settings and service files, and restarts the services that run from that copy. While a session is mid-turn it leaves the bus and the runner on the old version and prints the restart command.
+To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy in `~/.local/share/temmo/app`, keeps your settings and service files, and restarts the services that run from that copy. While a session is mid-turn it leaves the bus and the runner on the old version; run setup again when it ends.
 
 | Flag | Effect |
 |---|---|

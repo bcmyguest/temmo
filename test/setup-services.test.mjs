@@ -87,12 +87,20 @@ test("after a new copy, services that run from it restart; the bus and runner wa
   assert.match(await m.setup(), /^runner: kept .*; restarted on the new version; running$/m);
   assert.ok(m.calls.includes("systemctl --user try-restart temmo-bus"));
   m.opts.turns = async () => ["claude#1"];
-  assert.match(await m.setup(), /^runner: kept .*; still on the old version while 1 turn\(s\) run, later: systemctl --user restart temmo-runner; running$/m);
+  assert.match(await m.setup(), /^runner: kept .*; still on the old version while 1 turn\(s\) run: rerun setup when they end; running$/m);
   assert.ok(!m.calls.some((c) => c.includes("try-restart")));
   systemctl.show = "{ argv[]=node /srv/other/runner/main.mjs }\n";
   m.opts.turns = async () => [];
   await m.setup();
   assert.ok(!m.calls.some((c) => c.includes("try-restart")), "a unit that runs another copy is left alone");
+});
+
+test("a turn that starts while setup runs still stops the runner restart", async () => {
+  const m = machine({ systemctl: { ...SYSTEMD, show: `{ argv[]=node ${ROOT}/runner/main.mjs }\n` }, answers: { runner: async () => false }, env: { TEMMO_SETUP_COPIED: "1" } });
+  await m.setup();
+  m.opts.turns = async () => (m.calls.includes("claude plugin install temmo@temmo") ? ["claude#1"] : []);
+  assert.match(await m.setup(), /^runner: kept .*; still on the old version while 1 turn/m);
+  assert.ok(!m.calls.includes("systemctl --user try-restart temmo-runner"));
 });
 
 test("a failed copy leaves the installed one in place", async () => {
