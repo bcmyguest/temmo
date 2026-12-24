@@ -67,11 +67,6 @@ export function listsNoModels(models, harness) {
   return Object.keys(models || {}).length > 0 && !Object.hasOwn(models, harness);
 }
 
-/** True when the configured start place is the sandbox, the project offers it, and this harness cannot run there. */
-export function runsOutsideSandbox({ startPlace = "folder", places = [], harness = "", sandboxHarnesses = [] } = {}) {
-  return startPlace === "openshell" && places.includes("openshell") && Boolean(harness) && !sandboxHarnesses.includes(harness);
-}
-
 /**
  * The model menu, grouped by harness: every startable harness with a loaded model list, in the order given. A query
  * filters across groups by the model name, its harness label and its harness id; an empty query lists everything.

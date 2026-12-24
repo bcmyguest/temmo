@@ -9,6 +9,7 @@ import { startRun } from "../lib/pattern-runs.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { peerEnv } from "./helpers/env.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const MODELS = { claude: ["claude-haiku-5-5"], codex: ["gpt-5"] };
 const TEAM = `digraph "duo" {
@@ -47,6 +48,7 @@ async function fixture(t, teams) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir({ after }, "temmo-team-landing-");
+  startInFolder(home);
   const root = path.join(home, "repo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

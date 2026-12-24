@@ -124,6 +124,11 @@ export function startPlaceSetting(env: NodeJS.ProcessEnv = process.env): string 
   return START_PLACE_NAMES.includes(value) ? value : START_PLACE;
 }
 
+/** Whether a start that should be sandboxed may run on this machine when no sandbox is usable: defaults.json hostStarts; off by default. */
+export function hostStartsAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return autoDefaults(env)?.hostStarts === true;
+}
+
 /** The configured Claude permission mode as {mode}: defaults.json claudePermissionMode ("auto" when absent), else {error}. */
 export function claudePermissionSetting(env: NodeJS.ProcessEnv = process.env) {
   const value = autoDefaults(env)?.claudePermissionMode ?? "auto";

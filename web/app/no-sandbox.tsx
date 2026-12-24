@@ -1,0 +1,57 @@
+import { useEffect, useId, useState } from "react";
+import { Check } from "lucide-react";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Button } from "@/components/ui/button";
+import { ask, SettingSwitch, useSetting } from "./setting-switch";
+
+type Settings = { hostStarts: boolean };
+
+const URL = "/api/host-starts";
+// Fired on window once the setting is stored elsewhere, so an open Settings page reads it again.
+const CHANGED = "temmo:host-starts";
+const RISK = "The agent can then read and change anything your account can.";
+
+/** The remembered choice to start without a sandbox when none is usable, in Settings (GET and PUT /api/host-starts). */
+export function HostStartsSetting({ className }: { className?: string }) {
+  const { settings, error, busy, load, save } = useSetting<Settings>(URL);
+  useEffect(() => {
+    const changed = () => void load();
+    window.addEventListener(CHANGED, changed);
+    return () => window.removeEventListener(CHANGED, changed);
+  }, [load]);
+  return <SettingSwitch title="Run without a sandbox" className={className} checked={settings?.hostStarts ?? false} disabled={!settings || busy} error={error} onChange={hostStarts => void save({ hostStarts })}
+    about={"When no sandbox is available, sessions start on this machine without asking. " + RISK + " Agents started by other agents, and builders, still need the sandbox."}/>;
+}
+
+/** Shown in the composer in place of a silent host start: why there is no sandbox, and the choice to go on without one. */
+export function NoSandboxNotice({ reason, disabled, accept }: { reason: string; disabled?: boolean; accept: () => void }) {
+  const id = useId();
+  const [remember, setRemember] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run() {
+    if (remember) {
+      setBusy(true);
+      const saved = await ask<Settings>(URL, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ hostStarts: true }) });
+      setBusy(false);
+      if (!saved.ok) { setError("Not remembered: " + saved.error); return; }
+      window.dispatchEvent(new Event(CHANGED));
+    }
+    accept();
+  }
+  return <section aria-labelledby={id} data-new-session-status="no-sandbox" className="mt-2 flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
+    <h3 id={id} className="font-medium">No sandbox for this session</h3>
+    <p role="status" className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. You can still run it without one. {RISK}</p>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy} onClick={() => void run()}>Run on this machine, no sandbox</Button>
+      <Checkbox checked={remember} onCheckedChange={next => setRemember(next === true)} disabled={disabled || busy}
+        className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9">
+        <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-[3px] border border-muted-foreground group-data-[checked]:border-primary group-data-[checked]:bg-primary">
+          <CheckboxIndicator className="text-primary-foreground"><Check className="size-3" strokeWidth={3}/></CheckboxIndicator>
+        </span>
+        Remember on this machine
+      </Checkbox>
+    </div>
+    {error && <p role="alert" className="text-destructive">{error}</p>}
+  </section>;
+}

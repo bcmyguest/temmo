@@ -11,9 +11,11 @@ import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { wrapOpen } from "./helpers/fake-adapter-hooks.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 function setup(fake) {
   const home = tempDir({ after }, "temmo-set-model-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

@@ -17,7 +17,7 @@ import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnt
 import { patternWorkflowId, runIdOfPatternWorkflow, runPatternWorkflow, seedPatternRun } from "../lib/pattern-workflow.ts";
 import { createPatternMember } from "../lib/pattern-member.ts";
 import { readState, statePath } from "../lib/state.ts";
-import { autoDefaults, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting, stateDir } from "../lib/config.ts";
+import { autoDefaults, hostStartsAllowed, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting, stateDir } from "../lib/config.ts";
 import { RESERVE_MS, ATTACHMENT_BUDGET_MS, claimInbox, markDelivered, mentionsAgent, parseEnvelope, publish, releaseOwned, reserveOwned, reservedMessage, sendMessage } from "../lib/messaging.ts";
 import { parsePhoneReply, parseQuestionText } from "../lib/questions.ts";
 import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
@@ -43,7 +43,7 @@ import { opencodeRequest } from "../lib/opencode-api.ts";
 import { BUILDER_START_TIMEOUT_MS, builderPaths, builderResumePrompt, stoppedBuilder, ownedBuilder, stageOwnedBuilder, claimOwnedBuilder, finishOwnedBuilder, markOwnedBuilderFailed } from "../lib/builder.ts";
 import { gitRunner, pickedWorktree } from "../lib/sessions/git-refs.ts";
 import { mergeIntoParent, parentBranch } from "../lib/thread-branch.ts";
-import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
+import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, noSandboxRefusal, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
 import { acpAgent } from "../lib/acp-agents.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
@@ -1101,17 +1101,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   /**
    * The place a start gets when the caller names none: defaults.json startPlace (default openshell) when this harness's
-   * adapter can run there and openshell is installed, else the project folder. A Codex adapter that cannot stage its
-   * own sandbox runs in OpenShell only as a builder.
+   * adapter can run there and openshell is installed. With no usable sandbox the start is refused, unless defaults.json
+   * hostStarts lets it use the project folder. A Codex adapter that cannot stage its own sandbox runs in OpenShell only as a builder.
    */
   function defaultPlace(harness: string) {
     const preferred = startPlaceSetting(env);
     if (preferred === "folder") return "folder";
     const places = adapterOf(harness).capabilities.places ?? ["folder", "worktree"];
-    if (!places.includes(preferred)) return "folder";
-    if (preferred !== "openshell") return preferred;
-    if (!openshellStarts(harness)) return "folder";
-    return openshellInstalled() ? "openshell" : "folder";
+    if (preferred !== "openshell") return places.includes(preferred) ? preferred : "folder";
+    const able = places.includes("openshell") && openshellStarts(harness);
+    if (able && openshellInstalled()) return "openshell";
+    if (hostStartsAllowed(env)) return "folder";
+    return fail(409, noSandboxRefusal(able ? "OpenShell is not installed on this machine" : `${harness} cannot run in the OpenShell sandbox here`));
   }
 
   function openshellInstalled() {
@@ -1852,7 +1853,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const adapter = adapterOf(harness);
     // A harness with no sandbox install (a configured ACP agent) is refused, never run on the host in the sandbox's stead.
     if (spawned && !SPAWN_IN_OPENSHELL.has(harness)) fail(409, spawnHostRefusal(harness, env));
-    const hostOnly = named === undefined ? hostOnlyAgent(harness, openshellInstalled(), env) : "";
+    const hostOnly = named === undefined && !hostStartsAllowed(env) ? hostOnlyAgent(harness, openshellInstalled(), env) : "";
     if (hostOnly) fail(409, `${hostOnly} cannot run in the OpenShell sandbox: temmo has no install for it there. It was not started on the host instead; name place folder or worktree to run it on this machine`);
     const place = spawned ? "openshell" : named ?? defaultPlace(harness);
     // Full access is granted only inside the container, so a missing OpenShell refuses the spawn instead of a host fallback.

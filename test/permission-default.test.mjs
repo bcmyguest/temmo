@@ -10,6 +10,7 @@ import { PERMISSION_TABLE } from "../runner/contract.ts";
 import { createRunner } from "../runner/runner.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 // A config dir with defaults.json and a projects.json entry for "demo"; undefined leaves a key out.
 function configEnv({ global, project, claude, extra = {} } = {}) {
@@ -20,6 +21,7 @@ function configEnv({ global, project, claude, extra = {} } = {}) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "projects.json"), JSON.stringify([{ root, project: "demo", ...(project !== undefined ? { permissionDefault: project } : {}) }]));
   writeFileSync(path.join(dir, "defaults.json"), JSON.stringify({ ...(global !== undefined ? { permissionDefault: global } : {}), ...(claude !== undefined ? { claudePermissionMode: claude } : {}) }));
+  startInFolder(home);
   return { root, env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), TEMMO_STATE_DIR: path.join(home, "state"), ...extra } };
 }
 

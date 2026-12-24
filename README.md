@@ -33,7 +33,9 @@ Setup installs Temmo for each agent it finds, then prints what works, what does 
 
 ### Sandbox
 
-The quick start installs no sandbox. Sessions run as you, limited only by their own permission settings, whether you start them in a terminal or from the phone. [Add OpenShell](docs/quick-start.md#add-a-sandbox), and the sessions you start from the phone in a git repo run in a sandbox. Setup checks it and prints the next command.
+The quick start installs no sandbox. Agents you start in a terminal run as you, limited only by their own permission settings. When you start a session from the phone, Temmo asks before it runs one on your machine, as you.
+
+[Add OpenShell](docs/quick-start.md#add-a-sandbox), and the sessions you start from the phone in a git repo run in a sandbox. Setup checks it and prints the next command.
 
 [What setup installs](docs/quick-start.md#what-setup-does) · [Flags](docs/quick-start.md) · [Phone access](docs/quick-start.md#phone-access)
 

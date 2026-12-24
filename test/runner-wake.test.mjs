@@ -10,10 +10,12 @@ import { openDurable } from "../lib/durable.ts";
 import { createRunner, WAKE } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 // A throwaway HOME with a project, a state dir and a durable log on the fake ntfy.
 function setup(fake) {
   const home = tempDir({ after }, "temmo-wake-");
+  startInFolder(home);
   const root = path.join(home, "demo");
   mkdirSync(root);
   mkdirSync(path.join(home, ".config", "temmo"), { recursive: true });

@@ -9,6 +9,7 @@ import { teamStart } from "../lib/catalog/roster.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const FALLBACK = `${CURSOR_FALLBACK.harness}:${CURSOR_FALLBACK.model}`;
 const GROK = "cursor:grok-4.7-high";
@@ -18,6 +19,7 @@ async function fixture(t) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const home = tempDir({ after }, "temmo-product-team-");
+  startInFolder(home);
   const root = path.join(home, "repo");
   const stateDir = path.join(home, "state");
   mkdirSync(root);

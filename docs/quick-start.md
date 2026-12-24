@@ -42,7 +42,12 @@ To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy 
 
 ## Add a sandbox
 
-After the quick start, a session you start from the phone runs in the project folder or a new git worktree, as you. With [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), one you start in a git repo runs in an OpenShell sandbox unless you pick another place.
+| After setup | A session you start from the phone |
+|---|---|
+| No OpenShell | Runs in the project folder or a new git worktree, as you, once you choose **Run on this machine, no sandbox** ([When there is no sandbox](phone-ui.md#when-there-is-no-sandbox)) |
+| [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), in a git repo | Runs in an OpenShell sandbox unless you pick another place |
+| OpenShell, but its gateway does not answer | Fails in a git repo unless you pick **Folder** or **Worktree** |
+| `--no-runner` | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
 
 1. **Install OpenShell** with the command setup prints. It is [NVIDIA's installer](https://docs.nvidia.com/openshell/latest/about/installation), pinned to 0.1.9, the release Temmo is tested with. It needs Docker or Podman and asks for `sudo`.
 2. **Run setup again.** It says `sandbox: ready`, or what is still missing.

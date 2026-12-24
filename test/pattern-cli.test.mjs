@@ -8,11 +8,13 @@ import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8797";
 
 function project() {
   const home = tempDir({ after }, "temmo-pattern-cli-");
+  startInFolder(home);
   const bin = path.join(home, "bin");
   mkdirSync(bin);
   for (const name of ["claude", "codex"]) {
@@ -92,5 +94,20 @@ test("@pattern in a chat starts a run of the saved pattern with the text as its 
   assert.equal(starts[0].harness, "cursor");
   assert.match(starts[0].prompt, /Pattern "fix-and-review" run .*role "lead"/);
   assert.match(starts[0].prompt, /Task: add retry to fetch/);
-  assert.match(broadcast.detail, /@fix-and-review run [a-z0-9]+ running/);
+  assert.match(broadcast.detail, /@fix-and-review run [a-z0-9]+ running: ok; Runs on this machine, no sandbox/);
+});
+
+test("@pattern in a chat with no usable sandbox starts nothing, and the chat names the setting that allows it", async (t) => {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const p = project();
+  writeFileSync(path.join(p.home, ".config", "temmo", "defaults.json"), "{}");
+  writeFileSync(path.join(p.home, ".config", "temmo", "projects.json"), JSON.stringify([{ root: p.root, project: "demo", url: fake.url, peers: "claude,codex,cursor" }]));
+  const env = { ...peerEnv(fake, { peer: "operator", stateDir: p.stateDir, TEMMO_PEERS: "claude,codex,cursor" }), HOME: p.home, PATH: p.bin + path.delimiter + process.env.PATH };
+  const starts = [];
+  const ui = createUi({ cfg: loadConfig(env), env, models: async () => ({ claude: ["claude-haiku-5-5"], codex: ["gpt-5"], cursor: ["deepseek-v41-flash-1017-high"] }), start: async (_cfg, options) => { starts.push(options); return { status: "started" }; } });
+  t.after(() => ui.close());
+  await ui.handle(new Request(`${base}/api/send`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ target: "all", body: "@fix-and-review add retry to fetch" }) }), "send");
+  assert.equal(starts.length, 0);
+  assert.ok(fake.state.publishes.some((post) => /@fix-and-review did not start: .*no sandbox for it.*Run without a sandbox/.test(post.message)), JSON.stringify(fake.state.publishes));
 });

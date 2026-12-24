@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { startPlaceSetting } from "./config.ts";
+import { hostStartsAllowed, startPlaceSetting } from "./config.ts";
 import { type ServiceRole, installedServices, unitsDir } from "./names.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { parseSandboxList } from "./sandbox.ts";
@@ -40,7 +40,6 @@ const OPENSHELL_TIMEOUT_MS = 15_000;
 const POSTGRES_UP = "npx -p @temmo/cli temmo postgres up";
 // The release temmo is tested with; from 0.1.14 the installer finds no Debian or RPM package in the latest release.
 const OPENSHELL_INSTALL = "curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh";
-const NO_SANDBOX = "not set up. Sessions you start run in your folder, as you";
 const BROKEN_SANDBOX = "not set up. Sessions you start in a git repo fail unless you choose Folder or Worktree";
 
 /** The PATH a service gets: this shell's, without folders that npx or the login session deletes, then the usual ones. */
@@ -181,15 +180,22 @@ function runnerEnvironment({ env, run, which }: ServiceContext): Env | null {
   } catch { return null; }
 }
 
+/** What a start does while the app offers no sandbox (defaultStartPlace in lib/sessions/launch.ts). */
+function noSandbox(env: Env): string {
+  if (startPlaceSetting(env) !== "openshell") return "not set up. Your startPlace setting runs sessions on this machine, as you";
+  if (hostStartsAllowed(env)) return 'not set up. Sessions you start run on this machine, as you, without asking: "Run without a sandbox" is on';
+  return "not set up. Temmo asks before it runs a session you start on this machine, as you";
+}
+
 /** Whether a session can run in an OpenShell sandbox: the CLI is installed, its gateway answers, and the runner finds it. */
 export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
   const { env, run, which } = ctx;
   const mine = { ...env, PATH: servicePath(env) };
   const theirs = runner.works ? runnerEnvironment(ctx) : null;
   const bin = theirs?.TEMMO_OPENSHELL_BIN || which("openshell", mine);
-  if (!bin) return { works: false, note: `${NO_SANDBOX}. OpenShell is not installed`, fix: OPENSHELL_INSTALL };
+  if (!bin) return { works: false, note: `${noSandbox(env)}. OpenShell is not installed`, fix: OPENSHELL_INSTALL };
   // The app puts starts in OpenShell once the CLI and the runner are there, whether or not the gateway answers.
-  const now = runner.works && which("openshell", mine) && startPlaceSetting(env) === "openshell" ? BROKEN_SANDBOX : NO_SANDBOX;
+  const now = runner.works && which("openshell", mine) && startPlaceSetting(env) === "openshell" ? BROKEN_SANDBOX : noSandbox(env);
   const list = run(bin, ["sandbox", "list", "-o", "json"], { env: theirs ?? mine, timeout: OPENSHELL_TIMEOUT_MS });
   let problem = "";
   if (list.code !== 0) problem = (list.stderr || list.stdout).replace(/^\W*(Error:)?\W*/i, "").split("\n")[0].trim() || "no answer";

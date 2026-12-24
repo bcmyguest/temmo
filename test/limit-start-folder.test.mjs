@@ -9,12 +9,14 @@ import { startFolder, startSession } from "../lib/sessions/launch.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const UUID = "5f0e3c2a-9b1d-4e7a-8c6b-2d1f0a9e8b7c";
 const LIMIT = { window: "five_hour", windowName: "5-hour", resetsAt: null, wording: true, verified: true, source: "test" };
 
 function projectHome(root) {
   const home = tempDir({ after }, "limit-folder-");
+  startInFolder(home);
   mkdirSync(join(home, ".config", "temmo"), { recursive: true });
   writeFileSync(join(home, ".config", "temmo", "projects.json"), JSON.stringify([{ root, project: "demo", url: "http://127.0.0.1:9", peers: "claude,codex" }]));
   return { HOME: home, PATH: process.env.PATH, TEMMO_STATE_DIR: join(home, "state") };
@@ -46,7 +48,7 @@ test("startSession refuses a gone origin folder before it starts anything", asyn
 test("a replacement starts in the folder its session ran in", async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
-  const env = peerEnv(fake, { peer: "alice" });
+  const env = peerEnv(fake, { peer: "alice", XDG_CONFIG_HOME: startInFolder(tempDir(t, "temmo-start-place-")) });
   const cfg = loadConfig(env);
   const label = sessionLabel(UUID);
   const sessionCfg = { ...cfg, session: label };
@@ -57,7 +59,7 @@ test("a replacement starts in the folder its session ran in", async (t) => {
   });
   const calls = [];
   const start = async (_cfg, args) => { calls.push(args); return { status: "started", detail: "codex started", session: "codex#0123456789abcdef" }; };
-  const out = await chooseLimit(cfg, { id: sent.id, label: "codex:gpt-5", start });
+  const out = await chooseLimit(cfg, { env, id: sent.id, label: "codex:gpt-5", start });
   assert.equal(out.status, "started");
   assert.equal(calls[0].origin, cwd);
   assert.equal(calls[0].place, "folder");

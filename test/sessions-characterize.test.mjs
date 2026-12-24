@@ -108,8 +108,9 @@ test("launch refusals name the unknown harness and mode", () => {
 });
 
 test("start place falls back to folder when the preferred place is not offered", () => {
-  assert.equal(defaultStartPlace(["folder"], "claude", {}), "folder");
-  assert.equal(defaultStartPlace(["folder", "worktree"], "claude", {}), "folder");
+  // "" is a refusal: a start meant for the sandbox never takes the folder unless defaults.json hostStarts allows it.
+  assert.equal(defaultStartPlace(["folder"], "claude", {}), "");
+  assert.equal(defaultStartPlace(["folder", "worktree"], "claude", {}), "");
 });
 
 test("scope falls back to a plain spawn without systemd-run, a user manager, or a systemd parent", () => {

@@ -8,6 +8,7 @@ import { loadProjects } from "../lib/config.ts";
 import { createUi } from "../web/server/ui.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
+import { startInFolder } from "./helpers/start-place.mjs";
 
 const base = "http://127.0.0.1:8795";
 const ID = "66666666-2222-4333-8444-555555555555";
@@ -28,6 +29,7 @@ async function setup(t, defaults, runner) {
   writeFileSync(path.join(bin, "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   writeFileSync(path.join(conf, "projects.json"), JSON.stringify([{ root, project: "demo", url: fake.url, peers: "codex,claude" }]));
   if (defaults) writeFileSync(path.join(conf, "defaults.json"), JSON.stringify(defaults));
+  startInFolder(home);
   const env = { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH, HOME: home, PATH: bin + path.delimiter + process.env.PATH, FAKE_RECORD: record, CODEX_HOME: path.join(home, ".codex"),
     TEMMO_STATE_DIR: path.join(home, "state"), TEMMO_SESSION: "aaaaaaaaaaaaaaaa", TEMMO_PEER: "codex", TEMMO_UI_ORIGIN: "x" };
   const ui = createUi({ projects: loadProjects(env, { host: "operator" }), env, runner, models: async () => ({ codex: ["gpt-5"], claude: ["haiku"] }) });

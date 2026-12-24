@@ -1,5 +1,5 @@
-// The new-thread composer lists a configured ACP agent (lib/acp-agents.ts): one default-model row, a note that it
-// runs outside the sandbox where the sandbox is the default, and a start that names a host place.
+// The new-thread composer lists a configured ACP agent (lib/acp-agents.ts): one default-model row, the question it
+// raises where the sandbox is the default and it cannot run there, and a start that names a host place.
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -52,9 +52,10 @@ test("an agent is one default-model row, says it runs on this machine, and start
     await page.getByRole("combobox", { name: "Search models" }).fill("gemini");
     await page.keyboard.press("Enter");
     assert.equal(await pill.getAttribute("aria-label"), "Model: gemini");
+    await page.getByRole("button", { name: "Run on this machine, no sandbox" }).click();
     const note = page.locator('[data-new-session-status="host-only"]');
     await note.waitFor();
-    assert.match(await note.textContent(), /gemini has no sandbox install: it runs on this machine, not in OpenShell/);
+    assert.match(await note.textContent(), /Runs on this machine, no sandbox: Gemini CLI cannot run in the OpenShell sandbox/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
     if (process.env.TEMMO_ACP_SHOT) await page.screenshot({ path: join(process.env.TEMMO_ACP_SHOT, `acp-picker-note-${size.name}.png`) });
     await page.getByRole("textbox", { name: "Prompt" }).fill("Tidy the docs");
@@ -63,6 +64,7 @@ test("an agent is one default-model row, says it runs on this machine, and start
     assert.equal(starts.length, 1);
     assert.equal(starts[0].harness, "gemini");
     assert.equal(starts[0].model, undefined);
+    assert.equal(starts[0].noSandbox, true);
     assert.notEqual(starts[0].place, "openshell");
     assert.ok(["folder", "worktree"].includes(starts[0].place), `place ${starts[0].place}`);
     await page.close();

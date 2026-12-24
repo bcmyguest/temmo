@@ -145,7 +145,7 @@ function backup(file: string, now: number): string {
  */
 /** Replaces one key of defaults.json, leaving every other key as it was; see writeConcurrency. */
 type KeyWrite = { file: string; backup: string | null };
-function replaceKey(key: "concurrency" | "fallbacks" | "previews" | "autoMerge", value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite {
+function replaceKey(key: "concurrency" | "fallbacks" | "previews" | "autoMerge" | "hostStarts", value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite {
   const file = path.join(configDir(env), "defaults.json");
   const locked = withLockSync(file, () => {
     let text: string | null = null;
@@ -216,4 +216,10 @@ export function writePreviews(on: unknown, env: NodeJS.ProcessEnv = process.env,
 export function writeAutoMerge(on: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): KeyWrite {
   if (typeof on !== "boolean") throw new ConcurrencyWriteError(400, "autoMerge must be true or false");
   return replaceKey("autoMerge", on, env, now);
+}
+
+/** Lets a start run on this machine when no sandbox is usable (lib/config.ts hostStartsAllowed), or not: replaces only the "hostStarts" key. */
+export function writeHostStarts(on: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): KeyWrite {
+  if (typeof on !== "boolean") throw new ConcurrencyWriteError(400, "hostStarts must be true or false");
+  return replaceKey("hostStarts", on, env, now);
 }
