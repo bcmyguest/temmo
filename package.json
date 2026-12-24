@@ -1,6 +1,6 @@
 {
   "name": "@temmo/cli",
-  "version": "0.100.6",
+  "version": "0.101.0",
   "description": "Steer Claude Code, Codex, Grok and OpenCode from your phone. Self-hosted, with an optional OpenShell sandbox.",
   "license": "Apache-2.0",
   "type": "module",
