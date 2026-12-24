@@ -159,7 +159,7 @@ The command runs with `spawn` (argv, no shell) in its own process group, stdin c
 
 Config: `$XDG_CONFIG_HOME/temmo/schedules.json` (default `~/.config/temmo/schedules.json`), or the path in `TEMMO_SCHEDULES`. A JSON array. An invalid entry, unreadable file or bad JSON is reported in `configError` and skipped; the runner keeps serving. A missing file means no schedules. Code: `runner/schedules.ts`.
 
-The runner takes `runner.lock` beside `runner.db`; a second live runner on the same state directory refuses to start. The control socket binds before any tick starts, so a runner that cannot bind starts no command.
+The runner takes `runner.lock` beside `runner.db`; a second live runner on the same state directory refuses to start. `runner.lock.guard` is an empty SQLite file whose lock makes the check and the write one step, so two runners that start together cannot both take a stale lock. The control socket binds before any tick starts, so a runner that cannot bind starts no command.
 
 ```json
 [
