@@ -13,6 +13,12 @@ function Sheet({
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 
+function SheetTrigger({
+  ...props
+}) {
+  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
+}
+
 function SheetPortal({
   ...props
 }) {
@@ -105,6 +111,7 @@ function SheetDescription({
 
 export {
   Sheet,
+  SheetTrigger,
   SheetContent,
   SheetTitle,
   SheetDescription,

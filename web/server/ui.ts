@@ -36,7 +36,8 @@ import { publish, type Cfg } from "../../lib/messaging.ts";
 import { openQuestions, parseQuestionText } from "../../lib/questions.ts";
 import { approvalEnd, readReply } from "../../lib/operator.ts";
 import { PR_TOOL } from "../../lib/pr-card.ts";
-import { disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
+import { cleanName, disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
+import { sessionDetails } from "./session-details.ts";
 import { checkoutOf } from "../../lib/git-checkout.ts";
 import { canMove } from "../../lib/handoff.ts";
 import { readState, statePath } from "../../lib/state.ts";
@@ -52,7 +53,6 @@ import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, childEnv, hostOnlyAgent, claudePermissionFor, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { codeModeDefault } from "../../lib/code-mode.ts";
-import { cleanName } from "../../lib/sessions/registry.ts";
 import { PLAIN_DIFF, REF_NAME_MAX, gitRunner, listBranches, listWorktrees, pickedWorktree, prHead } from "../../lib/sessions/git-refs.ts";
 import { listModels } from "../../lib/models.ts";
 import { createDiffCache, diffKey, readThreadDiff, readTurnDiff, turnRows, worktreeStamp } from "./thread-diff.ts";
@@ -1947,7 +1947,7 @@ export function createUi({ cfg, projects: configs = cfg ? [cfg] : [], allowedOri
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);
