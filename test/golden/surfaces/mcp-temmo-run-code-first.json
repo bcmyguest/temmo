@@ -771,6 +771,11 @@
             "default": true,
             "description": "false keeps the pad but skips the threshold restart: the child is never restarted with its recap when its context passes the token threshold."
           },
+          "continue": {
+            "type": "string",
+            "pattern": "^(claude|codex|cursor|opencode|pi)#[a-f0-9]{16}$",
+            "description": "Address of an OpenShell session of this project, dead or alive, to carry on from: the child starts in its own worktree and sandbox at that session's saved commits and uncommitted edits, and gets its task and last report. The old session and sandbox stay."
+          },
           "session": {
             "type": "string",
             "pattern": "^[a-f0-9]{16}$",

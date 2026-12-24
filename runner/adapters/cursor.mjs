@@ -20,6 +20,7 @@ import {
   sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadLogins, uploadSecret, uploadTree,
 } from "../../lib/sandbox.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
+import { boxName, boxOf, boxOwner } from "../../lib/session-box.ts";
 import { sandboxBus, sandboxDefaults } from "../../lib/builder/policy.ts";
 import { sandboxBusMcpServer, uploadAppTree } from "../../lib/sandbox-app.ts";
 // The landing lives in lib/sandbox-claims.ts; re-exported so imports of cursor.mjs keep working.
@@ -390,10 +391,10 @@ export default function cursorAdapter(config = {}) {
   }
 
   // The sandbox a session lives in: its team run's, else its project's. Deterministic, so a restart can name it again.
-  const sandboxOf = ({ project, patternRun }) => (patternRun ? teamSandboxName(project, patternRun) : sandboxName(project));
+  const sandboxOf = ({ project, patternRun, cwd }) => (patternRun ? teamSandboxName(project, patternRun) : boxOf(cwd) ? boxName("cursor", project, cwd) : sandboxName(project));
 
   // The label kind and owner of a session's sandbox: its team run's, else its project's shared one.
-  const ownerOf = ({ patternRun, project }) => (patternRun ? { kind: "team", owner: patternRun } : { kind: "session", owner: project });
+  const ownerOf = ({ patternRun, project, cwd }) => (patternRun ? { kind: "team", owner: patternRun } : { kind: "session", owner: boxOf(cwd) ? boxOwner("cursor", project, cwd) : project });
 
   // Counts a session's claim on its project's sandbox; the sandbox is deleted when the last claim goes.
   function claim(name, cwd) {

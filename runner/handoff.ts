@@ -284,5 +284,5 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
     }
   }
 
-  return { handoff, takeOver, successorOf, forwardInput, passOn, closeReplaced };
+  return { recordOf, handoff, takeOver, successorOf, forwardInput, passOn, closeReplaced };
 }

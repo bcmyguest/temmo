@@ -62,7 +62,7 @@ retain its stated provenance.
 
 ## Starting another agent
 
-Call the MCP tool `spawn_agent` (or `temmo spawn <harness[:model]>` from the shell). It needs the temmo runner.
+Call the MCP tool `spawn_agent` (or `temmo spawn <harness[:model]>` from the shell). It needs the temmo runner. To carry on from an OpenShell session that failed or died, pass its address as `continue` (`--continue <session>`): the child starts at that session's saved commits and uncommitted edits.
 
 - Make the brief self-contained: the child sees none of your context.
 - Message the child with `send_to_peer` (`to` = its address). Wait for its report with `wait` or by ending your turn; it arrives at your next hook.

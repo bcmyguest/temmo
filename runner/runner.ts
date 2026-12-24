@@ -42,7 +42,7 @@ import { sessionIdleState } from "../lib/idle.ts";
 import { opencodeRequest } from "../lib/opencode-api.ts";
 import { BUILDER_START_TIMEOUT_MS, builderPaths, builderResumePrompt, stoppedBuilder, ownedBuilder, stageOwnedBuilder, claimOwnedBuilder, finishOwnedBuilder, markOwnedBuilderFailed } from "../lib/builder.ts";
 import { gitRunner, pickedWorktree } from "../lib/sessions/git-refs.ts";
-import { mergeIntoParent, parentBranch } from "../lib/thread-branch.ts";
+import { parentBranch } from "../lib/thread-branch.ts";
 import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, noSandboxRefusal, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
 import { acpAgent } from "../lib/acp-agents.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
@@ -69,13 +69,16 @@ import { lessonsNote } from "../lib/lessons.ts";
 import { createTurnHold } from "../lib/turn-hold.ts";
 import { setupNote, setupWorktree, type WorktreeSetup } from "../lib/worktree-setup.ts";
 import { copyIncludedFiles, INCLUDE_FILE } from "../lib/worktree-include.ts";
-import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spawnBriefNote, spawnReport, spawnSelfNote } from "../lib/spawn.ts";
+import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spawnBriefNote, spawnSelfNote } from "../lib/spawn.ts";
 import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
 import { loginClause, loginFailure, loginNeed } from "../lib/agent-login.ts";
-import { harnessSandboxName, sandboxCapRefusal, teamSandboxName } from "../lib/sandbox.ts";
+import { sandboxCapRefusal } from "../lib/sandbox.ts";
+import { boxKey, sessionSandbox } from "../lib/session-box.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
+import { createContinue } from "./continue.ts";
+import { createTurnEnd } from "./turn-end.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
@@ -191,7 +194,7 @@ const undelivered = (batch: Json[]) => batch.map(({ wake: _, ...input }: Json) =
 // The caller's brief, with the line naming the parent when the session was spawned.
 const openingBrief = (input: Json): string => (input.spawn && input.parent ? spawnBriefNote(input.prompt, input.parent) : input.prompt);
 // The takeover note a session's first prompt carries when it replaced another one (runner/handoff.ts); "" otherwise.
-const handoffContext = (input: Json) => (input.continuation?.context ? `\n\n${input.continuation.context}` : "");
+const handoffContext = (input: Json) => [input.continuation?.context, input.continues?.context].filter(Boolean).map((text) => `\n\n${text}`).join("");
 // The code-mode setting a record and adapter options carry; omitted when unknown (records from before the setting).
 const codeModeField = (codeMode: Json) => (typeof codeMode === "boolean" ? { codeMode } : {});
 
@@ -731,6 +734,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return Boolean(cfg?.enabled && listSessions(cfg).some((e) => e.id === record.address && e.managed === true));
   }
 
+  const rootOf = (project: string) => projectRoot(project, env);
+  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf });
+  const resolveContinue = createContinue({
+    env, fail, saveSession, startInput, rootOf,
+    recordOf: (address) => moves.recordOf(address), liveOf: (address) => sessions.get(address),
+  });
+
   const moves = createHandoff({
     env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, startWake,
     deliver: (s, message) => {
@@ -921,14 +931,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return { ended: reason };
   }
 
-  // A spawned child's run ended: its parent gets the result as a direct message from the child (lib/spawn.ts spawnReport).
-  async function reportToParent(s: Json, finished: Json) {
-    const reply = finished?.outcome === "success" ? s.lastReply?.text ?? "" : finished?.message ?? "";
-    const text = finished?.merge ? `${finished.merge}\n${reply}` : reply;
-    await sendMessage(s.cfg, s.record.parent, spawnReport(s.record.address, finished?.outcome ?? "unknown", text))
-      .catch((error: Json) => log(`spawn report failed: ${error.message}`));
-  }
-
   // The branch checked out where the parent runs now: its owned record, else its registry entry (hooks keep cwd current).
   async function parentCheckoutBranch(project: Json, parent: Json): Promise<string | null> {
     const cwd = sessions.get(parent)?.record.cwd ?? listSessions(configs.get(project)).find((e: Json) => e.id === parent)?.cwd;
@@ -940,70 +942,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   function hostGit() {
     const gitFile = findExecutable("git", childEnv(env).PATH);
     return gitFile ? gitRunner(gitFile, childEnv(env)) : null;
-  }
-
-  // Merges a spawned child's commits into the branch it was cut from; a failure becomes the report line, never a throw.
-  // An OpenShell child's commits come back to its host worktree first; its branch stays as the sandbox has it (docs/threads.md).
-  async function mergeChild(s: Json): Promise<string> {
-    const run = hostGit();
-    if (!run) return "not merged: git is not installed";
-    const boxed = s.record.place === "openshell";
-    try {
-      if (boxed) {
-        if (!s.live?.syncBack) return `not merged: ${s.record.harness} cannot copy sandbox work to the host`;
-        await s.live.syncBack();
-      }
-      return await mergeIntoParent(run, s.record.cwd, s.record.spawn.mergeInto, { keepBranch: boxed });
-    } catch (error: Json) {
-      return `not merged: ${error.message}`;
-    }
-  }
-
-  // An OpenShell session's commits reach its host worktree branch when each turn ends, so the operator lands that branch
-  // by name like any worktree session's, or the agent opens its PR with request_pr. Pattern members (land finish), builders
-  // and spawned children with a merge target (mergeChild) land their own way; a child on its own branch lands here.
-  // Uncommitted work stays in the sandbox; a failure is noted once per distinct reason.
-  function landsTurn(s: Json) {
-    const r = s.record;
-    return r.place === "openshell" && !r.builder && !r.patternRun && !r.spawn?.mergeInto && Boolean(s.live?.syncBack);
-  }
-
-  // Idle means the host worktree is current: a turn that will land stays running, and its stop row waits, until settleLanding.
-  function holdForLanding(s: Json) {
-    if (!s.landsNext || s.landing || s.signal.aborted || !landsTurn(s)) return;
-    s.record.status = "running";
-    const landed = new Promise<void>((resolve) => { s.landing = resolve; });
-    const stopping = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
-    enqueuePublish(s, () => Promise.race([landed, stopping]));
-  }
-
-  // Ends the hold whether the landing worked or not. A run that started meanwhile keeps the session running.
-  function settleLanding(s: Json) {
-    s.landsNext = false;
-    if (!s.landing) return;
-    s.landing();
-    s.landing = undefined;
-    if (s.record.status !== "running" || s.record.run) return;
-    s.record.status = "idle";
-    save(s);
-  }
-
-  async function landTurn(s: Json) {
-    const r = s.record;
-    if (!landsTurn(s)) return settleLanding(s);
-    try {
-      const landed = await s.live.syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
-      delete s.landNote;
-      if (typeof landed !== "number" || landed < 1) return;
-      const branch = (await hostGit()?.(["rev-parse", "--abbrev-ref", "HEAD"], r.cwd))?.stdout.trim();
-      const where = branch && branch !== "HEAD" ? `branch ${branch}` : r.cwd;
-      await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: `landed ${landed} commit${landed === 1 ? "" : "s"} from the sandbox on ${where}${branch && branch !== "HEAD" ? `; open its PR with: temmo land request ${branch}` : ""}` }));
-    } catch (error: Json) {
-      const note = `not copied to the host worktree yet: ${error.message}`;
-      if (s.landNote === note) return;
-      s.landNote = note;
-      await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: note }));
-    }
   }
 
   // request_pr from a session this runner owns: its sandbox commits come to its host worktree branch first, then the host
@@ -1095,7 +1033,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let code: Json = 0;
     for (let attempt = 0; attempt < WORKTREE_ATTEMPTS; attempt++) {
       const suffix = attempt === 0 || patternRun ? "" : "-" + randomBytes(3).toString("hex");
-      const cwd = join(root, ".claude", "worktrees", base.name + suffix);
+      const cwd = join(root, ".claude", "worktrees", base.name + suffix + (pick.box ?? ""));
       code = (await git(gitFile, ["-C", root, "worktree", "add", "-b", pick.branch ?? base.branch + suffix, cwd, ...(pick.base ? [pick.base] : [])], { cwd: root, env: childEnv(env) })).code;
       if (code === 0) {
         await copyIncludedFiles(root, cwd).catch((error: Json) => fail(500, `could not copy the files ${INCLUDE_FILE} lists: ${error.message}`));
@@ -1380,6 +1318,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           const { system, command, ...message } = turn;
           s.systemPrompt = system;
           const { runId } = await handle.send({ ...message, text: command ? message.text : await freshBrief(s, message.text) });
+          s.savable = Boolean(handle.syncBack);
           turnSent(s, handle, runId);
           if (!command) delete s.lostConversation;
           publishReceipts(s.cfg, turn.messageIds);
@@ -1423,6 +1362,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (patternRun && done?.landFinish) await finishSandboxedMember(s, staged, done.landFinish);
         if (done && !done.cut) await landTurn(s);
         if (reports && done?.outcome === "success" && s.record.spawn?.mergeInto) done.merge = await mergeChild(s);
+        if (done && !done.cut) await saveTurn(s, done);
         if (reports) await reportToParent(s, done);
         // Piece 5: the threshold restart is decided inside this step, so a replay answers from the recorded result.
         if (done?.outcome === "success") await recordFirstTurnContext(s);
@@ -1886,7 +1826,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * frees; queued is that queue entry's id when it does.
    */
   async function start(request: Json = {}, patternRun?: Json, continuation?: Json, queued?: string) {
-    let { project, harness, prompt, model, place: named, permissionMode, claudePermission, codeMode, taskId, builder: builderId, system = true, managed: managedInput, parent, spawn, pad, padRestart, base: pickBase, branch: pickBranch, worktreePath, mergeInto, ownBranch: ownBranchInput, patternRole }: Json = request;
+    let { project, harness, prompt, model, place: named, permissionMode, claudePermission, codeMode, taskId, builder: builderId, system = true, managed: managedInput, parent, spawn, pad, padRestart, base: pickBase, branch: pickBranch, worktreePath, mergeInto, ownBranch: ownBranchInput, patternRole, continue: continueFrom }: Json = request;
     if (!configs.has(project)) fail(400, "Unknown project");
     const spawned = spawn === true;
     const depth = spawned ? spawnDepth(configs.get(project), parent) : 0;
@@ -1908,14 +1848,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     // its own PR with request_pr (docs/threads.md).
     const branchChild = spawned && (place === "worktree" || place === "openshell");
     const ownBranch = spawned && ownBranchInput === true;
-    if (branchChild && !ownBranch && mergeInto === undefined && !pickBase && !pickBranch && !worktreePath) {
+    if (continueFrom !== undefined && (pickBase || pickBranch || worktreePath || mergeInto !== undefined || continuation || patternRun || builderId)) fail(400, "continue takes no base, branch, worktreePath or merge target");
+    const continued = continueFrom === undefined ? null : await resolveContinue(project, place, continueFrom);
+    // Continued work merges back only where the old child's would have: its own parent branch, still checked out.
+    if (continued && branchChild && !ownBranch && continued.old.spawn?.mergeInto && continued.old.spawn.mergeInto === await parentCheckoutBranch(project, parent)) mergeInto = continued.old.spawn.mergeInto;
+    if (!continued && branchChild && !ownBranch && mergeInto === undefined && !pickBase && !pickBranch && !worktreePath) {
       const branch = await parentCheckoutBranch(project, parent);
       if (branch) [pickBase, mergeInto] = [branch, branch];
     }
     if (ownBranch && mergeInto !== undefined) fail(400, "a child on its own branch has no merge target");
     if (mergeInto !== undefined && (!branchChild || typeof mergeInto !== "string" || !BRANCH_NAME.test(mergeInto))) fail(400, "mergeInto needs a spawned worktree or OpenShell child and a branch name");
     // An OpenShell session runs in a worktree too, so it may name one (a tag posted in a thread names the thread's).
-    const pick = await startPick(project, branchChild || place === "openshell" ? "worktree" : place, { base: pickBase, branch: pickBranch, worktreePath });
+    const pick = continued ? continued.pick : await startPick(project, branchChild || place === "openshell" ? "worktree" : place, { base: pickBase, branch: pickBranch, worktreePath });
     // OpenShell is the boundary: every harness there runs with approvals off, whatever mode the caller named.
     // An unnamed Claude start takes the configured claudePermissionMode when it names a runner mode.
     // A non-Claude start maps claudePermission through runnerModeOfClaude when the adapter supports the mode.
@@ -1961,7 +1905,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const down = (spawned || named !== undefined) && openshellInstalled() ? await gateway.check() : null;
       if (down) fail(409, gatewayRefusal(down));
       // Only a Cursor team role gets the team sandbox; a Claude role runs in the project box aic-cl-<project>.
-      const capped = await sandboxCapRefusal({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, name: patternRun && harness === "cursor" ? teamSandboxName(project, patternRun) : harnessSandboxName(harness, project) });
+      const capped = await sandboxCapRefusal({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, name: sessionSandbox({ harness, project, patternRun, cwd: pick.box }) });
       if (capped) fail(409, capped);
     }
     // A move asks for every check above before it stops the old turn, and takes its place in the gap here. It cannot wait
@@ -2005,7 +1949,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let cancelled = false;
     let outcome = "OpenFail";
     try {
-      run = durable.startWorkflow("session", workflowId, { project, harness, place, permissionMode: mode, prompt: checked.text, ...(lessons ? { lessons } : {}), system: Boolean(builder || patternRun) || system !== false, ...(continuation ? { continuation } : {}), ...(builder ? { builder } : {}), ...(taskId ? { taskId } : {}), ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...(Object.keys(pick).length ? { pick } : {}), codeMode: resolveCodeMode(codeMode, env), ...(managed ? { managed: true } : {}), ...(spawned ? { parent, spawn: { depth, ...(mergeInto ? { mergeInto } : {}) } } : {}), ...(pad === false ? { padOff: true } : {}), ...(padRestart === false ? { padRestart: false } : {}) });
+      run = durable.startWorkflow("session", workflowId, { project, harness, place, permissionMode: mode, prompt: checked.text, ...(lessons ? { lessons } : {}), system: Boolean(builder || patternRun) || system !== false, ...(continuation ? { continuation } : {}), ...(builder ? { builder } : {}), ...(taskId ? { taskId } : {}), ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...(Object.keys(pick).length ? { pick } : {}), ...(continued ? { continues: continued.continues } : {}), codeMode: resolveCodeMode(codeMode, env), ...(managed ? { managed: true } : {}), ...(spawned ? { parent, spawn: { depth, ...(mergeInto ? { mergeInto } : {}) } } : {}), ...(pad === false ? { padOff: true } : {}), ...(padRestart === false ? { padRestart: false } : {}) });
       if (builder) watchBuilderFailure(workflowId, run);
       const ended = run.then((out: Json) => fail(502, `${harness} session ended at once: ${out?.ended || "no reason"}`));
       ended.catch(() => {});
@@ -2960,7 +2904,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       for (const record of listOwned(cfg) as Json[]) {
         const work = workdirName(record.cwd || "");
         if (record.harness !== harness || !claimableRecord(record) || !work) continue;
-        keep.set(record.project, (keep.get(record.project) ?? new Set()).add(work));
+        const key = boxKey(record.project, record.cwd);
+        keep.set(key, (keep.get(key) ?? new Set()).add(work));
       }
     }
     return keep;
@@ -2977,7 +2922,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const failed: Array<{ harness: string; why: string }> = [];
     for (const adapter of adapters.values()) {
       try {
-        await adapter.reapplyPolicy?.(projectNames, log, openWorkdirs(adapter.harness));
+        const open = openWorkdirs(adapter.harness);
+        await adapter.reapplyPolicy?.([...new Set([...projectNames, ...open.keys()])], log, open);
         refreshed.push(adapter.harness);
       } catch (error: Json) {
         failed.push({ harness: adapter.harness, why: error.message });

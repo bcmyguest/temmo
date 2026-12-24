@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "nod
 import { basename, join } from "node:path";
 import { PREVIEW_ID, checkHostPort, hostSockets, listeningIn, portProblem, previewsEnabled, reservedPorts, tailnetAddress } from "../../lib/previews.ts";
 import { isRunning, processStart } from "../../lib/process.ts";
-import { execArgv, forwardPort, harnessSandboxName, runTool, teamSandboxName } from "../../lib/sandbox.ts";
+import { execArgv, forwardPort, runTool } from "../../lib/sandbox.ts";
+import { sessionSandbox } from "../../lib/session-box.ts";
 import { listSessions, readOwned, type Session, type SessionCfg } from "../../lib/sessions/registry.ts";
 import { readJson, writeFileAtomic } from "../../lib/store.ts";
 import { CLOSED_REQUEST } from "../lib/a2ui.js";
@@ -123,7 +124,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
     const [harness, label] = request.session.split("#");
     const owned = readOwned(cfg, label);
     if (owned?.address !== request.session || owned.place !== "openshell") throw new Error("the runner has no sandbox on record for this session");
-    const sandbox = harness === "cursor" && owned.patternRun ? teamSandboxName(cfg.project, String(owned.patternRun)) : harnessSandboxName(harness, cfg.project);
+    const sandbox = sessionSandbox({ harness, project: cfg.project, patternRun: String(owned.patternRun ?? ""), cwd: String(owned.cwd ?? "") });
     const table = await runTool(openshell, execArgv({ openshell, sandbox, command: ["cat", "/proc/net/tcp", "/proc/net/tcp6"] }).slice(1), { env, timeoutMs: FORWARD_TIMEOUT_MS });
     if (!listeningIn(table.stdout, request.port)) throw new Error(`Nothing listens on loopback port ${request.port} in the session's sandbox`);
     const forward = spawn(openshell, forwardArgs(sandbox, request.port), { env, stdio: ["ignore", "pipe", "pipe"] });
