@@ -68,9 +68,15 @@ for (const width of [360, 412]) test(`${width} px: the model and the place read 
       cut: name.scrollWidth > name.clientWidth, sameRow: Math.abs(project.getBoundingClientRect().top - button.getBoundingClientRect().top) < 2,
       still: document.documentElement.scrollWidth <= innerWidth };
   }), { whole: true, oneLine: true, tall: true, wide: true, cut: width === 360, sameRow: true, still: true });
+  // Below the text, over each button's left quarter: the touch area belongs to that button.
+  for (const button of [page.locator('header button[aria-label$=": switch project"]'), facts]) assert.equal(await button.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + box.width / 4, box.top + 40));
+  }), true, "the touch area sits over its button");
   await facts.tap();
   const sheet = page.getByRole("dialog", { name: "Session details" });
-  await sheet.waitFor();
+  // The task arrives with the first snapshot after the thread list loads.
+  await sheet.getByText(TASK.split("\n")[0]).first().waitFor();
   assert.deepEqual(await sheet.locator("dt").allInnerTexts(), ["Model", "Runs in", "Folder", "Branch", "Task"]);
   assert.deepEqual(await sheet.locator("dd").allInnerTexts(), ["Opus 5.6\nclaude-opus-5-6", "This machine", root, "main", TASK]);
   await settled(sheet);

@@ -20,7 +20,7 @@ type Props = { agent?: SessionAgent; thread?: Thread; wide: boolean; project: Re
 const LINK = "min-w-0 items-center gap-1 rounded-md underline-offset-2 hover:text-foreground hover:underline max-md:hidden";
 const GO = "flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md text-left text-sm hover:bg-accent";
 // A phone row is 28 px high; its touch area starts at the row's top, so it leaves the agent switcher above alone.
-const TAP = "max-md:min-h-7 max-md:pointer-coarse:before:-translate-y-[calc(50%-8px)]";
+const TAP = "max-md:min-h-7 max-md:pointer-coarse:before:-translate-x-1/2 max-md:pointer-coarse:before:-translate-y-[calc(50%-8px)]";
 
 function Fact({ label, mono, children }: { label: string; mono?: boolean; children: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-0.5">
@@ -39,7 +39,7 @@ export function SessionFacts({ agent, thread, wide, project, parentName, openThr
   const leave = (go: () => void) => { setOpen(false); go(); };
   const title = thread?.title || "Untitled";
   return <div className="flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground max-md:flex-wrap md:overflow-hidden">
-    {wide ? project : <span className={cn("flex min-w-0 max-w-max flex-1 basis-16 [&>button]:min-h-7 pointer-coarse:[&>button]:before:-translate-y-[calc(50%-8px)]")}>{project}</span>}
+    {wide ? project : <span className={cn("flex min-w-0 max-w-max flex-1 basis-16 [&>button]:min-h-7 pointer-coarse:[&>button]:before:-translate-x-1/2 pointer-coarse:[&>button]:before:-translate-y-[calc(50%-8px)]")}>{project}</span>}
     {thread && <button type="button" onClick={openThread} aria-label={"Open the thread chat: " + (thread.title || thread.id)} title={"Open the thread chat: " + (thread.title || thread.id)}
       className={cn(LINK, "shrink truncate")}>· {title}</button>}
     {thread && <ThreadPlace place={thread.place} branch={thread.branch} className="shrink max-md:hidden @max-[35rem]:hidden"/>}

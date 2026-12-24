@@ -2,7 +2,7 @@
 import { basename, isAbsolute, join } from "node:path";
 import { builderSandbox } from "../../lib/builder/state.ts";
 import { stripControl } from "../../lib/format.ts";
-import { harnessSandboxName, teamSandboxName } from "../../lib/sandbox.ts";
+import { sessionSandbox } from "../../lib/session-box.ts";
 import type { readOwned } from "../../lib/sessions/registry.ts";
 import { UNTITLED } from "../../lib/threads.ts";
 import { readJson } from "../../lib/store.ts";
@@ -14,13 +14,14 @@ export type SessionDetails = { cwd?: string; sandboxName?: string; task?: string
 
 const PATH_MAX = 4096;
 const TASK_MAX = 20_000;
+const RUN_TITLE = /^run \S+$/;
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** The sandbox a runner-held session runs in; "" when it runs on the host. */
-export function sessionSandbox(project: string, harness: string, owned: Owned): string {
+export function ownedSandbox(project: string, harness: string, owned: Owned): string {
   if (owned.place !== "openshell") return "";
   if (owned.builder) return builderSandbox(String(owned.builder));
-  return harness === "cursor" && owned.patternRun ? teamSandboxName(project, String(owned.patternRun)) : harnessSandboxName(harness, project);
+  return sessionSandbox({ harness, project, patternRun: String(owned.patternRun ?? ""), cwd: String(owned.cwd ?? "") });
 }
 
 /** The prompt a thread's title was cut from, else the title: a later prompt never passes for the task. */
@@ -32,11 +33,12 @@ export function taskText(title = "", prompt = ""): string {
 /** Folder, sandbox and task of one session, each only when known. */
 export function sessionDetails(cfg: Cfg, address: string, owned: Owned | null, threads: ThreadTitle[] = [], prompt = ""): SessionDetails {
   const cwd = readJson<{ cwd?: unknown }>(join(cfg.stateDir, cfg.project, "registry", address + ".json"))?.cwd;
-  const sandboxName = owned?.address === address ? sessionSandbox(cfg.project, address.split("#")[0], owned) : "";
-  const thread = threads.find(item => item.sessions?.includes(address));
-  // A thread nobody named carries a placeholder or its folder's name, which says nothing about the task.
-  const named = thread?.title && thread.title !== UNTITLED && !(typeof cwd === "string" && thread.title === basename(cwd));
-  const task = named ? taskText(thread.title, thread.leadSession === address ? prompt : "") : "";
+  const sandboxName = owned?.address === address ? ownedSandbox(cfg.project, address.split("#")[0], owned) : "";
+  // A thread is titled for its lead: another member's own task is not recorded.
+  const thread = threads.find(item => item.leadSession === address);
+  // A thread nobody named carries a placeholder, its run's id or its folder's name, which says nothing about the task.
+  const named = thread?.title && thread.title !== UNTITLED && !RUN_TITLE.test(thread.title) && !(typeof cwd === "string" && thread.title === basename(cwd));
+  const task = named ? taskText(thread.title, prompt) : "";
   return {
     ...(typeof cwd === "string" && isAbsolute(cwd) ? { cwd: stripControl(cwd).slice(0, PATH_MAX) } : {}),
     ...(sandboxName ? { sandboxName } : {}),
