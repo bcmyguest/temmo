@@ -25,10 +25,10 @@ export function UnreadCount({ count, filter }: { count: number; filter: UnreadFi
   </button>;
 }
 
-function Row({ row, now, open }: { row: FleetThread; now: number; open: Open }) {
+export function FleetRow({ row, now, open, current = false }: { row: FleetThread; now: number; open: Open; current?: boolean }) {
   return <li>
-    <button type="button" data-fleet-thread={row.id} onClick={() => open(row)}
-      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent">
+    <button type="button" data-fleet-thread={row.id} aria-current={current ? "page" : undefined} onClick={() => open(row)}
+      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current=page]:bg-accent">
       <span className="flex w-full min-w-0 items-center gap-2">
         {row.unread && <span role="img" aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
         <span className={cn("min-w-0 flex-1 truncate", row.unread && "font-bold")} title={row.title}>{row.title}</span>
@@ -37,7 +37,8 @@ function Row({ row, now, open }: { row: FleetThread; now: number; open: Open }) 
       <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {row.harnesses.map(peer => <HarnessMark key={peer} peer={peer} className="size-3.5"/>)}
         <span className="min-w-0 truncate">{row.project}</span>
-        {row.state && <span className={cn("shrink-0", row.state === "waiting" && "text-primary", row.state === "working" && "text-live")}>· {STATE[row.state]}</span>}
+        {row.state && <span className={cn("shrink-0", !current && row.state === "waiting" && "text-primary", !current && row.state === "working" && "text-live")}>· {STATE[row.state]}</span>}
+        {current && <span className="shrink-0 font-medium text-foreground">· Open now</span>}
       </span>
     </button>
   </li>;
@@ -50,7 +51,7 @@ function FleetGroup({ id, label, rows, now, open }: { id: string; label: string;
   return <section aria-label={label} data-fleet-group={id}>
     {/* A waiting thread can hold several questions, so its heading carries no number the Decisions badge would contradict. */}
     <h3 className={cn("px-2 py-1 text-xs font-medium", id === "waiting" ? "text-primary" : "text-muted-foreground")}>{label}{id !== "waiting" && id !== "recent" && " · " + rows.length}</h3>
-    <ul className="flex flex-col">{shown.map(row => <Row key={row.project + row.id} row={row} now={now} open={open}/>)}</ul>
+    <ul className="flex flex-col">{shown.map(row => <FleetRow key={row.project + row.id} row={row} now={now} open={open}/>)}</ul>
     {rows.length > shown.length && <button type="button" onClick={() => setAll(true)}
       className="flex min-h-9 w-full items-center rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-md:min-h-11">Show {rows.length - shown.length} more</button>}
   </section>;
@@ -65,7 +66,7 @@ export function FleetThreadList({ fleet, now, open, filter }: { fleet: FleetThre
       <h2 className="flex-1 text-xs font-medium text-foreground">Threads</h2>
       <UnreadCount count={fleet.unread} filter={filter}/>
     </div>
-    {filter.on ? unread.length > 0 ? <ul className="flex flex-col">{unread.map(row => <Row key={row.project + row.id} row={row} now={now} open={open}/>)}</ul>
+    {filter.on ? unread.length > 0 ? <ul className="flex flex-col">{unread.map(row => <FleetRow key={row.project + row.id} row={row} now={now} open={open}/>)}</ul>
       : <p className="px-2 text-sm text-muted-foreground">No unread threads.</p>
       : FLEET_GROUPS.map(([id, label]) => <FleetGroup key={id} id={id} label={label} rows={groups[id]} now={now} open={open}/>)}
   </section>;
@@ -83,7 +84,7 @@ export function RecentThreads({ fleet, now, open, filter, search, openAll }: { f
       <UnreadCount count={fleet.unread} filter={filter}/>
     </div>
     {(rows.length > 0 || openAll) && <ul className="flex flex-col rounded-2xl bg-card p-1 shadow-surface">
-      {rows.map(row => <Row key={row.project + row.id} row={row} now={now} open={open}/>)}
+      {rows.map(row => <FleetRow key={row.project + row.id} row={row} now={now} open={open}/>)}
       {openAll && <li><button type="button" onClick={openAll} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent">
         <span className="flex-1">All threads</span><ChevronRight aria-hidden className="size-4"/>
       </button></li>}

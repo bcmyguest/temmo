@@ -1,10 +1,11 @@
 "use client";
-// The phone's bottom bar: the same four buttons on every screen. A project's pages stand right above it, and outside a chat a row of projects tops both. Hidden from md up, where the sidebar holds them.
+// The phone's bottom bar: the same four buttons on every screen. A project's pages stand right above it, topped by the live threads in a chat and by a row of projects elsewhere. Hidden from md up, where the sidebar holds them.
 import { useEffect, useState, type ReactNode } from "react";
 import { Folders, House, Inbox, Settings2 } from "lucide-react";
 import { SidebarMenu, sidebarProject, type SidebarProps } from "./thread-sidebar";
 import { CountBadge, ProjectRow } from "./project-row";
 import { ProjectPages } from "./project-tabs";
+import { LiveLine } from "./live-line";
 
 const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground";
 const MENU_TAB = TAB + " data-open:bg-sidebar-accent data-open:text-foreground";
@@ -59,6 +60,8 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
   return <div className="flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden">
     {/* A chat keeps this row's height for its messages; being on top, it moves nothing below it. */}
     {!chat && (project || level === "home" || level === "progress") && <ProjectRow sidebar={sidebar} project={project} more={projects}/>}
+    {/* Above the project's menu, so the menu and the bar keep their place with and without it. */}
+    {chat && <LiveLine sidebar={sidebar}/>}
     {project && <ProjectPages project={project} selected={selected} tasks={counts.tasks} navigate={navigate}/>}
     <nav aria-label="Sections" className="flex gap-1 px-1 shadow-[0_-1px_0_var(--sidebar-border)]">
       <Tab label="Home" current={here === "Home"} onClick={() => navigate({ level: "home" })} icon={<House aria-hidden className="size-5"/>}/>
