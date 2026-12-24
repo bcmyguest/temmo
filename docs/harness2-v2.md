@@ -134,11 +134,11 @@ checkout they run in. The highest level any rule sets is the floor, and each rul
 | `areas.<name>` | `level`, `why` (the words the operator reads) and `paths`. With `lines`, it fires only when an added or removed line holds one of the texts; `removes` reads removed lines alone. |
 | `uncounted.<kind>` | Files whose lines do not count toward size: tests, docs, lockfile, generated files, pictures. Every other rule still reads them. |
 | `diff` | Changed lines of code per level. temmo sets only `medium`: size alone never waits. |
-| `tests` | `removed`: a test file loses cases, or stops being a test. `skipped`: a case is switched off for good. |
+| `tests` | `files`: the globs the test command runs. `removed`: a test file loses cases, or leaves those globs. `skipped`: a case is switched off for good. |
 | `checks` | What a failed check and a missing recorded verify raise to. |
 | `paths.<level>` | Plain globs without a reason, for a small repo. |
 
-It fails closed. The floor is high when the file list is incomplete, the PR names no base, the rules cannot be fetched
+It fails closed. The floor is high when the file list is incomplete, the head moves during the read, the PR names no base, the rules cannot be fetched
 or parsed, or they rate nothing high. A patch GitHub leaves out counts as holding every listed line. A rename counts at
 both names. A base branch without the file gets the default rules in `harness-core/bin/harness.mjs`.
 

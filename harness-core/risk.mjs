@@ -107,6 +107,10 @@ export function loadRules(text) {
   }
   const tests = {};
   for (const [key, level] of Object.entries(raw.tests ?? {})) {
+    if (key === "files") {
+      tests.files = globList(level, "tests.files");
+      continue;
+    }
     if (!["removed", "skipped"].includes(key)) throw new Error(`risk.yaml: unknown key tests.${key}`);
     tests[key] = assertLevel(level, `tests.${key}`);
   }
@@ -166,12 +170,13 @@ const TEST_OFF = /\b(?:test|it|describe|suite|t)\.(?:skip|todo|only)\s*\(|\b(?:s
 function testRules(changes, levels) {
   const lost = [];
   const off = [];
+  const runs = (name) => (levels.files ? matches(levels.files, name) : TEST_FILE.test(name));
   for (const change of changes) {
     const was = change.oldPath ?? change.path;
-    if (![was, change.path].some((n) => TEST_FILE.test(n))) continue;
+    if (![was, change.path].some((n) => TEST_FILE.test(n) || runs(n))) continue;
     const lines = changedLines(change);
     const count = (list, re) => list.filter((l) => re.test(l)).length;
-    const moved = TEST_FILE.test(was) && !TEST_FILE.test(change.path);
+    const moved = runs(was) && !runs(change.path);
     if (moved || change.status === "removed" || (!lines && change.status !== "added") || (lines && count(lines.removed, TEST_CASE) > count(lines.added, TEST_CASE))) lost.push(was);
     if (lines && count(lines.added, TEST_OFF) > count(lines.removed, TEST_OFF)) off.push(change.path);
   }
@@ -191,7 +196,7 @@ export function floor({ files = [], changes, diffLines = 0, checksFailed = false
   const { paths = {}, areas = [], uncounted = [], diff = {}, tests = {}, checks = { failed: "high", unverified: "medium" } } = rules;
   const list = changes ?? files.map((path) => ({ path }));
   // A listing that is not the whole PR can hide a high path, so it fails closed.
-  if (truncated) fired.push({ rule: "files:truncated", level: "high", detail: "the PR's file list is incomplete, so a dangerous file could be hidden" });
+  if (truncated) fired.push({ rule: "files:truncated", level: "high", detail: "the PR's file list is incomplete or its head moved, so a dangerous file could be hidden" });
   if (rulesProblem) fired.push({ rule: "rules:unreadable", level: "high", detail: `the risk rules on the base branch could not be read: ${rulesProblem}` });
   for (const area of areas) {
     const hit = list.filter((c) => namesOf(c).some((n) => matches(area.paths, n)) && touches(c, area)).map((c) => c.path);
@@ -310,12 +315,16 @@ export function gatherFacts({ pr, gh = defaultGh }) {
   }
   const verify = checkRecord(v.body || "", v.headRefOid || "");
   const { changes, truncated } = readChanges({ pr, gh, total: v.changedFiles });
+  // A push between the two reads would rate one head's files as another's, so a moved head counts as an incomplete list.
+  const again = gh(["pr", "view", String(pr), "--json", "headRefOid,baseRefName"]);
+  const now = again.status === 0 ? JSON.parse(again.stdout) : {};
+  const moved = now.headRefOid !== v.headRefOid || now.baseRefName !== v.baseRefName;
   return {
     sha: v.headRefOid || "",
     base: v.baseRefName || "",
     files: changes.map((c) => c.path),
     changes,
-    truncated,
+    truncated: truncated || moved,
     diffLines: (v.additions || 0) + (v.deletions || 0),
     checks,
     ciState: ciStateOf(checks),

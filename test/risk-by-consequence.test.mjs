@@ -30,6 +30,9 @@ test("each area rates its files high and says why in words", () => {
     ["harness-core/verify.mjs", /decide what merges without you/],
     [".harness/risk.yaml", /decide what merges without you/],
     ["lib/verify-record.ts", /decide what merges without you/],
+    ["web/app/api/x/route.js", /who may approve, sign in or see secrets/],
+    ["web/proxy.js", /who may approve, sign in or see secrets/],
+    ["lib/sandbox.ts", /sandboxed agent can reach/],
     ["lib/approvals.ts", /who may approve, sign in or see secrets/],
     ["web/server/auth.ts", /who may approve, sign in or see secrets/],
     ["lib/builder/policy.ts", /sandboxed agent can reach/],
@@ -53,6 +56,7 @@ test("a dangerous line makes an ordinary file high, added or removed; other line
     ["rmSync(dir, { recursive: true });", /deletes files, branches or worktrees/],
     ['git(["worktree", "remove", dir]);', /deletes files, branches or worktrees/],
     ["await sql`ALTER TABLE events ADD COLUMN x int`;", /database table/],
+    ['const START_PLACE = "folder";', /starts inside a sandbox/],
     ['mode = "full-access";', /what an agent or a web request may do/],
   ];
   for (const [line, why] of cases) {
@@ -95,6 +99,8 @@ test("removing, moving away or switching off a test case is high", () => {
     change("test/a.test.mjs", { added: [], removed: ['test("keeps the file", () => {'] }),
     change("test/a.test.mjs", { added: [], removed: lines(3), status: "removed" }),
     { path: "test/a.mjs", oldPath: "test/a.test.mjs", status: "renamed", additions: 0, deletions: 0 },
+    { path: "test/a.test.js", oldPath: "test/a.test.mjs", status: "renamed", additions: 0, deletions: 0 },
+    { path: "lib/a.test.mjs", oldPath: "test/a.test.mjs", status: "renamed", additions: 0, deletions: 0 },
     change("test/a.test.mjs", { added: ['test.skip("keeps the file", () => {'], removed: ['test("keeps the file", () => {'] }),
     change("test/a.test.mjs", { added: ['test("keeps the file", { skip: true }, () => {'], removed: ['test("keeps the file", () => {'] }),
     { path: "test/a.test.mjs", status: "modified", additions: 0, deletions: 900 },
@@ -138,6 +144,16 @@ test("gatherFacts calls a list truncated when GitHub sends fewer files, a bad li
   assert.equal(facts({ stdout: `${line}\nnot json\n` }).truncated, true);
   assert.equal(facts({ stdout: `${line}\n{}\n` }).truncated, true);
   assert.equal(facts({ stdout: `${line}\n${line}\n`, status: 1 }).truncated, true);
+});
+
+test("a head pushed while the script reads makes the list incomplete", () => {
+  let views = 0;
+  const gh = (args) => {
+    if (args[0] === "api") return { status: 0, stdout: JSON.stringify(change("docs/a.md")), stderr: "" };
+    if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ body: "", headRefOid: views++ ? BASE : HEAD, baseRefName: "main", changedFiles: 1 }), stderr: "" };
+    return { status: 0, stdout: "[]", stderr: "" };
+  };
+  assert.equal(gatherFacts({ pr: "9", gh }).truncated, true);
 });
 
 test("baseRules names a problem for a missing base, a failed read and rules that rate nothing high", () => {

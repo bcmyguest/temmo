@@ -13,6 +13,8 @@ areas:
     paths:
       - .github/workflows/**
       - .github/actions/**
+      - .github/CODEOWNERS
+      - .github/dependabot.yml
       - .gitattributes
       - .harness/risk.yaml
       - .temmo/factory/**
@@ -32,6 +34,7 @@ areas:
       - scripts/git-hooks/**
       - scripts/install-git-hooks.sh
       - scripts/run-tests.mjs
+      - test/helpers/global-setup.mjs
       - tools/land.mjs
       - tools/tla-tie.mjs
       - tools/tlc.mjs
@@ -54,6 +57,9 @@ areas:
       - lib/signed-approval.ts
       - lib/subagent-guard.ts
       - lib/team-permission.ts
+      - web/*.js
+      - web/*.mjs
+      - web/app/api/**
       - web/server/auth.ts
       - web/server/preview-gateway.ts
       - web/server/run-terminal.ts
@@ -65,6 +71,7 @@ areas:
       - lib/**
       - runner/**
       - scripts/**
+      - web/app/**
       - web/server/**
     lines:
       - bypass
@@ -89,11 +96,20 @@ areas:
       - lib/builder/policy.ts
       - lib/code-read-policy.yaml
       - lib/code-run.ts
-      - lib/sandbox-claims.ts
-      - lib/sandbox-hosts*.ts
-      - lib/sandbox-image.ts
-      - lib/sandbox-proposal.ts
-      - lib/sandbox-sweep.ts
+      - lib/sandbox.ts
+      - lib/sandbox-*.ts
+
+  sandbox-lines:
+    level: high
+    why: changes whether a session starts inside a sandbox
+    paths:
+      - lib/**
+      - runner/**
+      - web/server/**
+    lines:
+      - START_PLACE
+      - startPlace
+      - hostStartsAllowed
 
   # A revert does not bring the data back.
   user-data:
@@ -189,10 +205,12 @@ areas:
     paths:
       - .harness/**
       - .temmo/**
+      - commands/**
       - harness-core/**
       - lib/**
       - runner/**
       - scripts/**
+      - skills/**
       - tools/**
       - web/server/**
 
@@ -224,8 +242,10 @@ uncounted:
 diff:
   medium: 300
 
-# removed: a test file ends with fewer cases than it had, or stops being a test. skipped: a case is switched off for good.
+# files: what npm test runs (scripts/run-tests.mjs). removed: a test file ends with fewer cases, or leaves that set. skipped: a case is switched off for good.
 tests:
+  files:
+    - test/**/*.test.mjs
   removed: high
   skipped: high
 
