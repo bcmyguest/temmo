@@ -48,9 +48,9 @@ function setup(t) {
   const sent = [];
   const alerts = [];
   // One board reconcile with this PR list; null makes gh fail, and no mode makes the merge policy unreadable.
-  const tick = (prs, { now = Date.now(), wake = true, mode } = {}) => reconcileBoard({
+  const tick = (prs, { now = Date.now(), wake = true, mode, during } = {}) => reconcileBoard({
     cfg, root, tasks, now, wake, runner: { sessions: async () => ({ status: 500 }) },
-    run: async (file, argv) => (file === "gh" && argv[1] === "list" ? { status: prs ? 0 : 1, stdout: JSON.stringify(prs), stderr: "HTTP 502" } : mode && argv[0] === "show" ? { status: 0, stdout: JSON.stringify({ ...POLICY, mode }), stderr: "" } : { status: 1, stdout: "", stderr: "" }),
+    run: async (file, argv) => (argv[0] === "show" && await during?.(), file === "gh" && argv[1] === "list" ? { status: prs ? 0 : 1, stdout: JSON.stringify(prs), stderr: "HTTP 502" } : mode && argv[0] === "show" ? { status: 0, stdout: JSON.stringify({ ...POLICY, mode }), stderr: "" } : { status: 1, stdout: "", stderr: "" }),
     notify: async (address, text) => { sent.push([address, text]); },
     alert: async (text) => { alerts.push(text); },
   });
@@ -199,31 +199,32 @@ test("a task whose open PR is on any branch stays claimable, and that PR does no
   await claim(LANE, "fresh");
 });
 
-test("a note that mentions another task's PR, by number or link, does not make a task claimable", async (t) => {
-  const { tasks, tick, claim } = setup(t);
-  await claim(LANE, "has-pr");
-  await tasks.update("has-pr", { status: "decided", owner: null });
-  await tasks.update("fresh", { progress: { by: PM, text: "start after PR #3 lands" } });
-  await tasks.update("fresh-2", { progress: { by: PM, text: "start after https://github.com/o/r/pull/4 lands" } });
-  await tasks.update("under-way", { progress: { by: LANE, text: "PR #4" } }, 2);
-  await tick(FIVE);
-  await assert.rejects(claim(LANE, "fresh"), /waits/);
-  await claim(LANE, "has-pr");
+test("every task that names an open PR stays claimable at the cap, and one that names none is refused", async (t) => {
+  // Each pair is the note of the PR's own task, then the note of a started task that names the same PR.
+  for (const [own, other] of [
+    ["opened PR #5", "stacked on PR #5"],
+    ["opened https://github.com/o/r/pull/5", "stacked on https://github.com/o/r/pull/5"],
+    ["continue from that run's team/run5 branch and PR", "base branch team/run5"],
+  ]) {
+    const { tasks, tick, claim } = setup(t);
+    await claim(LANE, "fresh-2");
+    await tasks.update("fresh-2", { status: "decided", owner: null, progress: { by: LANE, text: other } });
+    await tasks.update("fresh", { progress: { by: "factory-tick", text: own } });
+    await tasks.add({ id: "unrelated", title: "unrelated", status: "decided" });
+    await tasks.update("unrelated", { progress: { by: PM, text: "like PR #50" } });
+    await tick(FIVE);
+    await claim(LANE, "fresh");
+    await claim(LANE, "fresh-2");
+    await assert.rejects(claim(LANE, "unrelated"), /waits/);
+  }
 });
 
-test("the task that opened a PR stays claimable when another task's note named the PR first", async (t) => {
-  for (const began of [false, true]) {
-    const { tasks, tick, claim } = setup(t);
-    if (began) {
-      await claim(LANE, "fresh-2");
-      await tasks.update("fresh-2", { status: "decided", owner: null });
-    }
-    await tasks.update("fresh", { progress: { by: PM, text: "start after PR #5 lands" } }, 10);
-    await tasks.update("fresh-2", { progress: { by: LANE, text: "opened PR #5" } }, 20);
-    await tick(FIVE);
-    if (began) await assert.rejects(claim(LANE, "fresh"), /waits/, "a mention does not make it claimable");
-    await claim(LANE, "fresh-2");
-  }
+test("a task removed while the tick runs does not end the tick", async (t) => {
+  const { tasks, tick } = setup(t);
+  await tasks.update("fresh", { status: "review", progress: { by: LANE, text: "PR #9" } });
+  const lines = await tick([...FIVE, { ...pr(9), state: "CLOSED" }], { mode: "live", during: () => tasks.list().some((task) => task.id === "fresh") && tasks.remove("fresh") });
+  assert.ok(lines.some((line) => /^decided: fresh /.test(line)), lines.join("\n"));
+  assert.equal(tasks.list().some((task) => task.id === "fresh"), false);
 });
 
 test("a task the merge sweep hands back can be claimed at the cap by another lane", async (t) => {
@@ -242,7 +243,6 @@ test("a task the merge sweep hands back can be claimed at the cap by another lan
   assert.deepEqual([tasks.get("fresh-2").status, tasks.get("fresh-2").owner], ["decided", undefined]);
   await tick(FIVE);
   await claim(lane2, "fresh-2");
-  await assert.rejects(claim(LANE, "fresh"), /waits/);
 });
 
 test("the PM hears of started work the tick unblocks at the cap", async (t) => {

@@ -121,7 +121,7 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, al
   }
   out.push(...await unblockTasks(tasks, by));
   out.push(...await releaseStaleOwners(tasks, { roles: liveSessions(listRuns(cfg)), sessions: await runnerSessions(runner) }, by));
-  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), id) || resumable(tasks.get(id)));
+  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), id) || resumable(tasks.list().find((task: Json) => task.id === id)));
   if (wake && claimable.length) {
     for (const { run: factory, pm } of factoryPms(cfg)) {
       const text = `The factory tick made ${claimable.length} decided task(s) claimable (closed or stale PRs, blockers done, owners gone): ${claimable.join(", ")}. Each task's last note says why. Send backlog ready so the lanes claim them.`;

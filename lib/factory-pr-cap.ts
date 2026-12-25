@@ -2,11 +2,11 @@
 // At the cap a factory session starts no new task; a task with an open PR, or one already in work, goes on.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { linkedPrs, liveSessions } from "./factory-board.ts";
+import { liveSessions } from "./factory-board.ts";
 import { prTask, runOfBranch } from "./merge-sweep.ts";
 import { runIds, runStatus } from "./pattern-runs.ts";
 import { writeFileAtomic } from "./store.ts";
-import { TaskClaimedError } from "./tasks.ts";
+import { TaskClaimedError, wholeNotes } from "./tasks.ts";
 import type { Cfg } from "./messaging.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON, run files and task records
@@ -47,16 +47,14 @@ export const claimableUnder = (held: PrCap | undefined, id: string): boolean => 
 /** Whether the task's owner is who last built it, so that owner may resume it at the cap (`started`, lib/tasks.ts). */
 export const resumable = (task: Json): boolean => Boolean(task?.owner) && task.started === task.owner;
 
-/**
- * The tasks an open PR exempts: of those naming it, the ones somebody started, or all when none was; plus prTask's pick.
- * Refusing the task that finishes a PR is worse than one extra PR, so unclear ownership lets a task through.
- */
+/** Every task that names the PR by number, link or head branch, plus prTask's pick. A mention may let an extra task through; the task that finishes the PR is never refused. */
 function tasksOf(pr: Json, tasks: Json[], runOf: (id: string) => Json | undefined): string[] {
-  const id = runOfBranch(String(pr.headRefName));
+  const branch = String(pr.headRefName);
+  const id = runOfBranch(branch);
   const built = prTask(tasks, pr, id ? runOf(id) : undefined, "merge-sweep", runOf);
-  const named = tasks.filter((task) => linkedPrs(task, [pr]).length);
-  const started = named.filter((task) => task.started);
-  return [...new Set([...(built ? [built] : []), ...(started.length ? started : named)].map((task) => String(task.id)))];
+  const number = new RegExp(`(?:#|/pull/|\\bPR )${Number(pr.number)}(?!\\d)`, "i");
+  const names = (text: unknown) => number.test(String(text)) || String(text).includes(branch);
+  return tasks.filter((task) => task === built || [task.title, task.detail, ...wholeNotes<Json>(task.progress).map((note) => note.text)].some(names)).map((task) => String(task.id));
 }
 
 /** Saves the open PRs; `paused` undefined (policy unreadable) keeps the last known. True when the cap held before and does not now. */
