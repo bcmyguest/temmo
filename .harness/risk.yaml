@@ -1,29 +1,291 @@
-# Harness² v2 risk floor (docs/harness2-v2.md R2.1; docs/adr/0002-separate-risk-map.md).
-# `harness risk` sets the floor from these facts; a reviewer on another model may raise it, never lower it.
-# The highest level any rule sets wins; no rule fired is low. Globs: "*" stays in one path segment, "**" crosses them.
-# Levels: low and medium merge when CI is green and the recorded verify matches the head; high waits for the operator.
+# Harness² v2 risk floor: what a change can break and how hard it is to undo (docs/harness2-v2.md "Risk rules"; docs/adr/0002, 0007).
+# `harness risk` reads this file from the PR's base branch, so a PR cannot lower its own risk. A reviewer on another model may raise the floor, never lower it.
+# The highest level any rule sets wins; no rule fired is low. Low and medium merge when CI is green and the recorded verify matches the head; high waits for the owner.
+# Globs: "*" stays in one path segment, "**" crosses them. A renamed or deleted file counts at its old path too.
+# An area with "lines" fires only when an added or removed line holds one of those texts; "removes" reads removed lines alone.
+# Both also fire when GitHub sends no readable patch for the file.
 
-paths:
-  high:
-    - .github/workflows/**
-    - harness-core/bin/**
-    - harness-core/risk.mjs
-    - harness-core/verify.mjs
-    - .harness/risk.yaml
-    - .pre-commit-config.yaml
-    - .oncebitten/**
-    - lib/land.ts
-    - lib/land-cli.ts
-  medium:
-    - harness-core/**
-    - lib/**
-    - runner/**
-    - scripts/**
+areas:
+  # Not one-revert: a wrong merge rule merges the next PR before anyone sees it.
+  merge-gate:
+    level: high
+    why: changes the checks that decide what merges without you
+    paths:
+      - .github/workflows/**
+      - .github/actions/**
+      - .github/CODEOWNERS
+      - .github/dependabot.yml
+      - "**/.gitattributes"
+      - .harness/risk.yaml
+      - .temmo/factory/**
+      - .ai-collab/factory/**
+      - .pre-commit-config.yaml
+      - .oncebitten/**
+      - dangerfile.ts
+      - setup_prek.sh
+      - harness-core/bin/**
+      - harness-core/*.mjs
+      - lib/forge.ts
+      - lib/land.ts
+      - lib/land-cli.ts
+      - lib/land-sweep.ts
+      - lib/merge-*.ts
+      - lib/pr-flow.ts
+      - lib/thread-branch.ts
+      - lib/verify-record.ts
+      - lib/verify-refresh.ts
+      - scripts/git-hooks/**
+      - scripts/install-git-hooks.sh
+      - scripts/run-tests.mjs
+      - test/helpers/global-setup.mjs
+      - tools/land.mjs
+      - tools/tla-tie.mjs
+      - tools/tlc.mjs
 
-# Changed lines (additions plus deletions) at or over the threshold raise the floor.
+  approvals:
+    level: high
+    why: changes who may approve, sign in or see secrets
+    paths:
+      - .claude/settings.json
+      - .codex/config.toml
+      - opencode.json
+      - lib/acp/**
+      - lib/agent-guard.ts
+      - lib/approval*.ts
+      - lib/bus.ts
+      - lib/bus-postgres.ts
+      - lib/lesson-evasion.ts
+      - lib/mode.ts
+      - lib/mode-record.ts
+      - lib/operator.ts
+      - lib/operator-token.ts
+      - lib/permission-default.ts
+      - lib/redact.ts
+      - lib/run-terminal.ts
+      - lib/signed-approval.ts
+      - lib/subagent-guard.ts
+      - lib/team-permission.ts
+      - runner/control.ts
+      - scripts/temmo-bus.mjs
+      - web/*.js
+      - web/*.mjs
+      - web/app/api/**
+      - web/server/auth.ts
+      - web/server/hosted.ts
+      - web/server/land-reviews.ts
+      - web/server/preview-gateway.ts
+      - web/server/run-terminal.ts
+
+  approval-lines:
+    level: high
+    why: changes a line that decides what an agent or a web request may do
+    paths:
+      - lib/**
+      - runner/**
+      - scripts/**
+      - web/app/**
+      - web/server/**
+    lines:
+      - bypass
+      - --dangerously
+      - permissionMode
+      - PermissionMode
+      - "verified:"
+      - .verified
+      - full-access
+      - fullAccess
+      - FullAccess
+      - approveAndLand
+      - signApproval
+      - answerApproval
+      - closeApproval
+      - uploadSecret
+    removes:
+      - assertSameOrigin
+      - authorized
+      - OperatorToken
+      - operatorToken
+
+  answer-lines:
+    level: high
+    why: changes which of your questions answer themselves while you are away
+    paths:
+      - lib/**
+      - runner/**
+      - web/server/**
+    lines:
+      - ASKERS
+      - autoAnswer
+      - 'kind = "'
+      - options.kind
+      - q.kind
+      - RISK_KINDS
+      - 'kind: "merge"'
+      - "answer: {"
+
+  sandbox:
+    level: high
+    why: changes what a sandboxed agent can reach, or when its unsaved work is deleted
+    paths:
+      - lib/builder/**
+      - lib/code-read-policy.yaml
+      - lib/code-run.ts
+      - lib/sandbox.ts
+      - lib/sandbox-*.ts
+      - runner/adapters/**
+      - runner/sandbox-run.mjs
+
+  sandbox-lines:
+    level: high
+    why: changes whether a session starts inside a sandbox
+    paths:
+      - lib/**
+      - runner/**
+      - web/server/**
+    lines:
+      - START_PLACE
+      - startPlace
+      - hostStartsAllowed
+
+  # A revert does not bring the data back.
+  user-data:
+    level: high
+    why: changes what is deleted from your worktrees, sessions or stored data
+    paths:
+      - lib/builder-clean.ts
+      - lib/prune.ts
+      - lib/rename-migration.ts
+      - lib/store.ts
+
+  deleting-lines:
+    level: high
+    why: changes a line that deletes files, branches or worktrees
+    paths:
+      - deploy/**
+      - lib/**
+      - runner/**
+      - scripts/**
+      - web/server/**
+    lines:
+      - rmSync(
+      - rmdirSync(
+      - unlinkSync(
+      - unlink(
+      - truncateSync(
+      - " rm("
+      - .rm(
+      - rm -r
+      - rm -f
+      - --hard
+      - '"-D"'
+      - '"remove"'
+      - '"delete"'
+
+  database:
+    level: high
+    why: changes a database table, or deletes stored rows
+    paths:
+      - deploy/postgres/**
+      - lib/**
+      - runner/**
+      - scripts/**
+      - web/server/**
+    lines:
+      - CREATE TABLE
+      - ALTER TABLE
+      - DROP
+      - DELETE FROM
+      - TRUNCATE
+
+  # Runs on the user's machine at the next update, before anyone can revert it.
+  users-machines:
+    level: high
+    why: changes what is installed or runs by itself on users' machines
+    paths:
+      - .claude-plugin/**
+      - .codex-plugin/**
+      - .cursor-plugin/**
+      - .mcp.json
+      - deploy/**
+      - hooks/**
+      - lib/deploy-tree.ts
+      - lib/hook.mjs
+      - lib/install-*.ts
+      - lib/npm-app.ts
+      - lib/opencode-plugin.mjs
+      - lib/pi-extension.mjs
+      - lib/plugin-copy.ts
+      - lib/sessions/scope.ts
+      - lib/setup*.ts
+      - scripts/ai-collab-hook*
+      - scripts/install-*
+      - scripts/temmo-hook*
+
+  packages:
+    level: high
+    why: changes what the npm package ships, how it is released, or which dependencies it installs
+    paths:
+      - "**/package.json"
+      - "**/package-lock.json"
+      - "**/npm-shrinkwrap.json"
+      - "**/.npmrc"
+      - lib/vendor/**
+      - tools/build-package.mjs
+      - tools/check-package.mjs
+      - tools/release-revert.mjs
+      - tools/vendor-mcp-sdk.mjs
+      - tsconfig.build.json
+
+  core:
+    level: medium
+    why: changes code every session runs on; one revert undoes it
+    paths:
+      - .harness/**
+      - .temmo/**
+      - commands/**
+      - harness-core/**
+      - lib/**
+      - runner/**
+      - scripts/**
+      - skills/**
+      - tools/**
+      - web/server/**
+
+# Lines that do not count toward size. The rules above still read these files.
+uncounted:
+  tests:
+    - test/**
+    - "**/*.test.mjs"
+  docs:
+    - "**/*.md"
+    - docs/**
+    - spec/**
+  lockfile:
+    - "**/package-lock.json"
+  generated:
+    - .oncebitten/baseline.json
+    - .oncebitten/rules/*/corpus/**
+    - lib/vendor/**
+  pictures:
+    - "**/*.gif"
+    - "**/*.jpg"
+    - "**/*.png"
+    - "**/*.svg"
+    - "**/*.webp"
+    - "**/*.mp4"
+    - "**/*.webm"
+
+# Changed lines of code (additions plus deletions, without the kinds above). Size alone never waits for the owner.
 diff:
   medium: 300
-  high: 1000
+
+# files: what npm test (scripts/run-tests.mjs) and the site's tests run. removed: a test file ends with fewer cases, or leaves that set. skipped: a case is switched off for good.
+tests:
+  files:
+    - test/**/*.test.mjs
+    - site/**/*.test.mjs
+  removed: high
+  skipped: high
 
 checks:
   failed: high

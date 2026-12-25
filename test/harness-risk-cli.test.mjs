@@ -11,14 +11,15 @@ import { tempDir } from "./helpers/tmp.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BIN = path.join(ROOT, "harness-core/bin/harness.mjs");
 const SHA = "e".repeat(40);
+const RISK = readFileSync(path.join(ROOT, ".harness/risk.yaml"), "utf8");
 
 const dirs = [];
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-// A fake gh on PATH: answers from fixture files in the test's dir and logs the writes.
-function fakeGh(fx) {
+// A fake gh on PATH: answers from fixture files in the test's dir and logs the writes. The base branch holds risk, or no rules when it is null.
+function fakeGh(fx, risk = RISK) {
   const dir = mkdtempSync(path.join(tmpdir(), "harness-risk-"));
   dirs.push(dir);
   const gh = path.join(dir, "gh");
@@ -32,11 +33,16 @@ case "$1 $2" in
   "pr comment") cat > "$FX/comment.md" ;;
   *) case "$*" in
        *"commits/"*"/statuses"*) cat "$FX/statuses.json" ;;
+       *"/files?per_page"*) cat "$FX/files.jsonl" ;;
+       *"/git/ref/heads/main"*) echo ${"b".repeat(40)} ;;
+       *"/contents/.harness/risk.yaml?ref=${"b".repeat(40)}"*) cat "$FX/risk.yaml" 2>/dev/null || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
        *) echo ok ;;
      esac ;;
 esac
 `);
   chmodSync(gh, 0o755);
+  writeFileSync(path.join(dir, "files.jsonl"), fx["view.json"].files.map((f) => JSON.stringify({ path: f.path, status: "modified", additions: 0, deletions: 0, patch: "" })).join("\n"));
+  if (risk !== null) writeFileSync(path.join(dir, "risk.yaml"), risk);
   for (const [name, value] of Object.entries(fx)) writeFileSync(path.join(dir, name), typeof value === "string" ? value : JSON.stringify(value));
   return dir;
 }
@@ -50,7 +56,7 @@ function harness(dir, args) {
 }
 
 const verifyBody = formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "prek run" });
-const view = (files, body = verifyBody) => ({ body, headRefOid: SHA, additions: 10, deletions: 2, files: files.map((path) => ({ path })) });
+const view = (files, body = verifyBody) => ({ body, headRefOid: SHA, baseRefName: "main", changedFiles: files.length, additions: 10, deletions: 2, files: files.map((path) => ({ path })) });
 const green = [{ name: "test", bucket: "pass" }];
 
 test("harness risk --json prints the floor and the rule that set it", () => {
@@ -124,10 +130,10 @@ test("a repo without .harness/risk.yaml gets the default floor: workflows high, 
   const repo = tempDir(t, "harness-norisk-");
   spawnSync("git", ["init", "-q"], { cwd: repo });
   const run = (dir) => spawnSync("node", [BIN, "risk", "7", "--json"], { cwd: repo, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
-  const low = run(fakeGh({ "view.json": view(["src/a.ts"]), "checks.json": green }));
+  const low = run(fakeGh({ "view.json": view(["src/a.ts"]), "checks.json": green }, null));
   assert.equal(low.status, 0, low.stderr);
   assert.equal(JSON.parse(low.stdout).level, "low");
-  const high = run(fakeGh({ "view.json": view([".github/workflows/ci.yml"]), "checks.json": green }));
+  const high = run(fakeGh({ "view.json": view([".github/workflows/ci.yml"]), "checks.json": green }, null));
   assert.equal(high.status, 0, high.stderr);
   assert.equal(JSON.parse(high.stdout).level, "high");
 });
