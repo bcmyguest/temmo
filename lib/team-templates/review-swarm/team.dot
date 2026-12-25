@@ -1,0 +1,14 @@
+// review-swarm: three reviewers check one change side by side; the lead joins their findings and sends blocking ones to a
+// fixer, at most three times. Opt-in: nothing calls it; one reviewer stays the default. No role is named "reviewer", so
+// nothing here counts as an approval for the merge sweep.
+digraph "review-swarm" {
+  graph [description="Three parallel reviewers, one joined verdict, and a fixer; repeats until a round is clean, at most three fixes.", landing="pr", fallbacks="claude:claude-opus-5-6,claude:claude-opus-5-5"];
+  lead    [agent="claude:claude-opus-5-6", prompt="First visit: check out the branch, PR or commit the task names on this run's branch. Send scope with the base hash, head hash, acceptance criteria and test command. Later visits: you hold the checkers' findings for one head. Read each checker's report, join duplicates, and check every blocking finding against the code yourself; drop one you can disprove and say why. Any blocking finding left: send fix with its id, file:line, repro and smallest fix. None left: send clean with the VERDICT, COMMIT and RISK lines, the test result, and a table of each round's findings and fixes. Never merge."];
+  checker [agent="claude:claude-opus-5-6", count=3, skill="review", prompt="Review the head hash in your note, read-only. Instance 1: wrong results, crashes, lost work, races and ordering. Instance 2: behaviour broken outside the diff, security, large or hostile input. Instance 3: tests weakened or missing, docs, help text and every published number against its source. Report other faults you meet too. Work in your own clone in /tmp, because the checkout is shared. On a later round, check first that each fixed finding no longer reproduces. Send reviewed with the report's verdict lines and findings, ids prefixed with your instance number (1-F1)."];
+  fixer   [agent="claude:claude-opus-5-5", prompt="Fix only the blocking findings in your note, on this run's branch. For each: add its repro as a failing test, make it pass, and commit with the finding id in the message. Never weaken a test. Run the full suite, land with LAND_FINISH and its proof, and send fixed with the base hash, the new head hash, the test result and what you did per finding id. If you think a finding is wrong, change nothing for it and say why."];
+  lead    -> checker [on="scope", kind="broadcast", required=true];
+  checker -> lead    [on="reviewed", kind="fan-in", required=true];
+  lead    -> fixer   [on="fix", kind="pair", required=false, cap=3];
+  fixer   -> checker [on="fixed", kind="broadcast", required=false];
+  lead    -> done    [on="clean", kind="pair", required=false];
+}

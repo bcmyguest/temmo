@@ -421,6 +421,18 @@ From the host session, check the [task board](tasks.md#decisions) and include th
 
 The required `brief ready` handoff sends the PM the task ID, objective, scope, constraints, tradeoffs, risks, and acceptance criteria. The PM returns the agreed scope and delivery next steps to the host operator for recording on the task board.
 
+## Review swarm (opt-in)
+
+One reviewer with the `review` skill (`skills/review/SKILL.md`) is the default way to review a change. The built-in pattern `review-swarm` (`lib/team-templates/review-swarm/team.dot`) is an alternative the operator starts: `temmo pattern start review-swarm "<branch or PR, head hash, acceptance criteria>"`. No template, schedule or merge sweep calls it. It costs several times one review, and no measurement yet shows that it finds more.
+
+| Role | Model | Job |
+|---|---|---|
+| `lead` | Opus 5.6 | Sets the base, head and test command; joins the three reports, checks each blocking finding, and decides `fix` or `clean` |
+| `checker` (3) | Opus 5.6 | Review the same head side by side, each with its own focus: behaviour, effects outside the diff and security, tests and docs |
+| `fixer` | Opus 5.5 | Adds a failing test per blocking finding, fixes it, and lands the branch as a PR |
+
+`scope` and `fixed` are broadcasts; `reviewed` is a fan-in, so the lead wakes once per round. `fix` has a cap of 3. The run never merges, and its reports are no approval for the merge sweep, because no role is named `reviewer`.
+
 ## Anti-Memetics Division
 
 The built-in pattern `antimemetics` (`lib/team-templates/antimemetics/team.dot`) removes what the repo no longer needs: dead code, stale or duplicate rules (oncebitten and prose), unused functionality and redundant tests. The factory PM calls it after each blitz; start it alone with `temmo pattern start antimemetics "<scope, or the whole repo>"`.
