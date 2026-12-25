@@ -15,9 +15,9 @@ type OpenPr = { number: number; branch: string };
 type WaitingPr = OpenPr & { tasks: string[] };
 /**
  * The last read PR list: the team PRs that count (`waiting`), every open PR, and `claimable`, the tasks matched to one. `paused` says the
- * merge policy is not live. `told` is the hold each PM (by run and address) and the operator last heard, "" for none.
+ * merge policy is not live. `told` is the hold each PM (by run and address) and the operator last heard, "" for none. `liftedAt` is when the last hold ended.
  */
-type PrCap = { at: number; cap: number; paused: boolean; waiting: WaitingPr[]; open: OpenPr[]; claimable: string[]; told: Record<string, string> };
+type PrCap = { at: number; cap: number; paused: boolean; waiting: WaitingPr[]; open: OpenPr[]; claimable: string[]; told: Record<string, string>; liftedAt?: number };
 
 export const MAX_OPEN_PRS = 5;
 // A list older than this holds nothing, so an unreadable PR list or a stopped tick never blocks claims for long.
@@ -42,6 +42,20 @@ const listed = (waiting: WaitingPr[]) => waiting.map((pr) => `#${pr.number} (${p
 export function prCapHeld(cfg: { stateDir: string; project: string }, now = Date.now()): PrCap | undefined {
   const saved = readPrCap(cfg);
   return saved && now - saved.at < PR_CAP_FRESH_MS && saved.waiting.length >= saved.cap ? saved : undefined;
+}
+
+/** When the last hold ended: `now` while one holds, PR_CAP_FRESH_MS after the last read for one that went stale, undefined when none is known. */
+export function prCapEnd(cfg: { stateDir: string; project: string }, now = Date.now()): number | undefined {
+  const saved = readPrCap(cfg);
+  if (!saved || saved.waiting.length < saved.cap) return saved?.liftedAt;
+  return Math.min(now, saved.at + PR_CAP_FRESH_MS);
+}
+
+/** Whether the session is a PM or lane of a factory run with no task to build: at the cap it is told to end its turn and wait for the tick. */
+export function idlesAtPrCap(run: Json, address: string, tasks: Json[]): boolean {
+  if (run?.definition?.name !== "factory") return false;
+  const waits = ["pm", "lane"].some((role) => (run.instances?.[role] ?? []).includes(address) || run.sessions?.[role] === address);
+  return waits && !tasks.some((task) => task.status === "building" && task.owner === address);
 }
 
 /** Whether a task, or a patch to one, names the PR by number, link or head branch in its title, detail or notes. A mention may let an extra task through; the task that finishes the PR is never refused. */
@@ -71,10 +85,14 @@ export function savePrCap(cfg: Cfg, { prs, tasks, cap, paused, runOf, now = Date
   const before = readPrCap(cfg);
   const open = prs.filter((pr) => pr.state === "OPEN").sort((a, b) => a.number - b.number)
     .map((pr) => ({ number: pr.number, branch: String(pr.headRefName), tasks: tasksOf(pr, tasks, runOf) }));
-  const waiting = open.filter((pr) => pr.branch.startsWith("team/"));
+  // Anyone can open a PR from a fork and name its branch team/*; only this repo's branches are the factory's.
+  const forks = new Set(prs.filter((pr) => pr.isCrossRepository).map((pr) => pr.number));
+  const waiting = open.filter((pr) => pr.branch.startsWith("team/") && !forks.has(pr.number));
   const claimable = [...new Set(open.flatMap((pr) => pr.tasks))];
-  writeFileAtomic(prCapFile(cfg), `${JSON.stringify({ at: now, cap, paused: paused ?? before?.paused ?? false, waiting, open: open.map(({ number, branch }) => ({ number, branch })), claimable, told: before?.told ?? {} })}\n`);
-  return Boolean(before && before.waiting.length >= before.cap && waiting.length < cap);
+  const lifted = Boolean(before && before.waiting.length >= before.cap && waiting.length < cap);
+  const liftedAt = lifted ? now : before?.liftedAt;
+  writeFileAtomic(prCapFile(cfg), `${JSON.stringify({ at: now, cap, paused: paused ?? before?.paused ?? false, waiting, open: open.map(({ number, branch }) => ({ number, branch })), claimable, told: before?.told ?? {}, ...(liftedAt ? { liftedAt } : {}) })}\n`);
+  return lifted;
 }
 
 /**
@@ -121,14 +139,14 @@ const live = (run: Json) => run?.status === "running" || run?.status === "suspen
 function factoryCaller(cfg: Cfg, caller: string, owner: unknown) {
   // An unreadable run file names no factory session, so it never refuses a caller outside the factory.
   const read = (id: string): Json => { try { return runStatus(cfg, id); } catch { return undefined; } };
-  const found = { inside: false, resumes: caller === owner };
+  const found = { inside: false, child: false, resumes: caller === owner };
   for (const run of runIds(cfg).map(read)) {
     if (!live(run) || run.definition?.name !== "factory") continue;
     if (liveSessions([run]).has(caller)) found.inside = true;
     for (const [index, address] of [run.instances?.feature ?? []].flat().entries()) {
       const child = CHILD_RUN.exec(String(address))?.[1];
       if (!child || !liveSessions([read(child)]).has(caller)) continue;
-      found.inside = true;
+      found.inside = found.child = true;
       if (owner && run.instances?.lane?.[index] === owner) found.resumes = true;
     }
   }
@@ -140,7 +158,9 @@ export function assertPrCap(cfg: Cfg, task: Json, id: string, patch: Json, now =
   if (!cfg.session || !cfg.stateDir || (task?.owner && task.status === "building")) return;
   const held = prCapHeld(cfg, now);
   if (!held || claimableUnder(held, task, patch)) return;
-  const { inside, resumes } = factoryCaller(cfg, `${cfg.peer}#${cfg.session}`, task?.owner);
+  const { inside, child, resumes } = factoryCaller(cfg, `${cfg.peer}#${cfg.session}`, task?.owner);
   if (!inside || (resumes && resumable(task))) return;
-  throw new TaskClaimedError(`task ${id} waits: ${held.waiting.length} factory PRs are open (cap ${held.cap}): ${listed(held.waiting)}. Every task without an open PR is refused until one merges or closes. Claim a decided task with an open PR (${held.claimable.join(", ") || "none now"}), else end your turn without a handoff; the factory tick wakes you when claiming resumes.`);
+  // A feature run has no tick to wake it, so its engineer hands back instead of waiting.
+  const wait = child ? 'send "idle", or your role\'s event for blocked work, with the cap in the note' : "end your turn without a handoff; the factory tick wakes you when claiming resumes";
+  throw new TaskClaimedError(`task ${id} waits: ${held.waiting.length} factory PRs are open (cap ${held.cap}): ${listed(held.waiting)}. Every task without an open PR is refused until one merges or closes. Claim a decided task with an open PR (${held.claimable.join(", ") || "none now"}), else ${wait}.`);
 }
