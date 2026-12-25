@@ -1,12 +1,13 @@
 // One scheduled factory tick: the merge sweep, then a new factory run while fewer than concurrency.factoryRuns are
 // unsettled (default 1). Runs share one backlog; a lane's claim (lib/tasks.ts claimTask) keeps two runs off one task.
 // Off until the project's factory switch (lib/factory-switch.ts) or defaults.json "factory" turns it on.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
 import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, openPrReport, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
-import { checkStalls, STALL_MINUTES, wakeIdleLanes } from "./factory-stall.ts";
+import { claimableUnder, MAX_OPEN_PRS, prCapHeld, savePrCap, tellPrCap } from "./factory-pr-cap.ts";
+import { checkStalls, idleLaneFile, STALL_MINUTES, wakeIdleLanes } from "./factory-stall.ts";
 import { factoryOn, factoryState, type FactoryState } from "./factory-switch.ts";
 import { ceilingHold } from "./factory-status.ts";
 import { repoDir } from "./names.ts";
@@ -60,6 +61,14 @@ export function staleDraftDays(root: string): number {
   return value;
 }
 
+/** factory.json "maxOpenPrs", else MAX_OPEN_PRS. Throws on a value that is not a positive whole number. */
+export function maxOpenPrs(root: string): number {
+  const file = join(root, factoryConfig(root));
+  const value = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).maxOpenPrs ?? MAX_OPEN_PRS : MAX_OPEN_PRS;
+  if (!Number.isInteger(value) || !(value > 0)) throw new Error(`${factoryConfig(root)} maxOpenPrs must be a positive whole number`);
+  return value;
+}
+
 /** The runner's sessions that have not ended; undefined when the runner does not answer. */
 async function runnerSessions(runner: Json): Promise<Set<string> | undefined> {
   try {
@@ -83,8 +92,9 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, wa
   const by = "factory-tick";
   const out: string[] = [];
   let report = "";
+  let prs: Json[] | undefined;
   try {
-    const prs = await listPrs(root, run);
+    prs = await listPrs(root, run);
     out.push(...await reconcilePrTasks(tasks, prs, by));
     const live = await basePolicy(run, root).then((policy) => policy.mode === "live", () => false);
     out.push(...await closeObsoletePrs({ prs, tasks, cwd: root, live, run }));
@@ -96,9 +106,19 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, wa
   } catch (error) {
     out.push(`PR reconcile skipped: ${(error as Error).message}`);
   }
+  // An unreadable PR list keeps the last saved one, which stops holding claims after PR_CAP_FRESH_MS.
+  if (prs) {
+    try {
+      const gone = new Set(out.map((line) => Number(/^closed (?:draft )?#(\d+)/.exec(line)?.[1])));
+      const lifted = savePrCap(cfg, { prs: prs.filter((pr) => !gone.has(pr.number)), tasks: tasks.list(), cap: maxOpenPrs(root), runOf: (id) => readRun(cfg, id), now });
+      // Lanes woken for capped work may be woken again at once for new work.
+      if (lifted) rmSync(idleLaneFile(cfg), { force: true });
+      out.push(...await tellPrCap(cfg, factoryPms(cfg), notify, wake));
+    } catch (error) { out.push(`open PR cap skipped: ${(error as Error).message}`); }
+  }
   out.push(...await unblockTasks(tasks, by));
   out.push(...await releaseStaleOwners(tasks, { roles: liveSessions(listRuns(cfg)), sessions: await runnerSessions(runner) }, by));
-  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id));
+  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), id));
   if (wake && claimable.length) {
     for (const { run: factory, pm } of factoryPms(cfg)) {
       const text = `The factory tick made ${claimable.length} decided task(s) claimable (closed or stale PRs, blockers done, owners gone): ${claimable.join(", ")}. Each task's last note says why. Send backlog ready so the lanes claim them.`;
@@ -253,7 +273,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   const answered = await autoAnswerTasks(tasks, await currentMode(cfg).catch(() => storedMode(cfg)), "auto-mode");
   if (answered.length) await recordAutoQuestions(cfg, answered.map((item) => ({ question: `${item.id}: ${item.question}`, ...(item.options ? { options: item.options.map((label) => ({ label })) } : {}) })));
   const released = await releaseOrphans(cfg, tasks);
-  if (!draining) released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter(Boolean), notify));
+  if (!draining) released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter((id) => id && claimableUnder(prCapHeld(cfg), id)), notify));
   // A PR whose run ended gets a review run (lib/team-templates/review) instead of a message to a gone session.
   const startReview = async (_task: Json, brief: string) => {
     const result = await runner.startPattern({ project: cfg.project, name: REVIEW_PATTERN, task: brief });
@@ -269,7 +289,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
-  const idleLanes = draining ? [] : await wakeIdleLanes({ cfg, tasks, owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
+  const idleLanes = draining ? [] : await wakeIdleLanes({ cfg, tasks, claimable: (id) => claimableUnder(prCapHeld(cfg), id), owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...idleLanes.map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(...(await refreshFactoryDefinitions(cfg, runner, env, notify)).map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns, hold: () => startHold(cfg, env) }));

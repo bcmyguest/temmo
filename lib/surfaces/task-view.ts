@@ -3,6 +3,7 @@ import { ID_MAX, STATUSES, TASK_PRIORITIES, leftOut, openTasks, priorityOf, sort
 import {
   RESERVATION_GLOB_MAX, RESERVATION_MODES, RESERVATION_REASON_MAX, RESERVATION_TTL_MAX_MS, type Reservation, type ReservationMode, activeReservations,
 } from "../reservations.ts";
+import { assertPrCap } from "../factory-pr-cap.ts";
 import { IDENTITY } from "./schema.ts";
 import type { SurfaceConfig, TaskView } from "./types.ts";
 
@@ -153,6 +154,7 @@ export async function updateTask(cfg: SurfaceConfig, args: TaskUpdateArgs, env: 
   if (args.clear_question) patch.ask = null;
   // The changes and the progress note are one store transaction: all of them are validated, or none is written.
   if (args.progress !== undefined) patch.progress = { by: `${cfg.peer}#${cfg.session}`, text: args.progress };
+  if (args.status === "building") assertPrCap(cfg, backend.list().find((task) => task.id === args.id), args.id);
   if (Object.keys(patch).length) await backend.update(args.id, patch, Date.now());
   const missing = args.progress === undefined ? "" : leftOut(args.progress);
   return { task: taskView(backend.get(args.id)), ...(missing ? { notes: [`progress: ${missing}`] } : {}) };

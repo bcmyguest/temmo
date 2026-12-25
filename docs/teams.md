@@ -299,6 +299,15 @@ To pause merging while the factory runs, change `mode` to `shadow` or `disabled`
 
 The same tick wakes an idle lane: a lane session of a running factory run that is idle (no turn running or queued) and owns no `building` task, while at least one `decided` task has no owner and every blocker `done`. The lane gets its brief re-sent, then a message listing up to 5 such tasks and telling it to claim the first in priority order; each lane is woken at most once per `stallMinutes` (`<state dir>/<project>/factory-idle-lanes.json`), and a gone lane is left to the PM.
 
+`"maxOpenPrs"` (default 5, a positive whole number) caps the factory's open pull requests (`lib/factory-pr-cap.ts`). Each tick counts the open `team/*` PRs, drafts included; PRs on other branches, such as Dependabot's or a person's, do not count. The tick saves the list in `<state dir>/<project>/factory-pr-cap.json`, and a claim reads that file.
+
+- At the cap, a session of a factory run or of its `feature` runs cannot move a new task to `building`; the refusal names the waiting PRs. A task with an open PR stays claimable, and work already in `building` or `review` finishes. Those builds may still open PRs, so the count can pass the cap by the number of builds under way.
+- Claims by the operator and by sessions outside a factory run are unaffected.
+- Lanes and the PM hear only about tasks they may claim. The PM gets one message when the cap starts to hold, when the waiting PRs change, and when the cap lifts.
+- When a PR merges or closes, the next tick lifts the cap and wakes idle lanes.
+- When the PR list cannot be read, the last list counts for 60 minutes; then claims are allowed until a tick reads the list again.
+- `blitz`, `antimemetics`, `docs`, `ux` and `scout` runs are not refused in code; the PM's message tells it to start none while the cap holds.
+
 After the merge sweep, the tick reconciles the board (`lib/factory-board.ts`), so work that settled outside the sweep never leaves lanes idle:
 
 | Case | Action |

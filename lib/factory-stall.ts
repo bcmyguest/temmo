@@ -105,15 +105,15 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
  * Wakes each idle lane of a running factory run while a decided task that no lane owns has every blocker done: a lane
  * whose owned record is idle with no queued run and that owns no building task, including one whose process exited, which
  * the rebrief starts again. An ended lane is left to the PM. Each lane
- * is rebriefed, then told, at most once per threshold. Returns one line per action.
+ * is rebriefed, then told, at most once per threshold. `claimable` drops tasks the open PR cap holds. Returns one line per action.
  */
-export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, now = Date.now() }: {
+export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, claimable = () => true, now = Date.now() }: {
   cfg: { stateDir: string; project: string }; tasks: Json; owned: Json[]; runs: Json[];
-  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; now?: number;
+  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; claimable?: (id: string) => boolean; now?: number;
 }): Promise<string[]> {
   const list: Json[] = tasks.list();
   const byId = new Map(list.map((task) => [task.id, task]));
-  const ready = sortTasks(list.filter((task) => task.status === "decided" && !task.owner
+  const ready = sortTasks(list.filter((task) => task.status === "decided" && !task.owner && claimable(task.id)
     && (task.blockers ?? []).every((id: string) => byId.get(id)?.status === "done")));
   if (!ready.length) return [];
   const building = new Set(list.filter((task) => task.status === "building" && task.owner).map((task) => task.owner));
