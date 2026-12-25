@@ -49,7 +49,7 @@ function localStore(cfg: TaskCfg & { project: string }, env: NodeJS.ProcessEnv, 
     get: async (id) => tasks().get(id),
     add: (fields) => tasks().add(fields, now),
     update: async (id, patch) => {
-      if (patch.status === "building") assertPrCap(cfg as Cfg, tasks().list().find((task) => task.id === id), id, now);
+      if (patch.status === "building") assertPrCap(cfg as Cfg, tasks().list().find((task) => task.id === id), id, patch, now);
       await tasks().update(id, patch, now);
     },
     progress: async (id, text) => { await tasks().addProgress(id, { by: author(cfg), text }, now); },

@@ -11,12 +11,13 @@ import type { Cfg } from "./messaging.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON, run files and task records
 type Json = any;
-type WaitingPr = { number: number; branch: string; tasks: string[] };
+type OpenPr = { number: number; branch: string };
+type WaitingPr = OpenPr & { tasks: string[] };
 /**
- * The last read PR list: the team PRs that count, and `claimable`, the tasks with an open PR on any branch. `paused` says the
+ * The last read PR list: the team PRs that count (`waiting`), every open PR, and `claimable`, the tasks matched to one. `paused` says the
  * merge policy is not live. `told` is the hold each PM (by run and address) and the operator last heard, "" for none.
  */
-type PrCap = { at: number; cap: number; paused: boolean; waiting: WaitingPr[]; claimable: string[]; told: Record<string, string> };
+type PrCap = { at: number; cap: number; paused: boolean; waiting: WaitingPr[]; open: OpenPr[]; claimable: string[]; told: Record<string, string> };
 
 export const MAX_OPEN_PRS = 5;
 // A list older than this holds nothing, so an unreadable PR list or a stopped tick never blocks claims for long.
@@ -29,7 +30,9 @@ function readPrCap(cfg: { stateDir: string; project: string }): PrCap | undefine
   try {
     const saved = JSON.parse(readFileSync(prCapFile(cfg), "utf8"));
     const usable = Array.isArray(saved?.waiting) && saved.waiting.every((pr: Json) => Array.isArray(pr?.tasks)) && Array.isArray(saved.claimable);
-    return usable ? { ...saved, told: { ...saved.told } } : undefined;
+    // A file saved before `open` existed names no other PR.
+    const open = [saved?.open ?? []].flat().filter((pr: Json) => Number.isInteger(pr?.number) && pr.branch);
+    return usable ? { ...saved, open, told: { ...saved.told } } : undefined;
   } catch { return undefined; }
 }
 
@@ -41,20 +44,26 @@ export function prCapHeld(cfg: { stateDir: string; project: string }, now = Date
   return saved && now - saved.at < PR_CAP_FRESH_MS && saved.waiting.length >= saved.cap ? saved : undefined;
 }
 
-/** Whether a lane may claim the task under this hold: always without one, else only a task with an open PR. */
-export const claimableUnder = (held: PrCap | undefined, id: string): boolean => !held || held.claimable.includes(id);
+/** Whether a task, or a patch to one, names the PR by number, link or head branch in its title, detail or notes. A mention may let an extra task through; the task that finishes the PR is never refused. */
+function namesPr(task: Json, pr: OpenPr): boolean {
+  const number = new RegExp(`(?:#|/pull/|\\b(?:PRs?|pull requests?)[\\s-]*)${pr.number}(?!\\d)`, "i");
+  const notes = wholeNotes<Json>([task?.progress ?? []].flat()).map((note) => note.text);
+  return [task?.title, task?.detail, ...notes].some((text) => number.test(String(text)) || String(text).includes(pr.branch));
+}
+
+/** Whether a lane may claim the task under this hold: always without one, else only a task the tick matched to an open PR, or one that names one now or in the claim's patch. */
+export const claimableUnder = (held: PrCap | undefined, task: Json, patch?: Json): boolean =>
+  !held || held.claimable.includes(task?.id) || held.open.some((pr) => namesPr(task, pr) || namesPr(patch, pr));
 
 /** Whether the task's owner is who last built it, so that owner may resume it at the cap (`started`, lib/tasks.ts). */
 export const resumable = (task: Json): boolean => Boolean(task?.owner) && task.started === task.owner;
 
-/** Every task that names the PR by number, link or head branch, plus prTask's pick. A mention may let an extra task through; the task that finishes the PR is never refused. */
+/** Every task that names the PR, plus prTask's pick. */
 function tasksOf(pr: Json, tasks: Json[], runOf: (id: string) => Json | undefined): string[] {
   const branch = String(pr.headRefName);
   const id = runOfBranch(branch);
   const built = prTask(tasks, pr, id ? runOf(id) : undefined, "merge-sweep", runOf);
-  const number = new RegExp(`(?:#|/pull/|\\bPR )${Number(pr.number)}(?!\\d)`, "i");
-  const names = (text: unknown) => number.test(String(text)) || String(text).includes(branch);
-  return tasks.filter((task) => task === built || [task.title, task.detail, ...wholeNotes<Json>(task.progress).map((note) => note.text)].some(names)).map((task) => String(task.id));
+  return tasks.filter((task) => task === built || namesPr(task, { number: pr.number, branch })).map((task) => String(task.id));
 }
 
 /** Saves the open PRs; `paused` undefined (policy unreadable) keeps the last known. True when the cap held before and does not now. */
@@ -64,7 +73,7 @@ export function savePrCap(cfg: Cfg, { prs, tasks, cap, paused, runOf, now = Date
     .map((pr) => ({ number: pr.number, branch: String(pr.headRefName), tasks: tasksOf(pr, tasks, runOf) }));
   const waiting = open.filter((pr) => pr.branch.startsWith("team/"));
   const claimable = [...new Set(open.flatMap((pr) => pr.tasks))];
-  writeFileAtomic(prCapFile(cfg), `${JSON.stringify({ at: now, cap, paused: paused ?? before?.paused ?? false, waiting, claimable, told: before?.told ?? {} })}\n`);
+  writeFileAtomic(prCapFile(cfg), `${JSON.stringify({ at: now, cap, paused: paused ?? before?.paused ?? false, waiting, open: open.map(({ number, branch }) => ({ number, branch })), claimable, told: before?.told ?? {} })}\n`);
   return Boolean(before && before.waiting.length >= before.cap && waiting.length < cap);
 }
 
@@ -126,11 +135,11 @@ function factoryCaller(cfg: Cfg, caller: string, owner: unknown) {
   return found;
 }
 
-/** Refuses a factory session's move of a new task to building while the cap holds; every other caller and change passes. */
-export function assertPrCap(cfg: Cfg, task: Json, id: string, now = Date.now()): void {
+/** Refuses a factory session's patch that moves a new task to building while the cap holds; every other caller and change passes. */
+export function assertPrCap(cfg: Cfg, task: Json, id: string, patch: Json, now = Date.now()): void {
   if (!cfg.session || !cfg.stateDir || (task?.owner && task.status === "building")) return;
   const held = prCapHeld(cfg, now);
-  if (!held || claimableUnder(held, id)) return;
+  if (!held || claimableUnder(held, task, patch)) return;
   const { inside, resumes } = factoryCaller(cfg, `${cfg.peer}#${cfg.session}`, task?.owner);
   if (!inside || (resumes && resumable(task))) return;
   throw new TaskClaimedError(`task ${id} waits: ${held.waiting.length} factory PRs are open (cap ${held.cap}): ${listed(held.waiting)}. Every task without an open PR is refused until one merges or closes. Claim a decided task with an open PR (${held.claimable.join(", ") || "none now"}), else end your turn without a handoff; the factory tick wakes you when claiming resumes.`);

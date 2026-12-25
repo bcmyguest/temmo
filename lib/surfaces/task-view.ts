@@ -154,7 +154,7 @@ export async function updateTask(cfg: SurfaceConfig, args: TaskUpdateArgs, env: 
   if (args.clear_question) patch.ask = null;
   // The changes and the progress note are one store transaction: all of them are validated, or none is written.
   if (args.progress !== undefined) patch.progress = { by: `${cfg.peer}#${cfg.session}`, text: args.progress };
-  if (args.status === "building") assertPrCap(cfg, backend.list().find((task) => task.id === args.id), args.id);
+  if (args.status === "building") assertPrCap(cfg, backend.list().find((task) => task.id === args.id), args.id, patch);
   if (Object.keys(patch).length) await backend.update(args.id, patch, Date.now());
   const missing = args.progress === undefined ? "" : leftOut(args.progress);
   return { task: taskView(backend.get(args.id)), ...(missing ? { notes: [`progress: ${missing}`] } : {}) };

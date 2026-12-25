@@ -141,7 +141,7 @@ test("idle lanes are woken only for tasks the cap lets them claim", async (t) =>
     notify: async (_address, text) => { sent.push(text); },
   });
   assert.deepEqual(await wake(() => false), []);
-  await wake((id) => id === "has-pr");
+  await wake((task) => task.id === "has-pr");
   assert.equal(sent.length, 1);
   assert.match(sent[0], /^1 decided task\(s\) wait with no lane: has-pr\./);
 });
@@ -216,6 +216,45 @@ test("every task that names an open PR stays claimable at the cap, and one that 
     await claim(LANE, "fresh");
     await claim(LANE, "fresh-2");
     await assert.rejects(claim(LANE, "unrelated"), /waits/);
+  }
+});
+
+const LATE_MENTIONS = {
+  "a new note": async ({ update, claim }) => { await update(LANE, "fresh", { progress: "fix PR #3" }); await claim(LANE, "fresh"); },
+  "a new task's title": async ({ update, claim }) => { await update(PM, "new-fix", { create: true, title: "Fix the failing check on PR #3", status: "decided" }); await claim(LANE, "new-fix"); },
+  "the claim's note": ({ claim }) => claim(LANE, "fresh", { progress: "continuing PR #3" }),
+  "the claim's note, by a person's branch": ({ claim }) => claim(LANE, "fresh", { progress: "continuing on fix/by-hand" }),
+  "a task created by the claim": ({ claim }) => claim(LANE, "made-now", { create: true, title: "Rebase PR #4" }),
+  "a detail set by the CLI claim": async ({ cfg, env }) => assert.equal(await taskCli(["set", "fresh", "detail=finish PR #3", "status=building"], { env, cfg: { ...cfg, peer: "claude", session: LANE.split("#")[1] }, out: { write() {} }, err: { write() {} } }), 0),
+};
+for (const [route, run] of Object.entries(LATE_MENTIONS)) test(`a task that names an open PR only after the last tick is claimable at the cap: ${route}`, async (t) => {
+  const made = setup(t);
+  await made.tick([...FIVE, pr(7, "fix/by-hand")]);
+  await run(made);
+  await assert.rejects(made.claim(LANE, "fresh-2", { progress: "after PR #8" }), /waits/, "PR 8 is not on the saved list");
+});
+
+test("every common way to write a PR number names it, and a longer number does not", async (t) => {
+  const { tasks, tick, claim } = setup(t);
+  await tick(FIVE);
+  const named = ["PR3", "PR-3", "pr 3", "PRs 3 and 4", "PRs #3", "pull request 3", "Pull Requests 3, 4", "pull request #3", "#3."];
+  for (const [index, text] of [...named, "PR30", "PR-30", "PRs 30", "pull request 30", "#30", "https://github.com/o/r/pull/30", "3"].entries()) {
+    const id = `wording-${index}`;
+    await tasks.add({ id, title: id, detail: `fix ${text}`, status: "decided" });
+    if (index < named.length) await claim(LANE, id);
+    else await assert.rejects(claim(LANE, id), /waits/, text);
+  }
+});
+
+test("a cap file without the open PR list, or with a broken one, still holds and exempts its saved tasks", async (t) => {
+  const { cfg, tasks, tick, claim } = setup(t);
+  await tick(FIVE);
+  const saved = JSON.parse(readFileSync(prCapFile(cfg), "utf8"));
+  for (const open of [undefined, null, 7, [null, {}, { number: 3 }]]) {
+    writeFileSync(prCapFile(cfg), JSON.stringify({ ...saved, open }));
+    await assert.rejects(claim(LANE, "fresh"), /waits/);
+    await claim(LANE, "has-pr");
+    await tasks.update("has-pr", { status: "decided", owner: null });
   }
 });
 

@@ -109,11 +109,11 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
  */
 export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, claimable = () => true, now = Date.now() }: {
   cfg: { stateDir: string; project: string }; tasks: Json; owned: Json[]; runs: Json[];
-  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; claimable?: (id: string) => boolean; now?: number;
+  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; claimable?: (task: Json) => boolean; now?: number;
 }): Promise<string[]> {
   const list: Json[] = tasks.list();
   const byId = new Map(list.map((task) => [task.id, task]));
-  const ready = sortTasks(list.filter((task) => task.status === "decided" && !task.owner && claimable(task.id)
+  const ready = sortTasks(list.filter((task) => task.status === "decided" && !task.owner && claimable(task)
     && (task.blockers ?? []).every((id: string) => byId.get(id)?.status === "done")));
   if (!ready.length) return [];
   const building = new Set(list.filter((task) => task.status === "building" && task.owner).map((task) => task.owner));

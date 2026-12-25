@@ -81,6 +81,9 @@ async function runnerSessions(runner: Json): Promise<Set<string> | undefined> {
   }
 }
 
+// Undefined for a task removed while the tick runs.
+const taskOf = (tasks: Json, id: string): Json => tasks.list().find((task: Json) => task.id === id);
+
 /**
  * The board reconcile after the sweep (lib/factory-board.ts): PRs settled by hand move their tasks, stale draft team PRs
  * close and release their tasks, PRs of done or superseded work close, blocked tasks whose blockers are done go back
@@ -121,7 +124,7 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, al
   }
   out.push(...await unblockTasks(tasks, by));
   out.push(...await releaseStaleOwners(tasks, { roles: liveSessions(listRuns(cfg)), sessions: await runnerSessions(runner) }, by));
-  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), id) || resumable(tasks.list().find((task: Json) => task.id === id)));
+  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), taskOf(tasks, id)) || resumable(taskOf(tasks, id)));
   if (wake && claimable.length) {
     for (const { run: factory, pm } of factoryPms(cfg)) {
       const text = `The factory tick made ${claimable.length} decided task(s) claimable (closed or stale PRs, blockers done, owners gone): ${claimable.join(", ")}. Each task's last note says why. Send backlog ready so the lanes claim them.`;
@@ -277,7 +280,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   const answered = await autoAnswerTasks(tasks, await currentMode(cfg).catch(() => storedMode(cfg)), "auto-mode");
   if (answered.length) await recordAutoQuestions(cfg, answered.map((item) => ({ question: `${item.id}: ${item.question}`, ...(item.options ? { options: item.options.map((label) => ({ label })) } : {}) })));
   const released = await releaseOrphans(cfg, tasks);
-  if (!draining) released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter((id) => id && claimableUnder(prCapHeld(cfg), id)), notify));
+  if (!draining) released.push(...await wakeFactoryPm(cfg, released.map((line) => /^released: (\S+)/.exec(line)?.[1] ?? "").filter((id) => id && claimableUnder(prCapHeld(cfg), taskOf(tasks, id))), notify));
   // A PR whose run ended gets a review run (lib/team-templates/review) instead of a message to a gone session.
   const startReview = async (_task: Json, brief: string) => {
     const result = await runner.startPattern({ project: cfg.project, name: REVIEW_PATTERN, task: brief });
@@ -293,7 +296,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
-  const idleLanes = draining ? [] : await wakeIdleLanes({ cfg, tasks, claimable: (id) => claimableUnder(prCapHeld(cfg), id), owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
+  const idleLanes = draining ? [] : await wakeIdleLanes({ cfg, tasks, claimable: (task) => claimableUnder(prCapHeld(cfg), task), owned: listOwned(cfg), runs: listRuns(cfg), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...idleLanes.map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(...(await refreshFactoryDefinitions(cfg, runner, env, notify)).map((line) => `${JOURNAL_PREFIX}${line}`));
   lines.push(await patternTick({ cfg, pattern: "factory", task: `${FACTORY_TASK} Mission file: ${mission}.`, runner, env, limit: concurrencyLimits(env).factoryRuns, hold: () => startHold(cfg, env) }));
