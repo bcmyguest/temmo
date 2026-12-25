@@ -517,13 +517,15 @@ function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
     ask: (value) => askTask(doc, id, value, now),
     answer: (value) => answerTask(doc, id, value, now),
   };
+  // Who built the task last, noted before and after the patch: the open PR cap (lib/factory-pr-cap.ts) lets that owner resume it.
+  const markStarted = (task?: Task) => { if (task?.status === "building" && task.owner) task.started = task.owner; };
+  markStarted(doc.tasks.find((item) => item.id === id));
   for (const [key, value] of Object.entries(patch)) {
     if (!setters[key]) throw new Error(`cannot set ${key}`);
     setters[key](value);
   }
   const task = findTask(doc, id);
-  // Who built the task last: the open PR cap (lib/factory-pr-cap.ts) lets that owner resume it.
-  if (task.status === "building" && task.owner) task.started = task.owner;
+  markStarted(task);
   return task;
 }
 

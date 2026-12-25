@@ -7,7 +7,7 @@ import { broadcastTopic } from "./config.ts";
 import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
 import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, openPrReport, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
-import { claimableUnder, MAX_OPEN_PRS, prCapHeld, savePrCap, tellPrCap } from "./factory-pr-cap.ts";
+import { claimableUnder, MAX_OPEN_PRS, prCapHeld, resumable, savePrCap, tellPrCap } from "./factory-pr-cap.ts";
 import { checkStalls, idleLaneFile, STALL_MINUTES, wakeIdleLanes } from "./factory-stall.ts";
 import { factoryOn, factoryState, type FactoryState } from "./factory-switch.ts";
 import { ceilingHold } from "./factory-status.ts";
@@ -121,7 +121,7 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, al
   }
   out.push(...await unblockTasks(tasks, by));
   out.push(...await releaseStaleOwners(tasks, { roles: liveSessions(listRuns(cfg)), sessions: await runnerSessions(runner) }, by));
-  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), id));
+  const claimable = out.map((line) => /^(?:decided|unowned): (\S+)/.exec(line)?.[1] ?? / released (\S+)$/.exec(line)?.[1]).filter((id): id is string => Boolean(id)).filter((id) => claimableUnder(prCapHeld(cfg, now), id) || resumable(tasks.get(id)));
   if (wake && claimable.length) {
     for (const { run: factory, pm } of factoryPms(cfg)) {
       const text = `The factory tick made ${claimable.length} decided task(s) claimable (closed or stale PRs, blockers done, owners gone): ${claimable.join(", ")}. Each task's last note says why. Send backlog ready so the lanes claim them.`;

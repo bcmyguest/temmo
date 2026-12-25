@@ -8,6 +8,7 @@ import { sessionLabel } from "../lib/config.ts";
 import { PR_CAP_FRESH_MS, prCapFile, prCapHeld } from "../lib/factory-pr-cap.ts";
 import { idleLaneFile, wakeIdleLanes } from "../lib/factory-stall.ts";
 import { maxOpenPrs, reconcileBoard } from "../lib/factory-tick.ts";
+import { mergeSweep } from "../lib/merge-sweep.ts";
 import { processStart } from "../lib/process.ts";
 import { updateTask } from "../lib/surfaces/task-view.ts";
 import { task as taskCli } from "../lib/task-cli.ts";
@@ -200,6 +201,8 @@ test("a task whose open PR is on any branch stays claimable, and that PR does no
 
 test("a note that mentions another task's PR, by number or link, does not make a task claimable", async (t) => {
   const { tasks, tick, claim } = setup(t);
+  await claim(LANE, "has-pr");
+  await tasks.update("has-pr", { status: "decided", owner: null });
   await tasks.update("fresh", { progress: { by: PM, text: "start after PR #3 lands" } });
   await tasks.update("fresh-2", { progress: { by: PM, text: "start after https://github.com/o/r/pull/4 lands" } });
   await tasks.update("under-way", { progress: { by: LANE, text: "PR #4" } }, 2);
@@ -208,13 +211,71 @@ test("a note that mentions another task's PR, by number or link, does not make a
   await claim(LANE, "has-pr");
 });
 
-test("the run file's task owns the PR whatever other notes say", async (t) => {
-  const { tasks, tick, claim, saveRun } = setup(t);
-  saveRun({ id: "feat004", name: "feature", status: "done", taskId: "fresh-2" });
-  await tasks.update("fresh", { progress: { by: PM, text: "start after https://github.com/o/r/pull/6 lands" } });
-  await tick([...FIVE, pr(6, "team/feat004")]);
-  await assert.rejects(claim(LANE, "fresh"), /waits/);
+test("the task that opened a PR stays claimable when another task's note named the PR first", async (t) => {
+  for (const began of [false, true]) {
+    const { tasks, tick, claim } = setup(t);
+    if (began) {
+      await claim(LANE, "fresh-2");
+      await tasks.update("fresh-2", { status: "decided", owner: null });
+    }
+    await tasks.update("fresh", { progress: { by: PM, text: "start after PR #5 lands" } }, 10);
+    await tasks.update("fresh-2", { progress: { by: LANE, text: "opened PR #5" } }, 20);
+    await tick(FIVE);
+    if (began) await assert.rejects(claim(LANE, "fresh"), /waits/, "a mention does not make it claimable");
+    await claim(LANE, "fresh-2");
+  }
+});
+
+test("a task the merge sweep hands back can be claimed at the cap by another lane", async (t) => {
+  const { root, tasks, tick, claim, saveRun } = setup(t);
+  const lane2 = "claude#1111111111111111";
+  saveRun({ id: "fac0001", name: "factory", instances: { pm: [PM], lane: [LANE, lane2], feature: ["run:feat001"] } });
+  const head = "a".repeat(40);
+  const reviewed = { ...pr(5), headRefOid: head, statusCheckRollup: [], isDraft: true };
+  await tasks.update("fresh", { progress: { by: PM, text: "start after PR #5 lands" } }, 10);
   await claim(LANE, "fresh-2");
+  await tasks.update("fresh-2", { status: "review", progress: { by: "merge-sweep", text: `review started #5 at ${head}: run review01` } });
+  const run = async (file, argv) => file === "gh" && argv[1] === "list" ? { status: 0, stdout: JSON.stringify([reviewed]), stderr: "" }
+    : argv[0] === "show" ? { status: 0, stdout: JSON.stringify({ ...POLICY, mode: "live" }), stderr: "" } : { status: 1, stdout: "", stderr: "" };
+  const actions = await mergeSweep({ cwd: root, tasks, run, runOf: (id) => (id === "review01" ? { id, status: "done", handoffs: [{ note: "fix the test" }] } : undefined), factoryOn: () => true });
+  assert.ok(actions.some((item) => item.action === "handed back"), JSON.stringify(actions));
+  assert.deepEqual([tasks.get("fresh-2").status, tasks.get("fresh-2").owner], ["decided", undefined]);
+  await tick(FIVE);
+  await claim(lane2, "fresh-2");
+  await assert.rejects(claim(LANE, "fresh"), /waits/);
+});
+
+test("the PM hears of started work the tick unblocks at the cap", async (t) => {
+  const { tasks, sent, tick, claim, update } = setup(t);
+  await claim(LANE, "fresh");
+  await update(LANE, "fresh", { status: "blocked", block_on: "fresh-2" });
+  await tick(FIVE);
+  sent.length = 0;
+  await tasks.update("fresh-2", { status: "done" });
+  await tick(FIVE);
+  assert.ok(sent.some(([address, text]) => address === PM && /made 1 decided task\(s\) claimable .*: fresh\. /.test(text)), JSON.stringify(sent));
+  await claim(LANE, "fresh");
+});
+
+test("a task building before the cap shipped can be blocked and resumed at the cap", async (t) => {
+  const { tasks, tick, claim, update } = setup(t);
+  await tick(FIVE);
+  assert.equal(tasks.get("under-way").started, undefined);
+  await update(LANE, "under-way", { status: "blocked" });
+  await claim(LANE, "under-way");
+});
+
+test("the operator hears once about an unchanged list across a tick with no live factory run", async (t) => {
+  const { alerts, tick, saveRun } = setup(t);
+  const factory = { id: "fac0001", name: "factory", instances: { pm: [PM], lane: [LANE] } };
+  await tick(FIVE, { mode: "shadow" });
+  saveRun({ ...factory, status: "done" });
+  await tick(FIVE, { mode: "shadow" });
+  saveRun(factory);
+  await tick(FIVE, { mode: "shadow" });
+  assert.equal(alerts.length, 1);
+  await tick([...FIVE, pr(6)], { mode: "shadow" });
+  assert.equal(alerts.length, 2);
 });
 
 test("started work resumes at the cap for its owner and its feature run, after the tick unblocks it too", async (t) => {

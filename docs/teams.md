@@ -301,9 +301,9 @@ The same tick wakes an idle lane: a lane session of a running factory run that i
 
 `"maxOpenPrs"` (default 5, a positive whole number) caps the factory's open pull requests (`lib/factory-pr-cap.ts`). Each tick counts the open `team/*` PRs, drafts included; PRs on other branches, such as Dependabot's or a person's, do not count. The tick saves the list in `<state dir>/<project>/factory-pr-cap.json`, and a claim reads that file.
 
-- At the cap, a session of a factory run or of its `feature` runs cannot move a new task to `building`; the refusal names the waiting PRs. A task with an open PR, on any branch, stays claimable; when several tasks name one PR, it belongs to the task its run names or whose note named it first. Work already started finishes: its owner, or the feature run of that lane, can also resume it after a block. Those builds may still open PRs, so the count can pass the cap by the number of builds under way.
+- At the cap, a session of a factory run or of its `feature` runs cannot move a new task to `building`; the refusal names the waiting PRs. A task with an open PR, on any branch, stays claimable; when several tasks name one PR, those a session has started stay claimable, or all of them when none was started. Work already started finishes: its owner, or the feature run of that lane, can also resume it after a block. Those builds may still open PRs, so the count can pass the cap by the number of builds under way.
 - Claims by the operator and by sessions outside a factory run are unaffected.
-- Lanes and the PM hear only about tasks they may claim. The PM gets one message when the cap starts to hold, when the waiting PRs change, and when the cap lifts.
+- Lanes and the PM hear only about tasks they may claim, including started work the tick unblocks. The PM gets one message when the cap starts to hold, when the waiting PRs change, and when the cap lifts.
 - While the merge policy is `shadow` or `disabled`, the factory merges and closes nothing: the PM's message says only the operator can lower the count, and the operator gets one notice per change too.
 - When a PR merges or closes, the next tick lifts the cap and wakes idle lanes.
 - When the PR list cannot be read, the last list counts for 60 minutes; then claims are allowed until a tick reads the list again.

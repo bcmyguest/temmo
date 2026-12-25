@@ -6,7 +6,7 @@ import { linkedPrs, liveSessions } from "./factory-board.ts";
 import { prTask, runOfBranch } from "./merge-sweep.ts";
 import { runIds, runStatus } from "./pattern-runs.ts";
 import { writeFileAtomic } from "./store.ts";
-import { TaskClaimedError, wholeNotes } from "./tasks.ts";
+import { TaskClaimedError } from "./tasks.ts";
 import type { Cfg } from "./messaging.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON, run files and task records
@@ -44,21 +44,19 @@ export function prCapHeld(cfg: { stateDir: string; project: string }, now = Date
 /** Whether a lane may claim the task under this hold: always without one, else only a task with an open PR. */
 export const claimableUnder = (held: PrCap | undefined, id: string): boolean => !held || held.claimable.includes(id);
 
+/** Whether the task's owner is who last built it, so that owner may resume it at the cap (`started`, lib/tasks.ts). */
+export const resumable = (task: Json): boolean => Boolean(task?.owner) && task.started === task.owner;
+
 /**
- * The tasks an open PR belongs to. The run file's task settles it; else prTask's pick and the task whose note named the PR
- * first, so a later mention in another task's note claims nothing.
+ * The tasks an open PR exempts: of those naming it, the ones somebody started, or all when none was; plus prTask's pick.
+ * Refusing the task that finishes a PR is worse than one extra PR, so unclear ownership lets a task through.
  */
 function tasksOf(pr: Json, tasks: Json[], runOf: (id: string) => Json | undefined): string[] {
   const id = runOfBranch(String(pr.headRefName));
-  const run = id ? runOf(id) : undefined;
-  const built = prTask(tasks, pr, run, "merge-sweep", runOf);
-  if (built && built.id === run?.taskId) return [built.id];
-  const named = tasks.flatMap((task) => {
-    const note = wholeNotes<Json>(task.progress).find((entry) => linkedPrs({ progress: [entry] }, [pr]).length);
-    return note ? [{ id: task.id, at: Number(note.at) }] : [];
-  });
-  const first = Math.min(...named.map((item) => item.at));
-  return [...new Set([...(built ? [built.id] : []), ...named.filter((item) => item.at === first).map((item) => item.id)])];
+  const built = prTask(tasks, pr, id ? runOf(id) : undefined, "merge-sweep", runOf);
+  const named = tasks.filter((task) => linkedPrs(task, [pr]).length);
+  const started = named.filter((task) => task.started);
+  return [...new Set([...(built ? [built] : []), ...(started.length ? started : named)].map((task) => String(task.id)))];
 }
 
 /** Saves the open PRs; `paused` undefined (policy unreadable) keeps the last known. True when the cap held before and does not now. */
@@ -86,9 +84,10 @@ export async function tellPrCap(cfg: Cfg, { pms, notify, alert, wake }: { pms: {
   const remedy = paused
     ? "Merging is paused (the merge policy is not live), so the factory merges and closes nothing: only the operator can lower the count, by merging or closing PRs or setting the policy to live."
     : 'Get these PRs merged or closed first: assign fixes, or record "close PR #N: <why>" on the task.';
-  const held = `The factory's open PR cap holds: ${count}: ${listed(waiting)}. Lanes cannot claim a new task until the count drops below ${cap}; a task with an open PR stays claimable. ${remedy} Until the tick says the cap lifted, send backlog ready only for a task with an open PR, and start no blitz, cleanup, docs, ux or scout round, since each opens a PR.`;
+  const held = `The factory's open PR cap holds: ${count}: ${listed(waiting)}. Lanes cannot claim a new task until the count drops below ${cap}; a task with an open PR stays claimable. ${remedy} Until the tick says the cap lifted, send backlog ready only for a task with an open PR or one the tick names, and start no blitz, cleanup, docs, ux or scout round, since each opens a PR.`;
   const lifted = `The factory's open PR cap lifted: ${count}. Lanes may claim new tasks again; send backlog ready.`;
-  const told: Record<string, string> = {};
+  // Kept through a tick with no live factory run, so an unchanged list alerts the operator once.
+  const told: Record<string, string> = holds && paused ? { operator: saved.told.operator ?? "" } : {};
   const out: string[] = [];
   const tell = async (key: string, who: string, next: string, send: () => Promise<void>) => {
     told[key] = saved.told[key] ?? "";
@@ -135,7 +134,6 @@ export function assertPrCap(cfg: Cfg, task: Json, id: string, now = Date.now()):
   const held = prCapHeld(cfg, now);
   if (!held || claimableUnder(held, id)) return;
   const { inside, resumes } = factoryCaller(cfg, `${cfg.peer}#${cfg.session}`, task?.owner);
-  // `started` (lib/tasks.ts) names the owner who built it, so a status set by hand is no way past the cap.
-  if (!inside || (resumes && task?.owner && task.started === task.owner)) return;
+  if (!inside || (resumes && resumable(task))) return;
   throw new TaskClaimedError(`task ${id} waits: ${held.waiting.length} factory PRs are open (cap ${held.cap}): ${listed(held.waiting)}. Every task without an open PR is refused until one merges or closes. Claim a decided task with an open PR (${held.claimable.join(", ") || "none now"}), else end your turn without a handoff; the factory tick wakes you when claiming resumes.`);
 }
