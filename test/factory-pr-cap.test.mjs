@@ -1,11 +1,11 @@
 // The factory's open PR cap (lib/factory-pr-cap.ts): the tick saves the waiting team PRs, and a factory session's claim of new work is refused at the cap.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createBusServer, openMemoryStore } from "../lib/bus.ts";
 import { sessionLabel } from "../lib/config.ts";
-import { PR_CAP_FRESH_MS, prCapHeld } from "../lib/factory-pr-cap.ts";
+import { PR_CAP_FRESH_MS, prCapFile, prCapHeld } from "../lib/factory-pr-cap.ts";
 import { idleLaneFile, wakeIdleLanes } from "../lib/factory-stall.ts";
 import { maxOpenPrs, reconcileBoard } from "../lib/factory-tick.ts";
 import { processStart } from "../lib/process.ts";
@@ -15,6 +15,7 @@ import { busTaskCall } from "../lib/task-route.ts";
 import { addTask, createFileBackend, taskStoreFile, writeStore } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
+const POLICY = JSON.parse(readFileSync(new URL("../.temmo/factory/merge-policy.json", import.meta.url), "utf8"));
 const NATIVE = "lane-native";
 const LANE = `claude#${sessionLabel(NATIVE)}`;
 const PM = "claude#cccccccccccccccc";
@@ -44,14 +45,17 @@ function setup(t) {
   const tasks = createFileBackend(file);
   const cfg = { project: "demo", peer: "operator", stateDir: env.TEMMO_STATE_DIR, peers: [] };
   const sent = [];
-  // One board reconcile with this PR list; null makes gh fail.
-  const tick = (prs, { now = Date.now(), wake = true } = {}) => reconcileBoard({
+  const alerts = [];
+  // One board reconcile with this PR list; null makes gh fail, and no mode makes the merge policy unreadable.
+  const tick = (prs, { now = Date.now(), wake = true, mode } = {}) => reconcileBoard({
     cfg, root, tasks, now, wake, runner: { sessions: async () => ({ status: 500 }) },
-    run: async (file, argv) => (file === "gh" && argv[1] === "list" ? { status: prs ? 0 : 1, stdout: JSON.stringify(prs), stderr: "HTTP 502" } : { status: 1, stdout: "", stderr: "" }),
+    run: async (file, argv) => (file === "gh" && argv[1] === "list" ? { status: prs ? 0 : 1, stdout: JSON.stringify(prs), stderr: "HTTP 502" } : mode && argv[0] === "show" ? { status: 0, stdout: JSON.stringify({ ...POLICY, mode }), stderr: "" } : { status: 1, stdout: "", stderr: "" }),
     notify: async (address, text) => { sent.push([address, text]); },
+    alert: async (text) => { alerts.push(text); },
   });
   const claim = (address, id, extra = {}) => updateTask({ ...cfg, peer: "claude", session: address.split("#")[1] }, { id, owner: address, status: "building", ...extra }, env);
-  return { env, root, cfg, tasks, sent, tick, claim };
+  const update = (address, id, args) => updateTask({ ...cfg, peer: "claude", session: address.split("#")[1] }, { id, ...args }, env);
+  return { env, root, cfg, tasks, sent, alerts, tick, claim, update, saveRun, runs };
 }
 
 test("at the cap a lane or its feature run cannot start a new task, and the refusal writes nothing", async (t) => {
@@ -184,4 +188,102 @@ test("a sandboxed lane's claim through the bus is refused with the waiting PRs",
   await assert.rejects(claim("fresh"), /task fresh waits: 5 factory PRs are open/);
   await claim("has-pr");
   assert.deepEqual([tasks.get("fresh").status, tasks.get("has-pr").owner], ["decided", LANE]);
+});
+
+test("a task whose open PR is on any branch stays claimable, and that PR does not count", async (t) => {
+  const { cfg, tasks, tick, claim } = setup(t);
+  await tasks.update("fresh", { progress: { by: LANE, text: "PR #7" } });
+  await tick([...FIVE, pr(7, "fix/by-hand")]);
+  assert.equal(prCapHeld(cfg).waiting.length, 5);
+  await claim(LANE, "fresh");
+});
+
+test("a note that mentions another task's PR, by number or link, does not make a task claimable", async (t) => {
+  const { tasks, tick, claim } = setup(t);
+  await tasks.update("fresh", { progress: { by: PM, text: "start after PR #3 lands" } });
+  await tasks.update("fresh-2", { progress: { by: PM, text: "start after https://github.com/o/r/pull/4 lands" } });
+  await tasks.update("under-way", { progress: { by: LANE, text: "PR #4" } }, 2);
+  await tick(FIVE);
+  await assert.rejects(claim(LANE, "fresh"), /waits/);
+  await claim(LANE, "has-pr");
+});
+
+test("the run file's task owns the PR whatever other notes say", async (t) => {
+  const { tasks, tick, claim, saveRun } = setup(t);
+  saveRun({ id: "feat004", name: "feature", status: "done", taskId: "fresh-2" });
+  await tasks.update("fresh", { progress: { by: PM, text: "start after https://github.com/o/r/pull/6 lands" } });
+  await tick([...FIVE, pr(6, "team/feat004")]);
+  await assert.rejects(claim(LANE, "fresh"), /waits/);
+  await claim(LANE, "fresh-2");
+});
+
+test("started work resumes at the cap for its owner and its feature run, after the tick unblocks it too", async (t) => {
+  const { tasks, tick, claim, update, saveRun } = setup(t);
+  const lane2 = "claude#1111111111111111";
+  const engineer2 = "claude#2222222222222222";
+  saveRun({ id: "fac0001", name: "factory", instances: { pm: [PM], lane: [LANE, lane2], feature: ["run:feat001", "run:feat002"] } });
+  saveRun({ id: "feat002", name: "feature", instances: { engineer: [engineer2] } });
+  await tick(FIVE.slice(1));
+  await claim(LANE, "fresh");
+  await update(LANE, "fresh", { status: "blocked", block_on: "fresh-2" });
+  await tick(FIVE);
+  await assert.rejects(update(engineer2, "fresh", { status: "building" }), /waits/, "another lane's feature run starts it as new work");
+  await update(ENGINEER, "fresh", { status: "building" });
+  await update(LANE, "fresh", { status: "blocked" });
+  await tasks.update("fresh-2", { status: "done" });
+  await tick(FIVE);
+  assert.deepEqual([tasks.get("fresh").status, tasks.get("fresh").owner], ["decided", LANE]);
+  await claim(LANE, "fresh");
+  await tasks.update("fresh", { status: "done" });
+  await tasks.update("fresh", { status: "decided" });
+  await assert.rejects(claim(LANE, "fresh"), /waits/, "a reopened task is new work");
+});
+
+test("a status set by hand first does not get an unclaimed task past the cap", async (t) => {
+  const { tick, claim, update } = setup(t);
+  await tick(FIVE);
+  for (const status of ["review", "blocked"]) {
+    await update(LANE, "fresh", { status });
+    await assert.rejects(claim(LANE, "fresh"), /waits/);
+    await update(LANE, "fresh", { owner: LANE });
+    await assert.rejects(claim(LANE, "fresh"), /waits/);
+    await update(LANE, "fresh", { clear_owner: true });
+  }
+});
+
+test("while merging is paused the PM and the operator hear once per change that only the operator can lower the count", async (t) => {
+  const { sent, alerts, tick } = setup(t);
+  const caps = () => sent.splice(0).filter(([, text]) => /open PR cap/.test(text)).map(([, text]) => text);
+  for (const mode of ["shadow", "disabled"]) await tick(FIVE, { mode });
+  await tick(FIVE);
+  const [text, ...more] = caps();
+  assert.equal(more.length, 0, "an unreadable policy keeps the last known mode");
+  assert.match(text, /only the operator can lower the count/);
+  assert.doesNotMatch(text, /close PR #N/);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /only you can lower the count/);
+  await tick(FIVE, { mode: "live" });
+  assert.match(caps()[0], /record "close PR #N/);
+  assert.equal(alerts.length, 1);
+});
+
+test("a PM that replaces another hears that the cap holds", async (t) => {
+  const { sent, tick, saveRun } = setup(t);
+  await tick(FIVE);
+  sent.length = 0;
+  saveRun({ id: "fac0001", name: "factory", instances: { pm: [OUTSIDER], lane: [LANE] } });
+  await tick(FIVE);
+  assert.ok(sent.some(([address, text]) => address === OUTSIDER && /cap holds/.test(text)));
+});
+
+test("a malformed cap file or an unreadable run file refuses no session outside the factory", async (t) => {
+  const { cfg, runs, tick, claim } = setup(t);
+  await tick(FIVE);
+  for (const [name, text] of [["broken1", "{"], ["broken2", "[]"], ["broken3", '{"status":"running","definition":{"name":"factory"},"instances":{"feature":7}}']]) writeFileSync(join(runs, `${name}.json`), text);
+  await claim(OUTSIDER, "fresh");
+  await assert.rejects(claim(LANE, "fresh-2"), /waits/, "the readable factory run still holds its lanes");
+  for (const saved of [{}, { waiting: [{}], claimable: [] }, { waiting: [1, 2, 3, 4, 5], claimable: [] }, { waiting: FIVE }, null]) {
+    writeFileSync(prCapFile(cfg), JSON.stringify(saved && { at: Date.now(), cap: 5, ...saved }));
+    await claim(OUTSIDER, "fresh");
+  }
 });

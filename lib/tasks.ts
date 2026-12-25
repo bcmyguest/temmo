@@ -289,6 +289,7 @@ export function setTaskField(doc: TaskDoc, id: string, field: string, value: unk
   if (field === "status" && !STATUSES.includes(value as string)) throw new Error(`invalid status ${value}`);
   if (field === "priority" && !TASK_PRIORITIES.includes(value as string)) throw new Error(`invalid priority ${value}`);
   task[field] = value;
+  if (field === "status" && value === "done") delete task.started;
   task.updated = now;
   return task;
 }
@@ -520,7 +521,10 @@ function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
     if (!setters[key]) throw new Error(`cannot set ${key}`);
     setters[key](value);
   }
-  return findTask(doc, id);
+  const task = findTask(doc, id);
+  // Who built the task last: the open PR cap (lib/factory-pr-cap.ts) lets that owner resume it.
+  if (task.status === "building" && task.owner) task.started = task.owner;
+  return task;
 }
 
 /**

@@ -3,6 +3,7 @@
 // Off until the project's factory switch (lib/factory-switch.ts) or defaults.json "factory" turns it on.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { broadcastTopic } from "./config.ts";
 import { getPattern } from "./catalog/patterns.ts";
 import { concurrencyLimits, lanesFor } from "./concurrency.ts";
 import { autoAnswerTasks, closeObsoletePrs, closeRequestedPrs, closeStaleDrafts, openPrReport, listPrs, liveSessions, reconcilePrTasks, releaseStaleOwners, STALE_DRAFT_DAYS, unblockTasks } from "./factory-board.ts";
@@ -13,7 +14,7 @@ import { ceilingHold } from "./factory-status.ts";
 import { repoDir } from "./names.ts";
 import { basePolicy, mergeSweep } from "./merge-sweep.ts";
 import { currentMode, storedMode } from "./mode.ts";
-import { sendMessage } from "./messaging.ts";
+import { publish, sendMessage } from "./messaging.ts";
 import { definitionOf, findRoleSession, listRuns, rebriefRole, refreshDefinition, runnerDelivery, runStatus, TEMPLATE_LINE } from "./pattern-runs.ts";
 import { patternTick } from "./pattern-tick.ts";
 import { recordAutoQuestions } from "./questions.ts";
@@ -86,17 +87,19 @@ async function runnerSessions(runner: Json): Promise<Set<string> | undefined> {
  * to decided, and decided or blocked tasks drop owners that are no live session. Tells each factory PM which
  * tasks became claimable, unless wake is false. Returns the lines to journal.
  */
-export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, wake = true, now = Date.now() }: {
-  cfg: Cfg; root: string; runner: Json; tasks: Json; run: LandRun; notify: (address: string, text: string) => Promise<void>; wake?: boolean; now?: number;
+export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, alert, wake = true, now = Date.now() }: {
+  cfg: Cfg; root: string; runner: Json; tasks: Json; run: LandRun; notify: (address: string, text: string) => Promise<void>; alert?: (text: string) => Promise<void>; wake?: boolean; now?: number;
 }): Promise<string[]> {
   const by = "factory-tick";
   const out: string[] = [];
   let report = "";
   let prs: Json[] | undefined;
+  let mode: string | undefined;
   try {
     prs = await listPrs(root, run);
     out.push(...await reconcilePrTasks(tasks, prs, by));
-    const live = await basePolicy(run, root).then((policy) => policy.mode === "live", () => false);
+    mode = await basePolicy(run, root).then((policy) => policy.mode, () => undefined);
+    const live = mode === "live";
     out.push(...await closeObsoletePrs({ prs, tasks, cwd: root, live, run }));
     const closedNow = () => new Set(out.map((line) => /^(?:would )?closed? #(\d+)/.exec(line)?.[1]).filter(Boolean).map(Number));
     out.push(...await closeRequestedPrs({ prs, tasks, cwd: root, live, run, skip: closedNow() }));
@@ -110,10 +113,10 @@ export async function reconcileBoard({ cfg, root, runner, tasks, run, notify, wa
   if (prs) {
     try {
       const gone = new Set(out.map((line) => Number(/^closed (?:draft )?#(\d+)/.exec(line)?.[1])));
-      const lifted = savePrCap(cfg, { prs: prs.filter((pr) => !gone.has(pr.number)), tasks: tasks.list(), cap: maxOpenPrs(root), runOf: (id) => readRun(cfg, id), now });
+      const lifted = savePrCap(cfg, { prs: prs.filter((pr) => !gone.has(pr.number)), tasks: tasks.list(), cap: maxOpenPrs(root), ...(mode ? { paused: mode !== "live" } : {}), runOf: (id) => readRun(cfg, id), now });
       // Lanes woken for capped work may be woken again at once for new work.
       if (lifted) rmSync(idleLaneFile(cfg), { force: true });
-      out.push(...await tellPrCap(cfg, factoryPms(cfg), notify, wake));
+      out.push(...await tellPrCap(cfg, { pms: factoryPms(cfg), notify, wake, ...(alert ? { alert } : {}) }));
     } catch (error) { out.push(`open PR cap skipped: ${(error as Error).message}`); }
   }
   out.push(...await unblockTasks(tasks, by));
@@ -269,6 +272,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
   if (!existsSync(join(root, mission))) return [`skipped: no mission file ${mission}; write the product vision there or set "mission" in ${factoryConfig(root)}`];
   // Under the operator's address the sweep's notice reads as a system message, never as the operator's words.
   const notify = async (address: string, text: string) => { await sendMessage(cfg, address, text, cfg.peer === "operator" ? { system: true } : {}); };
+  const alert = async (text: string) => { await publish(cfg, broadcastTopic(cfg.project), text, { title: "temmo: factory PR cap" }); };
   // Under AFK auto mode a task question the mode answers (a merge ask too, under auto all) never waits on the operator.
   const answered = await autoAnswerTasks(tasks, await currentMode(cfg).catch(() => storedMode(cfg)), "auto-mode");
   if (answered.length) await recordAutoQuestions(cfg, answered.map((item) => ({ question: `${item.id}: ${item.question}`, ...(item.options ? { options: item.options.map((label) => ({ label })) } : {}) })));
@@ -285,7 +289,7 @@ export async function factoryTick({ cfg, root, runner, env = process.env, run, t
     .map((item) => `sweep: #${item.pr} ${item.action}${item.task ? ` (${item.task})` : ""}: ${item.detail}`);
   lines.unshift(...released);
   lines.push(...answered.map((item) => `${JOURNAL_PREFIX}auto-answered ${item.id}: ${item.answer}`));
-  lines.push(...(await reconcileBoard({ cfg, root, runner, tasks, run: run ?? execRun, notify, wake: !draining })).map((line) => `${JOURNAL_PREFIX}board: ${line}`));
+  lines.push(...(await reconcileBoard({ cfg, root, runner, tasks, run: run ?? execRun, notify, alert, wake: !draining })).map((line) => `${JOURNAL_PREFIX}board: ${line}`));
   // Stall lines carry the journal prefix, so the runner logs each action (runner/schedules.ts).
   const stalls = await checkStalls({ cfg, tasks, owned: listOwned(cfg), pms: factoryPms(cfg).map(({ pm }) => pm), notify, rebrief: (address) => rebriefSession(cfg, address, runner, env), thresholdMs: stallMinutes(root) * 60_000 });
   lines.push(...stalls.map((line) => `${JOURNAL_PREFIX}${line}`));
