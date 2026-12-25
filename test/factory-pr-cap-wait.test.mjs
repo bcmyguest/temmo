@@ -119,7 +119,7 @@ test("a lane still live from a hold that ended with no task ready is told once t
   await wake({ now: T0 + 5 * HOUR });
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], LANE);
-  assert.match(sent[0][1], /Send round over/);
+  assert.match(sent[0][1], /if there is none, send round over/);
 });
 
 test("the refusal tells a lane to wait and a feature run's role to hand back", (t) => {

@@ -134,7 +134,7 @@ export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, 
   const ids = ready.slice(0, 5).map((task) => task.id).join(", ");
   const text = ready.length
     ? `${ready.length} decided task(s) wait with no lane: ${ids}. Claim the first in priority order that no lane owns (task_update owner=you status=building) and build it.`
-    : "The open PR cap no longer holds, and no decided task is ready. Send round over.";
+    : "The open PR cap no longer holds. Claim a decided task whose blockers are done or have an open PR; if there is none, send round over.";
   const out: string[] = [];
   let changed = false;
   for (const run of runs) {
