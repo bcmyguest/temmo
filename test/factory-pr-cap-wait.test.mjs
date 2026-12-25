@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { getPattern } from "../lib/catalog/patterns.ts";
 import { listPrs } from "../lib/factory-board.ts";
-import { assertPrCap, PR_CAP_FRESH_MS, prCapEnd, prCapHeld, savePrCap } from "../lib/factory-pr-cap.ts";
+import { assertPrCap, PR_CAP_FRESH_MS, prCapEnd, prCapHeld, savePrCap, tellPrCap } from "../lib/factory-pr-cap.ts";
 import { wakeIdleLanes } from "../lib/factory-stall.ts";
 import { createPatternMember } from "../lib/pattern-member.ts";
 import { definitionOf, runStatus } from "../lib/pattern-runs.ts";
+import { patternTick } from "../lib/pattern-tick.ts";
 import { ownedFile } from "../lib/sessions/registry.ts";
 import { addTask, taskStoreFile, writeStore } from "../lib/tasks.ts";
 import { tempDir } from "./helpers/tmp.mjs";
@@ -50,13 +51,20 @@ function setup(t, { role = "lane", building = false } = {}) {
 }
 
 for (const role of ["lane", "pm"]) test(`a ${role} that waits at the cap is not nudged, and is again once the cap lifts`, async (t) => {
-  const { clock, save, turn, s, cfg } = setup(t, { role });
+  const { clock, save, turn, s, cfg, run } = setup(t, { role });
   save(prs(5));
+  await tellPrCap(cfg, { pms: [{ run, pm: PM }], notify: async () => {}, wake: true });
   for (let i = 0; i < 4; i += 1) assert.deepEqual(await turn(), { outcome: "success" });
   assert.equal(s.record.patternNudge, undefined);
   assert.equal(runStatus(cfg, "fac0001").status, "running");
   clock.now += 60_000;
   save(prs(4));
+  assert.match((await turn()).nudge, /without a handoff/);
+});
+
+test("a PM the tick has not told of the hold is nudged, since it would not hear of the lift either", async (t) => {
+  const { save, turn } = setup(t, { role: "pm" });
+  save(prs(5));
   assert.match((await turn()).nudge, /without a handoff/);
 });
 
@@ -67,7 +75,7 @@ test("a lane with a task to build is nudged at the cap", async (t) => {
 });
 
 test("the reaper counts a waiting role's idle time from the end of the hold", async (t) => {
-  const { cfg, address, clock, save, member } = setup(t);
+  const { env, cfg, address, clock, save, member } = setup(t);
   const label = address.split("#")[1];
   const owned = ownedFile(cfg, label);
   mkdirSync(join(owned, ".."), { recursive: true });
@@ -76,6 +84,8 @@ test("the reaper counts a waiting role's idle time from the end of the hold", as
   clock.now = T0 + 8 * HOUR;
   save(prs(5));
   assert.deepEqual(await member.reapPatternRuns(), [], "held");
+  const line = await patternTick({ cfg, pattern: "factory", task: "x", runner: {}, env, now: clock.now });
+  assert.match(line, /running since/, "the tick does not call a waiting run stuck");
   save(prs(4));
   assert.deepEqual(await member.reapPatternRuns(), [], "just lifted");
   clock.now += 7 * HOUR;
@@ -97,12 +107,15 @@ test("a hold ends when it lifts or when its list goes stale", (t) => {
 test("a lane still live from a hold that ended with no task ready is told once to send round over", async (t) => {
   const { cfg, run } = setup(t);
   const sent = [];
-  const wake = (options) => wakeIdleLanes({ cfg, tasks: { list: () => [] }, runs: [run], notify: async (to, text) => { sent.push([to, text]); }, thresholdMs: HOUR, capEnd: T0 + HOUR, now: T0 + 2 * HOUR, owned: [{ address: LANE, status: "idle", lastTurnAt: T0 }], ...options });
+  const wake = (options) => wakeIdleLanes({ cfg, tasks: { list: () => [] }, runs: [{ ...run, startedAt: T0 }], notify: async (to, text) => { sent.push([to, text]); }, thresholdMs: HOUR, capEnd: T0 + HOUR, now: T0 + 2 * HOUR, owned: [{ address: LANE, status: "idle", lastTurnAt: T0 }], ...options });
   await wake({ capEnd: undefined });
   await wake({ runs: [{ ...run, live: [{ role: "pm", index: 0 }] }] });
-  await wake({ owned: [{ address: LANE, status: "idle", lastTurnAt: T0 + HOUR + 1 }] });
+  await wake({ runs: [{ ...run, startedAt: T0 + HOUR + 1 }] });
+  await wake({ tasks: { list: () => [{ id: "q", status: "blocked", owner: LANE, question: { by: LANE, text: "which?" } }] } });
+  await wake({ owned: [{ address: LANE, status: "idle", lastTurnAt: T0, approvals: [{ id: "a1" }] }] });
   assert.deepEqual(sent, []);
-  await wake();
+  // The turn that was refused ended after the lift, as a turn started by a message can.
+  await wake({ owned: [{ address: LANE, status: "idle", lastTurnAt: T0 + HOUR + 1 }] });
   await wake({ now: T0 + 5 * HOUR });
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], LANE);

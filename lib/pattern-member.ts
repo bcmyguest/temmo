@@ -5,7 +5,7 @@
 // its effects in as seams, so this runs and is tested without a runner (test/pattern-member.test.mjs).
 import { MAX_BODY_CHARS } from "./config.ts";
 import { projectRoot } from "./sessions/launch.ts";
-import { idlesAtPrCap, prCapEnd, prCapHeld } from "./factory-pr-cap.ts";
+import { prCapWait, waitsAtPrCap } from "./factory-pr-cap.ts";
 import { listOwned } from "./sessions/registry.ts";
 import type { LandRun } from "./land.ts";
 import { teamPrs } from "./merge-sweep.ts";
@@ -14,7 +14,7 @@ import { CALL_PREFIX, failoverRole, isCallAddress, listRuns, runStatus, sessions
 import { validateMember } from "./catalog/teams.ts";
 import { parseHarnessModel } from "./harness.ts";
 import { nudgePlan, patternNudges } from "./pattern-nudge.ts";
-import { staleRoles, stallLimits, type Stale } from "./pattern-stall.ts";
+import { staleRoles, stallLimits } from "./pattern-stall.ts";
 import { patternWorkflowId } from "./pattern-workflow.ts";
 import { openQuestions } from "./questions.ts";
 import { needsDecision, openTasks } from "./tasks.ts";
@@ -98,7 +98,7 @@ export function createPatternMember(seams: PatternMemberSeams) {
     let run;
     try { run = runStatus(patternConfig(s.record.project), s.record.patternRun); } catch { return; }
     // A factory PM or lane told to wait at the open PR cap obeys by ending its turn; the tick wakes it.
-    if (prCapHeld(patternConfig(s.record.project), now()) && idlesAtPrCap(run, s.record.address, tasksIn(s.record.project))) return;
+    if (waitsAtPrCap(patternConfig(s.record.project), run, s.record.address, () => openTasks(s.record.project, env).list(), now())) return;
     const plan = nudgePlan(run, s.record.address, s.record.patternNudge, patternNudges(env));
     if (plan.action === "nudge") {
       s.record.patternNudge = plan.state;
@@ -110,17 +110,6 @@ export function createPatternMember(seams: PatternMemberSeams) {
       save(s);
       if (await failoverMember(s, plan.reason)) done.replaced = true;
     }
-  }
-
-  function tasksIn(project: string): Json[] {
-    try { return openTasks(project, env).list(); } catch { return []; }
-  }
-
-  // Time spent waiting at the open PR cap is not idle time: the idle limit counts from the end of the hold.
-  function waitedAtPrCap(cfg: Json, run: Json, item: Stale, idleMs: number): boolean {
-    if (item.state !== "idle" || run.definition?.name !== "factory") return false;
-    const end = prCapEnd(cfg, now());
-    return end !== undefined && now() - end < idleMs && idlesAtPrCap(run, item.address, tasksIn(cfg.project));
   }
 
   // An unanswered ask_question, an open approval card, or a task question this session put to the operator.
@@ -153,7 +142,7 @@ export function createPatternMember(seams: PatternMemberSeams) {
       for (const run of listRuns(cfg)) {
         if (run.status !== "running" || !run.runner) continue;
         const parent = endedParent(cfg.project, run);
-        const stale = parent ? [] : staleRoles(run, owned, { now: now(), activity, ...limits }).filter((item) => !waitedAtPrCap(cfg, run, item, limits.idleMs));
+        const stale = parent ? [] : staleRoles(run, owned, { now: now(), activity, waitedUntil: prCapWait(cfg, () => openTasks(cfg.project, env).list(), now()), ...limits });
         const fail = stale.find((item) => item.action === "fail");
         const reason = parent ?? (fail ? `role ${fail.role} ${STALE_WORDS[fail.state]} since ${new Date(fail.since).toISOString()} (${fail.address})` : null);
         if (reason) {

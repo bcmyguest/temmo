@@ -2,10 +2,12 @@
 // (the factory's concurrency.factoryRuns, else one). A skip names each run, and a stuck one says since when, so a stalled
 // schedule never logs a bare success.
 import { setTimeout as delay } from "node:timers/promises";
+import { prCapWait } from "./factory-pr-cap.ts";
 import { listRuns } from "./pattern-runs.ts";
 import { stallLimits, unsettledLine } from "./pattern-stall.ts";
 import { isProjectPaused } from "./project-pause.ts";
 import { listOwned } from "./sessions/registry.ts";
+import { openTasks } from "./tasks.ts";
 import type { Cfg } from "./messaging.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- run files, owned records and runner replies are JSON
@@ -42,7 +44,7 @@ export async function patternTick({ cfg, pattern, task, runner, env = process.en
   const owned = new Map(ownedList.map((record) => [record.address, record]));
   const unsettled = runs.filter((run: Json) => run.status === "running" || run.status === "suspended");
   const paused = isProjectPaused(cfg);
-  const line = (run: Json) => unsettledLine(run, owned, { now, ...stallLimits(env) });
+  const line = (run: Json) => unsettledLine(run, owned, { now, waitedUntil: prCapWait(cfg, () => openTasks(cfg.project, env).list(), now), ...stallLimits(env) });
   if (check) {
     return JSON.stringify({
       project: cfg.project, pattern, paused, unsettled: unsettled[0]?.id ?? null, ...(unsettled.length ? { line: line(unsettled[0]) } : {}),

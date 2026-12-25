@@ -51,12 +51,23 @@ export function prCapEnd(cfg: { stateDir: string; project: string }, now = Date.
   return Math.min(now, saved.at + PR_CAP_FRESH_MS);
 }
 
-/** Whether the session is a PM or lane of a factory run with no task to build: at the cap it is told to end its turn and wait for the tick. */
-export function idlesAtPrCap(run: Json, address: string, tasks: Json[]): boolean {
+/** Whether the session is a PM or lane of a factory run with no task to build. An unreadable task store counts as none. */
+function idlesInFactory(run: Json, address: string, tasks: () => Json[]): boolean {
   if (run?.definition?.name !== "factory") return false;
-  const waits = ["pm", "lane"].some((role) => (run.instances?.[role] ?? []).includes(address) || run.sessions?.[role] === address);
-  return waits && !tasks.some((task) => task.status === "building" && task.owner === address);
+  if (!["pm", "lane"].some((role) => (run.instances?.[role] ?? []).includes(address) || run.sessions?.[role] === address)) return false;
+  try { return !tasks().some((task) => task.status === "building" && task.owner === address); } catch { return true; }
 }
+
+/** Whether ending a turn without a handoff is what the hold asks of this session: of an idle lane always, of a PM once it was told, since only a PM told of the hold hears that it ended. */
+export function waitsAtPrCap(cfg: { stateDir: string; project: string }, run: Json, address: string, tasks: () => Json[], now = Date.now()): boolean {
+  const held = prCapHeld(cfg, now);
+  if (!held || !idlesInFactory(run, address, tasks)) return false;
+  return (run.instances?.lane ?? []).includes(address) || Boolean(held.told[`${run.id} ${address}`]);
+}
+
+/** The reaper's `waitedUntil` (lib/pattern-stall.ts): an idle factory PM or lane waited until the hold ended. */
+export const prCapWait = (cfg: { stateDir: string; project: string }, tasks: () => Json[], now = Date.now()) => (run: Json, address: string): number | undefined =>
+  idlesInFactory(run, address, tasks) ? prCapEnd(cfg, now) : undefined;
 
 /** Whether a task, or a patch to one, names the PR by number, link or head branch in its title, detail or notes. A mention may let an extra task through; the task that finishes the PR is never refused. */
 function namesPr(task: Json, pr: OpenPr): boolean {

@@ -4,7 +4,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "./store.ts";
+import { enteredAt } from "./pattern-stall.ts";
+import { openQuestions } from "./questions.ts";
 import { sortTasks } from "./task-order.ts";
+import { needsDecision } from "./tasks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- tasks and owned records are JSON read from disk
 type Json = any;
@@ -119,6 +122,12 @@ export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, 
   const freed = !ready.length && capEnd !== undefined && capEnd < now ? capEnd : undefined;
   if (!ready.length && freed === undefined) return [];
   const building = new Set(list.filter((task) => task.status === "building" && task.owner).map((task) => task.owner));
+  // A lane that became live before the hold ended and has not handed off since, unless it waits on the operator.
+  const stranded = (run: Json, index: number, address: string, record: Json, end: number) =>
+    (run.live ?? []).some((token: Json) => token.role === "lane" && token.index === index)
+    && enteredAt(run, "lane", index) < end && (woken[address] ?? 0) < end
+    && !record.approvals?.length && !list.some((task) => needsDecision(task) && task.question?.by === address)
+    && !openQuestions({ ...cfg, peer: address.split("#")[0], session: address.split("#")[1] } as Json).length;
   const records = new Map(owned.map((record) => [record.address, record]));
   const file = idleLaneFile(cfg);
   const woken: Record<string, number> = readEpisodes(file) as Json;
@@ -133,7 +142,7 @@ export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, 
     for (const [index, address] of (run.instances?.lane ?? []).entries()) {
       const record = records.get(address);
       if (typeof address !== "string" || !record || record.status !== "idle" || record.run || building.has(address)) continue;
-      if (freed !== undefined && (!(run.live ?? []).some((token: Json) => token.role === "lane" && token.index === index) || Math.max(record.lastTurnAt ?? 0, woken[address] ?? 0) >= freed)) continue;
+      if (freed !== undefined && !stranded(run, index, address, record, freed)) continue;
       // A lane whose process exited (a runner restart) comes back only through a rebrief; without one it stays down.
       if (record.down && !rebrief) continue;
       if (typeof woken[address] === "number" && now - woken[address] < thresholdMs) continue;
