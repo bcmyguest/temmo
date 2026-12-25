@@ -54,4 +54,4 @@ Then, for each finding: the input or steps, the actual and expected result, the 
 
 ## One reviewer is the default
 
-A review is one session with this skill. `review-swarm` is a team the operator can start instead: `temmo pattern start review-swarm "<branch or PR, head hash, acceptance criteria>"` runs three reviewers side by side, joins their findings, and sends blocking ones to a fixer. It costs several times one review and has not been shown to find more, so do not start or suggest it as a matter of course.
+A review is one session with this skill. `review-swarm` is a team the operator can start instead: `temmo pattern start review-swarm "<pushed branch, head hash, acceptance criteria>"` runs three reviewers side by side, joins their findings, and sends blocking ones to a fixer. It costs several times one review and has not been shown to find more, so do not start or suggest it as a matter of course.

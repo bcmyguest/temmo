@@ -423,7 +423,7 @@ The required `brief ready` handoff sends the PM the task ID, objective, scope, c
 
 ## Review swarm (opt-in)
 
-One reviewer with the `review` skill (`skills/review/SKILL.md`) is the default way to review a change. The built-in pattern `review-swarm` (`lib/team-templates/review-swarm/team.dot`) is an alternative the operator starts: `temmo pattern start review-swarm "<branch or PR, head hash, acceptance criteria>"`. No template, schedule or merge sweep calls it. It costs several times one review, and no measurement yet shows that it finds more.
+One reviewer with the `review` skill (`skills/review/SKILL.md`) is the default way to review a change. The built-in pattern `review-swarm` (`lib/team-templates/review-swarm/team.dot`) is an alternative the operator starts: `temmo pattern start review-swarm "<pushed branch, head hash, acceptance criteria>"`. No template, schedule or merge sweep calls it. It costs several times one review, and no measurement yet shows that it finds more.
 
 | Role | Model | Job |
 |---|---|---|
@@ -431,7 +431,7 @@ One reviewer with the `review` skill (`skills/review/SKILL.md`) is the default w
 | `checker` (3) | Opus 5.6 | Review the same head side by side, each with its own focus: behaviour, effects outside the diff and security, tests and docs |
 | `fixer` | Opus 5.5 | Adds a failing test per blocking finding, fixes it, and lands the branch as a PR |
 
-`scope` and `fixed` are broadcasts; `reviewed` is a fan-in, so the lead wakes once per round. A fan-in hands on only the last note, and notes are cut to 1,000 characters, so each checker writes its full report to `review-swarm/<head>-<instance>.md` in the run checkout's git directory and the lead reads all three. `fix` has a cap of 3; a fourth suspends the run for the operator.
+`scope` and `fixed` are broadcasts; `reviewed` is a fan-in, so the lead wakes once per round. A fan-in hands on only the last note, and notes are cut to 1,000 characters, so each checker writes its full report to `review-swarm/<head>-<instance>.md` in the run checkout's git directory and the lead reads all three. Those files go with the sandbox; the lead's last reply in the run view holds the joined verdict. `fix` has a cap of 3; a fourth suspends the run for the operator.
 
 Fixes land on `team/<run>`. When the task names an existing PR, the first fix opens a second draft PR and leaves the named one unchanged.
 
