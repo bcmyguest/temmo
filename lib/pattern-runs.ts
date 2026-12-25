@@ -1000,12 +1000,17 @@ export function runStatus(cfg: Cfg, id: string): Run {
   return readRunFile(runFile(cfg, id), id);
 }
 
-export function listRuns(cfg: Cfg): Run[] {
+/** The id of every saved run file, readable or not. */
+export function runIds(cfg: Cfg): string[] {
   const names = new Set<string>();
   for (const dir of [runsDir(cfg), legacyRunsDir(cfg)]) {
     try { for (const name of readdirSync(dir)) names.add(name); } catch { /* no runs yet */ }
   }
   return [...names].filter((name) => name.endsWith(".json") && RUN_ID.test(name.slice(0, -5)))
-    .map((name) => runStatus(cfg, name.slice(0, -5)))
+    .map((name) => name.slice(0, -5));
+}
+
+export function listRuns(cfg: Cfg): Run[] {
+  return runIds(cfg).map((id) => runStatus(cfg, id))
     .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
 }

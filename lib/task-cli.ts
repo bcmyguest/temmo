@@ -1,12 +1,14 @@
 /** `temmo task ...`: list, show, add, set, block, progress, ask, own, remove, render, import. Store: lib/tasks.ts. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { assertPrCap } from "./factory-pr-cap.ts";
 import { onHost } from "./run-terminal.ts";
 import { projectRoot } from "./sessions/launch.ts";
 import { busTaskCall, type TaskOp } from "./task-route.ts";
 import { STATUSES, TASK_PRIORITIES, importReport, leftOut, openTasks, priorityOf, renderFeatureRequests, sortTasks, validateTasks, wholeNotes } from "./tasks.ts";
+import type { Cfg } from "./messaging.ts";
 // Any loadConfig result, the disabled one included; task reads only these fields.
-type TaskCfg = { enabled?: boolean; project?: string; peer?: string; session?: string; url?: string; token?: string };
+type TaskCfg = { enabled?: boolean; project?: string; peer?: string; session?: string; url?: string; token?: string; stateDir?: string };
 type Writer = { write: (chunk: string) => void };
 type TaskLine = { id: string; status: string; owner?: string | null; run?: string | null; title: string };
 
@@ -46,7 +48,10 @@ function localStore(cfg: TaskCfg & { project: string }, env: NodeJS.ProcessEnv, 
     list: async () => sortTasks(tasks().list()),
     get: async (id) => tasks().get(id),
     add: (fields) => tasks().add(fields, now),
-    update: async (id, patch) => { await tasks().update(id, patch, now); },
+    update: async (id, patch) => {
+      if (patch.status === "building") assertPrCap(cfg as Cfg, tasks().list().find((task) => task.id === id), id, patch, now);
+      await tasks().update(id, patch, now);
+    },
     progress: async (id, text) => { await tasks().addProgress(id, { by: author(cfg), text }, now); },
   };
 }

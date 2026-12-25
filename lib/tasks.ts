@@ -14,6 +14,7 @@ import { withLock } from "./state.ts";
 import { appDir } from "./names.ts";
 import { writeJson } from "./store.ts";
 import { TASK_PRIORITY_DEFAULT, TASK_PRIORITIES, priorityOf, sortTasks } from "./task-order.ts";
+import { markStarted } from "./task-started.ts";
 import { type Reservation, type ReserveFields, reservationProblem, releaseGlob, reserveGlob } from "./reservations.ts";
 
 export { TASK_PRIORITIES, TASK_PRIORITY_DEFAULT, priorityOf, sortTasks };
@@ -35,6 +36,7 @@ export const STATUSES = ["open", "decided", "building", "review", "blocked", "do
 export const REVIEW_ACTIONS = ["accept", "return"];
 // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime review action
 const REVIEW_RESULT: Record<string, string> = { accept: "done", return: "decided" };
+const TASK_FIELDS = ["status", "title", "detail", "run", "priority"];
 export const BACKENDS = ["file"];
 export const BACKEND_DEFAULT = "file";
 export const TASKS_VERSION = 1;
@@ -285,10 +287,11 @@ export function addTask(doc: TaskDoc, { id, title, detail, status = "open", prio
 
 export function setTaskField(doc: TaskDoc, id: string, field: string, value: unknown, now: number = Date.now()): Task {
   const task = findTask(doc, id);
-  if (!["status", "title", "detail", "run", "priority"].includes(field)) throw new Error(`cannot set ${field}`);
+  if (!TASK_FIELDS.includes(field)) throw new Error(`cannot set ${field}`);
   if (field === "status" && !STATUSES.includes(value as string)) throw new Error(`invalid status ${value}`);
   if (field === "priority" && !TASK_PRIORITIES.includes(value as string)) throw new Error(`invalid priority ${value}`);
   task[field] = value;
+  if (field === "status" && value === "done") delete task.started;
   task.updated = now;
   return task;
 }
@@ -503,11 +506,7 @@ function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime patch key
   const setters: Record<string, (value: Json) => Task> = {
     create: (value) => addTask(doc, { id, title: value.title }, now),
-    status: (value) => setTaskField(doc, id, "status", value, now),
-    title: (value) => setTaskField(doc, id, "title", value, now),
-    detail: (value) => setTaskField(doc, id, "detail", value, now),
-    run: (value) => setTaskField(doc, id, "run", value, now),
-    priority: (value) => setTaskField(doc, id, "priority", value, now),
+    ...Object.fromEntries(TASK_FIELDS.map((field) => [field, (value: Json) => setTaskField(doc, id, field, value, now)])),
     owner: (value) => ownTask(doc, id, value, now),
     claim: (value) => claimTask(doc, id, value, now),
     block: (value) => blockTask(doc, id, value, now),
@@ -516,11 +515,12 @@ function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
     ask: (value) => askTask(doc, id, value, now),
     answer: (value) => answerTask(doc, id, value, now),
   };
+  markStarted(doc.tasks.find((item) => item.id === id));
   for (const [key, value] of Object.entries(patch)) {
     if (!setters[key]) throw new Error(`cannot set ${key}`);
     setters[key](value);
   }
-  return findTask(doc, id);
+  return markStarted(findTask(doc, id));
 }
 
 /**
