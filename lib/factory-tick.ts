@@ -20,6 +20,7 @@ import { patternTick } from "./pattern-tick.ts";
 import { recordAutoQuestions } from "./questions.ts";
 import { JOURNAL_PREFIX } from "./schedule-session.ts";
 import { listOwned } from "./sessions/registry.ts";
+import { readJson } from "./store.ts";
 import { openTasks } from "./tasks.ts";
 import { execRun, type LandRun } from "./land.ts";
 import type { Cfg } from "./messaging.ts";
@@ -64,8 +65,7 @@ export function staleDraftDays(root: string): number {
 
 /** factory.json "maxOpenPrs", else MAX_OPEN_PRS. Throws on a value that is not a positive whole number. */
 export function maxOpenPrs(root: string): number {
-  const file = join(root, factoryConfig(root));
-  const value = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).maxOpenPrs ?? MAX_OPEN_PRS : MAX_OPEN_PRS;
+  const value = readJson<{ maxOpenPrs?: number }>(join(root, factoryConfig(root)))?.maxOpenPrs ?? MAX_OPEN_PRS;
   if (!Number.isInteger(value) || !(value > 0)) throw new Error(`${factoryConfig(root)} maxOpenPrs must be a positive whole number`);
   return value;
 }
