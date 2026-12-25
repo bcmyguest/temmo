@@ -431,7 +431,11 @@ One reviewer with the `review` skill (`skills/review/SKILL.md`) is the default w
 | `checker` (3) | Opus 5.6 | Review the same head side by side, each with its own focus: behaviour, effects outside the diff and security, tests and docs |
 | `fixer` | Opus 5.5 | Adds a failing test per blocking finding, fixes it, and lands the branch as a PR |
 
-`scope` and `fixed` are broadcasts; `reviewed` is a fan-in, so the lead wakes once per round. `fix` has a cap of 3. The run never merges, and its reports are no approval for the merge sweep, because no role is named `reviewer`.
+`scope` and `fixed` are broadcasts; `reviewed` is a fan-in, so the lead wakes once per round. A fan-in hands on only the last note, and notes are cut to 1,000 characters, so each checker writes its full report to `review-swarm/<head>-<instance>.md` in the run checkout's git directory and the lead reads all three. `fix` has a cap of 3; a fourth suspends the run for the operator.
+
+Fixes land on `team/<run>`. When the task names an existing PR, the first fix opens a second draft PR and leaves the named one unchanged.
+
+The run never merges, and its reports are no approval for the merge sweep, because no role is named `reviewer`.
 
 ## Anti-Memetics Division
 
