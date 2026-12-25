@@ -5,6 +5,7 @@
 // its effects in as seams, so this runs and is tested without a runner (test/pattern-member.test.mjs).
 import { MAX_BODY_CHARS } from "./config.ts";
 import { projectRoot } from "./sessions/launch.ts";
+import { prCapWait, waitsAtPrCap } from "./factory-pr-cap.ts";
 import { listOwned } from "./sessions/registry.ts";
 import type { LandRun } from "./land.ts";
 import { teamPrs } from "./merge-sweep.ts";
@@ -96,6 +97,8 @@ export function createPatternMember(seams: PatternMemberSeams) {
     if (waitsOnOperator(s)) return;
     let run;
     try { run = runStatus(patternConfig(s.record.project), s.record.patternRun); } catch { return; }
+    // A factory PM or lane told to wait at the open PR cap obeys by ending its turn; the tick wakes it.
+    if (waitsAtPrCap(patternConfig(s.record.project), run, s.record.address, () => openTasks(s.record.project, env).list(), now())) return;
     const plan = nudgePlan(run, s.record.address, s.record.patternNudge, patternNudges(env));
     if (plan.action === "nudge") {
       s.record.patternNudge = plan.state;
@@ -139,7 +142,7 @@ export function createPatternMember(seams: PatternMemberSeams) {
       for (const run of listRuns(cfg)) {
         if (run.status !== "running" || !run.runner) continue;
         const parent = endedParent(cfg.project, run);
-        const stale = parent ? [] : staleRoles(run, owned, { now: now(), activity, ...limits });
+        const stale = parent ? [] : staleRoles(run, owned, { now: now(), activity, waitedUntil: prCapWait(cfg, () => openTasks(cfg.project, env).list(), now()), ...limits });
         const fail = stale.find((item) => item.action === "fail");
         const reason = parent ?? (fail ? `role ${fail.role} ${STALE_WORDS[fail.state]} since ${new Date(fail.since).toISOString()} (${fail.address})` : null);
         if (reason) {

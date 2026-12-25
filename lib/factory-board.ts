@@ -32,7 +32,7 @@ const CHILD_RUN = /^run:/;
 
 /** Every PR of the repo, newest first, with what the reconcile reads; gh runs in cwd. */
 export async function listPrs(cwd: string, run: LandRun = execRun): Promise<Json[]> {
-  const result = await run("gh", ["pr", "list", "--state", "all", "--limit", PR_LIMIT, "--json", "number,url,state,isDraft,headRefName,updatedAt,title,files"], { cwd, encoding: "utf8" });
+  const result = await run("gh", ["pr", "list", "--state", "all", "--limit", PR_LIMIT, "--json", "number,url,state,isDraft,headRefName,isCrossRepository,updatedAt,title,files"], { cwd, encoding: "utf8" });
   if (result.status !== 0) throw new Error(`gh pr list failed: ${String(result.stderr ?? "").trim().split("\n").at(-1) || `exit ${result.status}`}`);
   return JSON.parse(String(result.stdout));
 }

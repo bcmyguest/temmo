@@ -4,7 +4,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "./store.ts";
+import { enteredAt } from "./pattern-stall.ts";
+import { openQuestions } from "./questions.ts";
 import { sortTasks } from "./task-order.ts";
+import { needsDecision } from "./tasks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- tasks and owned records are JSON read from disk
 type Json = any;
@@ -105,30 +108,41 @@ export async function checkStalls({ cfg, tasks, owned, pms, notify, rebrief, thr
  * Wakes each idle lane of a running factory run while a decided task that no lane owns has every blocker done: a lane
  * whose owned record is idle with no queued run and that owns no building task, including one whose process exited, which
  * the rebrief starts again. An ended lane is left to the PM. Each lane
- * is rebriefed, then told, at most once per threshold. `claimable` drops tasks the open PR cap holds. Returns one line per action.
+ * is rebriefed, then told, at most once per threshold. `claimable` drops tasks the open PR cap holds. With no such task,
+ * a lane still live from a hold that ended (`capEnd`) is told once to send round over, since it was told to wait for the tick. Returns one line per action.
  */
-export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, claimable = () => true, now = Date.now() }: {
+export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, thresholdMs, claimable = () => true, capEnd, now = Date.now() }: {
   cfg: { stateDir: string; project: string }; tasks: Json; owned: Json[]; runs: Json[];
-  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; claimable?: (task: Json) => boolean; now?: number;
+  notify: (address: string, text: string) => Promise<void>; rebrief?: (address: string) => Promise<string>; thresholdMs: number; claimable?: (task: Json) => boolean; capEnd?: number; now?: number;
 }): Promise<string[]> {
   const list: Json[] = tasks.list();
   const byId = new Map(list.map((task) => [task.id, task]));
   const ready = sortTasks(list.filter((task) => task.status === "decided" && !task.owner && claimable(task)
     && (task.blockers ?? []).every((id: string) => byId.get(id)?.status === "done")));
-  if (!ready.length) return [];
+  const freed = !ready.length && capEnd !== undefined && capEnd < now ? capEnd : undefined;
+  if (!ready.length && freed === undefined) return [];
   const building = new Set(list.filter((task) => task.status === "building" && task.owner).map((task) => task.owner));
+  // A lane that became live before the hold ended and has not handed off since, unless it waits on the operator.
+  const stranded = (run: Json, index: number, address: string, record: Json, end: number) =>
+    (run.live ?? []).some((token: Json) => token.role === "lane" && token.index === index)
+    && enteredAt(run, "lane", index) < end && (woken[address] ?? 0) < end
+    && !record.approvals?.length && !list.some((task) => needsDecision(task) && task.question?.by === address)
+    && !openQuestions({ ...cfg, peer: address.split("#")[0], session: address.split("#")[1] } as Json).length;
   const records = new Map(owned.map((record) => [record.address, record]));
   const file = idleLaneFile(cfg);
   const woken: Record<string, number> = readEpisodes(file) as Json;
   const ids = ready.slice(0, 5).map((task) => task.id).join(", ");
-  const text = `${ready.length} decided task(s) wait with no lane: ${ids}. Claim the first in priority order that no lane owns (task_update owner=you status=building) and build it.`;
+  const text = ready.length
+    ? `${ready.length} decided task(s) wait with no lane: ${ids}. Claim the first in priority order that no lane owns (task_update owner=you status=building) and build it.`
+    : "The open PR cap no longer holds. Claim a decided task whose blockers are done or have an open PR; if there is none, send round over.";
   const out: string[] = [];
   let changed = false;
   for (const run of runs) {
     if (run.definition?.name !== "factory" || run.status !== "running") continue;
-    for (const address of run.instances?.lane ?? []) {
+    for (const [index, address] of (run.instances?.lane ?? []).entries()) {
       const record = records.get(address);
       if (typeof address !== "string" || !record || record.status !== "idle" || record.run || building.has(address)) continue;
+      if (freed !== undefined && !stranded(run, index, address, record, freed)) continue;
       // A lane whose process exited (a runner restart) comes back only through a rebrief; without one it stays down.
       if (record.down && !rebrief) continue;
       if (typeof woken[address] === "number" && now - woken[address] < thresholdMs) continue;
@@ -141,7 +155,7 @@ export async function wakeIdleLanes({ cfg, tasks, owned, runs, notify, rebrief, 
       try { await notify(address, text); } catch (error) { out.push(`stall: could not wake idle lane ${address} (run ${run.id}): ${(error as Error).message}`); continue; }
       woken[address] = now;
       changed = true;
-      out.push(`stall: woke idle lane ${address} (run ${run.id}): ${ready.length} decided task(s) wait`);
+      out.push(`stall: woke idle lane ${address} (run ${run.id}): ${ready.length ? `${ready.length} decided task(s) wait` : "the open PR cap ended"}`);
     }
   }
   if (changed) writeFileAtomic(file, `${JSON.stringify(woken)}\n`);

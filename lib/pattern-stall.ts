@@ -10,6 +10,8 @@ export const IDLE_HOURS = 6;
 
 export type Stale = { role: string; index: number; address: string; state: "dead" | "idle" | "stuck"; since: number; action: "failover" | "fail" | "wait" };
 export type StallLimits = { offlineMs: number; idleMs: number };
+/** When a role last stopped waiting for something other than its own work (`now` while it waits), so that time is not idle time. */
+export type WaitedUntil = (run: Json, address: string) => number | undefined;
 
 /** defaults.json `patternOfflineMinutes` and `patternIdleHours`, else 10 minutes and 6 hours. */
 export function stallLimits(env: NodeJS.ProcessEnv = process.env): StallLimits {
@@ -37,7 +39,7 @@ export function enteredAt(run: Json, role: string, index: number): number {
  * agents. `owned` maps address to owned record; `activity` gives the runner's last harness event for an address.
  * The clock reads the record's lastTurnAt, not updatedAt: a runner restart or resume rewrites the record without progress.
  */
-export function staleRoles(run: Json, owned: Map<string, Json>, { now, offlineMs, idleMs, activity }: { now: number; activity?: (address: string) => number | undefined } & StallLimits): Stale[] {
+export function staleRoles(run: Json, owned: Map<string, Json>, { now, offlineMs, idleMs, activity, waitedUntil }: { now: number; activity?: (address: string) => number | undefined; waitedUntil?: WaitedUntil } & StallLimits): Stale[] {
   if (run?.status !== "running") return [];
   const out: Stale[] = [];
   for (const { role, index } of run.live ?? []) {
@@ -59,14 +61,14 @@ export function staleRoles(run: Json, owned: Map<string, Json>, { now, offlineMs
       continue;
     }
     if (record.status !== "idle" || record.run) continue;
-    const since = Math.max(entered, lastTurn);
+    const since = Math.max(entered, lastTurn, waitedUntil?.(run, address) ?? 0);
     out.push({ role, index, address, state: "idle", since, action: now - since >= idleMs ? "fail" : "wait" });
   }
   return out;
 }
 
 /** The line a scheduled tick logs when an earlier run of its pattern is unsettled: stuck (with its role and date) or still active. */
-export function unsettledLine(run: Json, owned: Map<string, Json>, limits: { now: number } & StallLimits): string {
+export function unsettledLine(run: Json, owned: Map<string, Json>, limits: { now: number; waitedUntil?: WaitedUntil } & StallLimits): string {
   const stuck = staleRoles(run, owned, limits).filter((item) => item.action !== "wait");
   if (stuck.length) {
     const first = stuck.sort((a, b) => a.since - b.since)[0];
