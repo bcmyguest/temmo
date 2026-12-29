@@ -3,9 +3,14 @@ import { clipSummary, SLACK_S, splitTurns } from "./chat-turns.js";
 import { interleave, readableText, runningSubagents, summarize } from "./activity-rows.js";
 import { WORKING_MS } from "./session-state.js";
 import { machinePrompt, operatorPrompt } from "../../lib/machine-prompt.ts";
+import { loginFailure } from "../../lib/login-failure.ts";
 
 // A turn counts as finished only when its stop row says the turn ended; "session ended" and subagent stops do not.
 const TURN_ENDED = /^turn ended/;
+// The stop a failed run leaves behind: "turn ended · failed" (runner/publish.ts).
+const TURN_FAILED = /· failed$/;
+// The peer part of an address names the agent's harness, which the login check reads (web/server/ui.ts's reportedLogin).
+const harnessOf = address => String(address || "").split("#")[0];
 // The activity feed's tool label for harness and agent messages arriving as prompts; they are not the agent's reply.
 const AGENT_MESSAGE = "Agent message";
 // The browser has no environment; the wake flag is a server-side concern.
@@ -56,20 +61,28 @@ export function withoutAnswered(messages) {
   return messages.filter(message => !(message.replyTo && asks.has(message.replyTo)));
 }
 
-/** Consecutive completion rows of one session become one row: its turn count and the last text it had. */
+/** Consecutive completion rows of one session become one row: its turn count and the last text it had. A failed row never merges with a finished one. */
 function collapse(rows) {
   const out = [];
   for (const row of rows) {
     const last = out.at(-1);
-    if (last && last.agent === row.agent) out[out.length - 1] = { ...last, turns: last.turns + 1, time: row.time, text: row.text || last.text };
+    if (last && last.agent === row.agent && Boolean(last.failed) === Boolean(row.failed)) out[out.length - 1] = { ...last, turns: last.turns + 1, time: row.time, text: row.text || last.text };
     else out.push(row);
   }
   return out;
 }
 
+/** The turn's login failure: its last row, when a failed stop follows the agent CLI's own no-login error; null otherwise. */
+export function loginFailureOf(turn) {
+  const last = turn.rows.at(-1);
+  if (!last || last.type !== "error" || last.tool || !TURN_FAILED.test(turn.stop?.input || "")) return null;
+  return loginFailure(harnessOf(last.agent), last.output) ? last : null;
+}
+
 /**
  * Finished turns as "completion" rows. A turn counts when it ends with a reply or the operator typed its prompt;
- * its text is the final reply's first line, unless the session already posted that text nearby.
+ * its text is the final reply's first line, unless the session already posted that text nearby. A turn that failed
+ * for want of a login is marked failed with its error's first line.
  */
 export function completionRows(turnsByAgent, messages = []) {
   const said = groupBy(messages, message => message.from);
@@ -77,11 +90,12 @@ export function completionRows(turnsByAgent, messages = []) {
   for (const [agent, turns] of turnsByAgent) {
     for (const turn of turns) {
       if (!turn.stop || !TURN_ENDED.test(turn.stop.input || "") || !turn.rows.length) continue;
+      const failure = loginFailureOf(turn);
       const reply = finalReply(turn);
       if (!reply && !typedPrompt(turn)) continue;
       const time = turn.stop.time || reply?.time || 0;
       const repeated = Boolean(reply) && (said.get(agent) || []).some(message => Math.abs((message.time || 0) - time) <= SLACK_S && String(message.body).trim() === String(reply.output).trim());
-      out.push({ id: "done:" + turn.stop.id, type: "completion", agent, time, text: reply && !repeated ? firstLine(reply.output) : "", turns: 1 });
+      out.push({ id: "done:" + turn.stop.id, type: "completion", agent, time, text: failure ? firstLine(failure.output) : reply && !repeated ? firstLine(reply.output) : "", turns: 1, ...(failure ? { failed: true } : {}) });
     }
   }
   return collapse(out.sort((a, b) => a.time - b.time));
