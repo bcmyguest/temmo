@@ -288,6 +288,16 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   const watchers = new AbortController();
   const proc: Json = selfProcess();
   let lastStartAt = 0;
+  // The gap a move's probe reserved, keyed by its move id: a failed move gives it back (runner/handoff.ts).
+  let gapHolder = "";
+  let gapTakenAt = 0;
+  let gapBefore = 0;
+  // Gives a failed move's gap reservation back, and only while nothing else moved the gap on.
+  function releaseStartGap(moveId: string) {
+    if (gapHolder !== moveId) return;
+    gapHolder = "";
+    if (lastStartAt === gapTakenAt) lastStartAt = gapBefore;
+  }
   let pumpTimer: Json = null;
   let reapTimer: Json = null;
   let sweepTimer: Json = null;
@@ -746,6 +756,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   const moves = createHandoff({
     env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, startWake,
+    releaseStart: releaseStartGap,
     deliver: (s, message) => {
       const [from, sender = ""] = String(message.from).split("#");
       return deliver(s.cfg, s, message, message.urgent === true, from, sender, true);
@@ -1250,6 +1261,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let overtaken: Json[] = [];
     // The inputs the next turn was merged from, each as it was queued: a move forwards these.
     let sources: Json[] = [];
+    // The operator input of the turn now running, kept until the turn ends: a move that cuts the turn forwards it to the successor.
+    let inFlight: Json[] = [];
     // A replay counts the same turns, so a restart before the send names this turn as it did the first time.
     let turns = 0;
     for (;;) {
@@ -1379,6 +1392,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       }
       if (sent.noLogin) keepInput();
       if (!sent.runId && !builder) continue;
+      // The turn is running at the harness: its operator input stays forwardable until it ends.
+      inFlight = queued.filter((i: Json) => !i.system);
       const interrupted = () => cut(sent.runId, "runner restarted");
       const finished = sent.runId && await wf.step("run.wait", async () => {
         const done = builder && !s.live ? await interrupted() : await waitRun(s, sent.runId);
@@ -1399,6 +1414,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (patternRun && done && !done.cut && !done.replaced) await nudgeMember(s, done, turn);
         return done;
       }, { onCut: async () => reportCut(await interrupted()) });
+      // A turn that ended on its own answered its input; a cut one has not, and a move forwards it.
+      if (finished && !finished.cut) inFlight = [];
       if (finished?.replaced) {
         unread = undelivered(carried);
         break;
@@ -1447,7 +1464,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const heir = s.record.replacedBy;
       const out = await endSession(s, s.replacedBy || heir ? `replaced by ${s.replacedBy ?? heir}` : "closed by the operator");
       if (!heir) return out;
-      const lost = await moves.forwardInput(s, wf.id, unread);
+      // The cut turn's operator input goes to the successor ahead of what queued behind it.
+      const lost = await moves.forwardInput(s, wf.id, [...inFlight, ...unread]);
       if (lost.length) await enqueuePublish(s, () => publishEvent(cfg, harness, { type: EventType.CUSTOM, name: ERROR, value: `${lost.length} queued input${lost.length === 1 ? "" : "s"} did not reach ${heir}; send again there` }));
       return { ...out, moved: heir, forwarded: !lost.length };
     });
@@ -1939,7 +1957,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const full = startQueue.waitsOn(harness, model).filter((key) => !countsAgainst(key, held.harness, held.model));
       if (full.length) fail(409, `${full.join(" and ")} is at its limit of live sessions; end one first`);
       if (now() - lastStartAt < startGapMs) fail(429, "Wait 10 seconds between starts");
-      lastStartAt = now();
+      // The move reserves the gap under its move id; a failed move releases it (releaseStartGap).
+      gapHolder = continuation.moveId ?? "";
+      gapBefore = lastStartAt;
+      gapTakenAt = lastStartAt = now();
       return { status: "ready" };
     }
     // Spawns skip the gap; the per-parent child cap bounds their rate. A queued start passed the gap when it was queued.

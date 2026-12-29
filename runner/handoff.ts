@@ -47,6 +47,8 @@ export type HandoffSeams = {
   deliver: (s: Json, message: Json) => Promise<void>;
   /** The secret values this host knows, masked in what the new session reads. */
   seeds: () => string[];
+  /** Gives back the start-gap reservation a failed move took, keyed by its move id. */
+  releaseStart?: (moveId: string) => void;
 };
 
 export const HANDOFF_CUT = "moved to another model by the operator";
@@ -55,7 +57,7 @@ const MAX_HOPS = 20;
 
 const fail: (status: number, message: string) => never = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
-export function createHandoff({ env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, brief, notice, tellKept, startWake, deliver, seeds }: HandoffSeams) {
+export function createHandoff({ env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, brief, notice, tellKept, startWake, deliver, seeds, releaseStart }: HandoffSeams) {
   // Why this session cannot move now, or "".
   function refusal(s: Json): string {
     const r = s.record;
@@ -131,8 +133,9 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
       prompt: await brief(s) || "Continue this thread.", ...(typeof r.codeMode === "boolean" ? { codeMode: r.codeMode ? "on" : "off" } : {}),
       ...(r.taskId ? { taskId: r.taskId } : {}), ...(r.padOff ? { pad: false } : {}),
     };
-    // Everything start() would refuse is refused while the old turn still runs.
-    await start(request, undefined, { from: r.address, probe: true });
+    // Everything start() would refuse is refused while the old turn still runs. The probe reserves the start gap under
+    // this move's id; a failed move releases it again.
+    await start(request, undefined, { from: r.address, probe: true, moveId });
     const cut = await stopOld(s);
     const context = handoffNote({ from: r.address, model: r.model, cut, pad: mask(await sessionPad(s)), digest: await transcript(s) });
     return start(request, undefined, { worktree: r.cwd, from: r.address, moveId, context });
@@ -165,6 +168,8 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
       await followUp(s, started.session, member).catch((error: Json) => log(`${address}: moved, but its task or notice was not updated: ${error.message}`));
       return { status: "moved", session: started.session, from: address, cwd: r.cwd, permissionMode: mode };
     } catch (error: Json) {
+      // A failed move does not count against the start gap: give the probe's reservation back.
+      releaseStart?.(s.moveId);
       // A start that failed after its claim: the old session writes again only once the new one has stopped.
       if (error.stopped) {
         await error.stopped;
