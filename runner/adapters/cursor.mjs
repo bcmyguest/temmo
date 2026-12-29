@@ -361,8 +361,13 @@ export default function cursorAdapter(config = {}) {
     });
     connections.add(conn);
     ctx.signal.addEventListener("abort", () => conn.kill(), { once: true });
-    // A CLI that dies on its own (crash, sandbox delete) gives up its claim too, so no sandbox is left behind.
-    conn.closed.then(() => { if (session.sandbox) closeSandbox(session).catch(() => {}); });
+    // A CLI that dies on its own (crash, sandbox delete) gives up its claim too, so no sandbox is left behind, and
+    // must show the session offline, or later messages are accepted and lost (runner/adapters/acp.ts does the same).
+    void conn.closed.then(() => {
+      connections.delete(conn);
+      if (session.sandbox) closeSandbox(session).catch(() => {});
+      if (!session.closed) ctx.exited?.(conn.dead?.message ?? "cursor-agent acp exited");
+    });
     try {
       const init = await conn.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
@@ -374,6 +379,8 @@ export default function cursorAdapter(config = {}) {
       return { conn, session };
     } catch (error) {
       // The CLI may have died before initialize answered; closing the connection is what ends a sandbox run.
+      // session.closed marks a refused start, which is an error of the start, not an exit to report.
+      session.closed = true;
       conn.kill();
       connections.delete(conn);
       await closeSandbox(session);
@@ -512,6 +519,8 @@ export default function cursorAdapter(config = {}) {
         adoptConfig(session, created);
         return makeHandle(attached);
       } catch (error) {
+        // A refused session/new is an error of the start, not an exit: mark the session closed before the kill.
+        attached.session.closed = true;
         attached.conn.kill();
         connections.delete(attached.conn);
         await closeSandbox(attached.session);
@@ -541,6 +550,8 @@ export default function cursorAdapter(config = {}) {
         }
         return makeHandle(attached);
       } catch (error) {
+        // A refused load is an error of the resume, not an exit: mark the session closed before the kill.
+        attached.session.closed = true;
         attached.conn.kill();
         connections.delete(attached.conn);
         await closeSandbox(attached.session);
