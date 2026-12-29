@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { stripVTControlCharacters } from "node:util";
 import { redactSecrets } from "./redact.ts";
@@ -11,12 +12,22 @@ const PAGE_ERROR = /^(?:pageerror: |\d{3} https?:|Failed to load resource: )/;
 const URL_QUERY = /(https?:\/\/[^\s?#]+)[?#]\S*/g;
 const NOT_AN_ERROR = /^(?:note: |no errors$|$)/;
 
-const plain = (home: string, text = "") => tildeHome(stripVTControlCharacters(text).replace(URL_QUERY, "$1"), home);
+// A symlinked HOME also appears as the folder it points at, so both forms are shortened.
+const plain = (home: string, text = "") => {
+  const stripped = stripVTControlCharacters(text).replace(URL_QUERY, "$1");
+  let done = tildeHome(stripped, home);
+  try {
+    const real = realpathSync(home);
+    if (real !== home) done = tildeHome(done, real);
+  } catch { /* a home that does not exist has no other form to match */ }
+  return done;
+};
 
-/** Writes the home folder as ~, and leaves a folder whose name only starts the same. */
+/** Writes the home folder as ~, and leaves a folder whose name only starts the same. A trailing slash on home is not part of it. */
 function tildeHome(text: string, home: string): string {
-  if (home.length < 2) return text;
-  return text.split(home).reduce((done, rest) => done + (/^[\w.-]/.test(rest) ? home : "~") + rest);
+  const base = home.replace(/\/+$/, "");
+  if (base.length < 2) return text;
+  return text.split(base).reduce((done, rest) => done + (/^[\w.-]/.test(rest) ? base : "~") + rest);
 }
 
 /**
