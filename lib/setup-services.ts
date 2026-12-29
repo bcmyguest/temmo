@@ -3,6 +3,7 @@
  * "running" only after the service itself answers. OpenShell is checked, never installed.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { hostStartsAllowed, startPlaceSetting } from "./config.ts";
@@ -207,6 +208,18 @@ export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
     return { works: false, note: `not set up. The runner does not find ${bin}: its PATH lacks ${path.dirname(bin)}`, fix: `systemctl --user edit --full ${installedServices(env, ["runner"])[0]} (add ${path.dirname(bin)} to its PATH), then restart it` };
   }
   return { works: true, note: startPlaceSetting(env) === "openshell" ? "ready. Sessions you start in a git repo run in it" : "ready. Your startPlace setting puts sessions outside it unless you pick OpenShell" };
+}
+
+/** The one-line note for user services that stop at logout; "" when lingering is already on or systemd is absent. */
+export function lingerNote({ env, run, which }: ServiceContext): string {
+  if (!which("systemctl", env)) return "";
+  if (which("loginctl", env)) {
+    const user = env.USER || os.userInfo().username;
+    const r = run("loginctl", ["show-user", user, "--property=Linger"]);
+    if (r.code === 0 && /Linger=yes/.test(r.stdout)) return "";
+  }
+  // Only printed, never run: enabling lingering is the user's choice and may need admin rights.
+  return "note: user services stop when you log out unless lingering is on. Keep them running with: loginctl enable-linger";
 }
 
 /** The closing summary: what works, what does not, and the one next step. */

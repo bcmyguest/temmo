@@ -27,7 +27,7 @@ Pick the agents with `--agent`, for example `npx -p @temmo/cli temmo setup --age
 6. **Checks [OpenShell](#add-a-sandbox)** and says `sandbox: ready` or `sandbox: not set up`, with the command that fixes it. Setup never installs OpenShell.
 7. **Prints the phone steps and a summary**: what works now, what does not, and the next step. Setup changes nothing on your network.
 
-Setup says `running` only after the service itself answers, and waits up to a minute for that. It keeps a service file you already have. Without systemd it prints the command that runs each part by hand.
+Setup says `running` only after the service itself answers, and waits up to a minute for that. It keeps a service file you already have. Without systemd it prints the command that runs each part by hand. When lingering is off, it also prints one note that the user services stop at logout and the `loginctl enable-linger` command that turns it on.
 
 Reruns skip finished steps: an existing `defaults.json` with `url` and `tokenFile` keeps that bus, and setup only checks that it answers.
 
