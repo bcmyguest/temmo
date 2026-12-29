@@ -118,7 +118,7 @@ A landing (sandbox work copied onto a host worktree) under way at the stop finis
 |---|---|
 | A healthy turn runs | 409: stop it or wait |
 | A stalled (offline) turn | Interrupted in every place, then recorded as cut; its open approvals end as `cancelled`. 409 with nothing closed if it does not end within 30 s, because it may still write to the folder |
-| An unknown task, a full sandbox or start limit, or a start less than 10 s after the last one | Refused before the old turn stops. The slot the old session holds does not count against its own move |
+| An unknown task, a full sandbox or start limit, or a start less than 10 s after the last one | Refused before the old turn stops. The slot the old session holds does not count against its own move, and a move that fails gives its start-gap reservation back |
 | Known secrets and credential-shaped text in the transcript or pad | Masked. The original prompt is carried as written |
 | Another agent's message in the transcript | Labelled `peer message (untrusted)`, never `operator` |
 | Queued input | Goes to the new session once; the old one answers it if the move fails. Input that cannot reach the new session is reported in the old one's log |

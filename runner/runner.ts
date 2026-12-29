@@ -78,6 +78,8 @@ import { boxKey, sessionSandbox } from "../lib/session-box.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
+import { createStartGap } from "./start-gap.ts";
+import { patternHandoff } from "./pattern-handoff.ts";
 import { createContinue } from "./continue.ts";
 import { createTurnEnd } from "./turn-end.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
@@ -201,17 +203,6 @@ const handoffContext = (input: Json) => [input.continuation?.context, input.cont
 // The code-mode setting a record and adapter options carry; omitted when unknown (records from before the setting).
 const codeModeField = (codeMode: Json) => (typeof codeMode === "boolean" ? { codeMode } : {});
 
-function patternHandoff(reply: Json) {
-  const line = reply?.trimEnd().split("\n").at(-1);
-  const prefix = "PATTERN_ADVANCE ";
-  if (!line?.startsWith(prefix)) return undefined;
-  try {
-    const { event, note } = JSON.parse(line.slice(prefix.length));
-    if (typeof event === "string" && (note === undefined || typeof note === "string")) return { event, note };
-  } catch { /* No valid handoff in this reply. */ }
-  return undefined;
-}
-
 /** Public view of a session for the control API. */
 function view(s: Json) {
   const r = s.record;
@@ -287,7 +278,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   const wakeTail = new Map();
   const watchers = new AbortController();
   const proc: Json = selfProcess();
-  let lastStartAt = 0;
+  const startGap = createStartGap(startGapMs, now);
   let pumpTimer: Json = null;
   let reapTimer: Json = null;
   let sweepTimer: Json = null;
@@ -746,6 +737,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   const moves = createHandoff({
     env, log, durable, sessions, configs, adapterOf, openshellStarts, find, save, start, close, liveHandle, stopTurn, cutRun, sessionPad, startWake,
+    releaseStart: startGap.release,
     deliver: (s, message) => {
       const [from, sender = ""] = String(message.from).split("#");
       return deliver(s.cfg, s, message, message.urgent === true, from, sender, true);
@@ -1938,13 +1930,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const held = find(continuation.from).record;
       const full = startQueue.waitsOn(harness, model).filter((key) => !countsAgainst(key, held.harness, held.model));
       if (full.length) fail(409, `${full.join(" and ")} is at its limit of live sessions; end one first`);
-      if (now() - lastStartAt < startGapMs) fail(429, "Wait 10 seconds between starts");
-      lastStartAt = now();
+      if (startGap.left() > 0) fail(429, "Wait 10 seconds between starts");
+      startGap.take(continuation.moveId);
       return { status: "ready" };
     }
     // Spawns skip the gap; the per-parent child cap bounds their rate. A queued start passed the gap when it was queued.
-    if (!patternRun && !builder && !spawned && !queued && !takeover && now() - lastStartAt < startGapMs) fail(429, "Wait 10 seconds between starts");
-    if (!patternRun && !builder && !spawned && !queued && !takeover) lastStartAt = now();
+    if (!patternRun && !builder && !spawned && !queued && !takeover && startGap.left() > 0) fail(429, "Wait 10 seconds between starts");
+    if (!patternRun && !builder && !spawned && !queued && !takeover) startGap.take();
     const workflowId = queued ? queuedSessionId(queued) : `session-${randomUUID()}`;
     // From the handoff to opening.set nothing awaits: the queue's reservation and the parent's queued child become this
     // start's opening entry and spawning entry in one step (spec/tla/SpawnCap.tla Dequeue).
@@ -2242,7 +2234,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           return await startAndWait({ ...options, project }, patternRun);
         } catch (error: Json) {
           if (error.status !== 429) throw error;
-          await wf.pause(Math.max(1, startGapMs - (now() - lastStartAt)));
+          await wf.pause(Math.max(1, startGap.left()));
         }
       }
     };
@@ -2394,8 +2386,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       fail(400, error.message);
     }
     // A child run started by a call role skips the operator's start gap; its parent was gated.
-    if (!parent && now() - lastStartAt < startGapMs) fail(429, "Wait 10 seconds between starts");
-    if (!parent) lastStartAt = now();
+    if (!parent && startGap.left() > 0) fail(429, "Wait 10 seconds between starts");
+    if (!parent) startGap.take();
     const id = patternWorkflowId(initial.id);
     return waitForPattern(id, (request: Json) => durable.startWorkflow("pattern", id, {
       name: initial.definition.name, task: initial.task, definition: initial.definition, project, request, ...(parent ? { parent } : {}),

@@ -122,7 +122,7 @@ import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
-import { SENT_FILE, isPicks, prComments } from "./pr-comments.ts";
+import { SENT_FILE, isPicks, openPrs, prComments } from "./pr-comments.ts";
 import { emptyProject, startableConfigs } from "./empty-project.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
 type Json = any;
@@ -1989,7 +1989,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       sandboxDown: startPlaces(project).includes("openshell") ? gateway.down : null,
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
       patterns: hosted ? [] : teamsPage ? patternRows(project.cfg, env) : slimPatterns(patternRows(project.cfg, env)),
-      templates: teamsPage ? teamTemplates() : [],
+      templates: teamsPage ? teamTemplates().map(({ name, text }) => ({ id: name, name, text })) : [],
       runs: teamsPage ? runs.slice(0, 20) : slimRuns(runs.slice(0, 20)),
       tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
         hosted ? undefined : task => stoppedBuilder(project.cfg.project, task, env),
@@ -2004,7 +2004,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return Object.values(listPatterns(cfg, env)).map((entry) => {
       const { name, source, legacy, invalid, description, roles, handoffs } = entry;
       return {
-        name, source, legacy: legacy === true, removable: removable.has(name), ...(invalid ? { invalid } : {}), ...(description ? { description } : {}), roles, handoffs,
+        id: name, name, source, legacy: legacy === true, removable: removable.has(name), ...(invalid ? { invalid } : {}), ...(description ? { description } : {}), roles, handoffs,
         ...(source !== "team" ? { dot: teamTextOf(entry) } : {}), ...(source === "project" ? { editable: true } : {}),
         // A team.dot team: the only kind /team-permission can rewrite.
         ...(entry.file ? { teamFile: true } : {}),
@@ -2492,8 +2492,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     if (!cwd) reject(409, "The project checkout is unavailable");
     const file = findExecutable("gh", env.PATH);
     if (!file) reject(409, "gh, the GitHub command line, is not installed on this machine");
-    const numbers: number[] = (thread.prs ?? []).filter((pr: Json) => pr.state === "open" || pr.state === "draft").map((pr: Json) => pr.number);
-    return { project, thread, numbers, where: { file, cwd, env }, comments: prComments(join(project.cfg.stateDir, project.cfg.project, SENT_FILE)) };
+    return { project, thread, prs: openPrs(thread), where: { file, cwd, env }, comments: prComments(join(project.cfg.stateDir, project.cfg.project, SENT_FILE)) };
   }
 
   // GET: the unresolved review comments of a thread's open PRs. Read from GitHub on each request; nothing polls it.
@@ -2501,8 +2500,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     try {
       caller(request);
       const query = new URL(request.url).searchParams;
-      const { comments, where, numbers } = commentsScope(query.get("project"), query.get("thread"));
-      return json(200, { prs: await comments.list(where, numbers) });
+      const { comments, where, prs } = commentsScope(query.get("project"), query.get("thread"));
+      return json(200, { prs: await comments.list(where, prs) });
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });
     }
@@ -2510,19 +2509,20 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
 
   // Sends the comments the operator picked to one session of the PR's thread. Nothing in a comment is read as a tag, so it starts and redirects nothing.
   async function sendPrComments(input: Json, by: string | undefined) {
-    const { project, thread, numbers, where, comments } = commentsScope(input.project, input.thread);
+    const { project, thread, prs, where, comments } = commentsScope(input.project, input.thread);
     const { target, number, note, sendAnyway } = input;
     recipient(project.cfg, target, true);
     if (!isPicks(input.comments) || typeof note !== "string" || (sendAnyway !== undefined && typeof sendAnyway !== "boolean")) reject(400, "Pick the comments to send");
     if (!thread.sessions?.includes(target)) reject(409, "That session is not in this thread");
-    if (!numbers.includes(number)) reject(409, "That pull request is not open in this thread");
-    const composed = await comments.compose(where, number, input.comments, note).catch((err: Error) => reject(502, err.message));
+    const pr = prs.find((item) => item.number === number);
+    if (!pr) reject(409, "That pull request is not open in this thread");
+    const composed = await comments.compose(where, pr, input.comments, note).catch((err: Error) => reject(502, err.message));
     if ("changed" in composed) reject(409, "A picked comment was edited, resolved or deleted. Refresh and read it again.");
     if ("over" in composed) reject(400, `The message is ${composed.over} characters too long. Pick fewer comments or shorten the note.`);
     const session = listSessions(project.cfg).find(item => item.id === target);
     if (!sendAnyway && session && await hasDraft(session, { env })) return { sent: false, draftHeld: true };
     try {
-      await sendMessage(project.operator, target, composed.text, { onPublished: project.hub.record, operatorThread: true, ...(by ? { by } : {}) });
+      await sendMessage(project.operator, target, composed.text, { onPublished: project.hub.record, operatorThread: true, threadId: thread.id, ...(by ? { by } : {}) });
     } catch (err: Json) {
       if (err.message.includes("-byte wire limit")) reject(400, "The message is too long. Pick fewer comments or shorten the note.");
       throw err;
