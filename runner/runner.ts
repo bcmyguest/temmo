@@ -78,6 +78,7 @@ import { boxKey, sessionSandbox } from "../lib/session-box.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
+import { cutDelivered, interruptRemembered, owesCut, startCut, startFresh } from "./owed-interrupt.ts";
 import { createStartGap } from "./start-gap.ts";
 import { patternHandoff } from "./pattern-handoff.ts";
 import { createContinue } from "./continue.ts";
@@ -411,8 +412,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function markStart(s: Json, prompt: string, key?: string) {
     const cancel = new AbortController();
     s.starting = { cancel, ...Promise.withResolvers<void>() };
-    s.lastActivityAt = now();
-    s.onRunStarted = null;
+    s.lastActivityAt = now(); startFresh(s);
     const cut = AbortSignal.any([cancel.signal, s.signal]);
     const ended = new Promise<void>(resolve => { cut.addEventListener("abort", () => resolve(), { once: true }); });
     // Not only the snapshot's own cancel: it may still queue behind the last turn's end.
@@ -429,8 +429,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // Codex reports the run after its send returns, and an interrupt before that report does nothing.
   function turnSent(s: Json, handle: Json, runId: string) {
-    if (!settleStart(s) || s.finished.has(runId)) return;
-    const stop = () => { handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`)); };
+    if (!settleStart(s) || s.finished.has(runId) || !owesCut(s)) return;
+    const stop = () => { handle.interrupt().catch((error: Json) => { log(`${s.record.harness}: interrupt failed: ${error.message}`); enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: ERROR, value: `interrupt failed: ${error.message}` })); }); };
     if (s.record.run) stop();
     else s.onRunStarted = stop;
   }
@@ -442,7 +442,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Stops the turn that is starting, however long its send takes. False when the caller must interrupt the harness itself.
   async function stopStarting(s: Json) {
     if (!s.starting) return false;
-    s.starting.cancel.abort();
+    s.starting.cancel.abort(); startCut(s);
     await startSettled(s);
     return !(s.starting && s.record.run);
   }
@@ -2461,8 +2461,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Queue first, so the turn cannot end into an empty loop between the cut and the input.
         const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}) }, { dedupe });
         if (!fresh) return { status: "duplicate" };
-        if (starting && s.starting === starting) starting.cancel.abort();
-        else await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
+        if (starting && s.starting === starting) { starting.cancel.abort(); startCut(s); }
+        else if (!interruptRemembered(s)) await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
         publishReceipts(s.cfg, messageIds);
         return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
@@ -2564,7 +2564,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const s = find(address);
     const stopping = await stopStarting(s);
     if (!s.starting && (s.record.status !== "running" || s.landing)) return { status: "idle" };
-    if (!stopping) await (await liveHandle(s)).interrupt();
+    if (!stopping && !interruptRemembered(s)) { await (await liveHandle(s)).interrupt(); cutDelivered(s); }
     return { status: "interrupting" };
   }
 
@@ -2729,7 +2729,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     while (s.handoff) await s.handoff;
     if (s.record.status === "ended") return { status: "ended" };
     const stopping = await stopStarting(s);
-    if (!stopping && s.record.status === "running" && !s.landing) await s.live?.interrupt().catch(() => {});
+    if (!stopping && !interruptRemembered(s) && s.record.status === "running" && !s.landing) { await s.live?.interrupt().catch(() => {}); cutDelivered(s); }
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so
     // the turn's wait ends now instead of holding the close until CLOSE_WAIT_MS, forever on every retry.
     if (s.record.status === "running" && !s.record.run && !s.landing) {
