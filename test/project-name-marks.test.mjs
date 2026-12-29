@@ -1,5 +1,4 @@
-// Project display names never carry combining marks or the blanks they leave (#558 review): stacked marks clean to
-// the letters they sat on, a name left with nothing falls back to the id, and the cap counts the letters that show.
+// A project name keeps the marks its script needs and loses stacks, loose marks and blank letters (#558 review).
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,24 +6,28 @@ import { test } from "node:test";
 import { PROJECT_NAME_MAX, cleanProjectName, projectInfo, projectNames, setProjectName } from "../web/server/project-info.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
-// "e" carrying a stack of four combining marks: acute, grave, acute again, then a ring below.
-const STACKED = "e\u0301\u0300\u0301\u0321";
 // Combining marks with no base letter to attach to; they render blank.
 const ONLY_MARKS = "\u0301\u0300\u0302\u0308";
-const MARK = /\p{M}/u;
 
 function scratchEnv(t) {
   const home = tempDir(t, "temmo-project-name-marks-");
   return { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, ".config"), TEMMO_STATE_DIR: join(home, "state") };
 }
 
-test("stacked combining marks clean away and leave the letters they sat on", () => {
-  assert.equal(cleanProjectName("cafe\u0301\u0300\u0301\u0321x"), "cafex");
-  assert.equal(cleanProjectName(STACKED + " project"), "e project");
+test("a stack of accents keeps two, and a mark with no letter goes", () => {
+  const cleaned = cleanProjectName("Z" + "\u0301\u0300\u0321".repeat(20) + "algo");
+  assert.ok(cleaned.startsWith("\u0179") && cleaned.endsWith("algo"), cleaned);
+  assert.ok((cleaned.match(/\p{M}/gu) ?? []).length <= 2, cleaned);
   assert.equal(cleanProjectName("Team \u0301 night"), "Team night", "no blank gap where the mark was");
-  for (const name of ["cafe\u0301\u0300\u0301\u0321x", STACKED + " project", "Team \u0301 night"]) {
-    assert.ok(!MARK.test(cleanProjectName(name)), name);
-  }
+});
+
+test("names in scripts that need marks stay whole", () => {
+  for (const name of ["हिन्दी प्रोजेक्ट", "โปรเจกต์ที่ดี", "שָׁלוֹם", "ကြွေး", "Việt Nam", "❤️ app"]) assert.equal(cleanProjectName(name), name.normalize("NFC"), name);
+  assert.equal(cleanProjectName("cafe\u0301"), "caf\u00E9", "an accent joins its letter");
+});
+
+test("letters that draw nothing do not make a name", () => {
+  for (const blank of ["\u3164", "\u115F\u1160", "\uFFA0", "\u2800"]) assert.equal(cleanProjectName(`${blank} ${blank}`), "");
 });
 
 test("a name of only marks or blanks shows nothing and falls back to the id", async t => {
@@ -43,7 +46,6 @@ test("a name saved before the fix cleans when it is read back", t => {
   assert.deepEqual([...projectNames(env)], [["alpha", "Team night"]]);
 });
 
-test("the cap counts the letters that show, not the marks stacked on them", () => {
-  assert.equal(cleanProjectName(("a\u0301").repeat(PROJECT_NAME_MAX + 10)), "a".repeat(PROJECT_NAME_MAX));
-  assert.equal(cleanProjectName("caf\u00E9"), "caf\u00E9", "a precomposed letter is one character and stays");
+test("an accented letter counts once toward the cap", () => {
+  assert.equal(cleanProjectName("a\u0301".repeat(PROJECT_NAME_MAX + 10)), "\u00E1".repeat(PROJECT_NAME_MAX));
 });

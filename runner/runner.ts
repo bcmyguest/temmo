@@ -1162,8 +1162,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {
-        // Every kind of start that wrote a starting record through beforeStart ends it here: a failed open leaves no
-        // session behind in status starting, takeover or not.
         if (openingLabel) {
           const cfg = sessionCfg(project, harness, openingLabel);
           const record = readOwned(cfg, openingLabel);
@@ -3198,11 +3196,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     stopPrCiWatches(ciWatches);
     for (const s of sessions.values()) s.prClose?.();
     await durable.close();
-    // The closes run together: each may wait for its openshell client process to exit, and one slow session must not hold up the rest.
     await Promise.allSettled([...sessions.values()].map(async (s) => {
       for (const timer of s.timers.values()) clearTimeout(timer);
       s.timers.clear();
-      // A runner stop is not a session end: the next runner resumes it, so its sandbox copy stays.
+      // Together, so one slow close does not hold up the rest. A runner stop is not a session end: the next runner resumes it, so its sandbox copy stays.
       await s.live?.close({ keepWork: true }).catch(() => {});
       s.live = null;
       await s.publishing;

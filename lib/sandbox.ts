@@ -163,10 +163,7 @@ export function downloadArgv({ openshell, sandbox, remote, local }: { openshell:
   return [openshell, "sandbox", "download", sandbox, remote, local];
 }
 
-// After the kill, a grace for the dead tool's last writes before its streams close: a process the tool left can hold
-// its stdout/stderr, and 'close' waits for that pipe forever, so the step would outlive its limit and never fail. A
-// sync-back held its session running this way until 2026-12: every landing step went through runTool, each with a
-// timeout that could not end it.
+// A process the killed tool left can hold its output open, and 'close' would wait for it forever: close it after this grace.
 const KILL_GRACE_MS = 1_000;
 
 /** Runs a short-lived tool to completion; never rejects, so a missing binary reports through `stderr`. */
@@ -181,14 +178,12 @@ export function runTool(bin: string, args: string[], { env, cwd, timeoutMs = SET
     child.stderr?.on("data", (d: string) => { stderr += d; });
     if (stdin !== undefined) { child.stdin?.on("error", () => {}); child.stdin?.end(stdin); }
     let grace: NodeJS.Timeout | undefined;
-    let killed = false;
     const end = (code: number | null, error?: string) => {
       clearTimeout(timer);
-      if (grace) clearTimeout(grace);
-      resolve({ code, stdout, stderr: error ?? (stderr || (killed ? `${bin} was killed after its ${timeoutMs} ms limit` : "")) });
+      clearTimeout(grace);
+      resolve({ code, stdout, stderr: error ?? (stderr || (grace ? `${bin} was killed after its ${timeoutMs} ms limit` : "")) });
     };
     const timer = setTimeout(() => {
-      killed = true;
       child.kill("SIGKILL");
       grace = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, KILL_GRACE_MS);
     }, timeoutMs);

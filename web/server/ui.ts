@@ -123,6 +123,7 @@ import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
 import { SENT_FILE, isPicks, prComments } from "./pr-comments.ts";
+import { emptyProject, startableConfigs } from "./empty-project.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- browser actions, bus events, session records and store rows are JSON
 type Json = any;
 type Push = ReturnType<typeof createPush>;
@@ -636,11 +637,7 @@ function permissionView(project: string, env: NodeJS.ProcessEnv) {
 }
 
 export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowedOrigin = "", control = controlSession, interrupt = interruptSession, setMode = publishMode, env = process.env, start: launch = startSession, runnerStarts = false, models = listModels, push: notifier = null, auth = null, runner = runnerClient, hasDraft = terminalHasDraft, hosted = false, gateway: givenGateway, landingCheckout = HOST_CHECKOUT, runMergeReview = mergeReview, land = hostLand, prFlow = hostPrFlow, now = Date.now, threadClient: threadClientOf, projectsNow, previewAddress = tailnetAddress }: UiOptions) {
-  // A machine with no project yet starts with an empty list: the UI answers until the first project is added
-  // (POST /api/repos, or the next refresh). A config that names a project or a peer but is disabled still stops
-  // the start, so a misconfiguration is not hidden behind an empty machine.
-  for (const item of configured) if (!item.enabled && (item.project || item.peer)) throw new Error(item.reason);
-  const configs = configured.filter((item: Json) => item.enabled);
+  const configs = startableConfigs(configured);
   if (allowedOrigin && (!allowedOrigin.startsWith("https://") || new URL(allowedOrigin).origin !== allowedOrigin)) {
     throw new Error("TEMMO_UI_ORIGIN must be a single HTTPS origin without a trailing slash");
   }
@@ -756,15 +753,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return true;
   }
   for (const item of configs) addProject(item);
-  // A machine with no project yet answers views from one inert project: the bus and state it reads are empty, and
-  // it never joins the projects map, so no sidebar, count or list shows it. A project added later takes its place.
-  const empty: Json = projects.size ? null : {
-    cfg: { project: "", peers: [], stateDir: stateDir(env) },
-    operator: { peer: "operator" },
-    hub: { open: () => Promise.resolve(), events: () => [], held: () => [], history: { events: () => [], cleared: () => 0 } },
-    statuses: new Map(), wakes: new Map(), inboxes: new Map(),
-    topic: "", status: "", activity: "", receipts: "",
-  };
 
   // A card for a prompt already open in the terminal; the phone answers it only while the operator is away and its hook still waits.
   function inTerminal(approval: Json, mode: string) {
@@ -855,7 +843,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   function projectFor(name: Json) {
-    if (name === undefined || name === null || name === "") return projects.values().next().value ?? empty;
+    if (name === undefined || name === null || name === "") return projects.values().next().value ?? emptyProject(env);
     if (!projects.has(name)) reject(hosted ? 404 : 400, "Unknown project");
     return projects.get(name);
   }
