@@ -19,6 +19,8 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHA = "d".repeat(40);
+// One line per file, as gatherFacts asks the paginated files endpoint for.
+const listing = (...files) => ({ status: 0, stdout: files.map((path) => `${JSON.stringify({ path, status: "modified", additions: 0, deletions: 0, patch: "" })}\n`).join(""), stderr: "" });
 const RULES = loadRules(`
 paths:
   high:
@@ -38,7 +40,7 @@ checks:
 test("gatherFacts reads the full file list through gh api when the PR lists more files than gh returns", () => {
   const body = formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "prek run" });
   const gh = (args) => {
-    if (args[0] === "api") return { status: 0, stdout: "docs/a.md\n.github/workflows/x.yml\n", stderr: "" };
+    if (args[0] === "api") return listing("docs/a.md", ".github/workflows/x.yml");
     if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ body, headRefOid: SHA, additions: 1, deletions: 0, changedFiles: 2, files: [{ path: "docs/a.md" }] }), stderr: "" };
     return { status: 0, stdout: "[]", stderr: "" };
   };
@@ -68,10 +70,10 @@ test("floor fails closed when the facts say the file listing is truncated", () =
 
 test("the repo's .harness/risk.yaml loads and names every level it uses", () => {
   const rules = loadRules(readFileSync(path.join(ROOT, ".harness/risk.yaml"), "utf8"));
-  assert.ok(rules.paths.high.length > 0, "high paths");
-  assert.ok(rules.paths.medium.length > 0, "medium paths");
+  assert.ok(rules.areas.some((a) => a.level === "high"), "high areas");
+  assert.ok(rules.areas.some((a) => a.level === "medium"), "medium areas");
   for (const lvl of [rules.checks.failed, rules.checks.unverified]) assert.ok(LEVELS.includes(lvl));
-  assert.ok(rules.diff.medium < rules.diff.high);
+  assert.deepEqual(rules.diff, { medium: 300 }, "size alone never waits for the operator");
 });
 
 test("the repo's risk floor rates a change to the push gates high", () => {
@@ -169,7 +171,8 @@ test("gatherFacts reads files, lines, checks and the recorded verify from gh", (
   const calls = [];
   const gh = (args) => {
     calls.push(args.join(" "));
-    if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ body, headRefOid: SHA, additions: 30, deletions: 4, files: [{ path: "lib/land.ts" }, { path: "docs/a.md" }] }), stderr: "" };
+    if (args[0] === "api") return listing("lib/land.ts", "docs/a.md");
+    if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ body, headRefOid: SHA, additions: 30, deletions: 4, changedFiles: 2, files: [{ path: "lib/land.ts" }, { path: "docs/a.md" }] }), stderr: "" };
     return { status: 1, stdout: JSON.stringify([{ name: "test", bucket: "pass" }]), stderr: "" };
   };
   const facts = gatherFacts({ pr: "9", gh });
@@ -185,6 +188,7 @@ test("gatherFacts leaves the harness/review status out of CI, so a high review's
   const body = formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "prek run" });
   const checks = [{ name: "test", bucket: "pass" }, { name: "harness/review", bucket: "pending" }];
   const gh = (args) => {
+    if (args[0] === "api") return listing("docs/a.md");
     if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ body, headRefOid: SHA, additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "docs/a.md" }] }), stderr: "" };
     return { status: 8, stdout: JSON.stringify(checks), stderr: "" };
   };

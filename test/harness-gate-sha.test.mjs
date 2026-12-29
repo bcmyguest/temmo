@@ -27,6 +27,9 @@ case "$1 $2" in
   "repo view") echo "o/r" ;;
   *) case "$*" in
        *"commits/"*"/statuses"*) cat "$FX/statuses.json" ;;
+       *"/files?per_page"*) echo '{"path":"docs/a.md","status":"modified","additions":1,"deletions":0,"patch":"+x"}' ;;
+       *"/git/ref/heads/main"*) echo ${"b".repeat(40)} ;;
+       *"/contents/.harness/risk.yaml"*) cat "${ROOT}/.harness/risk.yaml" ;;
        *) echo ok ;;
      esac ;;
 esac
@@ -45,7 +48,7 @@ function gate(dir, args) {
 }
 
 const body = formatRecord({ sha: SHA, exitCode: 0, output: "ok", command: "prek run" });
-const view = (head) => ({ body, headRefOid: head, additions: 1, deletions: 0, files: [{ path: "docs/a.md" }] });
+const view = (head) => ({ body, headRefOid: head, baseRefName: "main", changedFiles: 1, additions: 1, deletions: 0, files: [{ path: "docs/a.md" }] });
 const green = [{ name: "test", bucket: "pass" }];
 const passed = [{ id: 1, context: "harness/review", state: "success", description: "risk low: reviewed" }];
 

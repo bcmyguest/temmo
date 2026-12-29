@@ -5,7 +5,7 @@
  * harness verify [--body-file <f> | --pr <n>]   run the prek manual stage, record output and HEAD sha
  * harness verify --check (--event <f> | --body-file <f> --sha <sha> | --pr <n>)   fail unless the record is a pass at the head
  * harness ci <pr> [--once] [--json] [--interval <s>] [--timeout <s>]   wait for CI, rerun a flake once, exit 10 on a real failure
- * harness risk <pr> [--json]   print the risk floor and the rules that set it (.harness/risk.yaml)
+ * harness risk <pr> [--json]   print the risk floor and the reasons that set it (.harness/risk.yaml on the PR's base branch)
  * harness review <pr> --level <low|medium|high> --reason <text> --author <model> --reviewer <model> [--dry-run]
  *                                post the verdict as a PR comment and the harness/review status
  * harness gate <pr> [--sha <head>] [--json]   exit 0 low/medium may merge, 10 high waits for the operator, 20 not ready or the head moved from --sha
@@ -13,11 +13,10 @@
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import path from "node:path";
 import { EXIT, formatTick, tick } from "../ci.mjs";
 import { resolveStage, stageForCommand } from "../stage.mjs";
 import { checkRecord, formatRecord, runVerify, upsertRecord } from "../verify.mjs";
-import { checkReviewer, checkVerdict, decide, floor, gatherFacts, LEVELS, loadRules, reviewStatus, RISK_FILE } from "../risk.mjs";
+import { baseRules, checkReviewer, checkVerdict, decide, floor, gatherFacts, LEVELS, reviewStatus } from "../risk.mjs";
 
 const [sub, ...rest] = process.argv.slice(2);
 
@@ -38,7 +37,7 @@ function gh(args, input) {
 }
 
 function ghRaw(args, input) {
-  const r = spawnSync("gh", args, { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+  const r = spawnSync("gh", args, { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
   return { status: r.status ?? 127, stdout: r.stdout || "", stderr: r.stderr || r.error?.message || "" };
 }
 
@@ -48,7 +47,7 @@ function prNumber(usage) {
   return pr;
 }
 
-// The floor for a repo with no .harness/risk.yaml: CI and harness config wait for the operator; size and checks as temmo's.
+// The floor for a repo whose base branch has no .harness/risk.yaml: CI and harness config wait for the operator; size and checks as temmo's.
 const DEFAULT_RULES = `paths:
   high:
     - .github/workflows/**
@@ -62,17 +61,12 @@ checks:
   unverified: medium
 `;
 
-function rulesFile() {
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  const root = top.status === 0 ? top.stdout.trim() : process.cwd();
-  const file = path.join(root, RISK_FILE);
-  // A repo with no policy of its own (jev-debugger and others temmo builds) gets the default floor.
-  return loadRules(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : DEFAULT_RULES);
-}
-
 function facts(pr) {
   try {
-    return gatherFacts({ pr, gh: ghRaw });
+    const f = gatherFacts({ pr, gh: ghRaw });
+    // The rules come from the base branch, never from the checkout this runs in: that may be the PR's own branch.
+    const { rules, problem } = baseRules({ base: f.base, gh: ghRaw, fallback: DEFAULT_RULES });
+    return { ...f, floor: floor({ ...f, rulesProblem: problem }, rules) };
   } catch (e) {
     return fail(`harness: ${e.message}`, 2);
   }
@@ -81,10 +75,10 @@ function facts(pr) {
 function risk() {
   const pr = prNumber("usage: harness risk <pr-number> [--json]");
   const f = facts(pr);
-  const result = floor(f, rulesFile());
+  const result = f.floor;
   if (rest.includes("--json")) return process.stdout.write(`${JSON.stringify({ pr, sha: f.sha, ciState: f.ciState, verifyOk: f.verifyOk, ...result })}\n`);
   process.stdout.write(`risk ${result.level} (PR ${pr} at ${f.sha.slice(0, 12)})\n`);
-  for (const r of result.rules) process.stdout.write(`- ${r.rule}: ${r.detail}\n`);
+  for (const r of result.rules) process.stdout.write(`- ${r.level}: ${r.detail}\n`);
 }
 
 function repoName() {
@@ -102,7 +96,7 @@ function review() {
   if (!same.ok) fail(`harness review: ${same.reason}`, 2);
   if (!LEVELS.includes(level)) fail(usage, 2);
   const f = facts(pr);
-  const result = floor(f, rulesFile());
+  const result = f.floor;
   const verdict = checkVerdict({ floor: result.level, verdict: level, reason });
   if (!verdict.ok) fail(`harness review: ${verdict.reason}`);
   const status = reviewStatus(verdict.level);
@@ -113,7 +107,7 @@ function review() {
     `- reviewer: ${flag("--reviewer")} (author ${flag("--author")})`,
     `- head: \`${f.sha}\``,
     `- reason: ${verdict.reason || "none: at the floor"}`,
-    ...result.rules.map((r) => `- floor rule ${r.rule}: ${r.detail}`),
+    ...result.rules.map((r) => `- ${r.level}: ${r.detail}`),
     "",
     `status harness/review: ${status.state}, ${status.description}`,
   ].join("\n");
@@ -131,12 +125,12 @@ function gate() {
   if (want !== undefined && !/^[0-9a-f]{40}$/.test(want)) fail("usage: harness gate <pr-number> [--sha <40-hex head>] [--json]", 2);
   const f = facts(pr);
   const reviewed = reviewedLevel(f.sha);
-  const floorLevel = floor(f, rulesFile()).level;
+  const floorLevel = f.floor.level;
   const level = reviewed && LEVELS.indexOf(reviewed) >= LEVELS.indexOf(floorLevel) ? reviewed : null;
   // --sha binds the answer to the head the caller looked at: a head pushed since is not ready, whatever its review says.
   const moved = want !== undefined && want !== f.sha;
   const d = moved ? { action: "wait", reason: "moved after you looked; reload and check its checks" }
-    : level ? decide({ level, ciState: f.ciState, verifyOk: f.verifyOk }) : { action: "wait", reason: reviewed ? "the review is below the floor" : "no harness/review status at the head" };
+    : level ? decide({ level, ciState: f.ciState, verifyOk: f.verifyOk, why: floorLevel === level ? f.floor.why : `the reviewer raised it from ${floorLevel}` }) : { action: "wait", reason: reviewed ? "the review is below the floor" : "no harness/review status at the head" };
   const code = { merge: 0, operator: 10, wait: 20 }[d.action];
   const out = { pr, sha: f.sha, level, action: d.action, reason: d.reason };
   if (rest.includes("--json")) process.stdout.write(`${JSON.stringify(out)}\n`);
