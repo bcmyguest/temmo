@@ -21,7 +21,7 @@ import { NPM_LOCK, appCurrent, appDir, installApp } from "./npm-app.ts";
 import { PLUGIN_COPY_MAX_BYTES, packPluginCopy, pluginUpdateCommands } from "./plugin-copy.ts";
 
 export { PLUGIN_COPY_MAX_BYTES, packPluginCopy };
-import { type Part, type Run, type RunOptions, type RunResult, type ServiceContext, type Which, busAnswers, checkSandbox, ensureService, runnerAnswers, runnerUnit, servicePath, summary, uiAnswers, unitWord } from "./setup-services.ts";
+import { type Part, type Run, type RunOptions, type RunResult, type ServiceContext, type Which, busAnswers, checkSandbox, ensureService, lingerNote, runnerAnswers, runnerUnit, servicePath, summary, uiAnswers, unitWord } from "./setup-services.ts";
 import { installCursorPlugin, packageRoot } from "./install-cursor.ts";
 import { installOpenCode } from "./install-opencode.ts";
 import { piMissing, piVersionProblem } from "./pi.ts";
@@ -378,11 +378,14 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
     parts.push(["web app", ui]);
   }
 
+  const linger = lingerNote(ctx);
+  if (linger) say(linger);
+
   const sandbox: Part = flags["no-runner"] && !runner.works ? { works: false, note: "not set up. It needs the session runner" } : checkSandbox(ctx, runner);
   say(`sandbox: ${sandbox.note}`);
   parts.push(["sandbox", sandbox]);
-  // Without the app the phone steps lead nowhere.
-  if (!uiBuild) say(`
+  // Without the app the phone steps lead nowhere; --no-ui skips the app, so it skips the steps too.
+  if (!uiBuild && !flags["no-ui"]) say(`
 Phone access (setup changes nothing on your network):
   1. Install Tailscale on this machine and your phone, both signed in to one tailnet.
   2. tailscale serve --bg --https=443 ${UI_URL}
@@ -391,6 +394,6 @@ Phone access (setup changes nothing on your network):
   4. Open that URL on your phone and add it to the home screen.`);
   // The app stays empty until an agent has run once in a git repo (auto-projects in lib/config.ts).
   const first = listProjects(env).length ? "" : "start an agent in a git repo, so the app has a project, then ";
-  say(summary(parts, `${first}open ${UI_URL} and follow the phone steps above`));
+  say(summary(parts, flags["no-ui"] ? `${first}rerun setup without --no-ui when you want the phone UI` : `${first}open ${UI_URL} and follow the phone steps above`));
   return uiBuild ? 1 : 0;
 }

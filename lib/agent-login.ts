@@ -11,21 +11,10 @@ export type LoginNeed = { name: string; command?: string };
 
 const NAMES = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode", pi: "pi" } as const;
 const COMMANDS = { claude: "claude auth login", codex: "codex login", opencode: "opencode auth login" } as const;
-// What each CLI says without a usable login, measured on the real CLIs (docs/phone-ui.md "When an agent is not logged in").
-const ERRORS = {
-  claude: /^not logged in|please run \/login|^failed to authenticate|^authentication_failed$/i,
-  codex: /^not logged in|^unexpected status 401 unauthorized/i,
-  pi: /^no api key found/i,
-} as const;
-const ACP_ERROR = /^authentication required|^not logged in/i;
 const CHECK_TIMEOUT_MS = 8_000;
 
-/** True when a failed turn or start failed for want of a login. detail is the run error's own metadata. */
-export function loginFailure(harness: string, message: unknown, detail: Record<string, unknown> = {}): boolean {
-  if (detail.codexErrorInfo === "unauthorized") return true;
-  if (harness === "opencode") return detail.status === 401;
-  return typeof message === "string" && (own(ERRORS, harness) ?? ACP_ERROR).test(message.trim());
-}
+// The check that reads each CLI's own no-login words is pure, so the browser UI shares it; it lives in lib/login-failure.ts.
+export { loginFailure } from "./login-failure.ts";
 
 /** The agent's name and its login command; an ACP agent's CLI has no command Temmo knows. */
 export function loginNeed(harness: string, { env, model }: { env: Env; model?: unknown }): LoginNeed {

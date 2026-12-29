@@ -3,7 +3,7 @@
 // completion and live rows that ride the same thread.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive } from "@assistant-ui/react";
-import { Check, CheckCheck, CircleCheck, Clock, LoaderCircle, Reply, Zap } from "lucide-react";
+import { Check, CheckCheck, CircleCheck, CircleX, Clock, LoaderCircle, Reply, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { BubbleContext, BubbleText } from "@/components/chat/thread";
 import { Button } from "@/components/ui/button";
@@ -114,11 +114,12 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
 }
 
 // A session's finished turn(s) in the project chat: the first line of the final reply; tap opens the session.
+// A turn that failed for want of a login reads failed, with its error's first line (web/lib/project-feed.js).
 export function CompletionRow({ row, when, open }) {
   return <button type="button" data-type="completion" onClick={() => open(row.agent)} title={row.agent}
     className="flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent">
-    <CircleCheck className="size-4 shrink-0 text-muted-foreground"/>
-    <span className="min-w-0 flex-1 truncate"><span className="font-mono text-foreground">{short(row.agent)}</span>{row.seat && " · " + row.seat} finished{row.turns > 1 ? " " + row.turns + " turns" : ""}{row.text && " · " + row.text}</span>
+    {row.failed ? <CircleX className="size-4 shrink-0 text-destructive"/> : <CircleCheck className="size-4 shrink-0 text-muted-foreground"/>}
+    <span className="min-w-0 flex-1 truncate"><span className="font-mono text-foreground">{short(row.agent)}</span>{row.seat && " · " + row.seat} {row.failed ? "failed" : "finished"}{row.turns > 1 ? " " + row.turns + " turns" : ""}{row.text && " · " + row.text}</span>
     {row.time > 0 && <time className="shrink-0 text-xs" dateTime={new Date(row.time * 1000).toISOString()}>{when(row.time * 1000)}</time>}
   </button>;
 }

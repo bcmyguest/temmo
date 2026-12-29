@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { connect, errorText } from "../../lib/acp/connection.ts";
-import { acpMcpServers, adoptConfig, cancelApprovals, cancelRun, handleNotify, handleRequest, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
+import { acpMcpServers, adoptConfig, cancelApprovals, handleNotify, handleRequest, interruptRun, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
 import { autoDefaults } from "../../lib/config.ts";
 import { exportSpans, otlpEndpoint, runRecorder } from "../../lib/cursor-trace.ts";
 import { cursorBinary } from "../../lib/harness.ts";
@@ -124,11 +124,12 @@ export function temmoTool(title) {
   return title.includes("-") && TEMMO_MCP_SERVERS.has(server);
 }
 
-function forceOf(permission, place, env = {}) {
+function forceOf(permission, place, runnerEnv = {}) {
   const force = permission?.force === true;
   // OpenShell is the boundary. On the host, run-everything is the same operator choice the other harnesses get:
-  // it needs TEMMO_ALLOW_HOST_AGENT=1 on the runner, else the start is refused with the flag to set.
-  if (force && place !== "openshell" && env[ALLOW_HOST_AGENT_ENV] !== "1") {
+  // it needs TEMMO_ALLOW_HOST_AGENT=1 in the runner's own env — the session env is stripped of every TEMMO_* key
+  // (childEnv, lib/sessions/launch.ts) — else the start is refused with the flag to set.
+  if (force && place !== "openshell" && runnerEnv[ALLOW_HOST_AGENT_ENV] !== "1") {
     throw new Error(`cursor full-access runs only in openshell; set ${ALLOW_HOST_AGENT_ENV}=1 on the runner to allow it on the host`);
   }
   return force;
@@ -303,7 +304,7 @@ export default function cursorAdapter(config = {}) {
 
   // Starts the ACP child (inside the sandbox for openshell) and negotiates initialize; returns the session state.
   async function attach(spec, ctx) {
-    const force = forceOf(spec.permission, spec.place, spec.env);
+    const force = forceOf(spec.permission, spec.place, envOf);
     const cursorArgs = acpArgs({ force, autoReview: spec.permission?.autoReview === true, model: spec.model });
     const env = { ...spec.env, ...OWNED };
     let argv;
@@ -461,7 +462,7 @@ export default function cursorAdapter(config = {}) {
     return {
       get nativeId() { return session.sessionId; },
       async send(input) { return startRun(session, conn, input); },
-      async interrupt() { cancelRun(session, conn); },
+      async interrupt() { interruptRun(session, conn); },
       async respond(interruptId, decision) { respond(session, interruptId, decision); },
       async setModel(modelId) { await setModel(session, conn, modelId); },
       models() { return modelsOf(session); },
@@ -518,7 +519,8 @@ export default function cursorAdapter(config = {}) {
     },
 
     async resume(record, ctx, env) {
-      const settings = permissionSettings("cursor", record.permissionMode, record.place, env);
+      // The mode's place allowance is the runner's own setting, like forceOf: the record's session env is stripped of TEMMO_*.
+      const settings = permissionSettings("cursor", record.permissionMode, record.place, envOf);
       if (settings.error) throw new Error(settings.error);
       const attached = await attach({
         project: record.project, cwd: record.cwd, place: record.place, permission: settings.settings,
