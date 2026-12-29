@@ -3196,16 +3196,17 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     stopPrCiWatches(ciWatches);
     for (const s of sessions.values()) s.prClose?.();
     await durable.close();
-    for (const s of sessions.values()) {
+    // The closes run together: each may wait for its openshell client process to exit, and one slow session must not hold up the rest.
+    await Promise.allSettled([...sessions.values()].map(async (s) => {
       for (const timer of s.timers.values()) clearTimeout(timer);
       s.timers.clear();
       // A runner stop is not a session end: the next runner resumes it, so its sandbox copy stays.
       await s.live?.close({ keepWork: true }).catch(() => {});
       s.live = null;
       await s.publishing;
-    }
+    }));
     while (snapshots.size) await Promise.allSettled(snapshots);
-    for (const adapter of adapters.values()) await adapter.shutdown().catch(() => {});
+    await Promise.allSettled([...adapters.values()].map((adapter) => adapter.shutdown().catch(() => {})));
     // The process exits next, which would cut a landing under way in the middle of its merge.
     await landingsSettled();
   }
