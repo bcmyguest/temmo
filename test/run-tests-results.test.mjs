@@ -9,11 +9,13 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-/** The argv and env npm test itself runs node --test with, minus the context that would tie a nested run to this one. */
+/** The argv and env npm test itself runs node --test with: no context tying a nested run to this one, an isolated HOME,
+ * and a closed pg port (test/hermetic-git.test.mjs's trick) so the nested global setup skips the suite's shared
+ * database — on CI it is up, and this isolated HOME holds no pg password for it. */
 function npmTestEnv(t) {
   const home = tempDir(t, "temmo-results-home-");
   const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
-  return { ...env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+  return { ...env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), TEMMO_PG_PORT: "1" };
 }
 
 /** Files of fast synchronous tests: each finishes in one burst, the shape whose tail --test-force-exit dropped. */
