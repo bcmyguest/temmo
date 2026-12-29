@@ -1,21 +1,21 @@
 // The claim ledger and the landing the runner's OpenShell session adapters share: one sandbox per harness and project,
 // landed on the host worktree and deleted when its last claim drops. The landing half moved out of runner/adapters/cursor.mjs.
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import {
-  commitUncommitted, DEPS, destroyOwnedSandboxes, downloadTree, execArgv, failedSandboxNote, oneLine, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, uploadTree, whenSandboxReady, WORK,
+  commitUncommitted, destroyOwnedSandboxes, downloadTree, execArgv, failedSandboxNote, oneLine, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, WORK,
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
-import { isAllowedIgnored } from "./prune.ts";
+import { ignoredFiles, ignoredText } from "./sandbox-ignored.ts";
+import type { IgnoredCopy } from "./sandbox-ignored.ts";
 import type { ClaimLedger } from "./claim-ledger.ts";
 import { LandingDeferred, landInTurn, track, unlessStopping } from "./landing-queue.ts";
 import type { Stopping } from "./landing-queue.ts";
 
-export { createClaimLedger } from "./claim-ledger.ts";
+export { createClaimLedger, waitForWorkFree } from "./claim-ledger.ts";
+export { ensureSandboxBinary, linkDeps } from "./sandbox-setup.ts";
 
 export type Log = (line: string) => void;
 /** Sends the operator a message. */
@@ -26,10 +26,6 @@ export type Landing = { label: string; trailer: string };
 
 const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
-// How long an open waits for a closing session's copy delete before it fails: the delete is the close's own checks
-// plus an rm -rf, and the ledger's reservation lifts when it ends. A reservation outliving its delete is a stuck delete.
-const WORK_FREE_WAIT_MS = 120_000;
-const WORK_FREE_POLL_MS = 50;
 // How many of the host's newest commits request_pr checks against the sandbox clone when it lacks the host's HEAD.
 const HOST_ONLY_SCAN = 50;
 // How many commits a keep reason names.
@@ -183,19 +179,6 @@ export const workdirName = (cwd: string): string => {
   return name && !name.startsWith(".") ? name : "";
 };
 
-/**
- * Waits while a closing session deletes a work copy: the ledger holds the folder name reserved for that delete
- * (releaseClaim), and an open staging the same folder waits for it instead of uploading a clone the rm is still
- * eating. Throws past waitMs, since a reservation outliving its delete means the delete never ended.
- */
-export async function waitForWorkFree(a: { ledger: ClaimLedger; name: string; work: string; waitMs?: number; pollMs?: number }): Promise<void> {
-  const deadline = Date.now() + (a.waitMs ?? WORK_FREE_WAIT_MS);
-  while (a.ledger.reserved(a.name, a.work)) {
-    if (Date.now() >= deadline) throw new Error(`${WORK}/${a.work} in ${a.name} is still being deleted`);
-    await delay(a.pollMs ?? WORK_FREE_POLL_MS);
-  }
-}
-
 /** Deletes a landed session's copy and its fetch marker from the shared sandbox; never throws. */
 async function removeWork(a: { exec: Exec; sandbox: string; name: string; log: Log; label: string }): Promise<boolean> {
   const out = await a.exec(a.sandbox, ["rm", "-rf", `${WORK}/${a.name}`, `${WORK}/.fetched/${a.name}`]).catch((error: Error) => ({ code: 1, stdout: "", stderr: error.message }));
@@ -347,50 +330,18 @@ export function ownCopy(cwd: string): LandedCopy | null {
 
 const heldNote = (sandbox: string, name: string, why: string) => `Kept ${WORK}/${name} in sandbox ${sandbox}: it holds work that is not on the host (${why}). Copy it out before you delete the sandbox.`;
 
-// Lists the gitignored files of every git copy directly under WORK, one NUL-ended pair per copy: the copy's name and its
-// files joined by newlines, as git lists them. A Cargo worktree's target/ is dropped here, as in lib/prune.ts; the rest of
-// the rebuildable output (lib/prune.ts's allowlist) is filtered when the pairs are read.
-const LIST_IGNORED = String.raw`export GIT_EXEC_PATH="$2" LD_LIBRARY_PATH="$3"; [ -d "$1" ] || exit 0
-G="$4"
-for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
-  [ -d "$d" ] || continue
-  [ -e "$d/.git" ] || continue
-  f=$("$G" -C "$d" ls-files --others --ignored --exclude-standard -z 2>/dev/null | tr '\0' '\n')
-  if [ -n "$f" ] && [ -f "$d/Cargo.toml" ]; then f=$(printf '%s\n' "$f" | grep -Ev '^target(/|$)' || true); fi
-  [ -n "$f" ] || continue
-  printf '%s\0%s\0' "${"$"}{d##*/}" "$f"
-done`;
-
-/** How many of a copy's ignored files a note names. */
-const IGNORED_LISTED = 5;
-
-/**
- * The gitignored files each work copy under WORK holds beyond what a rebuild recreates (lib/prune.ts's allowlist, and a
- * Cargo worktree's target/): files that never reach the host, because a landing carries commits and tracked content only.
- * A listing that fails reads as none, so a close never fails on it.
- */
-async function ignoredWorkFiles(a: { exec: Exec; sandbox: string }): Promise<{ name: string; files: string[] }[]> {
-  const listed = await a.exec(a.sandbox, ["sh", "-c", LIST_IGNORED, "sh", WORK, `${TOOLS}/git-core`, `${TOOLS}/lib`, `${TOOLS}/git-core/git`]).catch(() => null);
-  if (!listed || listed.code !== 0) return [];
-  const fields = listed.stdout.split("\0");
-  if (fields.pop() !== "") return [];
-  const copies: { name: string; files: string[] }[] = [];
-  for (let i = 0; i < fields.length; i += 2) {
-    const files = fields[i + 1].split("\n").filter(Boolean).filter((file) => !isAllowedIgnored(file));
-    if (files.length) copies.push({ name: fields[i], files });
+/** Says which ignored files a delete takes. */
+async function tellIgnoredGone(a: { log: Log; label: string; tell?: Tell }, sandbox: string, copies: IgnoredCopy[] | null): Promise<void> {
+  for (const copy of copies ?? []) {
+    a.log(`${a.label}: ignored files deleted with sandbox ${sandbox} work: ${ignoredText(copy)}`);
+    await a.tell?.(`Ignored files in sandbox ${sandbox} never reached the host and are deleted with their folder. ${ignoredText(copy)}`);
   }
-  return copies;
 }
-
-/** The copies' ignored files as one line for a log or a message: each copy's path and up to IGNORED_LISTED of its files. */
-const ignoredListed = (copies: { name: string; files: string[] }[]) => copies
-  .map((copy) => `${WORK}/${shownName(copy.name)} (${copy.files.slice(0, IGNORED_LISTED).join(", ")}${copy.files.length > IGNORED_LISTED ? `, and ${copy.files.length - IGNORED_LISTED} more` : ""})`)
-  .join(", ");
 
 /**
  * Whether the sandbox must stay after its last session closed, per unlandedWork; logs why, and tells the operator when the
  * session's own folder is a reason. A landing copies only HEAD and loose work, so a landed folder's other commits are checked too.
- * Ignored files never reach the host: it notes them too, before the answer, so a delete cannot take them unannounced.
+ * Ignored files never reach the host, so it names those a delete takes and those that stay in the session's folder.
  * When only other folders keep the sandbox, the session's landed one goes, unless mayRemove, asked last, says it is still in use.
  */
 export async function keepAfterClose(a: {
@@ -401,21 +352,19 @@ export async function keepAfterClose(a: {
   const copies = await unclaimedWork(query).catch((error: Error) => ({ error: error.message }));
   const held = "error" in copies ? [] : copies.work.filter((copy) => copy.keep);
   const why = "error" in copies ? `could not list its work copies: ${oneLine(copies.error)}` : held.map((copy) => `${shownName(copy.name)} (${copy.keep})`).join(", ");
-  const ignored = await ignoredWorkFiles({ exec: a.exec, sandbox: a.sandbox });
-  if (ignored.length) {
-    const what = ignoredListed(ignored);
-    a.log(`${a.label}: sandbox ${a.sandbox} ${why ? "stays with" : "goes with"} ignored files that never reach the host: ${what}`);
-    await a.tell?.(why
-      ? `Kept sandbox ${a.sandbox}: ignored files in its work copies never reach the host and stay only there (${what}). Copy them out before you delete the sandbox.`
-      : `Sandbox ${a.sandbox} is deleted with ignored files that never reached the host (${what}).`);
-  }
+  const ignored = await ignoredFiles(a.exec, a.sandbox);
+  if (!ignored) a.log(`${a.label}: could not list the ignored files in ${a.sandbox}`);
+  if (!why) await tellIgnoredGone(a, a.sandbox, ignored);
   if (!why) return false;
   a.log(`${a.label}: kept sandbox ${a.sandbox}: ${a.landed ? "" : "this session's work did not land; "}${why}`);
   const mine = held.find((copy) => copy.name === basename(a.cwd));
   if (mine) await a.tell?.(heldNote(a.sandbox, mine.name, mine.keep));
   const work = a.landed && a.own ? workdirName(a.own.cwd) : "";
   const done = work && !("error" in copies) && copies.work.some((copy) => copy.name === work && !copy.keep && !copy.linked);
-  if (done && a.mayRemove()) await removeWork({ exec: a.exec, sandbox: a.sandbox, name: work, log: a.log, label: a.label });
+  const gone = done && a.mayRemove() && await removeWork({ exec: a.exec, sandbox: a.sandbox, name: work, log: a.log, label: a.label });
+  const left = ignored?.find((copy) => copy.name === basename(a.cwd));
+  if (left && gone) await tellIgnoredGone(a, a.sandbox, [left]);
+  else if (left) await a.tell?.(`Sandbox ${a.sandbox} stays with ignored files that never reach the host. Copy them out before you delete it. ${ignoredText(left)}`);
   return true;
 }
 
@@ -434,35 +383,6 @@ export function claimableRecord(record: unknown): boolean {
 /** `openshell sandbox exec` with no workdir and no env: the probe both adapters run. */
 export function makeExec(openshell: string, env: Env): Exec {
   return (name, command) => runTool(openshell, execArgv({ openshell, sandbox: name, command }).slice(1), { env });
-}
-
-/** Uploads the harness binary when `test -x bin` fails, renaming it to the launcher path. */
-export async function ensureSandboxBinary(a: {
-  openshell: string; env: Env; exec: Exec; sandbox: string; local: string; remoteDir: string; bin: string; harnessName: string; pollMs?: number;
-}): Promise<void> {
-  if ((await a.exec(a.sandbox, ["test", "-x", a.bin])).code === 0) return;
-  // Right after a gateway restart the sandbox exists but refuses uploads until it is ready.
-  await whenSandboxReady(() => uploadFile({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, local: a.local, remoteDir: a.remoteDir }), { pollMs: a.pollMs });
-  if (basename(a.local) !== basename(a.bin)) {
-    const moved = await a.exec(a.sandbox, ["mv", `${a.remoteDir}/${basename(a.local)}`, a.bin]);
-    if (moved.code !== 0) throw new Error(`could not install ${a.harnessName} in ${a.sandbox}: ${moved.stderr.trim()}`);
-  }
-}
-
-/** Links the worktree's node_modules into the sandbox clone, uploading it once per package-lock.json content. */
-export async function linkDeps(a: {
-  openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; workdir: string;
-}): Promise<void> {
-  const local = real(join(a.cwd, "node_modules"));
-  const lock = join(a.cwd, "package-lock.json");
-  if (!local || !existsSync(lock)) return;
-  const remote = `${DEPS}/${createHash("sha256").update(readFileSync(lock)).digest("hex").slice(0, 16)}`;
-  if ((await a.exec(a.sandbox, ["test", "-d", `${remote}/${basename(local)}`])).code !== 0) {
-    await uploadTree({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, local, remote, gitIgnore: false });
-  }
-  // The repo's "node_modules/" pattern does not ignore a symlink, so the clone's own exclude file does.
-  const linked = await a.exec(a.sandbox, ["sh", "-c", 'ln -sfn "$1" "$2/node_modules" && grep -qx node_modules "$2/.git/info/exclude" 2>/dev/null || { mkdir -p "$2/.git/info" && echo node_modules >> "$2/.git/info/exclude"; }', "sh", `${remote}/${basename(local)}`, a.workdir]);
-  if (linked.code !== 0) throw new Error(`could not link node_modules in ${a.sandbox}: ${linked.stderr.trim()}`);
 }
 
 /**
@@ -676,26 +596,15 @@ async function releaseClaimNow(a: ReleaseArgs): Promise<boolean> {
   const work = workdirName(a.cwd);
   if (!last) {
     if (ok && !a.keepWork && work) {
-      // The folder name stays reserved for the delete: a session opening it waits instead of staging into a folder the rm is still eating.
-      a.ledger.reserve(a.name, work);
-      try {
+      await a.ledger.reserving(a.name, work, async () => {
         if (!a.ledger.workdirs(a.name).has(work)) await removeLanded({ ...a, exec, label, own, work });
-      } finally {
-        a.ledger.unreserve(a.name, work);
-      }
+      });
     }
     return ok;
   }
   if (a.stopBox) await a.stopBox();
-  // The close may delete this session's copy while the sandbox stays for other folders; the reservation makes an
-  // open of the folder wait for that delete instead of staging into it.
-  if (work) a.ledger.reserve(a.name, work);
-  let kept: boolean;
-  try {
-    kept = await keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) });
-  } finally {
-    if (work) a.ledger.unreserve(a.name, work);
-  }
+  // This may delete the session's copy while the sandbox stays, so an open of that folder waits.
+  const kept = await a.ledger.reserving(a.name, work, () => keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) }));
   if (kept) return ok;
   const out = await destroyOwnedSandboxes({ openshell: a.openshell, env: a.env, project: a.project, kind: "session", owner: a.owner, log: a.log });
   if (!out.ok) a.log(`${label}: could not delete sandbox ${a.name}: ${out.detail}`);
@@ -713,5 +622,6 @@ async function removeLanded(a: { env: Env; exec: Exec; name: string; work: strin
       return;
     }
   }
-  await removeWork({ exec: a.exec, sandbox: a.name, name: a.work, log: a.log, label: a.label });
+  const ignored = (await ignoredFiles(a.exec, a.name))?.filter((copy) => copy.name === a.work) ?? null;
+  if (await removeWork({ exec: a.exec, sandbox: a.name, name: a.work, log: a.log, label: a.label })) await tellIgnoredGone(a, a.name, ignored);
 }

@@ -1989,7 +1989,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       sandboxDown: startPlaces(project).includes("openshell") ? gateway.down : null,
       teams: Object.entries(hosted ? {} : listTeams(project.cfg, env)).map(([id, members]) => ({ id, members })),
       patterns: hosted ? [] : teamsPage ? patternRows(project.cfg, env) : slimPatterns(patternRows(project.cfg, env)),
-      // A template's id is its name, so a changed template reaches a rows=1 page as one row, not the whole field.
       templates: teamsPage ? teamTemplates().map(({ name, text }) => ({ id: name, name, text })) : [],
       runs: teamsPage ? runs.slice(0, 20) : slimRuns(runs.slice(0, 20)),
       tasks: taskBoard(project.tasks, list, runs, project.tasks ? listOwned(project.cfg) : [],
@@ -2000,7 +1999,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // Listed patterns for the Patterns page; removable marks the project's own patterns and teams (global teams stay in teams.json).
-  // The id is the row id the state stream diffs patterns by: a name is the pattern's own identity, and names are unique.
   function patternRows(cfg: Json, env: NodeJS.ProcessEnv) {
     const removable = removableNames(cfg, env);
     return Object.values(listPatterns(cfg, env)).map((entry) => {

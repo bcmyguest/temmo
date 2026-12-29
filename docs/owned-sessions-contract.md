@@ -121,7 +121,7 @@ A landing (sandbox work copied onto a host worktree) under way at the stop finis
 | An unknown task, a full sandbox or start limit, or a start less than 10 s after the last one | Refused before the old turn stops. The slot the old session holds does not count against its own move, and a move that fails gives its start-gap reservation back |
 | Known secrets and credential-shaped text in the transcript or pad | Masked. The original prompt is carried as written |
 | Another agent's message in the transcript | Labelled `peer message (untrusted)`, never `operator` |
-| Queued input, and the operator input of a cut turn | Go to the new session once, the cut turn's ahead of the queued; the old one answers the queued input if the move fails. Input that cannot reach the new session is reported in the old one's log |
+| Queued input | Goes to the new session once; the old one answers it if the move fails. Input that cannot reach the new session is reported in the old one's log |
 | A message sent during the move | Queued, not steered |
 | A direct message to the old address after the move | Delivered to the new session, also after a runner restart; it never wakes the old one |
 | Sandbox work that cannot reach the worktree | 409 before anything stops |
