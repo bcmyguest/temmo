@@ -138,6 +138,17 @@ export function runnerUnitNote(env: Env): string {
   return `${service} can cut a landing when it stops; run once: mkdir -p '${dir}' && printf '[Service]\\nKillMode=mixed\\n' > '${join(dir, "kill-mode.conf")}' && systemctl --user daemon-reload`;
 }
 
+type Outcome = { status: string; line?: string; drainingSince?: string };
+
+/**
+ * Whether a deploy result stays off the operator channel: a skip for the same reason as the last recorded one, or a deferral that only
+ * changed its turn count. The operator hears once when a deploy defers and once when it starts draining.
+ */
+export function repeatsLast(result: Outcome, last: Outcome | null): boolean {
+  return (result.status === "skipped" && last?.status === "skipped" && last.line === result.line)
+    || (result.status === "deferred" && last?.status === "deferred" && Boolean(result.drainingSince) === Boolean(last.drainingSince));
+}
+
 /** Write the deploy drop-in for each service and reload systemd. */
 export async function installUnits({ env, hostCheckout, run, services }: { env: Env; hostCheckout: string; run: Run; services: string[] }): Promise<string[]> {
   const dir = unitsDir(env);

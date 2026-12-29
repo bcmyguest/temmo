@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { broadcastTopic, stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
-import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, runnerUnitNote, unitsInstalled } from "./deploy-tree.ts";
+import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, repeatsLast, runnerUnitNote, unitsInstalled } from "./deploy-tree.ts";
 import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, deployName, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
 import { verifyFailure } from "./deploy-verify.ts";
 import { operatorConfigs } from "./mode.ts";
@@ -271,12 +271,8 @@ export async function deploy(args: string[], {
     return 0;
   }
   out.write(`${result.line}\n`);
-  // A repeated skip (same reason as the last recorded result) stays off the operator channel; so does a deferral
-  // that only changed its turn count, so the operator hears once when it defers and once when it starts draining.
   const last = readLastDeploy(env);
-  const repeat = (result.status === "skipped" && last?.status === "skipped" && last.line === result.line)
-    || (result.status === "deferred" && last?.status === "deferred" && Boolean(result.drainingSince) === Boolean(last.drainingSince));
-  if (!repeat) await send(result.line ?? "", env).catch((error: Error) => err.write(`temmo: deploy: publish failed: ${error.message}\n`));
+  if (!repeatsLast(result, last)) await send(result.line ?? "", env).catch((error: Error) => err.write(`temmo: deploy: publish failed: ${error.message}\n`));
   // deployed is the main commit last shipped; a skip, a failure or another tree carries it over.
   const shipped = result.status === "deployed" && result.ref === "main" ? result.to : last?.deployed;
   // ref, tree, sha and subject follow the link: set by the deploy that pointed it, else carried over.

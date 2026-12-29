@@ -9,6 +9,11 @@ import {
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
+import type { ClaimLedger } from "./claim-ledger.ts";
+import { LandingDeferred, landInTurn, track, unlessStopping } from "./landing-queue.ts";
+import type { Stopping } from "./landing-queue.ts";
+
+export { createClaimLedger } from "./claim-ledger.ts";
 
 export type Log = (line: string) => void;
 /** Sends the operator a message. */
@@ -16,16 +21,6 @@ export type Tell = (text: string) => void | Promise<void>;
 export type Exec = (name: string, command: string[]) => Promise<Run>;
 /** How a landing prefixes its log lines and trails its commit of loose work. */
 export type Landing = { label: string; trailer: string };
-/** Which sessions hold each sandbox, and the /sandbox/work folder each one owns; the sandbox goes with the last claim. */
-export type ClaimLedger = {
-  /** workdir is the basename of the session's folder under WORK; a later claim by the same id without one keeps it. */
-  claim(name: string, id: string, workdir?: string): void;
-  holds(name: string, id: string): boolean;
-  /** true when this dropped the last claim */
-  drop(name: string, id: string): boolean;
-  /** The WORK folders the live claims on a sandbox own. */
-  workdirs(name: string): Set<string>;
-};
 
 const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
@@ -35,47 +30,6 @@ const HOST_ONLY_SCAN = 50;
 const MISSING_LISTED = 3;
 // What openshell 0.1.9 answers for a command in a sandbox the gateway could not start.
 const IN_ERROR = /phase: (error|failed)/i;
-
-// The last landing queued on each host worktree, by its real path: a symlinked path names the same worktree.
-const landsInFlight = new Map<string, Promise<void>>();
-
-// Every landing, release and merge into a host worktree under way; a runner stop waits for them.
-const working = new Set<Promise<unknown>>();
-
-/** Makes a runner stop wait for work that changes a host worktree. */
-export function track<T>(work: Promise<T>): Promise<T> {
-  working.add(work);
-  void work.catch(() => {}).then(() => working.delete(work));
-  return work;
-}
-
-/** Resolves once no landing or release is under way. */
-export async function landingsSettled(): Promise<void> {
-  while (working.size) await Promise.allSettled(working);
-}
-
-/** Tells whether the runner is stopping: no landing may start on a host worktree from then on. */
-export type Stopping = () => boolean;
-
-/** A landing the stopping runner did not start: the sandbox still holds the work and the next start lands it. */
-export class LandingDeferred extends Error {
-  constructor() { super("the runner is stopping; the work stays in the sandbox for its next start"); }
-}
-
-/** Throws once the runner is stopping, so a landing ends before it touches the host worktree. */
-function unlessStopping(stopping?: Stopping): void {
-  if (stopping?.()) throw new LandingDeferred();
-}
-
-/** Runs landings on one worktree one at a time: two git fetches and merges into it race, and the loser reads as work that did not land. */
-function landInTurn<T>(cwd: string, land: () => Promise<T>, stopping?: Stopping): Promise<T> {
-  const worktree = real(cwd) || cwd;
-  const landed = track((landsInFlight.get(worktree) ?? Promise.resolve()).then(() => { unlessStopping(stopping); return land(); }));
-  const tail = landed.then(() => undefined, () => undefined);
-  landsInFlight.set(worktree, tail);
-  void tail.then(() => { if (landsInFlight.get(worktree) === tail) landsInFlight.delete(worktree); });
-  return landed;
-}
 
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
@@ -215,27 +169,6 @@ export async function syncSandboxBack({ openshell, env, sandbox, cwd, log = () =
     log(`${label}: could not copy edits back from the sandbox: ${(error as Error).message}`);
     return false;
   }
-}
-
-/** The claim ledger: which sessions hold each sandbox; the sandbox goes with the last claim. */
-export function createClaimLedger(): ClaimLedger {
-  const claims = new Map<string, Map<string, string>>();
-  return {
-    claim(name, id, workdir) {
-      const held = claims.get(name) ?? new Map<string, string>();
-      held.set(id, workdir || held.get(id) || "");
-      claims.set(name, held);
-    },
-    holds: (name, id) => claims.get(name)?.has(id) === true,
-    drop(name, id) {
-      const held = claims.get(name);
-      if (!held?.delete(id)) return false;
-      if (held.size) return false;
-      claims.delete(name);
-      return true;
-    },
-    workdirs: (name) => new Set([...(claims.get(name)?.values() ?? [])].filter(Boolean)),
-  };
 }
 
 /** The folder name a session's worktree gets under WORK; "" for a path that names no folder. */

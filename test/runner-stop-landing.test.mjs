@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../lib/config.ts";
-import { LandingDeferred } from "../lib/sandbox-claims.ts";
+import { LandingDeferred } from "../lib/landing-queue.ts";
 import { listOwned, writeOwned } from "../lib/sessions/registry.ts";
 import { createClaudeSandbox } from "../runner/adapters/cli-sandbox.ts";
 import cursorAdapter from "../runner/adapters/cursor.mjs";

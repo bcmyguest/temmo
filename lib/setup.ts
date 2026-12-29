@@ -366,9 +366,7 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   const runner: Part = flags["no-runner"]
     ? { works: await askRunner(homeEnv), note: "skipped by --no-runner; most sessions cannot start from the phone" }
     : await ensureService({ role: "runner", text: () => runnerUnit(root, homeEnv), manual: `run \`node ${path.join(root, "runner", "main.mjs")}\` in the background`, answers: () => askRunner(homeEnv), adopt: true }, ctx);
-  say(`runner: ${runner.note}`);
-  const unitNote = runnerUnitNote(homeEnv);
-  if (unitNote) say(`runner: ${unitNote}`);
+  say(`runner: ${[runner.note, runnerUnitNote(homeEnv)].filter(Boolean).join("; ")}`);
   parts.push(["session runner", runner]);
 
   let uiBuild = "";

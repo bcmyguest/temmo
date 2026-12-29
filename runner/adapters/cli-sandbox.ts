@@ -312,3 +312,14 @@ export function createCodexSandbox({ env = process.env, install = codexInstall }
 
 export type CliSandbox = ReturnType<typeof createCliSandbox>;
 export type CliBox = Awaited<ReturnType<CliSandbox["open"]>>;
+
+type SandboxHost = Pick<CliSandbox, "restore" | "suspend" | "syncBack" | "reapplyPolicy" | "release">;
+
+/** The adapter methods that go straight to its sandbox host; without one a release has nothing to land. */
+export const sandboxMethods = (sandbox: SandboxHost | null | undefined) => ({
+  restore: (record: Json) => sandbox?.restore(record),
+  suspend: () => sandbox?.suspend(),
+  ...(sandbox ? { syncBack: sandbox.syncBack } : {}),
+  reapplyPolicy: (projects: string[], log?: Log, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
+  release: (record: Json, log?: Log, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
+});

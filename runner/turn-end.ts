@@ -6,7 +6,7 @@ import { publishEvent } from "./publish.ts";
 import { NOTICE } from "./contract.ts";
 import { mergeIntoParent } from "../lib/thread-branch.ts";
 import { savedNote, saveWork } from "../lib/saved-work.ts";
-import { LandingDeferred, track } from "../lib/sandbox-claims.ts";
+import { LandingDeferred, track } from "../lib/landing-queue.ts";
 import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
 import { sessionSandbox } from "../lib/session-box.ts";
 import { REPORT_TEXT_MAX, spawnReport } from "../lib/spawn.ts";

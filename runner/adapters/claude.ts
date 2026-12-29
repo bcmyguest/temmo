@@ -18,7 +18,7 @@ import { tokensFromClaude } from "../../lib/turn-usage.ts";
 import { busMcpServer, codeMcpServer } from "../../lib/sandbox-app.ts";
 import { HOME_IN } from "../../lib/sandbox.ts";
 import { CLAUDE_LEAN_SETTINGS, CLAUDE_SESSION_TOOL_DENY } from "../../lib/builder/policy.ts";
-import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, withSelfNote } from "./cli-sandbox.ts";
+import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, sandboxMethods, withSelfNote } from "./cli-sandbox.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
@@ -500,11 +500,7 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
     async accountUsage(childVars: Json) {
       return probe(query, { ...USAGE_OPTIONS, env: childEnv(childVars) }, (_init: Json, q: Json) => planUsage(q));
     },
-    restore: (record: Json) => sandbox?.restore(record),
-    suspend: () => sandbox?.suspend(),
-    ...(sandbox ? { syncBack: sandbox.syncBack } : {}),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
-    release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
+    ...sandboxMethods(sandbox),
     // Sandboxes outlive the runner, so their sessions resume after a restart.
     async shutdown() {},
   };

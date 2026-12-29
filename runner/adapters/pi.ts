@@ -12,6 +12,7 @@ import { findExecutable } from "../../lib/sessions/scope.ts";
 import { childEnv } from "../../lib/sessions/launch.ts";
 import { APPROVALS_ENV, APPROVAL_TITLE } from "../../lib/pi-extension.mjs";
 import { checkPi } from "../../lib/pi.ts";
+import { sandboxMethods } from "./cli-sandbox.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { createPiSandbox, PI_EXTENSION_IN, piSandboxEnv } from "./pi-sandbox.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, PERMISSION_TABLE } from "../contract.ts";
@@ -327,11 +328,7 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
     async listCommands() {
       return [];
     },
-    restore: (record: Json) => sandbox?.restore(record),
-    suspend: () => sandbox?.suspend(),
-    ...(sandbox ? { syncBack: sandbox.syncBack } : {}),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
-    release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
+    ...sandboxMethods(sandbox),
     // Sandboxes outlive the runner, so boxed sessions resume after a restart.
     async shutdown() {
       await Promise.allSettled([...sessions].map((s) => stop(s)));
