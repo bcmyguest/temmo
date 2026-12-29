@@ -10,6 +10,7 @@ import {
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
+import { isAllowedIgnored } from "./prune.ts";
 import type { ClaimLedger } from "./claim-ledger.ts";
 import { LandingDeferred, landInTurn, track, unlessStopping } from "./landing-queue.ts";
 import type { Stopping } from "./landing-queue.ts";
@@ -346,9 +347,50 @@ export function ownCopy(cwd: string): LandedCopy | null {
 
 const heldNote = (sandbox: string, name: string, why: string) => `Kept ${WORK}/${name} in sandbox ${sandbox}: it holds work that is not on the host (${why}). Copy it out before you delete the sandbox.`;
 
+// Lists the gitignored files of every git copy directly under WORK, one NUL-ended pair per copy: the copy's name and its
+// files joined by newlines, as git lists them. A Cargo worktree's target/ is dropped here, as in lib/prune.ts; the rest of
+// the rebuildable output (lib/prune.ts's allowlist) is filtered when the pairs are read.
+const LIST_IGNORED = String.raw`export GIT_EXEC_PATH="$2" LD_LIBRARY_PATH="$3"; [ -d "$1" ] || exit 0
+G="$4"
+for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+  [ -d "$d" ] || continue
+  [ -e "$d/.git" ] || continue
+  f=$("$G" -C "$d" ls-files --others --ignored --exclude-standard -z 2>/dev/null | tr '\0' '\n')
+  if [ -n "$f" ] && [ -f "$d/Cargo.toml" ]; then f=$(printf '%s\n' "$f" | grep -Ev '^target(/|$)' || true); fi
+  [ -n "$f" ] || continue
+  printf '%s\0%s\0' "${"$"}{d##*/}" "$f"
+done`;
+
+/** How many of a copy's ignored files a note names. */
+const IGNORED_LISTED = 5;
+
+/**
+ * The gitignored files each work copy under WORK holds beyond what a rebuild recreates (lib/prune.ts's allowlist, and a
+ * Cargo worktree's target/): files that never reach the host, because a landing carries commits and tracked content only.
+ * A listing that fails reads as none, so a close never fails on it.
+ */
+async function ignoredWorkFiles(a: { exec: Exec; sandbox: string }): Promise<{ name: string; files: string[] }[]> {
+  const listed = await a.exec(a.sandbox, ["sh", "-c", LIST_IGNORED, "sh", WORK, `${TOOLS}/git-core`, `${TOOLS}/lib`, `${TOOLS}/git-core/git`]).catch(() => null);
+  if (!listed || listed.code !== 0) return [];
+  const fields = listed.stdout.split("\0");
+  if (fields.pop() !== "") return [];
+  const copies: { name: string; files: string[] }[] = [];
+  for (let i = 0; i < fields.length; i += 2) {
+    const files = fields[i + 1].split("\n").filter(Boolean).filter((file) => !isAllowedIgnored(file));
+    if (files.length) copies.push({ name: fields[i], files });
+  }
+  return copies;
+}
+
+/** The copies' ignored files as one line for a log or a message: each copy's path and up to IGNORED_LISTED of its files. */
+const ignoredListed = (copies: { name: string; files: string[] }[]) => copies
+  .map((copy) => `${WORK}/${shownName(copy.name)} (${copy.files.slice(0, IGNORED_LISTED).join(", ")}${copy.files.length > IGNORED_LISTED ? `, and ${copy.files.length - IGNORED_LISTED} more` : ""})`)
+  .join(", ");
+
 /**
  * Whether the sandbox must stay after its last session closed, per unlandedWork; logs why, and tells the operator when the
  * session's own folder is a reason. A landing copies only HEAD and loose work, so a landed folder's other commits are checked too.
+ * Ignored files never reach the host: it notes them too, before the answer, so a delete cannot take them unannounced.
  * When only other folders keep the sandbox, the session's landed one goes, unless mayRemove, asked last, says it is still in use.
  */
 export async function keepAfterClose(a: {
@@ -359,6 +401,14 @@ export async function keepAfterClose(a: {
   const copies = await unclaimedWork(query).catch((error: Error) => ({ error: error.message }));
   const held = "error" in copies ? [] : copies.work.filter((copy) => copy.keep);
   const why = "error" in copies ? `could not list its work copies: ${oneLine(copies.error)}` : held.map((copy) => `${shownName(copy.name)} (${copy.keep})`).join(", ");
+  const ignored = await ignoredWorkFiles({ exec: a.exec, sandbox: a.sandbox });
+  if (ignored.length) {
+    const what = ignoredListed(ignored);
+    a.log(`${a.label}: sandbox ${a.sandbox} ${why ? "stays with" : "goes with"} ignored files that never reach the host: ${what}`);
+    await a.tell?.(why
+      ? `Kept sandbox ${a.sandbox}: ignored files in its work copies never reach the host and stay only there (${what}). Copy them out before you delete the sandbox.`
+      : `Sandbox ${a.sandbox} is deleted with ignored files that never reached the host (${what}).`);
+  }
   if (!why) return false;
   a.log(`${a.label}: kept sandbox ${a.sandbox}: ${a.landed ? "" : "this session's work did not land; "}${why}`);
   const mine = held.find((copy) => copy.name === basename(a.cwd));
