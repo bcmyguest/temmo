@@ -8,8 +8,9 @@ import { readJson, updateJson } from "../../lib/store.ts";
 export const PROJECT_NAME_MAX = 60;
 const NAMES_FILE = "project-names.json";
 const GIT_TIMEOUT_MS = 5000;
-// Control, bidirectional and other invisible format characters, and the two Unicode line breaks.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+// Control, bidirectional and other invisible format characters, the two Unicode line breaks, and combining marks:
+// marks stack onto a letter or float with nothing to attach to, so a label must not carry them.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{M}]/gu;
 const UNSAFE_IN_REMOTE = /[\s\p{Cc}]/u;
 // Like git, an scp-style remote has a colon before its first slash; user info ends at the last "@" before that slash.
 const SCP_WITH_USER = /^[^/]*@([^:/@]+:[^@]+)$/;
@@ -19,7 +20,8 @@ export type ProjectInfo = { id: string; name: string; root?: string; remote?: st
 /** A display name as one plain line of at most PROJECT_NAME_MAX characters, or "". */
 export function cleanProjectName(value: unknown): string {
   if (typeof value !== "string") return "";
-  const line = value.replace(/\s+/g, " ").replace(HIDDEN, "").trim();
+  // Collapsing again keeps a stripped mark or control between two words from leaving a gap of blanks.
+  const line = value.replace(/\s+/g, " ").replace(HIDDEN, "").replace(/\s+/g, " ").trim();
   return Array.from(line).slice(0, PROJECT_NAME_MAX).join("").trim();
 }
 
