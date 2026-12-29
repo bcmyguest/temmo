@@ -1162,7 +1162,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {
-        if (continuation && openingLabel) {
+        // Every kind of start that wrote a starting record through beforeStart ends it here: a failed open leaves no
+        // session behind in status starting, takeover or not.
+        if (openingLabel) {
           const cfg = sessionCfg(project, harness, openingLabel);
           const record = readOwned(cfg, openingLabel);
           if (record) writeOwned(cfg, { ...record, status: "ended" });
