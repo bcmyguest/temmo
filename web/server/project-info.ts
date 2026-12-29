@@ -8,8 +8,13 @@ import { readJson, updateJson } from "../../lib/store.ts";
 export const PROJECT_NAME_MAX = 60;
 const NAMES_FILE = "project-names.json";
 const GIT_TIMEOUT_MS = 5000;
-// Control, bidirectional and other invisible format characters, and the two Unicode line breaks.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+// Control, bidirectional and other invisible format characters, the two Unicode line breaks, and letters drawn blank.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+// A mark with no letter before it. Marks on a letter stay: Hindi, Thai, Hebrew and others need them.
+const LOOSE_MARKS = /(^|\s)\p{M}+/gu;
+// Accents stacked until they cover the lines around the name: a letter keeps 2 general ones, or 4 marks of any kind.
+const STACKED_ACCENTS = /(\p{Script=Inherited}{2})\p{Script=Inherited}+/gu;
+const STACKED_MARKS = /(\p{M}{4})\p{M}+/gu;
 const UNSAFE_IN_REMOTE = /[\s\p{Cc}]/u;
 // Like git, an scp-style remote has a colon before its first slash; user info ends at the last "@" before that slash.
 const SCP_WITH_USER = /^[^/]*@([^:/@]+:[^@]+)$/;
@@ -19,7 +24,8 @@ export type ProjectInfo = { id: string; name: string; root?: string; remote?: st
 /** A display name as one plain line of at most PROJECT_NAME_MAX characters, or "". */
 export function cleanProjectName(value: unknown): string {
   if (typeof value !== "string") return "";
-  const line = value.replace(/\s+/g, " ").replace(HIDDEN, "").trim();
+  const shown = value.replace(/\s+/g, " ").replace(HIDDEN, "").normalize("NFC");
+  const line = shown.replace(LOOSE_MARKS, "$1").replace(STACKED_ACCENTS, "$1").replace(STACKED_MARKS, "$1").replace(/\s+/g, " ").trim();
   return Array.from(line).slice(0, PROJECT_NAME_MAX).join("").trim();
 }
 

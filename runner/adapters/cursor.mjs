@@ -6,17 +6,15 @@ import { fileURLToPath } from "node:url";
 import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { connect, errorText } from "../../lib/acp/connection.ts";
 import { acpMcpServers, adoptConfig, cancelApprovals, handleNotify, handleRequest, interruptRun, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
-import { autoDefaults } from "../../lib/config.ts";
 import { exportSpans, otlpEndpoint, runRecorder } from "../../lib/cursor-trace.ts";
-import { cursorBinary } from "../../lib/harness.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
-import { argv, LAUNCH_BINARY } from "../../lib/harness.ts";
+import { argv, cursorBinary, LAUNCH_BINARY } from "../../lib/harness.ts";
 import { permissionSettings } from "../contract.ts";
 import { builderPolicy } from "../../lib/builder.ts";
 import { MANAGED_ENV, subagentDenial } from "../../lib/subagent-guard.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
 import {
-  destroyOwnedSandboxes, ensureSandbox as ensureSandboxIn, execArgv as sandboxExecArgv, runTool, refreshSandboxPolicies,
+  destroyOwnedSandboxes, ensureSandbox as ensureSandboxIn, execArgv as sandboxExecArgv, hostTokenFile, runTool, refreshSandboxPolicies,
   sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadLogins, uploadSecret, uploadTree,
 } from "../../lib/sandbox.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
@@ -212,12 +210,6 @@ async function stageHooks({ openshell, env, sandbox }) {
   }
 }
 
-// The host's bus token file from defaults.json, or "" when none is configured.
-function hostTokenFile(env) {
-  const file = autoDefaults(env)?.tokenFile;
-  return typeof file === "string" && existsSync(file) ? file : "";
-}
-
 // Uploads the bearer token and points the sandbox MCP at that file. The token stays out of argv, env and logs.
 async function stageNtfy({ openshell, env, sandbox, project, workdir, log }) {
   const token = hostTokenFile(env);
@@ -361,8 +353,13 @@ export default function cursorAdapter(config = {}) {
     });
     connections.add(conn);
     ctx.signal.addEventListener("abort", () => conn.kill(), { once: true });
-    // A CLI that dies on its own (crash, sandbox delete) gives up its claim too, so no sandbox is left behind.
-    conn.closed.then(() => { if (session.sandbox) closeSandbox(session).catch(() => {}); });
+    // A CLI that dies on its own (crash, sandbox delete) gives up its claim and shows offline, or later messages are lost.
+    void conn.closed.then(() => {
+      connections.delete(conn);
+      if (session.sandbox) closeSandbox(session).catch(() => {});
+      // A refused start or resume sets closed first: that is its own error, not an exit.
+      if (!session.closed) ctx.exited?.(conn.dead?.message ?? "cursor-agent acp exited");
+    });
     try {
       const init = await conn.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
@@ -374,6 +371,7 @@ export default function cursorAdapter(config = {}) {
       return { conn, session };
     } catch (error) {
       // The CLI may have died before initialize answered; closing the connection is what ends a sandbox run.
+      session.closed = true;
       conn.kill();
       connections.delete(conn);
       await closeSandbox(session);
@@ -512,6 +510,7 @@ export default function cursorAdapter(config = {}) {
         adoptConfig(session, created);
         return makeHandle(attached);
       } catch (error) {
+        attached.session.closed = true;
         attached.conn.kill();
         connections.delete(attached.conn);
         await closeSandbox(attached.session);
@@ -541,6 +540,7 @@ export default function cursorAdapter(config = {}) {
         }
         return makeHandle(attached);
       } catch (error) {
+        attached.session.closed = true;
         attached.conn.kill();
         connections.delete(attached.conn);
         await closeSandbox(attached.session);

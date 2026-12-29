@@ -13,7 +13,6 @@ export const MIN_SECRET_LENGTH = 8;
 // Token shapes worth masking wherever they appear; a value cut short by a line limit still matches its prefix.
 const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED],
-  [/\b(?:AKIA|ASIA)[A-Z0-9]{8,}/g, REDACTED],
   [/\beyJ[\w-]{8,}(?:\.[\w-]*){0,2}/g, REDACTED],
   [/(:\/\/)[^\s/@]+@/g, `$1${REDACTED}@`],
   [/\b(authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token|digest)\s+|bearer\s+)[^\s"'\\]{8,}/gi, `$1${REDACTED}`],
@@ -31,8 +30,10 @@ const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
   // An unquoted sshpass or redis-cli password needs a digit or a command after it, so prose about the flag stays.
   [/(\bsshpass(?:\s+-v)?\s+-p\s*)(?:'[^'\n]+'|"[^"\n]+"|(?=[^\s"']*\d|[^\s"']+\s+(?:ssh|scp|sftp|rsync)\s)[^\s"']+)/g, `$1${REDACTED}`],
   [/(\bredis-cli(?:\s+--?[\w-]{1,40}(?:\s+[^\s-]\S{0,200})?){0,10}?\s+-a\s+)(?:'[^'\n]+'|"[^"\n]+"|(?=[^\s"']*\d)[^\s"']+)/g, `$1${REDACTED}`],
-  // Last: it would mask a name such as npm_config__auth or hf_api_key and hide its value from the rows above.
+  // After the value rows: it would mask a name such as npm_config__auth or hf_api_key and hide its value from the rows above.
   [/\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|sk-|tk_|AIza)[\w-]{6,}/g, REDACTED],
+  // Last, after the token row: before it, a token holding -AKIA masks only from AKIA on and leaves its prefix.
+  [/\b(?:AKIA|ASIA)[A-Z0-9]{8,}/g, REDACTED],
 ];
 
 const CREDENTIAL = "(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key)";

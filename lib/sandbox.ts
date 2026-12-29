@@ -1,6 +1,5 @@
 // OpenShell sandboxes: CLI calls, the sandbox cap, and the staged upload that builders and scheduled runs share.
 // Verified against openshell 0.1.9 on 2026-11-22 (docs/owned-sessions-contract.md, OpenShell section).
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -9,11 +8,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { autoDefaults, listProjects } from "./config.ts";
 import { guardBeforeRun } from "./disk-guard.ts";
 import { LABEL_PREFIX, labelValue } from "./names.ts";
+import { runTool, type Env, type Run } from "./run-tool.ts";
 import { sandboxFromArgs } from "./sandbox-image.ts";
 
-export type Env = NodeJS.ProcessEnv;
-export type Run = { code: number | null; stdout: string; stderr: string };
-export type RunOptions = { env?: Env; cwd?: string; timeoutMs?: number; stdin?: string };
+export { runTool, type Env, type Run, type RunOptions } from "./run-tool.ts";
 // errorPrefix: "openshell " for builders and ensureSandbox, "" for sandbox-run; stdoutFallback: the error may read stdout.
 export type Style = { errorPrefix?: string; stdoutFallback?: boolean };
 export type GitRunner = (cwd: string, args: string[]) => Promise<string>;
@@ -45,7 +43,6 @@ export const NTFY_TOKEN_IN = `${HOME_IN}/.config/temmo/ntfy-token`;
 export const DEFAULT_MAX_SANDBOXES = 6;
 // openshell 0.1.9 refuses a sandbox name over 19 characters (measured 2026-11-22).
 const SANDBOX_NAME_MAX = 19;
-const SETUP_TIMEOUT_MS = 60_000;
 export const SYNC_TIMEOUT_MS = 600_000;
 export const UPLOAD_TIMEOUT_MS = 900_000;
 // openshell refuses uploads with "sandbox is not ready" while a sandbox comes up after a gateway restart (2026-12-04).
@@ -161,23 +158,6 @@ export function uploadArgv({ openshell, sandbox, local, remote }: { openshell: s
 /** Argv that copies a sandbox path back to the host. */
 export function downloadArgv({ openshell, sandbox, remote, local }: { openshell: string; sandbox: string; remote: string; local: string }): string[] {
   return [openshell, "sandbox", "download", sandbox, remote, local];
-}
-
-/** Runs a short-lived tool to completion; never rejects, so a missing binary reports through `stderr`. */
-export function runTool(bin: string, args: string[], { env, cwd, timeoutMs = SETUP_TIMEOUT_MS, stdin }: RunOptions = {}): Promise<Run> {
-  return new Promise((resolve) => {
-    const child = spawn(bin, args, { env, cwd, shell: false, stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (d: string) => { stdout += d; });
-    child.stderr?.on("data", (d: string) => { stderr += d; });
-    if (stdin !== undefined) { child.stdin?.on("error", () => {}); child.stdin?.end(stdin); }
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    child.on("error", (error) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: error.message }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
-  });
 }
 
 /** Replaces a live sandbox's policy. `policy update` cannot change an endpoint that is already listed with different metadata. */
