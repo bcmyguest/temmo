@@ -135,6 +135,8 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
 }) {
   const openshell = env.TEMMO_OPENSHELL_BIN || "openshell";
   const boxes = new Map<string, Box>(); // sandbox name -> its staged state, for this runner's lifetime
+  let suspended = false; // set when the runner stops
+  const stopping = () => suspended;
   const ledger = createClaimLedger(); // which sessions (and restored records) hold each sandbox
   const landing = { label, trailer };
   const exec = makeExec(openshell, env);
@@ -211,7 +213,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
 
   // Lands the session's work on its host worktree, drops its claim, and deletes the sandbox with the last claim.
   const releaseClaimFor = (name: string, id: string, project: string, cwd: string, log: Log, opts: CloseOptions = {}, staged = true) => releaseClaim({
-    openshell, env, ledger, name, id, project, owner: boxOwner(harness, project, cwd), cwd: staged ? cwd : "", log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell,
+    openshell, env, ledger, name, id, project, owner: boxOwner(harness, project, cwd), cwd: staged ? cwd : "", log, landing, exec, keepWork: opts.keepWork === true, tell: opts.tell, stopping,
     forgetWork: (work: string) => { boxes.get(name)?.uploaded.delete(work); },
     stopBox: async () => { boxes.delete(name); },
   });
@@ -248,7 +250,7 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
           exec: (command: string[]) => exec(name, command),
           /** Argv that runs the CLI with args in the session's workdir. */
           argv: (args: string[], vars: Record<string, string>) => execArgv({ openshell, sandbox: name, workdir, env: { ...vars, ...TOOL_ENV }, command: [...launch, ...args] }),
-          syncBack: (sessionLog: Log, opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: name, cwd, log: sessionLog, landing, ...opts }),
+          syncBack: (sessionLog: Log, opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: name, cwd, log: sessionLog, landing, stopping, ...opts }),
           fetchOrigin: (ref: string) => fetchIntoSandbox({ openshell, env, exec, sandbox: name, cwd, log, ref }),
           /** Lands the work and releases the claim once; keepWork leaves the copy for the session's next handle. */
           close: async (sessionLog: Log, opts?: CloseOptions) => {
@@ -281,11 +283,15 @@ export function createCliSandbox({ env = process.env, harness, label, trailer, i
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    /** The runner is stopping: no landing starts any more, and the next start picks up those left. */
+    suspend() { suspended = true; },
     /** A record restored after a runner restart holds its sandbox until it resumes or is released. */
     restore(record: Json) {
       if (!claimableRecord(record)) return;
       ledger.claim(boxName(harness, record.project, record.cwd), record.address, workdirName(record.cwd || ""));
     },
+    /** Lands a restored record's work, as its live handle's syncBack does. */
+    syncBack: (record: Json, log: Log = () => {}, opts?: SyncBackOpts) => syncBackWork({ openshell, env, exec, sandbox: boxName(harness, record.project, record.cwd), cwd: record.cwd, log, landing, stopping, ...opts }),
     /** Ends a restored record that never resumed: lands its work and deletes the sandbox when no other session holds it. */
     release(record: Json, log: (line: string) => void = () => {}, opts?: CloseOptions) {
       if (!claimableRecord(record)) return Promise.resolve(true);
@@ -306,3 +312,14 @@ export function createCodexSandbox({ env = process.env, install = codexInstall }
 
 export type CliSandbox = ReturnType<typeof createCliSandbox>;
 export type CliBox = Awaited<ReturnType<CliSandbox["open"]>>;
+
+type SandboxHost = Pick<CliSandbox, "restore" | "suspend" | "syncBack" | "reapplyPolicy" | "release">;
+
+/** The adapter methods that go straight to its sandbox host; without one a release has nothing to land. */
+export const sandboxMethods = (sandbox: SandboxHost | null | undefined) => ({
+  restore: (record: Json) => sandbox?.restore(record),
+  suspend: () => sandbox?.suspend(),
+  ...(sandbox ? { syncBack: sandbox.syncBack } : {}),
+  reapplyPolicy: (projects: string[], log?: Log, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
+  release: (record: Json, log?: Log, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
+});

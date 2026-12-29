@@ -5,10 +5,11 @@ import { sessionLabel } from "../../lib/config.ts";
 import { opencodeRequest, serviceEndpoint } from "../../lib/opencode-api.ts";
 import type { OpencodeEndpoint } from "../../lib/opencode-api.ts";
 import { OPENCODE_NO_SUBAGENTS } from "../../lib/subagent-guard.ts";
+import { sandboxMethods } from "./cli-sandbox.ts";
 import { createSandboxedOpenCode } from "./opencode-sandbox.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, PERMISSION_TABLE } from "../contract.ts";
 
-import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
+import type { Decision, SessionContext, UserInput } from "../types.d.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -82,9 +83,7 @@ export function withOpenShell(host: ReturnType<typeof createOpenCodeAdapter>, sa
     capabilities: { ...host.capabilities, places: ["folder", "worktree", "openshell"] },
     open: (options: Json, ctx: SessionContext) => (options.place === "openshell" ? sandboxed.open(options, ctx) : host.open(options, ctx)),
     resume: (record: Json, ctx: SessionContext, env?: Json) => (record.place === "openshell" ? sandboxed.resume(record, ctx, env) : host.resume(record, ctx)),
-    restore: (record: Json) => sandboxed.restore(record),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandboxed.reapplyPolicy(projects, log, keep),
-    release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => sandboxed.release(record, log, opts),
+    ...sandboxMethods(sandboxed),
     async shutdown() {
       await Promise.allSettled([host.shutdown(), sandboxed.shutdown()]);
     },

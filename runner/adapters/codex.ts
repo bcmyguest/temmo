@@ -10,7 +10,8 @@ import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { CLIENT } from "../../lib/codex-compact.ts";
 import { codexThreadConfig } from "../../lib/code-mode.ts";
 import { CODEX_NO_SUBAGENT_ARGS } from "../../lib/subagent-guard.ts";
-import { codexSandboxEnv, createCodexSandbox, withSelfNote } from "./cli-sandbox.ts";
+import { childExits } from "./child-exit.ts";
+import { codexSandboxEnv, createCodexSandbox, sandboxMethods, withSelfNote } from "./cli-sandbox.ts";
 import { PATTERN_ROLE_ENV } from "../../lib/tool-sets.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { ACCOUNT_USAGE, APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
@@ -631,17 +632,16 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       return (page.data || []).flatMap((entry: Json) => entry.skills || []).map((skill: Json) => ({ name: skill.name, description: skill.description }));
     },
     async shutdown() {
+      const children = [];
       for (const each of [pool, ...managedPools.values(), ...launched]) {
-        const server = each.server;
+        children.push(each.server?.child, each.booting?.child);
         each.server = null;
-        server?.child.kill();
-        each.booting?.child.kill();
         each.booting = null;
       }
+      for (const child of children) child?.kill();
+      await childExits(children);
     },
-    restore: (record: Json) => sandbox?.restore(record),
-    reapplyPolicy: (projects: string[], log?: (line: string) => void, keep?: Map<string, Set<string>>) => sandbox?.reapplyPolicy(projects, log, keep) ?? Promise.resolve(),
-    release: (record: Json, log?: (line: string) => void, opts?: CloseOptions) => (sandbox ? sandbox.release(record, log, opts) : Promise.resolve(true)),
+    ...sandboxMethods(sandbox),
   };
   if (!sandbox) return adapter;
   const { open, resume, restart } = adapter;

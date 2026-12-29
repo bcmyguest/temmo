@@ -9,6 +9,11 @@ import {
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
+import type { ClaimLedger } from "./claim-ledger.ts";
+import { LandingDeferred, landInTurn, track, unlessStopping } from "./landing-queue.ts";
+import type { Stopping } from "./landing-queue.ts";
+
+export { createClaimLedger } from "./claim-ledger.ts";
 
 export type Log = (line: string) => void;
 /** Sends the operator a message. */
@@ -16,16 +21,6 @@ export type Tell = (text: string) => void | Promise<void>;
 export type Exec = (name: string, command: string[]) => Promise<Run>;
 /** How a landing prefixes its log lines and trails its commit of loose work. */
 export type Landing = { label: string; trailer: string };
-/** Which sessions hold each sandbox, and the /sandbox/work folder each one owns; the sandbox goes with the last claim. */
-export type ClaimLedger = {
-  /** workdir is the basename of the session's folder under WORK; a later claim by the same id without one keeps it. */
-  claim(name: string, id: string, workdir?: string): void;
-  holds(name: string, id: string): boolean;
-  /** true when this dropped the last claim */
-  drop(name: string, id: string): boolean;
-  /** The WORK folders the live claims on a sandbox own. */
-  workdirs(name: string): Set<string>;
-};
 
 const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
@@ -35,19 +30,6 @@ const HOST_ONLY_SCAN = 50;
 const MISSING_LISTED = 3;
 // What openshell 0.1.9 answers for a command in a sandbox the gateway could not start.
 const IN_ERROR = /phase: (error|failed)/i;
-
-// The last landing queued on each host worktree, by its real path: a symlinked path names the same worktree.
-const landsInFlight = new Map<string, Promise<void>>();
-
-/** Runs landings on one worktree one at a time: two git fetches and merges into it race, and the loser reads as work that did not land. */
-function landInTurn<T>(cwd: string, land: () => Promise<T>): Promise<T> {
-  const worktree = real(cwd) || cwd;
-  const landed = (landsInFlight.get(worktree) ?? Promise.resolve()).then(land);
-  const tail = landed.then(() => undefined, () => undefined);
-  landsInFlight.set(worktree, tail);
-  void tail.then(() => { if (landsInFlight.get(worktree) === tail) landsInFlight.delete(worktree); });
-  return landed;
-}
 
 const real = (file: string) => { try { return file ? realpathSync(file) : ""; } catch { return ""; } };
 
@@ -121,8 +103,8 @@ export async function uploadClone({ openshell, env, sandbox, cwd, remote }: {
 // host fast-forwards to it, or follows a rewritten branch (followRewrite). A branch that moved on the host keeps the download and
 // says where it is: under the state dir, not tmp, because the sandbox (and its copy) goes when the last claim drops and a
 // reboot clears tmp. One copy per host HEAD and sandbox tree, so a landing that fails every run keeps one.
-async function landClone({ openshell, env, sandbox, cwd, log, label, trailer }: {
-  openshell: string; env: Env; sandbox: string; cwd: string; log: Log; label: string; trailer: string;
+async function landClone({ openshell, env, sandbox, cwd, log, label, trailer, stopping }: {
+  openshell: string; env: Env; sandbox: string; cwd: string; log: Log; label: string; trailer: string; stopping?: Stopping;
 }): Promise<boolean> {
   const kept = join(stateDir(env), "sandbox-back");
   mkdirSync(kept, { recursive: true });
@@ -138,6 +120,7 @@ async function landClone({ openshell, env, sandbox, cwd, log, label, trailer }: 
     const counted = await git(back, ["rev-list", "--count", "HEAD", "--not", head], env).catch(() => "");
     const ahead = counted.trim() === "" ? -1 : Number(counted.trim()) || 0;
     if (!ahead) return true;
+    unlessStopping(stopping);
     await git(cwd, ["fetch", "--quiet", back, "HEAD"], env);
     const to = (await git(cwd, ["rev-parse", "FETCH_HEAD"], env)).trim();
     try {
@@ -165,41 +148,27 @@ async function landClone({ openshell, env, sandbox, cwd, log, label, trailer }: 
 }
 
 /**
- * Copies the sandbox worktree back to the host after a run or on close: commits for a git work tree, files otherwise; never throws.
+ * Copies the sandbox worktree back to the host after a run or on close: commits for a git work tree, files otherwise; throws only LandingDeferred.
  * label prefixes the log lines and trailer ends the commit of loose work; both default to Cursor's.
  */
-export async function syncSandboxBack({ openshell, env, sandbox, cwd, log = () => {}, label = "cursor", trailer = "Assisted-by: Cursor:cursor-agent" }: {
-  openshell: string; env: Env; sandbox: string; cwd: string; log?: Log; label?: string; trailer?: string;
+export async function syncSandboxBack({ openshell, env, sandbox, cwd, log = () => {}, label = "cursor", trailer = "Assisted-by: Cursor:cursor-agent", stopping }: {
+  openshell: string; env: Env; sandbox: string; cwd: string; log?: Log; label?: string; trailer?: string; stopping?: Stopping;
 }): Promise<boolean> {
   try {
-    if (existsSync(join(cwd, ".git"))) return await landInTurn(cwd, () => landClone({ openshell, env, sandbox, cwd, log, label, trailer }));
-    await downloadTree({ openshell, env, sandbox, remote: `${WORK}/${basename(cwd)}`, local: cwd });
+    if (existsSync(join(cwd, ".git"))) {
+      const landed = await landInTurn(cwd, () => landClone({ openshell, env, sandbox, cwd, log, label, trailer, stopping }), stopping);
+      // A unit with KillMode=control-group kills this git along with the stop, so the next start tries again.
+      if (!landed) unlessStopping(stopping);
+      return landed;
+    }
+    await landInTurn(cwd, () => downloadTree({ openshell, env, sandbox, remote: `${WORK}/${basename(cwd)}`, local: cwd }), stopping);
     return true;
   } catch (error) {
+    if (error instanceof LandingDeferred) throw error;
+    unlessStopping(stopping);
     log(`${label}: could not copy edits back from the sandbox: ${(error as Error).message}`);
     return false;
   }
-}
-
-/** The claim ledger: which sessions hold each sandbox; the sandbox goes with the last claim. */
-export function createClaimLedger(): ClaimLedger {
-  const claims = new Map<string, Map<string, string>>();
-  return {
-    claim(name, id, workdir) {
-      const held = claims.get(name) ?? new Map<string, string>();
-      held.set(id, workdir || held.get(id) || "");
-      claims.set(name, held);
-    },
-    holds: (name, id) => claims.get(name)?.has(id) === true,
-    drop(name, id) {
-      const held = claims.get(name);
-      if (!held?.delete(id)) return false;
-      if (held.size) return false;
-      claims.delete(name);
-      return true;
-    },
-    workdirs: (name) => new Set([...(claims.get(name)?.values() ?? [])].filter(Boolean)),
-  };
 }
 
 /** The folder name a session's worktree gets under WORK; "" for a path that names no folder. */
@@ -436,10 +405,10 @@ export async function linkDeps(a: {
  * the earlier one's commits already there.
  */
 export function landCommits(a: LandArgs): Promise<number> {
-  return landInTurn(a.cwd, () => landCommitsNow(a));
+  return landInTurn(a.cwd, () => landCommitsNow(a), a.stopping);
 }
 
-type LandArgs = { openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing };
+type LandArgs = { openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing; stopping?: Stopping };
 
 /** The host's newest commits (up to HOST_ONLY_SCAN) that the sandbox clone lacks: those before the first one it has. */
 async function sandboxLacks(a: LandArgs, repo: string, sandboxGit: string): Promise<[string, string][]> {
@@ -470,6 +439,7 @@ async function landCommitsNow(a: LandArgs): Promise<number> {
   const incoming = mkdtempSync(join(tmpdir(), "temmo-sandbox-land-"));
   try {
     await downloadTree({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, remote, local: incoming });
+    unlessStopping(a.stopping);
     await git(a.cwd, ["fetch", "--quiet", join(incoming, "land.bundle"), "HEAD"], a.env);
     const to = (await git(a.cwd, ["rev-parse", "FETCH_HEAD"], a.env)).trim();
     try {
@@ -500,7 +470,7 @@ export type SyncBackOpts = { commitsOnly?: boolean; branch?: BranchLanding };
  * landCommits's per-worktree queue. Returns the landed sha.
  */
 export function landSandboxBranch(a: LandArgs & { branch: BranchLanding }): Promise<string> {
-  return landInTurn(a.cwd, () => landBranchNow(a));
+  return landInTurn(a.cwd, () => landBranchNow(a), a.stopping);
 }
 
 async function landBranchNow(a: LandArgs & { branch: BranchLanding }): Promise<string> {
@@ -523,6 +493,7 @@ async function landBranchNow(a: LandArgs & { branch: BranchLanding }): Promise<s
     const incoming = mkdtempSync(join(tmpdir(), "temmo-sandbox-branch-"));
     try {
       await downloadTree({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, remote, local: incoming });
+      unlessStopping(a.stopping);
       await git(a.cwd, ["fetch", "--quiet", join(incoming, "land.bundle"), `refs/heads/${name}`], a.env);
     } finally {
       rmSync(incoming, { recursive: true, force: true });
@@ -584,7 +555,7 @@ export async function fetchIntoSandbox(a: {
  * returns how many landed. With branch it lands that clone branch alone (landSandboxBranch) and returns its sha.
  */
 export async function syncBackWork(a: {
-  openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing;
+  openshell: string; env: Env; exec: Exec; sandbox: string; cwd: string; log: Log; landing: Landing; stopping?: Stopping;
 } & SyncBackOpts): Promise<number | string | void> {
   if (a.branch) return landSandboxBranch({ ...a, branch: a.branch });
   if (a.commitsOnly) return landCommits(a);
@@ -594,7 +565,7 @@ export async function syncBackWork(a: {
   // syncSandboxBack never throws; its last log line says why it failed, and the refusal carries it.
   let cause = "";
   const log: Log = (line) => { cause = line; a.log(line); };
-  if (!(await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, cwd: a.cwd, log, label: a.landing.label, trailer: a.landing.trailer }))) {
+  if (!(await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.sandbox, cwd: a.cwd, log, label: a.landing.label, trailer: a.landing.trailer, stopping: a.stopping }))) {
     throw new Error(`could not copy the sandbox commits to the host worktree: ${cause || "no cause was logged"}`);
   }
 }
@@ -603,8 +574,13 @@ export async function syncBackWork(a: {
  * Lands the session's work, drops its claim, and deletes its copy from the sandbox once the host has all of it and no other claim
  * owns it; with the last claim it runs stopBox and deletes the sandbox, unless keepAfterClose says it must stay. A copy whose landing
  * failed stays, and so does one whose session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
+ * Once the runner is stopping it throws LandingDeferred before the landing, with the claim, the copy and the sandbox untouched.
  */
-export async function releaseClaim(a: {
+export function releaseClaim(a: ReleaseArgs): Promise<boolean> {
+  return track(releaseClaimNow(a));
+}
+
+type ReleaseArgs = {
   openshell: string; env: Env; ledger: ClaimLedger;
   name: string; id: string; project: string; owner: string; cwd: string;
   log: Log; landing: Landing;
@@ -613,14 +589,18 @@ export async function releaseClaim(a: {
   stopBox?: () => Promise<void>;
   keepWork?: boolean;
   tell?: Tell;
-}): Promise<boolean> {
+  stopping?: Stopping;
+};
+
+async function releaseClaimNow(a: ReleaseArgs): Promise<boolean> {
   if (!a.ledger.holds(a.name, a.id)) return true;
+  unlessStopping(a.stopping);
   const exec = a.exec ?? makeExec(a.openshell, a.env);
   const label = a.landing.label;
   // Read before the landing: a download into a host folder with no git may bring a .git along.
   const own = ownCopy(a.cwd);
   let ok = true;
-  if (a.cwd) ok = await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.name, cwd: a.cwd, log: a.log, label, trailer: a.landing.trailer });
+  if (a.cwd) ok = await syncSandboxBack({ openshell: a.openshell, env: a.env, sandbox: a.name, cwd: a.cwd, log: a.log, label, trailer: a.landing.trailer, stopping: a.stopping });
   a.forgetWork?.(a.cwd);
   const last = a.ledger.drop(a.name, a.id);
   // The last claim deletes the whole sandbox below; before that, a landed copy no other session uses goes now.

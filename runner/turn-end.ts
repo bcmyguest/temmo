@@ -6,6 +6,8 @@ import { publishEvent } from "./publish.ts";
 import { NOTICE } from "./contract.ts";
 import { mergeIntoParent } from "../lib/thread-branch.ts";
 import { savedNote, saveWork } from "../lib/saved-work.ts";
+import { LandingDeferred, track } from "../lib/landing-queue.ts";
+import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
 import { sessionSandbox } from "../lib/session-box.ts";
 import { REPORT_TEXT_MAX, spawnReport } from "../lib/spawn.ts";
 
@@ -20,9 +22,11 @@ export type TurnEndSeams = {
   enqueuePublish: (s: Json, task: () => Promise<Json>) => Promise<Json>;
   hostGit: () => Json;
   rootOf: (project: string) => string;
+  /** True once the runner stops: from then on no landing starts. */
+  stopping: () => boolean;
 };
 
-export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf }: TurnEndSeams) {
+export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, stopping }: TurnEndSeams) {
   const saving = new Map<string, Promise<void>>();
 
   // A spawned child's run ended: its parent gets the result as a direct message from the child (lib/spawn.ts spawnReport).
@@ -44,8 +48,10 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf 
         if (!s.live?.syncBack) return `not merged: ${s.record.harness} cannot copy sandbox work to the host`;
         await s.live.syncBack();
       }
-      return await mergeIntoParent(run, s.record.cwd, s.record.spawn.mergeInto, { keepBranch: boxed });
+      if (stopping()) throw new LandingDeferred();
+      return await track(mergeIntoParent(run, s.record.cwd, s.record.spawn.mergeInto, { keepBranch: boxed }));
     } catch (error: Json) {
+      if (stopping() || error instanceof LandingDeferred) throw error;
       return `not merged: ${error.message}`;
     }
   }
@@ -64,8 +70,8 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf 
     if (!s.landsNext || s.landing || s.signal.aborted || !landsTurn(s)) return;
     s.record.status = "running";
     const landed = new Promise<void>((resolve) => { s.landing = resolve; });
-    const stopping = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
-    void enqueuePublish(s, () => Promise.race([landed, stopping]));
+    const aborted = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
+    void enqueuePublish(s, () => Promise.race([landed, aborted]));
   }
 
   // Ends the hold whether the landing worked or not. A run that started meanwhile keeps the session running.
@@ -82,14 +88,27 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf 
   async function landTurn(s: Json) {
     const r = s.record;
     if (!landsTurn(s)) return settleLanding(s);
+    // On the record until the landing ends, so the next start lands what a stop cut or deferred (landLeft).
+    r.landing = true;
+    save(s);
+    await landCommitsOf(s, (opts) => s.live.syncBack(opts));
+  }
+
+  async function landCommitsOf(s: Json, syncBack: (opts: SyncBackOpts) => Promise<number | string | void>) {
+    const r = s.record;
     try {
-      const landed = await s.live.syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
+      const landed = await syncBack({ commitsOnly: true }).finally(() => settleLanding(s));
+      delete r.landing;
+      save(s);
       delete s.landNote;
       if (typeof landed !== "number" || landed < 1) return;
       const branch = (await hostGit()?.(["rev-parse", "--abbrev-ref", "HEAD"], r.cwd))?.stdout.trim();
       const where = branch && branch !== "HEAD" ? `branch ${branch}` : r.cwd;
       await enqueuePublish(s, () => publishEvent(s.cfg, r.harness, { type: EventType.CUSTOM, name: NOTICE, value: `landed ${landed} commit${landed === 1 ? "" : "s"} from the sandbox on ${where}${branch && branch !== "HEAD" ? `; open its PR with: temmo land request ${branch}` : ""}` }));
     } catch (error: Json) {
+      if (stopping() || s.ending || error instanceof LandingDeferred) return;
+      delete r.landing;
+      save(s);
       const note = `not copied to the host worktree yet: ${error.message}`;
       if (s.landNote === note) return;
       s.landNote = note;
@@ -131,5 +150,5 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf 
     if (r.spawn) finished.saved = savedNote({ address: r.address, root: rootOf(r.project), sandbox: sandboxOf(r), saved: r.saved, failure: r.saveFailed });
   }
 
-  return { reportToParent, mergeChild, landsTurn, holdForLanding, settleLanding, landTurn, saveSession, saveTurn, sandboxOf };
+  return { reportToParent, mergeChild, landsTurn, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn, sandboxOf };
 }
