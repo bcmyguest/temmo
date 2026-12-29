@@ -2,6 +2,8 @@
 // starts a new session from the saved work (runner/continue.ts).
 import { savedSummary } from "../../lib/saved-work.ts";
 import { runnerSocket } from "../../runner/control.ts";
+import { stateDir } from "../../lib/config.ts";
+import { listOwned } from "../../lib/sessions/registry.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- session records and runner answers are JSON
 type Json = any;
@@ -47,6 +49,12 @@ export async function recoverSession(action: string, { target, record, env, runn
   }
   if (!record) reject(404, "Select a session the runner started");
   async function startContinue(): Promise<Json> {
+    // The runner's record of the session it opens for a continue names it while the session opens and stays after it
+    // opened, past this server's memory: a second click after a restart is refused where the queue no longer sees it.
+    const cfg = { stateDir: stateDir(env), project: record.project, peer: record.harness, peers: [] };
+    if (listOwned(cfg).some((owned: Json) => owned.continues === target && owned.status !== "ended")) {
+      return { status: 409, body: { error: "A new session from this one is already starting or open" } };
+    }
     const client = runner({ socket, timeoutMs: CONTINUE_TIMEOUT_MS });
     const queue = await client.queuedStarts();
     if (queue.body?.starts?.some((entry: Json) => entry.continues === target)) return { status: 409, body: { error: "A new session from this one already waits in the queue" } };
