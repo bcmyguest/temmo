@@ -384,8 +384,8 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   const sandbox: Part = flags["no-runner"] && !runner.works ? { works: false, note: "not set up. It needs the session runner" } : checkSandbox(ctx, runner);
   say(`sandbox: ${sandbox.note}`);
   parts.push(["sandbox", sandbox]);
-  // Without the app the phone steps lead nowhere.
-  if (!uiBuild) say(`
+  // Without the app the phone steps lead nowhere; --no-ui skips the app, so it skips the steps too.
+  if (!uiBuild && !flags["no-ui"]) say(`
 Phone access (setup changes nothing on your network):
   1. Install Tailscale on this machine and your phone, both signed in to one tailnet.
   2. tailscale serve --bg --https=443 ${UI_URL}
@@ -394,6 +394,6 @@ Phone access (setup changes nothing on your network):
   4. Open that URL on your phone and add it to the home screen.`);
   // The app stays empty until an agent has run once in a git repo (auto-projects in lib/config.ts).
   const first = listProjects(env).length ? "" : "start an agent in a git repo, so the app has a project, then ";
-  say(summary(parts, `${first}open ${UI_URL} and follow the phone steps above`));
+  say(summary(parts, flags["no-ui"] ? `${first}rerun setup without --no-ui when you want the phone UI` : `${first}open ${UI_URL} and follow the phone steps above`));
   return uiBuild ? 1 : 0;
 }

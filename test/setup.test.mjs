@@ -34,7 +34,7 @@ test("setup installs the bus service, stores a private token, writes defaults.js
   assert.ok(h.calls.includes("claude plugin install temmo@temmo"));
   assert.ok(h.calls.includes("codex plugin add temmo@temmo"));
   assert.doesNotMatch(h.text(), new RegExp(token.trim()));
-  assert.match(h.text(), /tailscale serve/);
+  assert.doesNotMatch(h.text(), /tailscale serve/);
 });
 
 test("a rerun reuses defaults.json and starts nothing new", async () => {
