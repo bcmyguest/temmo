@@ -13,16 +13,21 @@ import { busyCores, TEST_TIMEOUT_SCALE, testConcurrency, waitForCores, withoutCo
 const START_WAIT_MS = 20 * 60_000;
 export const TEST_FILES = "test/**/*.test.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
+// node --test imports this into every test file's process, so the forced exit waits for the file's last result
+// lines to reach the runner instead of dropping them (test/run-tests-results.test.mjs).
+const FLUSH_BEFORE_EXIT = join(root, "test/helpers/flush-before-exit.mjs");
 
 /**
  * The node --test argv for npm test. --test-force-exit ends a file once its tests finish even when a handle keeps its
  * event loop alive: --test-timeout cancels a stuck test, but without it that file's process, and the whole run, hang.
+ * The forced exit can land before the file's last result lines are written, so --import lets every file flush stdout
+ * before it exits (test/helpers/flush-before-exit.mjs).
  */
 export function nodeTestArgs(concurrency, args) {
   const rest = withoutConcurrency(args);
   // Without file arguments node --test also runs test/helpers/*.mjs, and a helper's root after() hook hangs under --test-force-exit.
   const files = rest.some((arg) => /\.[cm]?js$/.test(arg) || arg.includes("*")) ? [] : [TEST_FILES];
-  return ["--test", "--test-timeout=300000", "--test-force-exit", `--test-concurrency=${concurrency}`, "--test-global-setup=test/helpers/global-setup.mjs", ...rest, ...files];
+  return ["--test", "--test-timeout=300000", "--test-force-exit", `--import=${FLUSH_BEFORE_EXIT}`, `--test-concurrency=${concurrency}`, "--test-global-setup=test/helpers/global-setup.mjs", ...rest, ...files];
 }
 
 /** The test files with a failing test in a node --test junit report, relative to root; a crashed file counts by its name. */
