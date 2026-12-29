@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { connect, errorText } from "../../lib/acp/connection.ts";
-import { acpMcpServers, adoptConfig, cancelApprovals, cancelRun, handleNotify, handleRequest, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
+import { acpMcpServers, adoptConfig, cancelApprovals, handleNotify, handleRequest, interruptRun, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
 import { autoDefaults } from "../../lib/config.ts";
 import { exportSpans, otlpEndpoint, runRecorder } from "../../lib/cursor-trace.ts";
 import { cursorBinary } from "../../lib/harness.ts";
@@ -462,7 +462,7 @@ export default function cursorAdapter(config = {}) {
     return {
       get nativeId() { return session.sessionId; },
       async send(input) { return startRun(session, conn, input); },
-      async interrupt() { cancelRun(session, conn); },
+      async interrupt() { interruptRun(session, conn); },
       async respond(interruptId, decision) { respond(session, interruptId, decision); },
       async setModel(modelId) { await setModel(session, conn, modelId); },
       models() { return modelsOf(session); },

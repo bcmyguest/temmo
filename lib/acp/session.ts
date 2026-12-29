@@ -266,6 +266,20 @@ export function cancelRun(session: AcpSession, conn: AcpConnection): void {
   cancelApprovals(session);
 }
 
+// How long an interrupted run gets to end before its agent is killed; with the kill grace it fits the runner's 10 s close wait.
+export const CANCEL_GRACE_MS = 5_000;
+
+/**
+ * interrupt() for an adapter handle: cancel the run, then kill the agent if the run has not ended after
+ * CANCEL_GRACE_MS. The runner's close waits for the run to end, so a run the agent never ends would
+ * otherwise keep its process on the host forever.
+ */
+export function interruptRun(session: AcpSession, conn: AcpConnection): void {
+  const run = session.run;
+  cancelRun(session, conn);
+  if (run) setTimeout(() => { if (session.run === run) conn.kill(); }, CANCEL_GRACE_MS).unref();
+}
+
 /**
  * session/set_config_option on the model option the session advertised, else the unstable session/set_model (an agent
  * without it answers -32601). cursor-agent 2026.11.22 implements both (its set_model calls set_config_option with configId "model"); not called live.
