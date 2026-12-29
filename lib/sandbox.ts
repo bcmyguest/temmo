@@ -163,6 +163,12 @@ export function downloadArgv({ openshell, sandbox, remote, local }: { openshell:
   return [openshell, "sandbox", "download", sandbox, remote, local];
 }
 
+// After the kill, a grace for the dead tool's last writes before its streams close: a process the tool left can hold
+// its stdout/stderr, and 'close' waits for that pipe forever, so the step would outlive its limit and never fail. A
+// sync-back held its session running this way until 2026-12: every landing step went through runTool, each with a
+// timeout that could not end it.
+const KILL_GRACE_MS = 1_000;
+
 /** Runs a short-lived tool to completion; never rejects, so a missing binary reports through `stderr`. */
 export function runTool(bin: string, args: string[], { env, cwd, timeoutMs = SETUP_TIMEOUT_MS, stdin }: RunOptions = {}): Promise<Run> {
   return new Promise((resolve) => {
@@ -174,9 +180,20 @@ export function runTool(bin: string, args: string[], { env, cwd, timeoutMs = SET
     child.stdout?.on("data", (d: string) => { stdout += d; });
     child.stderr?.on("data", (d: string) => { stderr += d; });
     if (stdin !== undefined) { child.stdin?.on("error", () => {}); child.stdin?.end(stdin); }
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    child.on("error", (error) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: error.message }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+    let grace: NodeJS.Timeout | undefined;
+    let killed = false;
+    const end = (code: number | null, error?: string) => {
+      clearTimeout(timer);
+      if (grace) clearTimeout(grace);
+      resolve({ code, stdout, stderr: error ?? (stderr || (killed ? `${bin} was killed after its ${timeoutMs} ms limit` : "")) });
+    };
+    const timer = setTimeout(() => {
+      killed = true;
+      child.kill("SIGKILL");
+      grace = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, KILL_GRACE_MS);
+    }, timeoutMs);
+    child.on("error", (error) => end(null, error.message));
+    child.on("close", (code) => end(code));
   });
 }
 
