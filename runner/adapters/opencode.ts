@@ -9,7 +9,7 @@ import { sandboxMethods } from "./cli-sandbox.ts";
 import { createSandboxedOpenCode } from "./opencode-sandbox.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, PERMISSION_TABLE } from "../contract.ts";
 
-import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
+import type { Decision, SessionContext, UserInput } from "../types.d.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
