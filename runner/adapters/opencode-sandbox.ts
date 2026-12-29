@@ -15,7 +15,7 @@ import {
   ensureSandbox, execArgv, fileHash, forwardPort, HOME_IN, opencodeSandboxName, refreshSandboxPolicies, SANDBOX, sandboxFileHash, sandboxLabels, uploadSecret, uploadTree, uploadVerifiedSecret, WORK,
 } from "../../lib/sandbox.ts";
 import {
-  claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, setAsideWork, sweepWork, syncBackWork, uploadClone, workdirName,
+  claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, setAsideWork, sweepWork, syncBackWork, uploadClone, waitForWorkFree, workdirName,
 } from "../../lib/sandbox-claims.ts";
 import { boxName, boxOwner } from "../../lib/session-box.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
@@ -271,6 +271,8 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
   async function stageWork(box: Box, cwd: string, keepExisting: boolean, log: (line: string) => void) {
     const workdir = `${WORK}/${basename(cwd)}`;
     if (box.uploaded.has(cwd)) return workdir;
+    // A closing session may still be deleting this folder's copy; the ledger holds the name reserved for that delete.
+    await waitForWorkFree({ ledger, name: box.name, work: basename(cwd) });
     const present = keepExisting && (await exec(box.name, ["test", "-d", workdir])).code === 0;
     if (!present) {
       if (existsSync(join(cwd, ".git"))) {

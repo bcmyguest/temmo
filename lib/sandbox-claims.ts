@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   commitUncommitted, DEPS, destroyOwnedSandboxes, downloadTree, execArgv, failedSandboxNote, oneLine, OUT, runTool, SYNC_TIMEOUT_MS, TOOLS, uploadFile, uploadTree, whenSandboxReady, WORK,
 } from "./sandbox.ts";
@@ -24,6 +25,10 @@ export type Landing = { label: string; trailer: string };
 
 const GIT_TIMEOUT_MS = 120_000;
 const LOOSE_WORK_COMMIT = "chore(openshell): uncommitted work from a sandboxed session";
+// How long an open waits for a closing session's copy delete before it fails: the delete is the close's own checks
+// plus an rm -rf, and the ledger's reservation lifts when it ends. A reservation outliving its delete is a stuck delete.
+const WORK_FREE_WAIT_MS = 120_000;
+const WORK_FREE_POLL_MS = 50;
 // How many of the host's newest commits request_pr checks against the sandbox clone when it lacks the host's HEAD.
 const HOST_ONLY_SCAN = 50;
 // How many commits a keep reason names.
@@ -176,6 +181,19 @@ export const workdirName = (cwd: string): string => {
   const name = cwd ? basename(cwd) : "";
   return name && !name.startsWith(".") ? name : "";
 };
+
+/**
+ * Waits while a closing session deletes a work copy: the ledger holds the folder name reserved for that delete
+ * (releaseClaim), and an open staging the same folder waits for it instead of uploading a clone the rm is still
+ * eating. Throws past waitMs, since a reservation outliving its delete means the delete never ended.
+ */
+export async function waitForWorkFree(a: { ledger: ClaimLedger; name: string; work: string; waitMs?: number; pollMs?: number }): Promise<void> {
+  const deadline = Date.now() + (a.waitMs ?? WORK_FREE_WAIT_MS);
+  while (a.ledger.reserved(a.name, a.work)) {
+    if (Date.now() >= deadline) throw new Error(`${WORK}/${a.work} in ${a.name} is still being deleted`);
+    await delay(a.pollMs ?? WORK_FREE_POLL_MS);
+  }
+}
 
 /** Deletes a landed session's copy and its fetch marker from the shared sandbox; never throws. */
 async function removeWork(a: { exec: Exec; sandbox: string; name: string; log: Log; label: string }): Promise<boolean> {
@@ -574,6 +592,7 @@ export async function syncBackWork(a: {
  * Lands the session's work, drops its claim, and deletes its copy from the sandbox once the host has all of it and no other claim
  * owns it; with the last claim it runs stopBox and deletes the sandbox, unless keepAfterClose says it must stay. A copy whose landing
  * failed stays, and so does one whose session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
+ * A copy's folder name stays reserved in the ledger while its delete runs, so a session opening it waits (waitForWorkFree).
  * Once the runner is stopping it throws LandingDeferred before the landing, with the claim, the copy and the sandbox untouched.
  */
 export function releaseClaim(a: ReleaseArgs): Promise<boolean> {
@@ -606,11 +625,28 @@ async function releaseClaimNow(a: ReleaseArgs): Promise<boolean> {
   // The last claim deletes the whole sandbox below; before that, a landed copy no other session uses goes now.
   const work = workdirName(a.cwd);
   if (!last) {
-    if (ok && !a.keepWork && work && !a.ledger.workdirs(a.name).has(work)) await removeLanded({ ...a, exec, label, own, work });
+    if (ok && !a.keepWork && work) {
+      // The folder name stays reserved for the delete: a session opening it waits instead of staging into a folder the rm is still eating.
+      a.ledger.reserve(a.name, work);
+      try {
+        if (!a.ledger.workdirs(a.name).has(work)) await removeLanded({ ...a, exec, label, own, work });
+      } finally {
+        a.ledger.unreserve(a.name, work);
+      }
+    }
     return ok;
   }
   if (a.stopBox) await a.stopBox();
-  if (await keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) })) return ok;
+  // The close may delete this session's copy while the sandbox stays for other folders; the reservation makes an
+  // open of the folder wait for that delete instead of staging into it.
+  if (work) a.ledger.reserve(a.name, work);
+  let kept: boolean;
+  try {
+    kept = await keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) });
+  } finally {
+    if (work) a.ledger.unreserve(a.name, work);
+  }
+  if (kept) return ok;
   const out = await destroyOwnedSandboxes({ openshell: a.openshell, env: a.env, project: a.project, kind: "session", owner: a.owner, log: a.log });
   if (!out.ok) a.log(`${label}: could not delete sandbox ${a.name}: ${out.detail}`);
   return ok && out.ok;
