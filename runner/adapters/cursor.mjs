@@ -6,17 +6,15 @@ import { fileURLToPath } from "node:url";
 import { ALLOW_HOST_AGENT_ENV } from "../../lib/agent-guard.ts";
 import { connect, errorText } from "../../lib/acp/connection.ts";
 import { acpMcpServers, adoptConfig, cancelApprovals, handleNotify, handleRequest, interruptRun, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
-import { autoDefaults } from "../../lib/config.ts";
 import { exportSpans, otlpEndpoint, runRecorder } from "../../lib/cursor-trace.ts";
-import { cursorBinary } from "../../lib/harness.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
-import { argv, LAUNCH_BINARY } from "../../lib/harness.ts";
+import { argv, cursorBinary, LAUNCH_BINARY } from "../../lib/harness.ts";
 import { permissionSettings } from "../contract.ts";
 import { builderPolicy } from "../../lib/builder.ts";
 import { MANAGED_ENV, subagentDenial } from "../../lib/subagent-guard.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
 import {
-  destroyOwnedSandboxes, ensureSandbox as ensureSandboxIn, execArgv as sandboxExecArgv, runTool, refreshSandboxPolicies,
+  destroyOwnedSandboxes, ensureSandbox as ensureSandboxIn, execArgv as sandboxExecArgv, hostTokenFile, runTool, refreshSandboxPolicies,
   sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadLogins, uploadSecret, uploadTree,
 } from "../../lib/sandbox.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
@@ -210,12 +208,6 @@ async function stageHooks({ openshell, env, sandbox }) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-// The host's bus token file from defaults.json, or "" when none is configured.
-function hostTokenFile(env) {
-  const file = autoDefaults(env)?.tokenFile;
-  return typeof file === "string" && existsSync(file) ? file : "";
 }
 
 // Uploads the bearer token and points the sandbox MCP at that file. The token stays out of argv, env and logs.
