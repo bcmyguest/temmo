@@ -17,6 +17,7 @@ import { loadSchedules, registerSchedules } from "./schedules.ts";
 import { reflectEnabled, reflectEveryMs, reflectTick, SWEEP_STEP } from "../lib/reflect.ts";
 import { archiveIdleSweepEnabled, archiveIdleDays, DAY_MS } from "../lib/archive-idle.ts";
 import { archiveIdleTick, ARCHIVE_IDLE_SCHEDULE, ARCHIVE_IDLE_STEP } from "../lib/archive-idle-sweep.ts";
+import { limitPlanTick, LIMIT_PLAN_SCHEDULE, LIMIT_PLAN_STEP } from "../lib/limit-plan-tick.ts";
 import { startTaskWakes } from "./task-wake.ts";
 import { acquireLock } from "./lock.ts";
 import { factoriesEntry } from "../lib/factory-ticks.ts";
@@ -92,6 +93,10 @@ export async function main(env = process.env) {
       durable.scheduled(ARCHIVE_IDLE_SCHEDULE, { everyMs: DAY_MS, firstStep: ARCHIVE_IDLE_STEP }, archiveIdleTick({ env, log, projects }));
       schedules.push(ARCHIVE_IDLE_SCHEDULE);
     }
+    // Wait-for-reset plans: every minute, a due plan sends each of its sessions the continuation message
+    // (lib/limit-plan-tick.ts, docs/phone-ui.md "Wait for reset").
+    durable.scheduled(LIMIT_PLAN_SCHEDULE, { everyMs: 60_000, firstStep: LIMIT_PLAN_STEP }, limitPlanTick({ env, log, projects }));
+    schedules.push(LIMIT_PLAN_SCHEDULE);
     runner = createRunner({ projects, adapters, durable, env, log, scheduleErrors: errors, scheduleEntries: entries });
     const recovered = await runner.boot();
     // Serve the socket before any tick can start, so a failed bind starts nothing.
