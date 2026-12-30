@@ -3,23 +3,21 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { broadcastTopic, stateDir } from "./config.ts";
+import { stateDir } from "./config.ts";
 import { serviceControlRefusal } from "./agent-guard.ts";
 import { bootWarning, checkoutBranch, deployLink, dbosVersion, dirty, heldTree, holdTurns, inFlight, installUnits, pointLink, releaseTurns, resolveSource, repeatsLast, runnerUnitNote, unitsInstalled } from "./deploy-tree.ts";
 import { AUTO_DEPLOY_TIMEOUT_MS, HOST_CHECKOUT, deployHost, deployName, execRun, finishBranch, mergeNode, npmCommand, readLastDeploy, requestLand, restartServices, writeLastDeploy } from "./land.ts";
 import { verifyFailure } from "./deploy-verify.ts";
-import { operatorConfigs } from "./mode.ts";
 import { secretSeeds } from "./redact.ts";
+import { publishToOperators } from "./deploy-notice.ts";
 import { publishProofArtifact, reportArtifact } from "./pr-artifact.ts";
 import { installedServices } from "./names.ts";
 import { pluginUpdateCommands, refreshPluginCopies } from "./plugin-copy.ts";
 import { refreshCursorPlugin } from "./install-cursor.ts";
-import { publish } from "./messaging.ts";
 import { withLock } from "./state.ts";
 import { writeJson } from "./store.ts";
 import { openTasks } from "./tasks.ts";
 import { passJs } from "./surfaces/types.ts";
-import type { Cfg } from "./messaging.ts";
 
 type Writer = { write: (chunk: string) => void }; type Run = typeof execRun;
 type Publish = (line: string, env: NodeJS.ProcessEnv) => Promise<void>;
@@ -82,16 +80,6 @@ const clip = (subject: string) => subject.length > SUBJECT_MAX ? `${subject.slic
 const lastLine = (text = "") => text.trim().split("\n").pop() ?? "";
 const skipped = (reason: string): DeployResult => ({ status: "skipped", line: `skipped: ${reason}` });
 const failed = (reason: string): DeployResult => ({ status: "failed", line: `failed: ${reason}` });
-
-// The operator channel: one line per operator config on its broadcast topic.
-async function publishToOperators(line: string, env: NodeJS.ProcessEnv): Promise<void> {
-  // operatorConfigs keeps only enabled configs.
-  const configs: Cfg[] = passJs(operatorConfigs(env));
-  const sent = await Promise.allSettled(configs.map((cfg) =>
-    publish(cfg, broadcastTopic(cfg.project), line, { title: "temmo: deploy" })));
-  const refused = sent.filter((result) => result.status === "rejected");
-  if (refused.length) throw Object.assign(new Error((refused[0].reason as Error).message), { delivered: sent.length - refused.length });
-}
 
 const holdMarker = (env: NodeJS.ProcessEnv): string => join(stateDir(env), "deploy-hold.json");
 
