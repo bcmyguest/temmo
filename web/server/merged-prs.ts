@@ -50,7 +50,9 @@ function logState(root: string): MergedPr[] {
   try {
     text = execFileSync("git", ["log", "--first-parent", "-n", String(LOG_MAX), "--format=%H%x1f%ct%x1f%s", "refs/remotes/origin/main"], { ...options, cwd: root });
   } catch {
-    checkouts.set(root, { sha, at: now, rows: [] });
+    // The failed read keeps the sha out of the cache: it retries after the window instead of caching emptiness
+    // until origin/main moves.
+    checkouts.set(root, { at: now, rows: [] });
     return [];
   }
   const base = originBase(root, now);

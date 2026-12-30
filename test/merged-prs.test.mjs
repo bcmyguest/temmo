@@ -3,7 +3,8 @@
 // URL never reaches a row.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { mergedPrs } from "../web/server/merged-prs.ts";
 import { tempDir } from "./helpers/tmp.mjs";
@@ -85,4 +86,25 @@ test("no remote, no origin/main or a git failure rows nothing and raises nothing
   assert.deepEqual(mergedPrs(bare.root, 0), []);
   assert.deepEqual(mergedPrs(undefined, 0), []);
   assert.deepEqual(mergedPrs(tempDir(t, "merged-prs-missing-"), 0), []); // No such directory.
+});
+
+test("a failed git log stays out of the sha cache and retries after the window", t => {
+  const r = repo(t);
+  merged(r, "feat: first thing (#200)");
+  assert.deepEqual(mergedPrs(r.root, 0).map(row => row.number), ["200"]);
+  // A second commit lands while git still works, and origin/main moves to it, so the cache re-reads the log.
+  const second = r.commit("feat: second thing (#201)");
+  r.setMain(second);
+  // A loose ref pointing at an object git does not have: rev-parse still resolves the ref, but git log fails on the
+  // bad object, which is the failure the cache must not swallow.
+  const ref = path.join(r.root, ".git", "refs", "remotes", "origin", "main");
+  writeFileSync(ref, "f".repeat(40) + "\n");
+  const failedAt = Date.now();
+  assert.deepEqual(mergedPrs(r.root, 0), [], "the failed read rows nothing");
+  // Restore the ref; inside the retry window the empty state still holds, and after it the read tries again.
+  r.setMain(second);
+  t.mock.method(Date, "now", () => failedAt + 1999);
+  assert.deepEqual(mergedPrs(r.root, 0), [], "the window holds the failed read");
+  t.mock.method(Date, "now", () => failedAt + 5000);
+  assert.deepEqual(mergedPrs(r.root, 0).map(row => row.number), ["201", "200"], "the rows return once the window passes");
 });
