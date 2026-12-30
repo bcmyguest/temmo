@@ -103,12 +103,12 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
 
     private fun showForm() {
         closePage()
-        show(Screens.form(this, settings.server.orEmpty()) { server ->
+        show(Screens.form(this, settings.server.orEmpty(), { server ->
             if (settings.server != server) forgetServer()
             settings.server = server
             addShortcut()
             showServer(server, null)
-        })
+        }, { openInBrowser(PRIVACY_URL.toUri()) }))
     }
 
     /** The old server's sign-in and subscription must not follow the operator to another one. */
@@ -150,5 +150,6 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
 
     private companion object {
         const val ACTION_CHANGE_SERVER = "io.github.bcmyguest.temmo.CHANGE_SERVER"
+        const val PRIVACY_URL = "https://bcmyguest.github.io/temmo/android-privacy/"
     }
 }

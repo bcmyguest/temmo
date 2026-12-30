@@ -1,6 +1,6 @@
 # Android app
 
-A small app (`android/`) that opens your own Temmo server and shows its notifications. The screens are the server's web page, so a Temmo update needs no app update.
+A small app (`android/`) that opens your own Temmo server and shows its notifications. The screens are the server's web page, so a Temmo update needs no app update. The [privacy policy](https://bcmyguest.github.io/temmo/android-privacy/) covers what the app stores and sends.
 
 ## Install and connect
 
