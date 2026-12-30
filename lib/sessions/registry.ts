@@ -1,5 +1,5 @@
 // Session registry, owned records and display names: what hooks, the runner and the UI read and write.
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { sessionLabel, SESSION_LABEL } from "../config.ts";
@@ -9,6 +9,8 @@ import { runningJobs } from "../job.ts";
 import { stripControl } from "../format.ts";
 import { isRunning, parentPid } from "../process.ts";
 import { withLock, writeState } from "../state.ts";
+import { lastOperatorPromptAt, removeOperatorPrompt } from "./operator-prompt.ts";
+export { lastOperatorPromptAt }; // the tick and the tests read the marks through the registry they already import
 
 type Proc = { pid: number; start: string };
 export type Identity = { name?: string; activity?: string; tags?: string[] };
@@ -209,32 +211,6 @@ export async function claimSubagentHint(cfg: SessionCfg): Promise<boolean> {
   return Boolean(r.locked && r.value);
 }
 
-/** When the operator last wrote to this session (ms), or 0: a prompt typed in its terminal or a message it was
- * sent from the app or phone. sendMessage stamps the latter beside the registry entry (noteOperatorMessage). */
-export function lastOperatorPromptAt(cfg: SessionCfg): number {
-  if (!cfg.session) return 0;
-  const typed = readOwn(cfg).lastOperatorPromptAt;
-  let sent = 0;
-  try {
-    const at = Number(readFileSync(join(registry(cfg), `${cfg.peer}#${cfg.session}.operator-prompt`), "utf8").trim());
-    if (Number.isSafeInteger(at) && at > 0) sent = at;
-  } catch { /* no sent-message stamp beside the entry */ }
-  return Math.max(Number.isSafeInteger(typed) && (typed as number) > 0 ? (typed as number) : 0, sent);
-}
-
-/**
- * Stamps that the operator sent a message to peer#session (ms): the wait-for-reset tick (lib/limit-plan-tick.ts)
- * counts it as "the operator wrote first", next to a prompt typed in the session's terminal. A sidecar file keeps it
- * out of the registry record the hook owns; best effort, like markUrgent: the message arrives either way.
- */
-export function noteOperatorMessage(cfg: Pick<SessionCfg, "stateDir" | "project">, peer: string, session: string, now: number): void {
-  try {
-    const dir = registry(cfg);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(join(dir, `${peer}#${session}.operator-prompt`), String(now), { mode: 0o600 });
-  } catch { /* the message arrives at the next poll either way */ }
-}
-
 /** Sessions on this machine for agents to find each other, newest activity first. Local only: includes cwd and the resume command. */
 export function sessionDirectory(cfg: SessionCfg): Record<string, unknown>[] {
   return listSessions(cfg).sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0)).map((s) => ({
@@ -334,13 +310,18 @@ function httpError(status: number, message: string): Error & { status: number } 
   return Object.assign(new Error(message), { status });
 }
 
+// A session's registry file and the operator-message stamp beside it go together.
+function dropSession(cfg: Pick<SessionCfg, "stateDir" | "project">, address: string): void {
+  rmSync(join(registry(cfg), `${address}.json`), { force: true }); removeOperatorPrompt(cfg, address);
+}
+
 /** Deletes an offline session's registry file; throws status 400/404/409 for a bad address, an unknown session, or a running one. */
 export function disposeSession(cfg: SessionCfg, address: unknown): void {
   if (typeof address !== "string" || !ADDRESS.test(address)) throw httpError(400, "Invalid session address");
   const session = listSessions(cfg).find(item => item.id === address);
   if (!session) throw httpError(404, "Unknown session");
   if (session.online || session.runningJobs) throw httpError(409, "The session is running");
-  rmSync(join(registry(cfg), `${address}.json`), { force: true });
+  dropSession(cfg, address);
 }
 
 // Registry files kept past a sweep, so a session that just went quiet still shows in the list.
@@ -364,7 +345,7 @@ export function pruneRegistry(cfg: Pick<SessionCfg, "stateDir" | "project">, { k
     // The record's id is the address ("claude#<label>"), which is also its file name.
     const address = String(record.id ?? "");
     if (!ADDRESS.test(address)) continue;
-    rmSync(join(registry(cfg), `${address}.json`), { force: true });
+    dropSession(cfg, address);
     removed++;
   }
   return removed;
