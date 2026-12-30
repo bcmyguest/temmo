@@ -1914,7 +1914,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       sessions: item === project ? list : agentsOf(item), landable: canLand(item),
     })) : [];
     const homeNames = sinceSources.length ? sessionNames(sinceSources) : null;
-    const since = lastSeen && homeNames ? sinceCard(sinceSources, lastSeen, openedReviews, homeNames) : null;
+    // No rows, no card: the field rides only when something changed since the mark.
+    const card = lastSeen && homeNames ? sinceCard(sinceSources, lastSeen, openedReviews, homeNames) : null;
+    const since = card && card.rows.length ? card : null;
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session

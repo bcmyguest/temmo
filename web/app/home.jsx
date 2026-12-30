@@ -49,6 +49,8 @@ export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, 
       if (next) { event.preventDefault(); next.focus(); }
     }}>
       {detailsAction}
+      {/* The address stays reachable from the menu once a thread or task title names the row (docs/phone-ui.md). */}
+      {node.id && <DropdownMenuItem disabled className="font-mono text-xs" title="Session address">{node.id}</DropdownMenuItem>}
       {raw && <DropdownMenuItem onSelect={() => raw(node)}>Raw activity</DropdownMenuItem>}
       {map && <DropdownMenuItem onSelect={() => map(node)}>History</DropdownMenuItem>}
       {dispose && <DropdownMenuItem disabled={disabled || node.online || !node.registered} onSelect={() => dispose(node)}>Dispose</DropdownMenuItem>}
@@ -59,7 +61,7 @@ export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, 
 // One session: identity, state, last action, running subagents, pending cards or their compact count, and nested child sessions.
 function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, disabled, showProject, compact }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const name = (!node.generatedName && node.name) || short(node.id);
+  const name = node.threadTitle || (!node.generatedName && node.name) || short(node.id);
   const folder = node.folder && node.folder !== node.project ? node.folder : "";
   const stamp = Math.max(node.seenAt || 0, node.lastActivityAt || 0);
   const activity = isOpenGroup(node.state) && stamp ? ago(stamp, now) : "";
@@ -100,7 +102,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-start gap-2">
-            <span className="line-clamp-2 min-w-0 flex-1 break-words font-medium" title={node.name || node.id}>{node.name || short(node.id)}</span>
+            <span className="line-clamp-2 min-w-0 flex-1 break-words font-medium" title={node.threadTitle || node.name || node.id}>{node.threadTitle || node.name || short(node.id)}</span>
             <StateChip state={node.state}/>
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">

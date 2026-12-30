@@ -48,6 +48,7 @@ import { MoveModel } from "./move-model";
 import { StallNotice } from "./stall-notice";
 import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
+import { SinceCard } from "./since-card";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
 import { openItems } from "@/lib/attention";
@@ -858,6 +859,13 @@ export function Console({ account }) {
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
+            {/* Home's since card stands above the agent list; its rows open the task, the thread, or the session. */}
+            {home && data.since && <SinceCard since={data.since}
+              open={row => row.kind === "failed" && !row.thread ? openSession({ project: row.project, harness: peerOf(row.session), session: row.session })
+                : row.thread ? navigate({ project: row.project, level: "thread", thread: row.thread })
+                : navigate({ project: row.project, level: "tasks", task: row.id })}
+              more={() => navigate({ level: "progress" })}
+              markSeen={() => action("home-seen", {}, "Marked seen")}/>}
             {!inbox && !progressView && <SessionList waitingRow={overview && !wide} sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
