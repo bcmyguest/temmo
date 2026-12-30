@@ -1,6 +1,7 @@
 package io.github.bcmyguest.temmo
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -46,14 +47,14 @@ object Screens {
         addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(problem)
         addView(label(context, context.getString(R.string.address_help), 14f, R.color.muted))
-        addView(button(context, R.string.connect) { submit() })
+        addView(button(context, R.string.connect, main = true) { submit() })
     }
 
     fun unreachable(context: Context, host: String, retry: () -> Unit, change: () -> Unit): View = column(context) {
         addView(heading(context, context.getString(R.string.unreachable, host)))
         addView(label(context, context.getString(R.string.address_help), 14f, R.color.muted))
-        addView(button(context, R.string.try_again, retry))
-        addView(button(context, R.string.change_server, change))
+        addView(button(context, R.string.try_again, main = true, retry))
+        addView(button(context, R.string.change_server, main = false, change))
     }
 
     private fun column(context: Context, fill: LinearLayout.() -> Unit): View {
@@ -86,9 +87,13 @@ object Screens {
         setPadding(0, dp(context, 4), 0, dp(context, 8))
     }
 
-    private fun button(context: Context, text: Int, press: () -> Unit) = Button(context).apply {
+    private fun button(context: Context, text: Int, main: Boolean, press: () -> Unit) = Button(context).apply {
         setText(text)
         isAllCaps = false
+        if (main) {
+            backgroundTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            setTextColor(context.getColor(R.color.background))
+        }
         minHeight = dp(context, 48)
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         setOnClickListener { press() }

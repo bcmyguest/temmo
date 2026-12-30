@@ -15,6 +15,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -50,7 +53,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, back)
         val server = settings.server
-        if (server == null) showForm() else showServer(server, intent.getStringExtra(Notifications.EXTRA_PATH))
+        if (server == null || intent.action == ACTION_CHANGE_SERVER) showForm() else showServer(server, intent.getStringExtra(Notifications.EXTRA_PATH))
     }
 
     override fun onStart() {
@@ -71,9 +74,19 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == ACTION_CHANGE_SERVER) return showForm()
         val path = safePath(intent.getStringExtra(Notifications.EXTRA_PATH) ?: return)
         val server = settings.server ?: return
         if (!bridge.open(path)) showServer(server, path)
+    }
+
+    /** A long press on the app's icon offers "Change server" while the server works. */
+    private fun addShortcut() {
+        val label = getString(R.string.change_server)
+        val open = Intent(this, MainActivity::class.java).setAction(ACTION_CHANGE_SERVER)
+        val shortcut = ShortcutInfoCompat.Builder(this, "server").setShortLabel(label)
+            .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher)).setIntent(open).build()
+        ShortcutManagerCompat.setDynamicShortcuts(this, listOf(shortcut))
     }
 
     private fun show(view: View) {
@@ -93,6 +106,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
         show(Screens.form(this, settings.server.orEmpty()) { server ->
             if (settings.server != server) forgetServer()
             settings.server = server
+            addShortcut()
             showServer(server, null)
         })
     }
@@ -132,5 +146,9 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
         } catch (_: ActivityNotFoundException) {
             // A phone without a browser: the link does nothing.
         }
+    }
+
+    private companion object {
+        const val ACTION_CHANGE_SERVER = "io.github.bcmyguest.temmo.CHANGE_SERVER"
     }
 }
