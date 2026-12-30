@@ -79,7 +79,10 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
       const seenAt = failed ? Number(session.seenAt) || 0 : 0;
       if (!failed || seenAt <= at) continue;
       const name = names.get(session.id);
-      rows.push({ kind: "failed", title: name?.title || session.id, project: item.name, at: seenAt, session: session.id,
+      // The name Home's list gives the session: its thread or task title, else the registry's name (the generated
+      // fallback when the agent never chose one); the address only when there is no name at all.
+      const named = name?.title || (typeof session.name === "string" ? session.name.trim() : "");
+      rows.push({ kind: "failed", title: named || session.id, project: item.name, at: seenAt, session: session.id,
         ...(name?.thread ? { thread: name.thread } : {}) });
     }
   }

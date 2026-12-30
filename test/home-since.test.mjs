@@ -64,10 +64,13 @@ test("a failed session rows on Home, and Mark seen clears it for every browser",
   const address = await failSession(m, "44444444-0000-4000-8000-000000000001");
   const marked = JSON.parse(readFileSync(seenFile(m.stateDir), "utf8")).operator;
 
-  // The card appears on the first browser's stream, named by the address until a thread or task names it.
+  // The card appears on the first browser's stream, named by the registry's name for the session (the generated
+  // name Home's list shows), not the bare address.
   const first = await stateWhere(a.ui, "view=home", d => d.since?.rows?.length === 1, a.ctrl.signal);
   assert.equal(first.since.at, marked, "the card rows from the stored mark");
-  assert.deepEqual(first.since.rows[0], { kind: "failed", title: address, project: "demo", at: first.since.rows[0].at, session: address });
+  const named = first.agents?.find(agent => agent.id === address)?.name;
+  assert.ok(named && named !== address, "the registry holds a name for the session");
+  assert.deepEqual(first.since.rows[0], { kind: "failed", title: named, project: "demo", at: first.since.rows[0].at, session: address });
   assert.ok(first.since.rows[0].at > marked);
   assert.equal(first.since.more, 0);
 
