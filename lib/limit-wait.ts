@@ -10,7 +10,7 @@ import { cardFile, readCard, resetClock, who, type Decided, type FailedAlert, ty
 import type { availableHarnesses, startSession } from "./sessions/launch.ts";
 import type { listModels } from "./models.ts";
 import type { publish, Cfg } from "./messaging.ts";
-import { planDueAt, type CardWithPlan, type LimitPlan } from "./limit-plan.ts";
+import { cancelOtherPlans, planDueAt, type CardWithPlan, type LimitPlan } from "./limit-plan.ts";
 import { withLock } from "./state.ts";
 import { writeJson } from "./store.ts";
 
@@ -37,15 +37,15 @@ export async function autoWait(cfg: Cfg, pending: { id: string }, { send, env, n
   if (!card || !knownReset(card.resetsAt)) return null;
   const address = `${cfg.peer}#${cfg.session}`;
   const file = cardFile(cfg, pending.id);
-  const held = await withLock(file, async (): Promise<{ card: CardWithPlan; line: string | null } | null> => {
+  const held = await withLock(file, async (): Promise<{ card: CardWithPlan; line: string | null; fresh: boolean } | null> => {
     const current: CardWithPlan | null = readCard(cfg, pending.id);
     if (!current || !knownReset(current.resetsAt)) return null;
     const plan = current.plan;
     if (plan && !plan.done && !plan.canceled?.[address]) {
-      if (plan.notified?.[address]) return { card: current, line: null };
+      if (plan.notified?.[address]) return { card: current, line: null, fresh: false };
       const notified = { ...plan.notified, [address]: now };
       writeJson(file, { ...current, plan: { ...plan, notified } });
-      return { card: current, line: waitLine(current, address, plan.dueAt) };
+      return { card: current, line: waitLine(current, address, plan.dueAt), fresh: false };
     }
     // A fresh plan for this report: the reporting session's own old marks are spent, the others still hold.
     const kept = (marks: Record<string, number> | undefined) => Object.fromEntries(Object.entries(marks ?? {}).filter(([other]) => other !== address));
@@ -53,10 +53,12 @@ export async function autoWait(cfg: Cfg, pending: { id: string }, { send, env, n
     if (plan?.sent) next.sent = kept(plan.sent);
     if (plan?.canceled) next.canceled = kept(plan.canceled);
     writeJson(file, { ...current, plan: next });
-    return { card: current, line: waitLine(current, address, next.dueAt) };
+    return { card: current, line: waitLine(current, address, next.dueAt), fresh: true };
   });
   if (!held.locked || !held.value) return null;
-  const { card: planned, line } = held.value;
+  const { card: planned, line, fresh } = held.value;
+  // One message per session: this plan's sessions lose their older open plans on any other card.
+  if (fresh) await cancelOtherPlans(cfg, planned, now);
   if (line) await send(cfg, broadcastTopic(planned.project), line, { title: line, priority: 3 }).catch(() => {});
   return { status: "waiting", id: pending.id, ...(line ? { line } : {}) };
 }
@@ -83,15 +85,17 @@ export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean
   const card = readCard(cfg, id);
   if (!card || !knownReset(card.resetsAt)) return was;
   const file = cardFile(cfg, id);
-  const held = await withLock(file, async (): Promise<number | null> => {
+  const held = await withLock(file, async (): Promise<{ dueAt: number; card: CardWithPlan | null } | null> => {
     const current: CardWithPlan | null = readCard(cfg, id);
     if (!current || !knownReset(current.resetsAt) || current.plan?.done) return null;
-    if (current.plan) return current.plan.dueAt;
+    if (current.plan) return { dueAt: current.plan.dueAt, card: null };
     const dueAt = planDueAt(current.resetsAt);
     writeJson(file, { ...current, plan: { dueAt, chosenAt: now, auto: true } });
-    return dueAt;
+    return { dueAt, card: current };
   });
   if (!held.locked || held.value === null) return was;
-  const clock = resetClock(held.value);
+  // One message per session: this plan's sessions lose their older open plans on any other card.
+  if (held.value.card) await cancelOtherPlans(cfg, held.value.card, now);
+  const clock = resetClock(held.value.dueAt);
   return plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} continues at ${clock}.` : `Usage limit: fallback did not start (${last}). Continues at ${clock}.`;
 }

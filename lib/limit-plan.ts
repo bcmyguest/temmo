@@ -39,12 +39,47 @@ export async function planWait(cfg: Cfg, { id, now = Date.now() }: { id: string;
   const card: CardWithPlan | null = readCard(asCfg(cfg), id);
   if (!card || !knownReset(card.resetsAt)) return { busy: false };
   const plan: LimitPlan = { dueAt: planDueAt(card.resetsAt), chosenAt: now };
-  const held = await withLock(cardFile(asCfg(cfg), id), async () => {
+  const held = await withLock(cardFile(asCfg(cfg), id), async (): Promise<CardWithPlan | undefined> => {
     const current: CardWithPlan | null = readCard(asCfg(cfg), id);
     if (!current || !knownReset(current.resetsAt) || current.plan?.done) return;
-    writeJson(cardFile(asCfg(cfg), id), { ...current, plan });
+    const saved: CardWithPlan = { ...current, plan };
+    writeJson(cardFile(asCfg(cfg), id), saved);
+    return saved;
   });
+  // One message per session: the sessions this plan covers lose their older open plans on any other card.
+  if (held.locked && held.value) await cancelOtherPlans(asCfg(cfg), held.value, now);
   return { busy: !held.locked };
+}
+
+/**
+ * One message per session: once a plan is stored on a card, every other card with an open plan covering one of the
+ * card's sessions marks those sessions canceled, so a session continues once, from the newest plan. The stored card
+ * keeps its own plan; a busy lock on another card is reported as busy, not guessed at.
+ */
+export async function cancelOtherPlans(cfg: CardCfg, card: CardWithPlan, now: number = Date.now()): Promise<{ removed: string[]; busy: boolean }> {
+  const mine = new Set((card.sessions || []).map((member) => `${member.peer}#${member.session}`));
+  const removed: string[] = [];
+  let busy = false;
+  for (const other of limitCards(cfg)) {
+    if (other.id === card.id) continue;
+    const plan = other.plan;
+    if (!plan || plan.done) continue;
+    const shared = (other.sessions || []).map((member) => `${member.peer}#${member.session}`).filter((address) => mine.has(address) && !plan.canceled?.[address]);
+    if (!shared.length) continue;
+    const held = await withLock(cardFile(asCfg(cfg), other.id), async (): Promise<string | null> => {
+      const current: CardWithPlan | null = readCard(asCfg(cfg), other.id);
+      if (!current?.plan || current.plan.done) return null;
+      const canceled = { ...current.plan.canceled };
+      let added = false;
+      for (const address of shared) if (!canceled[address]) { canceled[address] = now; added = true; }
+      if (!added) return null;
+      writeJson(cardFile(asCfg(cfg), other.id), { ...current, plan: { ...current.plan, canceled } });
+      return other.id;
+    });
+    if (!held.locked) busy = true;
+    else if (held.value) removed.push(held.value);
+  }
+  return { removed, busy };
 }
 
 /** Every limit card in a project's store; a card that cannot be read is left out. */
