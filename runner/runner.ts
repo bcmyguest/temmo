@@ -83,6 +83,7 @@ import { createStartGap } from "./start-gap.ts";
 import { patternHandoff } from "./pattern-handoff.ts";
 import { createContinue } from "./continue.ts";
 import { createTurnEnd } from "./turn-end.ts";
+import { createLandingWatch } from "./landing-watch.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
@@ -729,7 +730,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   const rootOf = (project: string) => projectRoot(project, env);
-  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, stopping: () => stopped });
+  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping: () => stopped });
+  // A landing runs with no adapter event and past the stall watchdog's limit, so it gets its own report (runner/landing-watch.ts).
+  const landingWatch = createLandingWatch({ now, log, sessions: () => [...sessions.values()] });
   const resolveContinue = createContinue({
     env, fail, saveSession, startInput, rootOf,
     recordOf: (address) => moves.recordOf(address), liveOf: (address) => sessions.get(address),
@@ -1746,6 +1749,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    */
   async function pumpDeliveries() {
     noticeStalledTurns();
+    landingWatch.sweep();
     // Ticks never overlap; after a tick that met a 429 the pump skips 1, 2, 4 ... ticks, up to PUMP_BACKOFF_MAX_TICKS.
     if (pumping) return [];
     if (pumpSkipTicks > 0) {
@@ -2563,7 +2567,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function interrupt(address: string) {
     const s = find(address);
     const stopping = await stopStarting(s);
-    if (!s.starting && (s.record.status !== "running" || s.landing)) return { status: "idle" };
+    if (!s.starting && s.record.status !== "running") return { status: "idle" };
+    if (!s.starting && s.landing) return landingWatch.answer(s) ?? { status: "idle" };
     if (!stopping && !interruptRemembered(s)) { await (await liveHandle(s)).interrupt(); cutDelivered(s); }
     return { status: "interrupting" };
   }
