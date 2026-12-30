@@ -21,8 +21,9 @@ async function setup(t) {
   return { env, cfg, sessionCfg: { ...cfg, session: SESSION } };
 }
 
-// One card for the session, its published message captured, and nothing started no matter what.
-const alert = (sessionCfg, limit, seen) => alertLimit(sessionCfg, { harness: "claude", limit, listed: async () => LISTED, available: () => ["codex"], send: async (_cfg, _topic, body) => { seen.push(body); } });
+// One card for the session, its published message captured, and nothing started no matter what. `now` fixes the
+// card's own time, which the wait option's weekday is read against.
+const alert = (sessionCfg, limit, seen, now) => alertLimit(sessionCfg, { harness: "claude", limit, listed: async () => LISTED, available: () => ["codex"], send: async (_cfg, _topic, body) => { seen.push(body); }, ...(now === undefined ? {} : { now }) });
 const wait = (cfg, env, id, now = PICK) => chooseLimit(cfg, { env, id, label: WAIT_LABEL, start: async () => { throw new Error("wait must not start anything"); }, now });
 const clockOf = (at) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const KNOWN = { window: "five_hour", windowName: "5-hour", resetsAt: RESETS, verified: true, source: "test" };
@@ -44,7 +45,9 @@ test("a card with an unknown reset time stores no plan", async (t) => {
 test("the card says the session continues by itself at the reset", async (t) => {
   const { env, cfg, sessionCfg } = await setup(t);
   const seen = [];
-  await alert(sessionCfg, KNOWN, seen);
+  // The card's own time an hour before the reset: the same day, so the option keeps the bare clock. A reset on
+  // another day carries its weekday, pinned in test/limit-card-wait-day.test.mjs.
+  await alert(sessionCfg, KNOWN, seen, RESETS - 3_600_000);
   const text = seen.join("\n");
   assert.ok(text.includes(WAIT_LABEL), "the wait option is still offered");
   assert.ok(text.includes(`Continues by itself at ${clockOf(RESETS + PLAN_DELAY_MS)}`), "the option says when it continues");

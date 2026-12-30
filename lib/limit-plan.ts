@@ -36,7 +36,8 @@ const knownReset = (resetsAt: unknown): resetsAt is number => Number.isFinite(re
 /**
  * The card's "Wait for reset" description: a known reset time continues the session by itself, an unknown one leaves it
  * to the operator. With a `now` to compare against, a reset on another day carries its weekday: "Continues by itself at
- * Mon 14:01". The card message publishes without one, so it keeps the bare clock.
+ * Mon 14:01". The card message publishes with the card's own time, so its option shows the weekday when the reset
+ * falls on another day than the card was published, and the bare clock otherwise.
  */
 export function waitDescription(card: { resetsAt?: number | null }, now?: number): string {
   if (!knownReset(card.resetsAt)) return "You continue it yourself";

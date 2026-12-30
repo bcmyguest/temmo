@@ -181,7 +181,7 @@ function cardSummary(card: Card): string {
 }
 
 function cardMessage(cfg: Cfg, card: Card): string {
-  const options = [...card.replacements.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })), { label: WAIT_LABEL, description: waitDescription(card) }];
+  const options = [...card.replacements.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })), { label: WAIT_LABEL, description: waitDescription(card, card.at) }];
   const questions = [{ question: cardText(card), header: headlineOf(card), multiSelect: false, options }];
   const first = card.sessions[0];
   const message = fitApprovalEnvelope("approval", {
