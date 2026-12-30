@@ -114,6 +114,13 @@ export const PAGES = [
     title: 'PM mission file',
     description: 'MISSION.md: the mission, goals and rules the PM owns, in git, plus the review every scheduled run ends with.',
   },
+  {
+    slug: 'android-privacy',
+    source: 'docs/android-privacy.md',
+    group: 'Reference',
+    title: 'Android privacy policy',
+    description: 'What the Temmo Android app stores, sends and asks permission for, and how to delete it.',
+  },
 ];
 
 /**

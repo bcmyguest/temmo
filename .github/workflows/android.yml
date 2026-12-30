@@ -66,7 +66,11 @@ jobs:
           done
           trap 'rm -f "$TEMMO_ANDROID_KEYSTORE"' EXIT
           base64 -d <<<"$KEYSTORE_BASE64" > "$TEMMO_ANDROID_KEYSTORE"
-          gradle -p android assembleRelease
+          gradle -p android assembleRelease bundleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: temmo-android-bundle
+          path: android/app/build/outputs/bundle/release/app-release.aab
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
