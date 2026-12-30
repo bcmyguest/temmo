@@ -14,7 +14,7 @@ import { publishActivity } from "./activity.ts";
 import { START_HARNESSES, availableHarnesses, noSandboxRefusal, startSession } from "./sessions/launch.ts";
 import { resolveStartPlace } from "./sandbox-gateway.ts";
 import { fallbackList, modelShape, parseHarnessModel } from "./harness.ts";
-import { planWait, waitDescription } from "./limit-plan.ts";
+import { dropPlan, planWait, waitDescription } from "./limit-plan.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
@@ -366,7 +366,7 @@ export async function skipLimit(cfg: Cfg, id: string): Promise<{ status: "skippe
     }
     if (!card) return "This limit card is unknown";
     if (card.chosen) return "This limit already has an answer";
-    writeCard(cfg, { ...card, skipped: true });
+    writeCard(cfg, dropPlan({ ...card, skipped: true }));
     return "";
   });
   if (!held.locked) return { status: "failed", detail: "The limit card is busy; try again" };

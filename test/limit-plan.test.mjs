@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadConfig } from "../lib/config.ts";
-import { WAIT_LABEL, alertLimit, chooseLimit, readCard } from "../lib/limit-alert.ts";
+import { WAIT_LABEL, alertLimit, chooseLimit, readCard, skipLimit } from "../lib/limit-alert.ts";
 import { PLAN_DELAY_MS, cancelPlansFor, planView, waitDescription } from "../lib/limit-plan.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
@@ -51,7 +51,7 @@ test("the card says the session continues by itself at the reset", async (t) => 
   assert.equal(waitDescription({ resetsAt: null }), "You continue it yourself");
 });
 
-test("planView shows the open plan for the session and cancel removes it", async (t) => {
+test("planView shows the open plan for the session and cancel marks it canceled", async (t) => {
   const { env, cfg, sessionCfg } = await setup(t);
   const sent = await alert(sessionCfg, KNOWN, []);
   await wait(cfg, env, sent.id);
@@ -59,8 +59,38 @@ test("planView shows the open plan for the session and cancel removes it", async
   const view = planView(cfg, address);
   assert.equal(view?.at, RESETS + PLAN_DELAY_MS);
   assert.equal(view?.clock, clockOf(RESETS + PLAN_DELAY_MS));
-  assert.deepEqual(await cancelPlansFor(cfg, SESSION), [sent.id]);
-  assert.equal(readCard(cfg, sent.id).plan, undefined);
+  assert.deepEqual(await cancelPlansFor(cfg, address), { removed: [sent.id], busy: false });
+  assert.ok(readCard(cfg, sent.id).plan.canceled[address], "the card keeps the plan with the session marked canceled");
   assert.equal(planView(cfg, address), null);
-  assert.deepEqual(await cancelPlansFor(cfg, SESSION), []);
+  // Cancel again for the same session: nothing left to cancel, no error.
+  assert.deepEqual(await cancelPlansFor(cfg, address), { removed: [], busy: false });
+});
+
+test("canceling one session leaves the card's other sessions planned", async (t) => {
+  const { env, cfg, sessionCfg } = await setup(t);
+  await alert(sessionCfg, KNOWN, []);
+  // A second session reports the same window while the first card is open: its card joins and lists both sessions.
+  const other = "1122334455667788";
+  const joined = await alertLimit({ ...cfg, session: other }, { harness: "claude", limit: KNOWN, listed: async () => LISTED, available: () => ["codex"], send: async () => {} });
+  assert.equal(joined.status, "sent");
+  assert.equal(readCard(cfg, joined.id).sessions.length, 2);
+  await wait(cfg, env, joined.id);
+  assert.ok(planView(cfg, `alice#${SESSION}`));
+  assert.ok(planView(cfg, `alice#${other}`));
+
+  const { removed, busy } = await cancelPlansFor(cfg, `alice#${SESSION}`);
+  assert.equal(busy, false);
+  assert.deepEqual(removed, [joined.id]);
+  assert.equal(planView(cfg, `alice#${SESSION}`), null, "the canceled session loses its view");
+  assert.ok(planView(cfg, `alice#${other}`), "the other session keeps its plan");
+});
+
+test("a card the operator skips loses its plan", async (t) => {
+  const { env, cfg, sessionCfg } = await setup(t);
+  const sent = await alert(sessionCfg, KNOWN, []);
+  await wait(cfg, env, sent.id);
+  assert.ok(readCard(cfg, sent.id).plan);
+  assert.deepEqual(await skipLimit(sessionCfg, sent.id), { status: "skipped" });
+  assert.equal(readCard(cfg, sent.id).plan, undefined);
+  assert.equal(readCard(cfg, sent.id).skipped, true);
 });

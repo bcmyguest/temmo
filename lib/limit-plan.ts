@@ -11,7 +11,7 @@ import { writeJson } from "./store.ts";
 // The plan fires one minute after its reset, so the reset has taken effect before a session is woken.
 export const PLAN_DELAY_MS = 60_000;
 
-export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; done?: boolean }
+export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; canceled?: Record<string, number>; done?: boolean; auto?: boolean }
 export type CardWithPlan = Card & { plan?: LimitPlan };
 export interface LimitPlanView { at: number; clock: string }
 
@@ -64,28 +64,39 @@ export function planView(cfg: CardCfg, address: string): LimitPlanView | null {
   if (!session) return null;
   for (const card of limitCards(cfg)) {
     const plan = card.plan;
-    if (!plan || plan.done || !Number.isFinite(plan.dueAt)) continue;
+    if (!plan || plan.done || !Number.isFinite(plan.dueAt) || plan.canceled?.[address]) continue;
     if (!(card.sessions || []).some((member) => member.session === session)) continue;
     return { at: plan.dueAt, clock: resetClock(plan.dueAt) };
   }
   return null;
 }
 
-/** Removes the open plans for one session from every card holding one; the ids it removed, so the API can answer. */
-export async function cancelPlansFor(cfg: CardCfg, session: string): Promise<string[]> {
+/**
+ * Cancels one session's plan: every card holding an open plan for the address gets that session marked canceled, and the
+ * other sessions on the card keep theirs. A card whose lock is busy is reported as busy, not guessed at.
+ */
+export async function cancelPlansFor(cfg: CardCfg, target: string, now: number = Date.now()): Promise<{ removed: string[]; busy: boolean }> {
   const removed: string[] = [];
+  let busy = false;
   for (const card of limitCards(cfg)) {
     const plan = card.plan;
-    if (!plan || plan.done || !(card.sessions || []).some((member) => member.session === session)) continue;
+    if (!plan || plan.done || !(card.sessions || []).some((member) => `${member.peer}#${member.session}` === target)) continue;
     const held = await withLock(cardFile(asCfg(cfg), card.id), async () => {
       const current: CardWithPlan | null = readCard(asCfg(cfg), card.id);
-      if (!current?.plan || current.plan.done) return null;
-      const rest: CardWithPlan = { ...current };
-      delete rest.plan;
-      writeJson(cardFile(asCfg(cfg), card.id), rest);
+      if (!current?.plan || current.plan.done || current.plan.canceled?.[target]) return null;
+      const canceled = { ...current.plan.canceled, [target]: now };
+      writeJson(cardFile(asCfg(cfg), card.id), { ...current, plan: { ...current.plan, canceled } });
       return card.id;
     });
-    if (held.locked && held.value) removed.push(card.id);
+    if (!held.locked) busy = true;
+    else if (held.value) removed.push(card.id);
   }
-  return removed;
+  return { removed, busy };
+}
+
+/** A copy of the card without its plan: a card the operator skips gives up its continuation. */
+export function dropPlan(card: CardWithPlan): Card {
+  const next: CardWithPlan = { ...card };
+  delete next.plan;
+  return next;
 }

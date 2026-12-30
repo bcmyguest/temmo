@@ -7,7 +7,7 @@ import { assertSameOrigin } from "./ui.ts";
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** The cancel endpoint: same-origin POST only; {project, target} names one session; the answer lists the card ids it removed. */
+/** The cancel endpoint: same-origin POST only; {project, target} names one session; busy locks answer 409, and the answer lists the card ids it canceled. */
 export async function limitPlanApi(request: Request, env: NodeJS.ProcessEnv = process.env): Promise<Response> {
   if (request.method !== "POST") return json(405, { error: "POST only" });
   try {
@@ -17,7 +17,8 @@ export async function limitPlanApi(request: Request, env: NodeJS.ProcessEnv = pr
     const target = typeof body.target === "string" ? body.target : "";
     const session = target.split("#")[1] || "";
     if (!isValidName(project) || !SESSION_LABEL.test(session)) return json(400, { error: "project and target are required" });
-    const removed = await cancelPlansFor({ stateDir: stateDir(env), project }, session);
+    const { removed, busy } = await cancelPlansFor({ stateDir: stateDir(env), project }, target);
+    if (busy) return json(409, { error: "The limit card is busy; try again" });
     return json(200, { removed });
   } catch (error) {
     const failed = error as { status?: number; message?: string };

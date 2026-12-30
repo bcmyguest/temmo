@@ -55,10 +55,11 @@ async function sendDuePlans(cfg: Cfg, { now, deps = {} }: { now: number; deps?: 
   for (const card of limitCards(cfg)) {
     const plan = card.plan;
     if (!plan || plan.done || !Number.isFinite(plan.dueAt) || plan.dueAt > now) continue;
-    const closed = Boolean(card.superseded || card.skipped);
+    // A card the release path skipped still carries out an automatic plan; one the operator skipped sends nothing.
+    const closed = Boolean(card.superseded || (card.skipped && !plan.auto));
     for (const member of card.sessions || []) {
       const target = `${member.peer}#${member.session}`;
-      if (closed || plan.sent?.[target] || card.replacedBy?.length) continue;
+      if (closed || plan.sent?.[target] || plan.canceled?.[target] || card.replacedBy?.length) continue;
       const owned = ownedOf(cfg, member.session);
       const listed = listOf(cfg).some((session) => session.id === target);
       if (!owned && !listed) continue; // gone: closed and moved, nothing left to wake

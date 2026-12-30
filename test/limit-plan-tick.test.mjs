@@ -64,13 +64,44 @@ test("a restart finds the plan and never sends twice", async (t) => {
   assert.deepEqual(result, { sent: [], completed: [] });
 });
 
-test("a cancelled plan sends nothing", async (t) => {
+test("a cancelled session gets nothing at the reset", async (t) => {
   const { env, cfg, id } = await card(t);
-  assert.deepEqual(await cancelPlansFor(cfg, SESSION), [id]);
+  assert.deepEqual(await cancelPlansFor(cfg, ADDRESS), { removed: [id], busy: false });
   const sends = [];
   await tick(env, cfg, DUE, deps(sends));
   assert.deepEqual(sends, []);
-  assert.equal(readCard(cfg, id).plan, undefined);
+  assert.ok(readCard(cfg, id).plan.canceled[ADDRESS], "the cancel mark stays on the card");
+});
+
+test("canceling one session sends the card's other session", async (t) => {
+  const { env, cfg, id } = await card(t);
+  const other = "1122334455667788";
+  const card0 = readCard(cfg, id);
+  writeJson(cardFile(cfg, id), { ...card0, sessions: [...card0.sessions, { peer: "alice", session: other, model: "", name: "", activity: "", cwd: "" }] });
+  assert.deepEqual(await cancelPlansFor(cfg, ADDRESS), { removed: [id], busy: false });
+  const sends = [];
+  const result = await tick(env, cfg, DUE, deps(sends, { sessions: () => [{ id: ADDRESS }, { id: `alice#${other}` }] }));
+  assert.deepEqual(sends, [[`alice#${other}`, CONTINUE_MESSAGE]]);
+  assert.deepEqual(result.sent, [`alice#${other}`]);
+});
+
+test("an automatic plan survives the release path's skip mark", async (t) => {
+  const { env, cfg, id } = await card(t);
+  const plan = readCard(cfg, id).plan;
+  writeJson(cardFile(cfg, id), { ...readCard(cfg, id), skipped: true, plan: { ...plan, auto: true } });
+  const sends = [];
+  const result = await tick(env, cfg, DUE, deps(sends));
+  assert.deepEqual(sends, [[ADDRESS, CONTINUE_MESSAGE]]);
+  assert.deepEqual(result.sent, [ADDRESS]);
+});
+
+test("a card the operator skipped sends nothing", async (t) => {
+  const { env, cfg, id } = await card(t);
+  writeJson(cardFile(cfg, id), { ...readCard(cfg, id), skipped: true });
+  const sends = [];
+  await tick(env, cfg, DUE, deps(sends));
+  assert.deepEqual(sends, []);
+  assert.equal(readCard(cfg, id).plan.done, true);
 });
 
 test("a session the operator typed into after the pick is skipped", async (t) => {

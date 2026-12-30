@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
 import { test } from "node:test";
 import { loadConfig } from "../lib/config.ts";
-import { WAIT_LABEL, alertLimit, chooseLimit, readCard } from "../lib/limit-alert.ts";
+import { WAIT_LABEL, alertLimit, cardFile, chooseLimit, readCard } from "../lib/limit-alert.ts";
 import { PLAN_DELAY_MS, cancelPlansFor } from "../lib/limit-plan.ts";
 import { sessionDetails } from "../web/server/session-details.ts";
 import { limitPlanApi } from "../web/server/limit-plan-api.ts";
@@ -36,7 +37,7 @@ test("the viewed session's details carry the open plan's time", async (t) => {
   assert.equal(view.limitPlan?.at, RESETS + PLAN_DELAY_MS);
   assert.match(view.limitPlan.clock, /^\d{2}:\d{2}$/);
   assert.equal(sessionDetails(cfg, "alice#1111222233334444", null).limitPlan, undefined);
-  await cancelPlansFor(cfg, SESSION);
+  await cancelPlansFor(cfg, ADDRESS);
   assert.equal(sessionDetails(cfg, ADDRESS, null).limitPlan, undefined);
 });
 
@@ -45,7 +46,17 @@ test("POST cancels the session's plan and answers with the card it removed", asy
   const answer = await post(env, { project: cfg.project, target: ADDRESS });
   assert.equal(answer.status, 200);
   assert.deepEqual(await answer.json(), { removed: [id] });
-  assert.equal(readCard(cfg, id).plan, undefined);
+  assert.ok(readCard(cfg, id).plan.canceled[ADDRESS], "the card keeps the plan with the session marked canceled");
+});
+
+test("a busy card lock answers 409 and keeps the plan", async (t) => {
+  const { env, cfg, id } = await setup(t);
+  // Another holder owns the card's lock: the cancel cannot read the plan, so it refuses instead of guessing.
+  mkdirSync(`${cardFile(cfg, id)}.lock`, { recursive: true });
+  const answer = await post(env, { project: cfg.project, target: ADDRESS });
+  assert.equal(answer.status, 409);
+  assert.match((await answer.json()).error, /busy/i);
+  assert.ok(readCard(cfg, id).plan, "the plan survives the refused cancel");
 });
 
 test("anything other than a same-origin POST with a session target is refused", async (t) => {
