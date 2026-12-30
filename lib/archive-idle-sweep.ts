@@ -74,7 +74,7 @@ export async function sweepProject(cfg: Json, { env = process.env, now = Date.no
 }
 
 /** Every enabled project's sweep; a project that throws is logged and the rest still run. */
-export async function runIdleSweep({ env = process.env, log = () => {}, now = Date.now(), projects, deps = {} }: { env?: NodeJS.ProcessEnv; log?: (line: string) => void; now?: () => number; projects?: Json[]; deps?: SweepDeps } = {}): Promise<{ ran: boolean; swept: Array<{ project: string; archived: ArchivedThread[]; dryRun: boolean }> }> {
+export async function runIdleSweep({ env = process.env, log = () => {}, now = () => Date.now(), projects, deps = {} }: { env?: NodeJS.ProcessEnv; log?: (line: string) => void; now?: () => number; projects?: Json[]; deps?: SweepDeps } = {}): Promise<{ ran: boolean; swept: Array<{ project: string; archived: ArchivedThread[]; dryRun: boolean }> }> {
   if (!archiveIdleSweepEnabled(env)) return { ran: false, swept: [] };
   const list = projects || loadProjects(env, { host: "runner" });
   const swept: Array<{ project: string; archived: ArchivedThread[]; dryRun: boolean }> = [];

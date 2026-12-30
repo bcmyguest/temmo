@@ -724,7 +724,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
 
     if (cmd === "thread") {
       const [sub, id, ...words] = rest;
-      if (sub === "archive-idle") return await archiveIdleCli(words, { env, cfg, out, err });
+      if (sub === "archive-idle") return await archiveIdleCli(rest.slice(1), { env, cfg, out, err });
       if (sub === "listen" && id && words.length === 1 && (words[0] === "on" || words[0] === "off")) {
         const set = await threadListen(cfg, id, words[0] === "on");
         out.write(`${set.listening ? "listening" : "muted"} in ${set.thread}\n`);
