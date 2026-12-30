@@ -32,6 +32,8 @@ The runner's built-in `factories` schedule (`runner/factory-ticks.mjs`, every 10
 
 The [session-end reflector](harness-improvement.md) is on by default: `"reflect": false` stops its sweep, `"reflectModel": "harness:model"` picks the cheap model that writes the lessons (default Cursor DeepSeek), and `"reflectEveryMinutes": N` sets the sweep interval (default 15, max 1440).
 
+`"archiveIdleSweep": true` turns on the daily idle-archive sweep: the runner archives, at most once a day per project, every thread untouched for `"archiveIdleDays"` days — the sidebar's Archive inactive rule at a period of its own. Off by default, until you have seen a dry run; `"archiveIdleDays"` defaults to 7 and `0` turns the sweep off. Each project's last sweep is recorded so a restart does not sweep twice, `temmo thread archive-idle --dry-run` previews it and `--undo` restores exactly one sweep ([Threads](threads.md#archive-idle-threads)).
+
 `"workflowEngine": "dbos"` (the default) runs the runner's durable workflows on DBOS Transact over Postgres; `"sqlite"` keeps the SQLite log; see [DBOS workflow engine](#dbos-workflow-engine).
 
 A session in a git repo without a `projects.json` entry then joins under a project ID made from the origin’s repository name and a hash of its host and repository path. Repos without an origin use their main checkout’s folder name. An empty `.temmo-off` file in the repo root keeps that repo out. The first session records the repo in `$TEMMO_STATE_DIR/auto-projects/`, and the UI adds it within 10 seconds. The runner reads projects only at startup, so `spawn_agent` and `temmo spawn` in a new repo answer "Unknown project" until the next `temmo deploy` restarts it. Checkouts with the same origin share one project.

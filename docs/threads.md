@@ -166,6 +166,14 @@ The server keeps each signed-in login's last-opened time per thread in `thread-s
 
 Each snapshot carries `fleetThreads`, one row per thread of every open project (`web/lib/fleet-threads.ts`): every thread that waits, works or is held, the 99 newest unread ones and the 10 newest others, plus the full unread count. A thread shows once, in the first group that fits: Waiting on you, Unread, Working, AFK hold, Recent. Each group draws 8 rows, then **Show more**. A thread opened in this browser reads at once.
 
+## Archive idle threads
+
+The runner archives idle threads on a schedule of its own, with the same rule the sidebar's Archive inactive uses (`inactiveThreads` in `web/lib/thread-groups.ts`): a thread goes when its `updated_at` is older than the period and its sessions are all offline, ended or gone. Pinned threads, threads with a failed session and threads with an open question are skipped, as in the menu. The sweep is off until `defaults.json` sets `"archiveIdleSweep": true`; `"archiveIdleDays"` (default 7, 0 turns it off) is the period ([Configuration](configuration.md#auto-join-every-repo-defaultsjson)).
+
+`lib/archive-idle-sweep.ts` runs on the runner's durable schedule like the factory and reflect ticks, once a day per project: each project's last sweep — when it ran and exactly which threads it archived, each with the `updated_at` stamp its archive wrote — is recorded in `archive-idle-sweep.json` under the state dir, so a runner restart does not sweep twice and one project's failure does not stop the others. After a sweep that archived something, one line with the count goes to the project channel.
+
+`temmo thread archive-idle` runs the sweep for the current project when it is enabled. `--dry-run` reports what a sweep would archive without writing, recording or posting, even while the sweep is off. `--undo` restores exactly the threads the last recorded sweep archived and consumes the record either way: a thread whose `updated_at` moved since the archive (someone edited or ran it) is left as it is and named in the report.
+
 ## Thread channels
 
 A thread is also a channel, like a Discord channel: a post to `thread:<id>` reaches every session listening in the thread. The operator's composer posts there whenever a thread is open; an agent posts with `send` to `thread:<id>`. `lib/thread-channels.ts` resolves the recipients and `lib/thread-listening.ts` holds the rule.
