@@ -32,18 +32,18 @@ const CHECKS: [string, DoctorCheck][] = [
   ["version", checkVersion],
 ];
 /** Resolves or rejects at the deadline, so a hung probe still yields a fail line. */
-function withTimeout(line: Promise<DoctorLine>, label: string): Promise<DoctorLine> {
+function withTimeout(line: Promise<DoctorLine>, label: string, timeoutMs: number): Promise<DoctorLine> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} did not answer within ${CHECK_TIMEOUT_MS / 1000}s`)), CHECK_TIMEOUT_MS);
+    const timer = setTimeout(() => reject(new Error(`${label} did not answer within ${timeoutMs / 1000}s`)), timeoutMs);
     timer.unref?.();
     line.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 }
 
 /** One check as one line: its own result, or a fail naming what went wrong. */
-async function runCheck([label, check]: [string, DoctorCheck], deps: DoctorDeps): Promise<DoctorLine> {
+async function runCheck([label, check]: [string, DoctorCheck], deps: DoctorDeps, timeoutMs: number): Promise<DoctorLine> {
   try {
-    const line = await withTimeout(Promise.resolve().then(() => check(deps)), label);
+    const line = await withTimeout(Promise.resolve().then(() => check(deps)), label, timeoutMs);
     return { ...line, part: line.part || label };
   } catch (error) {
     return { part: label, status: "fail", found: (error as Error).message || String(error) };
@@ -59,13 +59,13 @@ export function formatDoctor(lines: DoctorLine[], json: boolean): string {
 
 export interface DoctorOptions {
   env?: NodeJS.ProcessEnv; home?: string; root?: string; run?: typeof defaultRun; which?: typeof defaultWhich;
-  probes?: DoctorDeps["probes"]; out?: NodeJS.WritableStream;
+  probes?: DoctorDeps["probes"]; out?: NodeJS.WritableStream; timeoutMs?: number;
 }
 
 /** Runs every check beside the others and prints the report; exit 1 when any part fails. Read-only. */
 export async function doctor(argv: string[] = [], {
   env = process.env, home = env.HOME || os.homedir(), root = packageRoot(import.meta.url) || env.HOME || process.cwd(),
-  run = defaultRun, which = defaultWhich, probes, out = process.stdout,
+  run = defaultRun, which = defaultWhich, probes, out = process.stdout, timeoutMs = CHECK_TIMEOUT_MS,
 }: DoctorOptions = {}): Promise<number> {
   const defaults = autoDefaults(env) || {};
   const deps: DoctorDeps = {
@@ -76,7 +76,7 @@ export async function doctor(argv: string[] = [], {
       ui: () => uiAnswers(UI_URL),
     },
   };
-  const lines = await Promise.all(CHECKS.map(([label, check]) => runCheck([label, check], deps)));
+  const lines = await Promise.all(CHECKS.map(([label, check]) => runCheck([label, check], deps, timeoutMs)));
   out.write(`${formatDoctor(lines, argv.includes("--json"))}\n`);
   return lines.some((line) => line.status === "fail") ? 1 : 0;
 }
