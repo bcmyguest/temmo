@@ -32,17 +32,17 @@ async function publish(t, now, resetsAt) {
   return String(posts[0][2]);
 }
 
-// Thu 24 Dec 2026, 10:00 UTC; the container runs in UTC, so the local clock and weekday follow.
-const NOW = Date.UTC(2026, 11, 24, 10, 0, 0);
+// Thu 24 Dec 2026, 10:00 local time, so the clock and the weekday hold in every time zone.
+const NOW = new Date(2026, 11, 24, 10, 0, 0).getTime();
 
 test("the wait option carries the weekday when the reset falls on another day", async (t) => {
-  const message = await publish(t, NOW, Date.UTC(2026, 11, 25, 14, 1, 0)); // Fri 14:01 UTC, due one minute later
+  const message = await publish(t, NOW, new Date(2026, 11, 25, 14, 1, 0).getTime()); // Fri 14:01, due one minute later
   assert.ok(message.includes(WAIT_LABEL), "the option is the wait pick");
   assert.match(message, /Continues by itself at Fri 14:02/, "the weekday names the day the reset falls on");
 });
 
 test("the wait option keeps the bare clock when the reset falls the same day", async (t) => {
-  const message = await publish(t, NOW, Date.UTC(2026, 11, 24, 14, 1, 0)); // today, 14:01 UTC
+  const message = await publish(t, NOW, new Date(2026, 11, 24, 14, 1, 0).getTime()); // today, 14:01
   assert.match(message, /Continues by itself at 14:02/);
   assert.doesNotMatch(message, /at (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d/, "no weekday for a reset today");
 });

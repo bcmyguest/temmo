@@ -15,7 +15,7 @@ import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { startInFolder } from "./helpers/start-place.mjs";
 import { tempDir } from "./helpers/tmp.mjs";
 
-const NOW = Date.UTC(2026, 11, 24, 12, 0, 0);
+const NOW = new Date(2026, 11, 24, 12, 0, 0).getTime();
 const LIMIT = (resetsAt) => ({ window: "five_hour", windowName: "5-hour", resetsAt, wording: true, verified: true, source: "test" });
 const FALLBACK = "opencode:opencode/deepseek-v4.1-flash-free";
 const CLOCK = "\\d{2}:\\d{2}";
