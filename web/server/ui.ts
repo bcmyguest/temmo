@@ -109,7 +109,7 @@ import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TA
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, mergeConcurrency, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
 import { RESEND_KEY_HEADER } from "../lib/resend-key.ts";
@@ -3506,8 +3506,10 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // GET: the concurrency limits from defaults.json (lib/concurrency.ts) and the starts waiting in the runner's start queue
-  // (null when the runner does not answer). PUT {concurrency}: replaces only that key, with the checks of the other
-  // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write.
+  // (null when the runner does not answer). PUT {concurrency}: writes only that key, with the checks of the other
+  // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write. It replaces the key, or,
+  // with merge: true, merges the change into the limits already stored under the file's lock, so a save running at the
+  // same time keeps the limit it set instead of being overwritten from a page that read the limits a moment ago.
   async function concurrency(request: Request) {
     try {
       caller(request);
@@ -3516,8 +3518,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       if (hosted) reject(403, "Editing defaults.json is unavailable in hosted mode");
       assertSameOrigin(request, allowedOrigin);
       if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
-      const { concurrency: value } = await payload(request);
-      const written = writeConcurrency(value, env);
+      const { concurrency: value, merge } = await payload(request);
+      const written = merge === true ? mergeConcurrency(value, env) : writeConcurrency(value, env);
       return json(200, { ...concurrencyView(env), queued: await queuedStarts(), backup: written.backup });
     } catch (err: Json) {
       if (err instanceof ConcurrencyWriteError) return json(err.status, { error: err.message, problems: err.problems });
