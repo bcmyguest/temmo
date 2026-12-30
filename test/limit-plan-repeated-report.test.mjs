@@ -21,6 +21,10 @@ import { tempDir } from "./helpers/tmp.mjs";
 const RAW = "aabbccddeeff0011";
 const SESSION = sessionLabel(RAW);
 const ADDRESS = `alice#${SESSION}`;
+// The second agent of the joining test: a different session on the same project reporting the same window.
+const RAW_B = "1122334455667788";
+const SESSION_B = sessionLabel(RAW_B);
+const ADDRESS_B = `alice#${SESSION_B}`;
 const LISTED = { claude: ["sonnet"], codex: ["gpt-5"], cursor: [], opencode: [] };
 const noStart = async () => { throw new Error("a wait must not start anything"); };
 
@@ -137,4 +141,33 @@ test("auto: a typed prompt with no later report still stops the plan", async (t)
   await wrote(s, "typed", Date.now());
   const { sends } = await tick(s);
   assert.deepEqual(sends, []);
+});
+
+// The reviewer's reproduction: agent A reports and its plan is stored; the operator writes to agent B, which still
+// works; B then reports the same window for the first time and joins A's card, carrying the open plan with it.
+// B's joining report is B's latest report, so at the reset both agents continue.
+test("auto: a second agent joining the open plan after the operator wrote to it continues too", async (t) => {
+  const fake = await startFakeNtfy();
+  t.after(() => fake.close());
+  const home = tempDir(t, "temmo-home-");
+  writeJson(join(home, ".config", "temmo", "defaults.json"), { limitAction: "wait" });
+  const env = peerEnv(fake, { peer: "alice", HOME: home, PATH: tempDir(t, "no-bin-"), XDG_CONFIG_HOME: startInFolder(home) });
+  const cfg = loadConfig(env);
+  const resetsAt = Date.now() - 10_000 + 7_200_000;
+  const report = (session, at) => alertLimit({ ...cfg, session }, {
+    harness: "claude", limit: { window: "five_hour", windowName: "5-hour", resetsAt, verified: true, source: "test" },
+    env, send: async () => {}, now: at, listed: async () => LISTED, available: () => [], start: noStart, auto: true,
+  });
+  const first = await report(SESSION, Date.now() - 10_000); // A reports; the plan is stored for A alone
+  assert.equal(first.status, "waiting");
+  await sendMessage({ ...cfg, peer: "operator", session: "" }, ADDRESS_B, "hold on, I am fixing the limit");
+  const joined = await report(SESSION_B, Date.now() + 1); // B reports the same window after the operator's write
+  assert.equal(joined.status, "waiting", "B's report joins the open plan and posts its line");
+  const sends = [];
+  const result = await runLimitPlans({
+    env, projects: [{ ...cfg, peer: "" }], now: resetsAt + 61_000,
+    deps: { send: async (_cfg, target, body) => { sends.push([target, body]); }, owned: () => ({ status: "idle" }) },
+  });
+  assert.deepEqual(sends, [[ADDRESS, CONTINUE_MESSAGE], [ADDRESS_B, CONTINUE_MESSAGE]]);
+  assert.deepEqual(result.sent, [ADDRESS, ADDRESS_B]);
 });

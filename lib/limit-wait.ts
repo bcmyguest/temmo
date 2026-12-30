@@ -51,7 +51,9 @@ export async function autoWait(cfg: Cfg, pending: { id: string }, { send, env, n
         return { card: current, line: null, fresh: false };
       }
       const notified = { ...plan.notified, [address]: now };
-      writeJson(file, { ...current, plan: { ...plan, notified } });
+      // This report is the session's latest one too: a session joining the open plan (a second agent reporting the
+      // same window) gets its mark, so the operator's earlier write to it cannot stop its own continuation.
+      writeJson(file, { ...current, plan: { ...plan, notified, reported: { ...plan.reported, [address]: now } } });
       return { card: current, line: waitLine(current, address, plan.dueAt, now), fresh: false };
     }
     // A fresh plan for this report: the reporting session's own old marks are spent, the others still hold.
