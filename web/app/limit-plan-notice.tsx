@@ -6,10 +6,10 @@ export type LimitPlanAgent = { id: string; limitPlan?: { at: number; clock: stri
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** The strip's clock: the plan's bare clock when it fires today, "Mon 14:01" when it fires on another day. */
-export function stripClock(plan: { at: number; clock: string }): string {
+/** The strip's clock: the plan's bare clock when it fires on `now`'s day (the real clock unless a test fixes it), "Mon 14:01" when it fires on another day. */
+export function stripClock(plan: { at: number; clock: string }, now: number = Date.now()): string {
   const at = new Date(plan.at);
-  return at.toDateString() === new Date().toDateString() ? plan.clock : `${WEEKDAY[at.getDay()]} ${plan.clock}`;
+  return at.toDateString() === new Date(now).toDateString() ? plan.clock : `${WEEKDAY[at.getDay()]} ${plan.clock}`;
 }
 
 /**
@@ -20,8 +20,8 @@ export function planShown(plan: { at: number } | null | undefined, cancelledAt: 
   return plan ? plan.at > cancelledAt : false;
 }
 
-/** The open wait-for-reset plan above the composer: when the session continues by itself, and Cancel. */
-export function LimitPlanNotice({ agent, project }: { agent?: LimitPlanAgent | false; project: string }) {
+/** The open wait-for-reset plan above the composer: when the session continues by itself, and Cancel. `now` fixes what "today" is, for the tests. */
+export function LimitPlanNotice({ agent, project, now }: { agent?: LimitPlanAgent | false; project: string; now?: number }) {
   const [cancelledAt, setCancelledAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
@@ -37,7 +37,7 @@ export function LimitPlanNotice({ agent, project }: { agent?: LimitPlanAgent | f
   };
   return <section aria-label="Continues by itself" data-limit-plan={agent.id} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
     <div className="min-w-0 flex-1 basis-60 break-words">
-      <p>Continues at {stripClock(plan)}.</p>
+      <p>Continues at {stripClock(plan, now)}.</p>
       {failed && <p role="status" className="text-muted-foreground">{failed}</p>}
     </div>
     <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" aria-label="Cancel the continuation" disabled={busy} onClick={cancel}>Cancel</Button>

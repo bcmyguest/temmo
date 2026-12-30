@@ -23,20 +23,24 @@ new Function("require", "exports", code)((id) => {
 }, exports);
 const { LimitPlanNotice, planShown, stripClock } = exports;
 
-const render = (limitPlan) => renderToStaticMarkup(createElement(LimitPlanNotice, { agent: { id: "alice#aabbccddeeff0011", limitPlan }, project: "p" }));
-// Local 2027-01-15 10:01 is a Friday, another day than any run of this test before it.
+// A fixed "today" every clock comparison reads against: local Wed 30 Dec 2026, 9:00. The tests used to compare
+// against the real clock, so the weekday test broke on 15 January 2027, when FAR became "today".
+const NOW = new Date(2026, 11, 30, 9, 0, 0).getTime();
+// Local 2027-01-15 10:01 is a Friday, a day after NOW.
 const FAR = new Date(2027, 0, 15, 10, 1, 0).getTime();
 
+const render = (limitPlan, now = NOW) => renderToStaticMarkup(createElement(LimitPlanNotice, { agent: { id: "alice#aabbccddeeff0011", limitPlan }, project: "p", now }));
+
 test("the strip carries the weekday when the plan fires on another day", () => {
-  assert.equal(stripClock({ at: FAR, clock: "10:01" }), "Fri 10:01");
+  assert.equal(stripClock({ at: FAR, clock: "10:01" }, NOW), "Fri 10:01");
   const markup = render({ at: FAR, clock: "10:01" });
   assert.ok(markup.includes("Continues at Fri 10:01."), markup);
 });
 
 test("the strip stays bare when the plan fires today", () => {
-  const today = new Date();
+  const today = new Date(NOW);
   today.setHours(12, 0, 0, 0);
-  assert.equal(stripClock({ at: today.getTime(), clock: "12:00" }), "12:00");
+  assert.equal(stripClock({ at: today.getTime(), clock: "12:00" }, NOW), "12:00");
   const markup = render({ at: today.getTime(), clock: "12:00" });
   assert.ok(markup.includes("Continues at 12:00."), markup);
   assert.ok(!/Continues at \w{3} 12:00/.test(markup), markup);
