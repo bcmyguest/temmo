@@ -11,6 +11,14 @@ import { writeJson } from "./store.ts";
 // The plan fires one minute after its reset, so the reset has taken effect before a session is woken.
 export const PLAN_DELAY_MS = 60_000;
 
+const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** The reset's local clock with its weekday when it falls on another day than `now`: "Mon 14:01", the bare clock for today. */
+export function resetDayClock(resetsAt: number, now: number): string {
+  const at = new Date(resetsAt);
+  return at.toDateString() === new Date(now).toDateString() ? resetClock(resetsAt) : `${WEEKDAY[at.getDay()]} ${resetClock(resetsAt)}`;
+}
+
 export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; canceled?: Record<string, number>; notified?: Record<string, number>; done?: boolean; auto?: boolean }
 export type CardWithPlan = Card & { plan?: LimitPlan };
 export interface LimitPlanView { at: number; clock: string }
@@ -20,9 +28,15 @@ type CardCfg = { stateDir: string; project: string };
 const asCfg = (cfg: CardCfg) => cfg as Cfg;
 const knownReset = (resetsAt: unknown): resetsAt is number => Number.isFinite(resetsAt);
 
-/** The card's "Wait for reset" description: a known reset time continues the session by itself, an unknown one leaves it to the operator. */
-export function waitDescription(card: { resetsAt?: number | null }): string {
-  return knownReset(card.resetsAt) ? `Continues by itself at ${resetClock(card.resetsAt + PLAN_DELAY_MS)}` : "You continue it yourself";
+/**
+ * The card's "Wait for reset" description: a known reset time continues the session by itself, an unknown one leaves it
+ * to the operator. With a `now` to compare against, a reset on another day carries its weekday: "Continues by itself at
+ * Mon 14:01". The card message publishes without one, so it keeps the bare clock.
+ */
+export function waitDescription(card: { resetsAt?: number | null }, now?: number): string {
+  if (!knownReset(card.resetsAt)) return "You continue it yourself";
+  const dueAt = card.resetsAt + PLAN_DELAY_MS;
+  return `Continues by itself at ${now === undefined ? resetClock(dueAt) : resetDayClock(dueAt, now)}`;
 }
 
 /** When a card with this reset time should continue its sessions: one minute after the reset. */

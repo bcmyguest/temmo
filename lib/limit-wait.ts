@@ -6,11 +6,11 @@
 // as it does today.
 import { limitAction } from "./concurrency.ts";
 import { broadcastTopic } from "./config.ts";
-import { cardFile, readCard, resetClock, who, type Decided, type FailedAlert, type StartedAlert, startAuto } from "./limit-alert.ts";
+import { cardFile, readCard, who, type Decided, type FailedAlert, type StartedAlert, startAuto } from "./limit-alert.ts";
 import type { availableHarnesses, startSession } from "./sessions/launch.ts";
 import type { listModels } from "./models.ts";
 import type { publish, Cfg } from "./messaging.ts";
-import { cancelOtherPlans, planDueAt, type CardWithPlan, type LimitPlan } from "./limit-plan.ts";
+import { cancelOtherPlans, planDueAt, resetDayClock, type CardWithPlan, type LimitPlan } from "./limit-plan.ts";
 import { withLock } from "./state.ts";
 import { writeJson } from "./store.ts";
 
@@ -18,10 +18,11 @@ export interface WaitedAlert { status: "waiting"; id: string; line?: string }
 
 const knownReset = (at: unknown): at is number => Number.isFinite(at);
 
-// The one line the wait branch posts: who continues and when, in the same clock the composer's strip shows.
-function waitLine(card: CardWithPlan, address: string, dueAt: number): string {
+// The one line the wait branch posts: who continues and when, in the same clock the composer's strip shows; a reset on
+// another day carries its weekday.
+function waitLine(card: CardWithPlan, address: string, dueAt: number, now: number): string {
   const member = (card.sessions || []).find((s) => `${s.peer}#${s.session}` === address) ?? card.sessions?.at(-1);
-  return `Usage limit: ${who(card.harness, member?.model || undefined)} continues at ${resetClock(dueAt)}.`;
+  return `Usage limit: ${who(card.harness, member?.model || undefined)} continues at ${resetDayClock(dueAt, now)}.`;
 }
 
 /**
@@ -45,7 +46,7 @@ export async function autoWait(cfg: Cfg, pending: { id: string }, { send, env, n
       if (plan.notified?.[address]) return { card: current, line: null, fresh: false };
       const notified = { ...plan.notified, [address]: now };
       writeJson(file, { ...current, plan: { ...plan, notified } });
-      return { card: current, line: waitLine(current, address, plan.dueAt), fresh: false };
+      return { card: current, line: waitLine(current, address, plan.dueAt, now), fresh: false };
     }
     // A fresh plan for this report: the reporting session's own old marks are spent, the others still hold.
     const kept = (marks: Record<string, number> | undefined) => Object.fromEntries(Object.entries(marks ?? {}).filter(([other]) => other !== address));
@@ -53,7 +54,7 @@ export async function autoWait(cfg: Cfg, pending: { id: string }, { send, env, n
     if (plan?.sent) next.sent = kept(plan.sent);
     if (plan?.canceled) next.canceled = kept(plan.canceled);
     writeJson(file, { ...current, plan: next });
-    return { card: current, line: waitLine(current, address, next.dueAt), fresh: true };
+    return { card: current, line: waitLine(current, address, next.dueAt, now), fresh: true };
   });
   if (!held.locked || !held.value) return null;
   const { card: planned, line, fresh } = held.value;
@@ -96,6 +97,6 @@ export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean
   if (!held.locked || held.value === null) return was;
   // One message per session: this plan's sessions lose their older open plans on any other card.
   if (held.value.card) await cancelOtherPlans(cfg, held.value.card, now);
-  const clock = resetClock(held.value.dueAt);
+  const clock = resetDayClock(held.value.dueAt, now);
   return plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} continues at ${clock}.` : `Usage limit: fallback did not start (${last}). Continues at ${clock}.`;
 }
