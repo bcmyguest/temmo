@@ -57,6 +57,15 @@ test("a first visit to Home starts at now and shows no card", async t => {
   assert.ok(seen.operator > 0, "the operator starts at now");
 });
 
+test("a session view leaves no home-seen.json; the Home view writes it", async t => {
+  const m = await machine(t);
+  const { ui, ctrl } = openUi(t, m);
+  await stateWhere(ui, "view=sessions", d => d.view?.scope === "sessions", ctrl.signal);
+  assert.ok(!existsSync(seenFile(m.stateDir)), "a session view reads and stores no mark");
+  await stateWhere(ui, "view=home", d => d.view?.scope === "home", ctrl.signal);
+  assert.ok(existsSync(seenFile(m.stateDir)), "the Home view stores the first-visit mark");
+});
+
 test("a failed session rows on Home, and Mark seen clears it for every browser", async t => {
   const m = await machine(t);
   const a = openUi(t, m);

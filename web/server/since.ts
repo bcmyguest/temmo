@@ -104,8 +104,12 @@ export function markHomeSeen(stateDir: string, by: string, at: number): void {
  * Home's since field, built for the snapshot: the operator's stored mark, the rows since it, and the thread or task
  * names for Home's agent cards. A first visit stores now and rows nothing, so the card stays absent until a change
  * comes after the mark; no rows, no card. Home's stream makes no model call and no GitHub call.
+ *
+ * Only the Home view of a not-hosted server passes sources (the snapshot builds them for that view alone), so any
+ * other view reads and stores nothing: the mark belongs to the card the operator sees on Home, and nowhere else.
  */
 export function sinceField(stateDir: string, sources: SinceProject[], opened: Set<string>, operator: string, at: number) {
+  if (!sources.length) return { since: null, homeNames: null };
   const seenStore = homeSeen(homeSeenFile(stateDir));
   const lastSeen = seenStore.read(operator);
   if (!lastSeen) seenStore.mark(operator, at);
