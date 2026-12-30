@@ -71,3 +71,64 @@ test("a cut turn's message is resent to the new session with the note line", asy
   assert.equal(send.split(NOTE).length, 2, "exactly one note line");
   await answer(moved.session);
 });
+
+test("the resent message goes ahead of the inputs queued behind it, in order", async (t) => {
+  const { claude, runner, begin, idle, handoff, stall, answer, record } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  await runner.send(old, { text: "approve: rm build" });
+  await until(() => runner.get(old).approvals.length, "the approval");
+  await runner.send(old, { text: "queued behind the move", steer: false });
+  await stall();
+  const moved = await handoff(old);
+  // The resent message is its own turn and, carrying "approve:", raises a card that gates the queued input behind it.
+  await until(() => {
+    for (const card of runner.get(moved.session)?.approvals ?? []) void runner.respond(moved.session, card.id, { decision: "allow" }).catch(() => {});
+    return sends(claude).some((text) => text.includes("queued behind the move"));
+  }, "the queued input");
+  const all = sends(claude).join("\n");
+  assert.ok(all.indexOf(NOTE) < all.indexOf("queued behind the move"), "the resend leads the queue");
+  assert.equal(sends(claude).filter((text) => text.includes("queued behind the move")).length, 1, "the queued input once");
+  assert.equal(record(old).cut.reason, CUT_REASON);
+  await answer(moved.session);
+});
+
+test("a turn that ended by itself resends nothing", async (t) => {
+  const { claude, runner, begin, idle, handoff, record } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  assert.equal(record(old).heldTurn, undefined, "an idle turn holds nothing");
+  const moved = await handoff(old);
+  await until(() => sends(claude).length, "the new session's first turn");
+  await idle(moved.session);
+  assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "nothing is resent");
+  assert.equal(record(old).cut, undefined, "an idle move cuts no turn");
+});
+
+test("a turn the operator interrupted before the move resends nothing", async (t) => {
+  const { claude, runner, begin, idle, handoff, record } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  await runner.send(old, { text: "hang on the parser" });
+  await until(() => runner.get(old).run, "the turn");
+  await runner.interrupt(old);
+  await idle(old);
+  assert.equal(record(old).heldTurn, undefined, "the interrupted turn holds nothing");
+  const moved = await handoff(old);
+  await until(() => sends(claude).length, "the new session's first turn");
+  assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "nothing is resent");
+  assert.equal(record(old).cut, undefined, "an idle move cuts no turn");
+});
+
+test("a cut turn that was a peer message resends nothing", async (t) => {
+  const { ctx, claude, runner, begin, idle, handoff, stall, record } = await withRunner(t, { watch: true });
+  const old = await begin();
+  await idle(old);
+  await sendMessage({ ...ctx.cfg, peer: "runner" }, old, "hang on it");
+  await until(() => runner.get(old).run, "the peer turn");
+  await stall();
+  const moved = await handoff(old);
+  await until(() => sends(claude).length, "the new session's first turn");
+  assert.equal(record(old).cut.reason, CUT_REASON, "the move did cut the turn");
+  assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "a peer message never resends");
+});
