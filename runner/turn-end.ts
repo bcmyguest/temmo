@@ -22,11 +22,13 @@ export type TurnEndSeams = {
   enqueuePublish: (s: Json, task: () => Promise<Json>) => Promise<Json>;
   hostGit: () => Json;
   rootOf: (project: string) => string;
+  /** The runner's clock: a landing's hold is stamped with it, so its watch can say how long the copy has run. */
+  now: () => number;
   /** True once the runner stops: from then on no landing starts. */
   stopping: () => boolean;
 };
 
-export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, stopping }: TurnEndSeams) {
+export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping }: TurnEndSeams) {
   const saving = new Map<string, Promise<void>>();
 
   // A spawned child's run ended: its parent gets the result as a direct message from the child (lib/spawn.ts spawnReport).
@@ -69,6 +71,8 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf,
   function holdForLanding(s: Json) {
     if (!s.landsNext || s.landing || s.signal.aborted || !landsTurn(s)) return;
     s.record.status = "running";
+    // When the landing began: the watch (runner/landing-watch.ts) reports a copy that runs past half its sync limit.
+    s.landingAt = now();
     const landed = new Promise<void>((resolve) => { s.landing = resolve; });
     const aborted = new Promise<void>((resolve) => { s.signal.addEventListener("abort", () => resolve(), { once: true }); });
     void enqueuePublish(s, () => Promise.race([landed, aborted]));
@@ -77,6 +81,9 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf,
   // Ends the hold whether the landing worked or not. A run that started meanwhile keeps the session running.
   function settleLanding(s: Json) {
     s.landsNext = false;
+    // The watch reads neither once the hold is over, so the next landing starts a new span to report on.
+    s.landingAt = undefined;
+    s.landingNoticedAt = undefined;
     if (!s.landing) return;
     s.landing();
     s.landing = undefined;

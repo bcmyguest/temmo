@@ -109,7 +109,7 @@ import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TA
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
-import { ConcurrencyWriteError, concurrencyView, fallbacksView, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
+import { ConcurrencyWriteError, concurrencyView, fallbacksView, mergeConcurrency, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
 import { answerMessage, answerText, terminalMessages } from "../lib/operator-messages.js";
 import { RESEND_KEY_HEADER } from "../lib/resend-key.ts";
@@ -3075,7 +3075,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           const r = await runner({ socket: runnerSocket(env) }).interrupt(target).catch(() => reject(503, "The session runner is unavailable"));
           if (![200, 202].includes(r.status ?? 0)) reject(r.status ?? 502, r.body?.error || "The runner refused the interrupt");
           broadcast();
-          return json(200, { status: "Interrupted", detail: target });
+          return json(200, r.body?.status === "landing" ? { status: "Not stopped", detail: r.body.detail } : { status: "Interrupted", detail: target });
         }
         return json(200, await interrupt(listSessions(cfg).find(item => item.id === target)));
       }
@@ -3507,7 +3507,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
 
   // GET: the concurrency limits from defaults.json (lib/concurrency.ts) and the starts waiting in the runner's start queue
   // (null when the runner does not answer). PUT {concurrency}: replaces only that key, with the checks of the other
-  // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write.
+  // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write; merge: true keeps the other limits.
   async function concurrency(request: Request) {
     try {
       caller(request);
@@ -3516,8 +3516,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       if (hosted) reject(403, "Editing defaults.json is unavailable in hosted mode");
       assertSameOrigin(request, allowedOrigin);
       if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");
-      const { concurrency: value } = await payload(request);
-      const written = writeConcurrency(value, env);
+      const { concurrency: value, merge } = await payload(request);
+      const written = merge === true ? mergeConcurrency(value, env) : writeConcurrency(value, env);
       return json(200, { ...concurrencyView(env), queued: await queuedStarts(), backup: written.backup });
     } catch (err: Json) {
       if (err instanceof ConcurrencyWriteError) return json(err.status, { error: err.message, problems: err.problems });

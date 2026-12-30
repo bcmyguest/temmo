@@ -24,7 +24,6 @@ import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
-import { claimableRecord, workdirName } from "../lib/sandbox-claims.ts";
 import { LandingDeferred, landingsSettled } from "../lib/landing-queue.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
@@ -45,7 +44,7 @@ import { BUILDER_START_TIMEOUT_MS, builderPaths, builderResumePrompt, stoppedBui
 import { gitRunner, pickedWorktree } from "../lib/sessions/git-refs.ts";
 import { parentBranch } from "../lib/thread-branch.ts";
 import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, noSandboxRefusal, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
-import { acpAgent } from "../lib/acp-agents.ts";
+import { acpAgent, builderContinuationRefusal } from "../lib/acp-agents.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
 import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../lib/turn-usage.ts";
@@ -74,14 +73,17 @@ import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spaw
 import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
 import { loginClause, loginFailure, loginNeed } from "../lib/agent-login.ts";
 import { sandboxCapRefusal } from "../lib/sandbox.ts";
-import { boxKey, sessionSandbox } from "../lib/session-box.ts";
+import { sessionSandbox } from "../lib/session-box.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
+import { cutDelivered, interruptRemembered, owesCut, startCut, startFresh } from "./owed-interrupt.ts";
 import { createStartGap } from "./start-gap.ts";
 import { patternHandoff } from "./pattern-handoff.ts";
 import { createContinue } from "./continue.ts";
 import { createTurnEnd } from "./turn-end.ts";
+import { createLandingWatch } from "./landing-watch.ts";
+import { openWorkdirs } from "./open-workdirs.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
@@ -411,8 +413,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function markStart(s: Json, prompt: string, key?: string) {
     const cancel = new AbortController();
     s.starting = { cancel, ...Promise.withResolvers<void>() };
-    s.lastActivityAt = now();
-    s.onRunStarted = null;
+    s.lastActivityAt = now(); startFresh(s);
     const cut = AbortSignal.any([cancel.signal, s.signal]);
     const ended = new Promise<void>(resolve => { cut.addEventListener("abort", () => resolve(), { once: true }); });
     // Not only the snapshot's own cancel: it may still queue behind the last turn's end.
@@ -429,8 +430,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // Codex reports the run after its send returns, and an interrupt before that report does nothing.
   function turnSent(s: Json, handle: Json, runId: string) {
-    if (!settleStart(s) || s.finished.has(runId)) return;
-    const stop = () => { handle.interrupt().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`)); };
+    if (!settleStart(s) || s.finished.has(runId) || !owesCut(s)) return;
+    const failed = (error: Json) => {
+      const value = `interrupt failed: ${error.message}`;
+      log(`${s.record.harness}: ${value}`);
+      void enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: ERROR, value }));
+    };
+    const stop = () => { handle.interrupt().catch(failed); };
     if (s.record.run) stop();
     else s.onRunStarted = stop;
   }
@@ -442,7 +448,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Stops the turn that is starting, however long its send takes. False when the caller must interrupt the harness itself.
   async function stopStarting(s: Json) {
     if (!s.starting) return false;
-    s.starting.cancel.abort();
+    s.starting.cancel.abort(); startCut(s);
     await startSettled(s);
     return !(s.starting && s.record.run);
   }
@@ -729,7 +735,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   const rootOf = (project: string) => projectRoot(project, env);
-  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, stopping: () => stopped });
+  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping: () => stopped });
+  const landingWatch = createLandingWatch({ now, log, sessions: () => [...sessions.values()] });
   const resolveContinue = createContinue({
     env, fail, saveSession, startInput, rootOf,
     recordOf: (address) => moves.recordOf(address), liveOf: (address) => sessions.get(address),
@@ -1746,6 +1753,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    */
   async function pumpDeliveries() {
     noticeStalledTurns();
+    landingWatch.sweep();
     // Ticks never overlap; after a tick that met a 429 the pump skips 1, 2, 4 ... ticks, up to PUMP_BACKOFF_MAX_TICKS.
     if (pumping) return [];
     if (pumpSkipTicks > 0) {
@@ -2133,6 +2141,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function continueBuilder({ project, taskId, harness }: Json) {
     if (!configs.has(project)) fail(400, "Unknown project");
     if (isProjectPaused(configs.get(project))) fail(409, PROJECT_PAUSED);
+    const refusal = builderContinuationRefusal(harness, env);
+    if (refusal) fail(400, refusal);
     if (typeof taskId !== "string" || !taskId) fail(400, "Invalid task id");
     const task = openTasks(project, env).list().find(task => task.id === taskId);
     const previous = task && stoppedBuilder(project, task, env);
@@ -2461,8 +2471,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         // Queue first, so the turn cannot end into an empty loop between the cut and the input.
         const fresh = await durable.send(s.workflowId, "input", { text, messageIds, ...(wake ? { wake } : {}) }, { dedupe });
         if (!fresh) return { status: "duplicate" };
-        if (starting && s.starting === starting) starting.cancel.abort();
-        else await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
+        if (starting && s.starting === starting) { starting.cancel.abort(); startCut(s); }
+        else if (!interruptRemembered(s)) await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
         publishReceipts(s.cfg, messageIds);
         return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
@@ -2563,8 +2573,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function interrupt(address: string) {
     const s = find(address);
     const stopping = await stopStarting(s);
-    if (!s.starting && (s.record.status !== "running" || s.landing)) return { status: "idle" };
-    if (!stopping) await (await liveHandle(s)).interrupt();
+    if (!s.starting && s.record.status !== "running") return { status: "idle" };
+    if (!s.starting && s.landing) return landingWatch.answer(s) ?? { status: "idle" };
+    if (!stopping && !interruptRemembered(s)) { await (await liveHandle(s)).interrupt(); cutDelivered(s); }
     return { status: "interrupting" };
   }
 
@@ -2729,7 +2740,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     while (s.handoff) await s.handoff;
     if (s.record.status === "ended") return { status: "ended" };
     const stopping = await stopStarting(s);
-    if (!stopping && s.record.status === "running" && !s.landing) await s.live?.interrupt().catch(() => {});
+    if (!stopping && !interruptRemembered(s) && s.record.status === "running" && !s.landing) { await s.live?.interrupt().catch(() => {}); cutDelivered(s); }
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so
     // the turn's wait ends now instead of holding the close until CLOSE_WAIT_MS, forever on every retry.
     if (s.record.status === "running" && !s.record.run && !s.landing) {
@@ -2917,20 +2928,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return sweepOrphanSandboxes({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, live, log });
   }
 
-  // Per project, the workdirs of this harness's open sandbox sessions: at boot an idle one holds no claim until its restore runs.
-  function openWorkdirs(harness: string): Map<string, Set<string>> {
-    const keep = new Map<string, Set<string>>();
-    for (const cfg of configs.values()) {
-      for (const record of listOwned(cfg) as Json[]) {
-        const work = workdirName(record.cwd || "");
-        if (record.harness !== harness || !claimableRecord(record) || !work) continue;
-        const key = boxKey(record.project, record.cwd);
-        keep.set(key, (keep.get(key) ?? new Set()).add(work));
-      }
-    }
-    return keep;
-  }
-
   /**
    * Replaces the policy on each harness's project sandboxes that exist now, so a config change (an approved
    * sandbox proposal, docs/sandbox-proposals.md) reaches idle sandboxes without a runner restart. boot runs it
@@ -2942,7 +2939,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const failed: Array<{ harness: string; why: string }> = [];
     for (const adapter of adapters.values()) {
       try {
-        const open = openWorkdirs(adapter.harness);
+        const open = openWorkdirs(adapter.harness, configs.values());
         await adapter.reapplyPolicy?.([...new Set([...projectNames, ...open.keys()])], log, open);
         refreshed.push(adapter.harness);
       } catch (error: Json) {
