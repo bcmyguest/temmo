@@ -12,11 +12,13 @@ export const MIN_SECRET_LENGTH = 8;
 
 // Token shapes worth masking wherever they appear; a value cut short by a line limit still matches its prefix.
 const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, REDACTED],
   [/\beyJ[\w-]{8,}(?:\.[\w-]*){0,2}/g, REDACTED],
-  [/(:\/\/)[^\s/@]+@/g, `$1${REDACTED}@`],
+  // A bare lowercase username with no password, as in a git@ or root@ URL, is not a credential.
+  [/(:\/\/)(?![a-z][a-z0-9-]*@)[^\s/@]+@/g, `$1${REDACTED}@`],
   [/\b(authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token|digest)\s+|bearer\s+)[^\s"'\\]{8,}/gi, `$1${REDACTED}`],
-  [/((?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)\\?["']?\s*[=:]\s*\\?["']?)[^\s"'\\&,;]{8,}/gi, `$1${REDACTED}`],
+  // A value counts only with a digit or mixed case, so "password: accountability" stays readable; the v flag lets (?-i:) stay case-sensitive under /i.
+  [/((?:token|secret|passw(?:or)?d|api[_\-]?key|access[_\-]?key|private[_\-]?key|credentials?)\\?["']?\s*[=:]\s*\\?["']?)(?=[^\s"'\\\&,;]*(?:\d|(?-i:[a-z][A-Z]|[A-Z][a-z])))[^\s"'\\\&,;]{8,}/giv, `$1${REDACTED}`],
   [/(\s--?(?:token|secret|password|api-key)\s+["']?)[^\s"']{8,}/gi, `$1${REDACTED}`],
   [/(\s(?:-u|--user)\s+["']?[^\s:"']+:)[^\s"']+/g, `$1${REDACTED}`],
   // In a sentence only a value with a digit counts, so "the password is required" stays readable.
@@ -30,6 +32,16 @@ const SECRET_SHAPES: ReadonlyArray<[RegExp, string]> = [
   // An unquoted sshpass or redis-cli password needs a digit or a command after it, so prose about the flag stays.
   [/(\bsshpass(?:\s+-v)?\s+-p\s*)(?:'[^'\n]+'|"[^"\n]+"|(?=[^\s"']*\d|[^\s"']+\s+(?:ssh|scp|sftp|rsync)\s)[^\s"']+)/g, `$1${REDACTED}`],
   [/(\bredis-cli(?:\s+--?[\w-]{1,40}(?:\s+[^\s-]\S{0,200})?){0,10}?\s+-a\s+)(?:'[^'\n]+'|"[^"\n]+"|(?=[^\s"']*\d)[^\s"']+)/g, `$1${REDACTED}`],
+  // Provider prefixes and structured shapes no row above covers.
+  [/\b(?:sk_(?:live|test)_|rk_(?:live|test)_|whsec_)[A-Za-z0-9]{16,}/g, REDACTED],
+  [/\b(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}/g, REDACTED],
+  [/\bya29\.[A-Za-z0-9_-]{10,}/g, REDACTED],
+  [/\bSG\.[A-Za-z0-9_-]{16,}(?:\.[A-Za-z0-9_-]{16,})?/g, REDACTED],
+  [/\bhttps:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{16,}/g, REDACTED],
+  [/\bhttps:\/\/hooks\.slack\.com\/services\/T[A-Za-z0-9]+\/B[A-Za-z0-9]+\/[A-Za-z0-9]{10,}/g, REDACTED],
+  [/(\bAccountKey=)[A-Za-z0-9+/]{16,}={0,2}/gi, `$1${REDACTED}`],
+  [/(\b(?:docker|podman)\s+login\b[^\n]{0,200}?\s(?:-p|--password)\s+)(?:"[^"\n]+"|'[^'\n]+'|[^\s"']+)/g, `$1${REDACTED}`],
+  [/\bAAAA[A-Za-z0-9_-]{6,}:APA[A-Za-z0-9_-]{6,}/g, REDACTED],
   // After the value rows: it would mask a name such as npm_config__auth or hf_api_key and hide its value from the rows above.
   [/\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|sk-|tk_|AIza)[\w-]{6,}/g, REDACTED],
   // Last, after the token row: before it, a token holding -AKIA masks only from AKIA on and leaves its prefix.
