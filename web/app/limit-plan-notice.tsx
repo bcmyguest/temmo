@@ -20,11 +20,17 @@ export function planShown(plan: { at: number } | null | undefined, cancelledAt: 
   return plan ? plan.at > cancelledAt : false;
 }
 
+/** What the notice still remembers as cancelled: nothing once the plan is gone, so waiting again for the same reset shows again. */
+export function cancelledStill(plan: { at: number } | null | undefined, cancelledAt: number): number {
+  return plan ? cancelledAt : 0;
+}
+
 /** The open wait-for-reset plan above the composer: when the session continues by itself, and Cancel. `now` fixes what "today" is, for the tests. */
 export function LimitPlanNotice({ agent, project, now }: { agent?: LimitPlanAgent | false; project: string; now?: number }) {
   const [cancelledAt, setCancelledAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
+  if (agent && cancelledStill(agent.limitPlan, cancelledAt) !== cancelledAt) setCancelledAt(0);
   if (!agent || !agent.limitPlan || !planShown(agent.limitPlan, cancelledAt)) return null;
   const plan = agent.limitPlan;
   const cancel = async () => {

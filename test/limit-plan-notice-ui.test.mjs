@@ -21,7 +21,7 @@ new Function("require", "exports", code)((id) => {
   if (id.endsWith("setting-switch")) return { ask: async () => ({ ok: true }) };
   return nodeRequire(id);
 }, exports);
-const { LimitPlanNotice, planShown, stripClock } = exports;
+const { LimitPlanNotice, cancelledStill, planShown, stripClock } = exports;
 
 // A fixed "today" every clock comparison reads against: local Wed 30 Dec 2026, 9:00. The tests used to compare
 // against the real clock, so the weekday test broke on 15 January 2027, when FAR became "today".
@@ -59,4 +59,11 @@ test("a cancelled plan stays hidden and a later plan shows", () => {
   assert.equal(planShown({ at: 300 }, 200), true, "a later plan shows again");
   assert.equal(planShown(undefined, 0), false);
   assert.equal(planShown(null, 0), false);
+});
+
+test("waiting again for the same reset after a cancel shows the strip again", () => {
+  const plan = { at: FAR, clock: "10:01" };
+  const cancelled = cancelledStill(plan, FAR);
+  assert.equal(planShown(plan, cancelled), false, "the cancelled plan stays hidden while the server still lists it");
+  assert.equal(planShown(plan, cancelledStill(undefined, cancelled)), true, "once it is gone, the same time shows again");
 });
