@@ -15,13 +15,20 @@ const GIT_LINES = /^(remote:|To |! |error: failed to push|fatal:|Everything up-t
 
 /** The tracked files git reports dirty now, untracked files excluded, as paths; null when status could not be read. */
 export async function dirtyTracked(run: LandRun, cwd: string): Promise<Set<string> | null> {
-  const status = await run("git", ["status", "--porcelain", "--untracked-files=no"], { cwd, encoding: "utf8" }).catch(() => null);
+  // -z ends every entry in a NUL and never quotes a path, so a name holding a space, a quote or a non-ASCII letter
+  // arrives as git sees it and `git restore` gets the real name; a rename or copy is followed by its source path
+  // as its own entry, which is not a dirty file of its own.
+  const status = await run("git", ["status", "--porcelain=v1", "-z", "--untracked-files=no"], { cwd, encoding: "utf8" }).catch(() => null);
   if (!status || status.status !== 0) return null;
-  return new Set(status.stdout.split("\n").filter(Boolean).map((line) => {
-    const path = line.slice(3);
-    // A rename reads "old -> new"; the worktree path is the new one.
-    return path.includes(" -> ") ? path.slice(path.lastIndexOf(" -> ") + 4) : path;
-  }));
+  const fields = status.stdout.split("\0");
+  const paths = new Set<string>();
+  for (let i = 0; i < fields.length; i += 1) {
+    const entry = fields[i];
+    if (!entry) continue;
+    if (entry[0] === "R" || entry[0] === "C") i += 1;
+    paths.add(entry.slice(3));
+  }
+  return paths;
 }
 
 // Restores the named tracked files to HEAD, worktree and index, one at a time; returns the ones it restored.
@@ -45,13 +52,42 @@ function branchOf(argv: string[]): string {
   return (refspec.split(":").pop() ?? "").replace(/^refs\/heads\//, "");
 }
 
-// Why the push failed when a hook dirtied the worktree: the files it changed, what it printed, and what to do about it.
-function hookRefusal(branch: string, files: string[], result: RunResult): string {
+// A hook can run a test suite and print thousands of lines: the failure is a pointer, not a log, so the hook's
+// output reaches the agent as the last lines within the cap, and the rest is counted, not printed.
+const SAID_MAX_LINES = 20;
+const SAID_MAX_CHARS = 2000;
+// At most this many file names the message lists one by one; the rest are counted.
+const FILES_NAMED = 20;
+
+// The hook's own output for the message: the last lines within the cap, and how many were left out.
+function saidOf(result: RunResult) {
   const said = hookLines(result);
+  let kept = said.slice(-SAID_MAX_LINES);
+  let leftOut = said.length - kept.length;
+  // One line longer than the cap keeps its head, so the only signal a hook gave is not dropped whole.
+  if (kept.length === 1 && kept[0].length > SAID_MAX_CHARS) kept = [kept[0].slice(0, SAID_MAX_CHARS)];
+  while (kept.length > 1 && kept.reduce((sum, line) => sum + line.length + 3, 0) > SAID_MAX_CHARS) {
+    kept = kept.slice(1);
+    leftOut += 1;
+  }
+  return { lines: kept, leftOut };
+}
+
+// Up to FILES_NAMED names as code spans, then how many more the message does not name.
+function named(files: string[]): string {
+  const shown = files.slice(0, FILES_NAMED).map((file) => `\`${file}\``);
+  const rest = files.length - shown.length;
+  return shown.join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+}
+
+// Why the push failed when a hook dirtied the worktree: the files it changed, what it printed, and what to do about it.
+function hookRefusal(branch: string, changed: string[], dirty: string[], result: RunResult): string {
+  const { lines: said, leftOut } = saidOf(result);
   const detail = [
-    `a pre-push hook changed ${files.map((file) => `\`${file}\``).join(", ")} and refused the push`,
+    `a pre-push hook changed ${named(changed)} and refused the push`,
     said.length ? `the hook said: ${said.map((line) => `"${line}"`).join("; ")}` : "",
-    "its edits were restored in the worktree; make the same change and commit it",
+    leftOut > 0 ? `${leftOut} more line${leftOut === 1 ? "" : "s"} of its output left out` : "",
+    dirty.length ? `still dirty, not restored: ${named(dirty)}` : "its edits were restored in the worktree; make the same change and commit it",
     /\(fetch first\)|non-fast-forward/.test(result.stderr) ? "origin also has commits this branch lacks (non-fast-forward): fetch and rebase" : "",
   ];
   return `git push ${branch} failed: ${detail.filter(Boolean).join("; ")}`;
@@ -74,6 +110,8 @@ export function guardRun(run: LandRun, cwd: string): LandRun {
     if (!changed.length) return result;
     const restored = await restoreToHead(run, cwd, changed);
     if (!restored.length) return result;
-    throw new Error(hookRefusal(branchOf(argv), restored, result));
+    // Whatever the restore could not return is named as still dirty, so the agent knows what to clean by hand.
+    const dirty = changed.filter((path) => !restored.includes(path));
+    throw new Error(hookRefusal(branchOf(argv), changed, dirty, result));
   };
 }
