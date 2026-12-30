@@ -61,7 +61,7 @@ import { keepScroll } from "@/lib/keep-scroll";
 import { recentProjects } from "@/lib/recent-projects";
 import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
-import { Dot, StateText, ago, peerOf, seatOf, short } from "./chat-shared";
+import { Dot, StateText, WIDE, ago, peerOf, seatOf, short, useWide } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useStream } from "./chat-stream";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
@@ -100,7 +100,6 @@ const NO_ENTRIES = [];
 const PENDING_MS = 30_000;
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
-const WIDE = "(min-width: 768px)";
 // A longer project name takes the phone header's two lines for itself.
 const LONG_NAME = 20;
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
@@ -142,19 +141,6 @@ function ContextChip({ context, rows, open, setOpen }) {
       </SheetContent>
     </Sheet>
   </>;
-}
-
-/** True from md up, where the sidebar, chat and panel sit side by side. */
-function useWide() {
-  const [wide, setWide] = useState(true);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const sync = () => setWide(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-  return wide;
 }
 
 export function Console({ account }) {
@@ -859,12 +845,7 @@ export function Console({ account }) {
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {home && data.since && <SinceCard since={data.since}
-              open={row => row.kind === "failed" && !row.thread ? openSession({ project: row.project, harness: peerOf(row.session), session: row.session })
-                : row.thread ? navigate({ project: row.project, level: "thread", thread: row.thread })
-                : navigate({ project: row.project, level: "tasks", task: row.id })}
-              more={() => navigate({ level: "progress" })}
-              markSeen={() => action("home-seen", {}, "Marked seen")}/>}
+            {home && data.since && <SinceCard since={data.since} openSession={openSession} navigate={navigate} action={action}/>}
             {!inbox && !progressView && <SessionList waitingRow={overview && !wide} sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}

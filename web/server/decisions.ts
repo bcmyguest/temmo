@@ -2,7 +2,8 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isGithubLogin } from "../../lib/config.ts";
-import { publish } from "../../lib/messaging.ts";
+import { APPROVAL_ID, END_REASONS } from "../../lib/approvals.ts";
+import { parseEnvelope, publish } from "../../lib/messaging.ts";
 import { readReply } from "../../lib/operator.ts";
 import { CLOSED_REQUEST } from "../lib/a2ui.js";
 
@@ -21,6 +22,29 @@ const asText: Read = value => value.trim();
 const tryOf = (key: string, reply: string, by?: string) => createHash("sha256").update(JSON.stringify([key, reply, by])).digest("hex").slice(0, 36);
 
 const refuse = () => { throw Object.assign(new Error(CLOSED_REQUEST), { status: 409 }); };
+
+// Outcome of each approval and the answers to each question (with who sent them), from the broadcast topic's replies and end envelopes.
+export function outcomes(events: Json) {
+  const ends = new Map();
+  const endMeta = new Map();
+  const replies = new Map();
+  const senders = new Map();
+  for (const event of events) {
+    const match = readReply(event);
+    if (match && !match.skipped) {
+      if (!replies.has(match.id)) { replies.set(match.id, []); senders.set(match.id, []); }
+      replies.get(match.id).push(match.answer);
+      senders.get(match.id).push(replyBy(event));
+      continue;
+    }
+    const e = parseEnvelope(event.message);
+    if (e?.kind === "approval-end" && APPROVAL_ID.test(e.id as string) && END_REASONS.includes(e.reason as string) && !ends.has(e.id)) {
+      ends.set(e.id, e.reason);
+      endMeta.set(e.id, e);
+    }
+  }
+  return { ends, endMeta, replies, senders };
+}
 
 /** channel lists a project's broadcast events, and outcomes reads their replies and ends. */
 export function createDecisions({ channel, outcomes }: { channel: (project: Json) => Json[]; outcomes: (events: Json[]) => { ends: Map<string, string>; replies: Map<string, string[]> } }) {

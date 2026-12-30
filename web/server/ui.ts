@@ -25,7 +25,7 @@ import { buzzes, readAlertLevel, writeAlertLevel } from "../../lib/alerts.ts";
 import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, hostStartsAllowed, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
 import { formatInbox, stripControl } from "../../lib/format.ts";
-import { createDecisions, replyBy } from "./decisions.ts";
+import { createDecisions, outcomes, replyBy } from "./decisions.ts";
 import { RESEND_MS, publishKey } from "../../lib/bus-resend.ts";
 import { withOperatorToken } from "../../lib/operator-token.ts";
 import { ensureApprovalKey, signApproval } from "../../lib/approval-signer.ts";
@@ -50,7 +50,7 @@ import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
-import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
+import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, childEnv, hostOnlyAgent, claudePermissionFor, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -80,7 +80,7 @@ import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDes
 import { taskTags } from "../lib/task-tags.js";
 import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
-import { markHomeSeen, sinceField } from "./since.ts";
+import { homeSinceField, homeSeenAction } from "./since.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -345,29 +345,6 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
     ...(e.signedFor ? { signed: e.signedFor } : {}),
   };
   return { id, time, kind: "Approval", sender, from: sender, body: approval.summary, approval };
-}
-
-// Outcome of each approval and the answers to each question (with who sent them), from the broadcast topic's replies and end envelopes.
-function outcomes(events: Json) {
-  const ends = new Map();
-  const endMeta = new Map();
-  const replies = new Map();
-  const senders = new Map();
-  for (const event of events) {
-    const match = readReply(event);
-    if (match && !match.skipped) {
-      if (!replies.has(match.id)) { replies.set(match.id, []); senders.set(match.id, []); }
-      replies.get(match.id).push(match.answer);
-      senders.get(match.id).push(replyBy(event));
-      continue;
-    }
-    const e = parseEnvelope(event.message);
-    if (e?.kind === "approval-end" && APPROVAL_ID.test(e.id as string) && END_REASONS.includes(e.reason as string) && !ends.has(e.id)) {
-      ends.set(e.id, e.reason);
-      endMeta.set(e.id, e);
-    }
-  }
-  return { ends, endMeta, replies, senders };
 }
 
 // The id an approval or question event opens, or a reply or end closes; null for any other event. Cached per event.
@@ -1904,8 +1881,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     // Run requests and previews show in their session's view and in that session's thread, nowhere else.
     const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
     // The "Since <time>" card (docs/phone-ui.md): rows built in since.ts, absent until a change comes after the mark.
-    const homeSince = scope === "home" && !hosted ? shown.filter(item => !item.failed).map(item => ({ name: item.cfg.project, tasks: item.tasks, root: taskRoot(item), threads: item.threads?.list(operator) || [], sessions: item === project ? list : agentsOf(item), landable: canLand(item) })) : [];
-    const { since, homeNames } = sinceField(project.cfg.stateDir, homeSince, openedReviews, operator ?? "", now());
+    const { since, homeNames } = homeSinceField({ shown, project, scope, hosted, stateDir: project.cfg.stateDir, opened: openedReviews, operator: operator ?? "", at: now(), parts: (item: Json) => ({ root: taskRoot(item), threads: item.threads?.list(operator) || [], sessions: item === project ? list : agentsOf(item), landable: canLand(item) }) });
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -2811,11 +2787,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         broadcast();
         return json(201, { status: "Marked seen" });
       }
-      if (action === "home-seen") {
-        markHomeSeen(project.cfg.stateDir, by || "operator", now());
-        broadcast();
-        return json(201, { status: "Marked seen" });
-      }
+      if (action === "home-seen") return json(201, homeSeenAction(project.cfg.stateDir, by, now(), broadcast));
       // AG-UI run input from an A2UI surface: its userAction is the answer, mapped onto the approval or question reply path.
       if (action === "a2ui") {
         const run = runTerminal.answer(cfg, forwardedProps?.a2uiAction?.userAction, by);

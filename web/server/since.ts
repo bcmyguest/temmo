@@ -100,6 +100,25 @@ export function markHomeSeen(stateDir: string, by: string, at: number): void {
   homeSeen(homeSeenFile(stateDir)).mark(by, at);
 }
 
+/** The home-seen action: stores the operator's mark for Home's card, wakes the other browsers' streams, and answers. */
+export function homeSeenAction(stateDir: string, by: string | undefined, at: number, broadcast: () => void) {
+  markHomeSeen(stateDir, by || "operator", at);
+  broadcast();
+  return { status: "Marked seen" };
+}
+
+/**
+ * Home's since field for one snapshot: the shown projects become the card's sources only on Home's view of a
+ * not-hosted server; `parts` fills one shown project's checkout, threads and registry sessions from the snapshot.
+ */
+export function homeSinceField({ shown, project, scope, hosted, stateDir, opened, operator, at, parts }: {
+  shown: Json[]; project: Json; scope?: string; hosted: boolean; stateDir: string; opened: Set<string>; operator: string; at: number;
+  parts: (item: Json) => { root: string; threads: Json[]; sessions: Json[]; landable: boolean };
+}) {
+  const sources = scope === "home" && !hosted ? shown.filter(item => !item.failed).map(item => ({ name: item.cfg.project, tasks: item.tasks, ...parts(item) })) : [];
+  return sinceField(stateDir, sources, opened, operator, at);
+}
+
 /**
  * Home's since field, built for the snapshot: the operator's stored mark, the rows since it, and the thread or task
  * names for Home's agent cards. A first visit stores now and rows nothing, so the card stays absent until a change

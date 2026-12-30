@@ -1,5 +1,7 @@
 "use client";
-// Small pieces every chat view shares: relative time, address helpers, the sender avatar and its online dot.
+// Small pieces every chat view shares: relative time, address helpers, the wide breakpoint hook, the sender avatar
+// and its online dot.
+import { useEffect, useState } from "react";
 import { HarnessLogo, hasLogo } from "./logos";
 import { Avatar as BaseAvatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
@@ -12,6 +14,22 @@ export { ago };
 
 export const peerOf = address => String(address || "").split("#")[0];
 export const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
+
+// The width breakpoint the side-by-side layout turns on at.
+export const WIDE = "(min-width: 768px)";
+
+/** True from md up, where the sidebar, chat and panel sit side by side. */
+export function useWide() {
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const sync = () => setWide(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  return wide;
+}
 
 // Literal classes so Tailwind emits them; any other agent peer takes the generic agent tint.
 export const HARNESS_TINT = { claude: "text-claude", codex: "text-codex", cursor: "text-cursor", opencode: "text-opencode" };
