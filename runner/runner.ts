@@ -90,7 +90,9 @@ import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 import { createUsagePoll } from "./usage-poll.ts";
 import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
-import { droppedConnection, droppedRetryNotice, retryDroppedTurn } from "../lib/turn-retry.ts";
+import { droppedConnection, resendInput } from "../lib/turn-retry.ts";
+import { createStallWatch } from "./stall-watch.ts";
+import { DROPPED_RETRY_MS, stopResend, waitToResend } from "./dropped-turn.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -113,7 +115,6 @@ type RunnerOptions = {
   prCloseTimer?: (fire: () => void, ms: number) => () => void;
   // The first wait before a dropped bus stream reconnects; it doubles per failure.
   streamRetryMs?: number;
-  // The first wait before a turn that died on a dropped model connection is resent; each resend waits this much more.
   droppedRetryMs?: number;
 };
 
@@ -134,8 +135,6 @@ export const CLOSE_WAIT_MS = 10_000;
 // How long Stop, Close and a steer wait for a turn that is starting; past it they act on the record as it is.
 const START_WAIT_MS = 5_000;
 const STREAM_RETRY_MS = 1000;
-// The first wait before a turn that died on a dropped model connection is resent (lib/turn-retry.ts bounds the resends).
-const DROPPED_RETRY_MS = 2000;
 // How long a handoff waits for origin/main to reach the run's sandbox clone before it goes on without it.
 export const CLONE_FETCH_MS = 120_000;
 export const MANUAL_RUN_GAP_MS = 10_000;
@@ -603,8 +602,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (!r.padOff && (e.type === EventType.TOOL_CALL_CHUNK || e.type === EventType.TOOL_CALL_RESULT)) trackEvent(s.padActivity ??= createPadActivity(), e);
     const cut = s.cutting && s.cutting === (e.runId ?? ourMetadata(e.metadata).runId) ? { cut: true } : {};
     const noLogin = e.type === EventType.RUN_ERROR && loginFailure(r.harness, e.message, ourMetadata(e.metadata));
-    // A dropped model connection is marked so the turn loop can resend the turn; a login failure keeps the input instead.
-    const dropped = e.type === EventType.RUN_ERROR && !noLogin && droppedConnection(e.message);
+    if (e.type === EventType.TOOL_CALL_CHUNK) s.acted = true;
+    // A limit starts the fallback model and a login failure keeps the input, so neither is sent again as a dropped turn.
+    const dropped = e.type === EventType.RUN_ERROR && !noLogin && !limit && droppedConnection(e.message);
     switch (e.type) {
       case EventType.RUN_STARTED:
         r.status = "running";
@@ -613,6 +613,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         r.lastTurnAt = now();
         s.turnUsage = undefined;
         s.lastReply = undefined;
+        s.acted = false;
         delete r.cut;
         save(s);
         break;
@@ -638,7 +639,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
         if (noLogin) needLogin(s);
         save(s);
-        if (e.type === EventType.RUN_ERROR) s.finished.set(ourMetadata(e.metadata).runId, { outcome: "error", ...cut, ...(noLogin ? { noLogin } : {}), ...(dropped ? { dropped: true } : {}), message: e.message, ...(r.builder && isBlockingLimit(limit) ? { usageLimit: true } : {}) });
+        if (e.type === EventType.RUN_ERROR) s.finished.set(ourMetadata(e.metadata).runId, { outcome: "error", ...cut, ...(noLogin ? { noLogin } : {}), ...(dropped ? { dropped, acted: Boolean(s.acted) } : {}), message: e.message, ...(r.builder && isBlockingLimit(limit) ? { usageLimit: true } : {}) });
         else {
           const outcome = e.outcome?.type ?? "success";
           const handoff = outcome === "success" ? patternHandoff(s.lastReply?.text) : undefined;
@@ -743,6 +744,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   const rootOf = (project: string) => projectRoot(project, env);
   const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping: () => stopped });
+  const stallWatch = createStallWatch({ now, log, env, stallMs, modelProbeMs, sessions: () => sessions.values(), stopped: () => stopped, silentFor: (s) => silentFor(s), down: harnessDown, modelDown: (s, problem) => modelDown(s, problem) });
   const landingWatch = createLandingWatch({ now, log, sessions: () => [...sessions.values()] });
   const resolveContinue = createContinue({
     env, fail, saveSession, startInput, rootOf,
@@ -1258,14 +1260,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let sources: Json[] = [];
     // A replay counts the same turns, so a restart before the send names this turn as it did the first time.
     let turns = 0;
-    // How many times the current turn has been resent after a dropped model connection; new input starts the count anew.
     let droppedRetries = 0;
     for (;;) {
       s.turning = false;
       if (!next) {
         const late = carried.length > 0;
         const received = late ? carried : await wf.recv("input", { all: true });
-        // New input is a new turn: its dropped-connection resend budget starts fresh.
         droppedRetries = 0;
         if (received.some((i: Json) => i.close)) {
           s.closing = true;
@@ -1397,7 +1397,9 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         if (done && !done.cut) await landTurn(s);
         if (reports && done?.outcome === "success" && s.record.spawn?.mergeInto) done.merge = await mergeChild(s);
         if (done && !done.cut) await saveTurn(s, done);
-        if (reports) await reportToParent(s, done);
+        // Before the report: a parent told of a failure would replace a child that is about to go on.
+        if (await waitToResend(s, done, { builder, patternRun, retries: droppedRetries, retryMs: droppedRetryMs, notify: (value) => enqueuePublish(s, () => publishEvent(cfg, harness, { type: EventType.CUSTOM, name: NOTICE, value })) })) done.resend = true;
+        else if (reports) await reportToParent(s, done);
         // Piece 5: the threshold restart is decided inside this step, so a replay answers from the recorded result.
         if (done?.outcome === "success") await recordFirstTurnContext(s);
         // A turn that hands off does not restart: the restart's continue below would skip its handoff.
@@ -1429,19 +1431,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         continue;
       }
       if (finished?.noLogin && !builder) keepInput();
-      // A dropped model connection ends the turn without doing its work: the same input is resent a bounded number of
-      // times, each resend announced on the bus, until it lands or the attempts run out.
-      if (retryDroppedTurn(finished, { builder, patternRun, retries: droppedRetries })) {
+      if (finished?.resend) {
         droppedRetries += 1;
-        const notice = droppedRetryNotice(finished.message, droppedRetries);
-        if (!wf.replaying) {
-          await enqueuePublish(s, () => publishEvent(cfg, harness, { type: EventType.CUSTOM, name: NOTICE, value: notice }));
-          // A model server that dropped the connection recovers in seconds; each resend waits a little longer, and a
-          // cut during the wait ends the turn as any cut does.
-          await delay(droppedRetryMs * droppedRetries, undefined, { signal: s.signal }).catch(() => {});
-        }
-        next = turn;
-        sources = queued;
+        next = resendInput(turn, finished);
+        sources = finished.acted ? [] : queued;
         continue;
       }
       if (finished && !finished.cut && s.record.restartResumes) {
@@ -1734,51 +1727,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (Object.keys(left).length !== Object.keys(entries).length) writeDispatchLedger(cfg, left);
   }
 
-  // Stalled-turn watchdog: a running session silent past stallMs tells its parent once per stall, or the operator's
-  // project channel when it has none; a new adapter event re-arms it. A channel post wakes no session unless it @mentions one.
-  // A loopback model is probed once from MODEL_FIRST_PROBE_MS on, and only a failed probe is reported that early. One
-  // that only ran out of time may be busy with this very turn: it is reported, and stays online until the usual limit.
-  function noticeStalledTurns() {
-    for (const s of sessions.values()) {
-      if (s.record.status !== "running" || s.handoff || s.landing || s.stallNotifiedAt === s.lastActivityAt) continue;
-      const at = s.lastActivityAt;
-      const idle = now() - Math.max(at, s.checkedAt ?? 0);
-      const early = idle <= stallMs;
-      if (idle <= (early ? MODEL_FIRST_PROBE_MS : stallMs) || (early && s.probedAt === at)) continue;
-      s.probedAt = at;
-      const local = localModel(env, s.record.harness, s.record.model);
-      if (early && !local) continue;
-      const notify = (cause = "") => {
-        const stalled = `${s.record.address} has had no activity for ${silentFor(s)}; ${cause || "its turn may be stalled."}`;
-        const sent = s.record.parent
-          ? sendMessage(s.cfg, s.record.parent, `${REPORT_PREFIX} ${stalled}`)
-          : publish(s.cfg, broadcastTopic(s.cfg.project), `${stalled} Stop it with: temmo interrupt ${s.record.address}`, { title: "temmo: stalled turn" });
-        void sent.catch((error: Json) => log(`stall notice failed: ${error.message}`));
-      };
-      if (!early) {
-        s.stallNotifiedAt = at;
-        harnessDown(s, `no harness activity for ${silentFor(s)}`, false);
-      }
-      if (!local) { notify(); continue; }
-      void modelProblem(local, modelProbeMs).then(problem => {
-        // Activity during the probe means the turn recovered.
-        if (stopped || s.handoff || s.lastActivityAt !== at || s.record.status !== "running" || (early && s.stallNotifiedAt === at)) return;
-        if (!problem) return early ? undefined : notify();
-        if (early && problem.startsWith(NO_ANSWER)) return notify(`its model ${s.record.model} ${problem} and may be busy with this turn.`);
-        s.stallNotifiedAt = at;
-        modelDown(s, problem);
-        notify(`its model ${s.record.model} ${problem}. Restart that model server or switch the session's model.`);
-      });
-    }
-  }
-
   /**
    * Starts a delivery workflow per direct message to each live, non-owned session, and at most WAKES_PER_TICK wakes per
    * tick for closed, non-owned sessions seen in the last 7 days. Finished workflows older than PRUNE_AFTER_MS are pruned
    * hourly. Resolves the started workflow ids.
    */
   async function pumpDeliveries() {
-    noticeStalledTurns();
+    stallWatch.sweep();
     landingWatch.sweep();
     // Ticks never overlap; after a tick that met a 429 the pump skips 1, 2, 4 ... ticks, up to PUMP_BACKOFF_MAX_TICKS.
     if (pumping) return [];
@@ -2598,6 +2553,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   async function interrupt(address: string) {
     const s = find(address);
+    if (stopResend(s)) return { status: "interrupting" };
     const stopping = await stopStarting(s);
     if (!s.starting && s.record.status !== "running") return { status: "idle" };
     if (!s.starting && s.landing) return landingWatch.answer(s) ?? { status: "idle" };
@@ -2765,6 +2721,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     await reconcileFailedBuilder(s.record);
     while (s.handoff) await s.handoff;
     if (s.record.status === "ended") return { status: "ended" };
+    stopResend(s);
     const stopping = await stopStarting(s);
     if (!stopping && !interruptRemembered(s) && s.record.status === "running" && !s.landing) { await s.live?.interrupt().catch(() => {}); cutDelivered(s); }
     // Running with no run (its run events were dropped, or a restart cut it before RUN_STARTED): no run will finish, so

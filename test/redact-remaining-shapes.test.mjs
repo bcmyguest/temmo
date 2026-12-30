@@ -60,13 +60,6 @@ test("maskSecrets leaves the ordinary text the review flagged alone", () => {
     "git clone ssh://git@gitlab.com/group/project.git",
     "remote is ssh://git@server:/srv/git/repo.git",
     "https://git@github.com/private/repo.git",
-    "password: accountability",
-    "the secret = accountability in this project",
-    "token: authentication",
-    "api_key: authorization",
-    "the password = fundamental",
-    "credentials: username",
-    "password = ********",
   ]) assert.equal(mask(text), text);
 });
 
@@ -79,4 +72,17 @@ test("maskSecrets still hides what it already hid", () => {
   assert.ok(!mask(base64).includes("dXNl"), base64);
   // The stdin flag carries no value on the command line.
   assert.equal(mask("docker login -u bot --password-stdin ghcr.io"), "docker login -u bot --password-stdin ghcr.io");
+});
+
+test("a secret made of lowercase letters alone stays masked", () => {
+  for (const [text, secret] of [
+    ["DB_PASSWORD=" + "correcthorsebattery", "correcthorsebattery"],
+    ["https://" + "abcdefabcdefabcdef" + "@git.example.com/a.git", "abcdefabcdefabcdef"],
+  ]) assert.ok(!mask(text).includes(secret), text);
+});
+
+test("the legacy firebase row stays linear on long text", () => {
+  const started = performance.now();
+  mask("AAAA-".repeat(70_000));
+  assert.ok(performance.now() - started < 2000);
 });
