@@ -16,6 +16,7 @@ import { resolveStartPlace } from "./sandbox-gateway.ts";
 import { modelShape } from "./harness.ts";
 import { fallbackList, parseHarnessModel } from "./harness.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
+import { UNKNOWN_RESET_MS, chainPlan, claimChainEnd } from "./limit-chain.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
 import { statePath, withLock } from "./state.ts";
@@ -24,9 +25,7 @@ import type { Cfg } from "./messaging.ts";
 
 export const WAIT_LABEL = "Wait for reset";
 export const LIMIT_TOOL = "usage_limit";
-export { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who };
-// A limit with no reset time stays open for this long after its first alert.
-export const UNKNOWN_RESET_MS = 5 * 3600_000;
+export { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, UNKNOWN_RESET_MS, fallbackChain, replacementOptions, who };
 const HANDOFF_FIELD_MAX = 1500;
 const ACTIVITY_LIMIT_MS = 1500;
 // Model lists come from the cache only: the hook and runner never start a harness CLI to list models.
@@ -318,15 +317,16 @@ export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, 
 export interface StartedAlert { status: "started"; id: string; session: string; line: string; started: Array<{ from: string; session: string }> }
 export interface FailedAlert { status: "failed"; id: string; detail: string; line: string }
 
-// Starts each fallback in order. A failed start leaves the card unchosen so the next label can be tried.
-// When none start, the window is released so a later report can try again, and no choice card is published.
+// Starts each fallback in order, skipping one the session's limit chain says is still limited and stopping after
+// CHAIN_MAX replacements per chain; with nothing left to start, the window releases and one line per chain end says so.
 async function startAuto(
   cfg: Cfg,
   pending: { id: string; replacements?: Replacement[] },
   { start, send, env, now, listed, available }: { start: typeof startSession; send: typeof publish; env: NodeJS.ProcessEnv; now: number; listed: typeof listModels; available: typeof availableHarnesses },
 ): Promise<StartedAlert | FailedAlert> {
+  const plan = chainPlan(cfg, pending.replacements ?? [], now);
   let last = "no fallback was available";
-  for (const option of pending.replacements ?? []) {
+  for (const option of plan.open) {
     const result = await chooseLimit(cfg, { id: pending.id, label: option.label, start, env, now, listed, available });
     if (result.status === "started") {
       const line = `Usage limit: continued as ${option.label} (${result.session}).`;
@@ -336,9 +336,9 @@ async function startAuto(
     last = result.detail || result.status;
   }
   await releaseAuto(cfg, pending.id);
-  const line = `Usage limit: fallback did not start (${last}).`;
-  await send(cfg, broadcastTopic(cfg.project), line, { title: line, priority: 3 }).catch(() => {});
-  return { status: "failed", id: pending.id, detail: last, line };
+  const line = plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} waits for you.` : `Usage limit: fallback did not start (${last}).`;
+  if (!plan.blocked || claimChainEnd(cfg, plan.session, plan.until, now)) await send(cfg, broadcastTopic(cfg.project), line, { title: line, priority: 3 }).catch(() => {});
+  return { status: "failed", id: pending.id, detail: plan.blocked ? line : last, line };
 }
 
 async function releaseAuto(cfg: Cfg, id: string): Promise<void> {
