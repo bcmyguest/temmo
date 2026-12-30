@@ -602,7 +602,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     trackContextTokens(s, e);
     // Tool calls feed the pad's changes and verification lines; a pad-off session never buffers them (piece 3).
     if (!r.padOff && (e.type === EventType.TOOL_CALL_CHUNK || e.type === EventType.TOOL_CALL_RESULT)) trackEvent(s.padActivity ??= createPadActivity(), e);
-    const cut = s.cutting && s.cutting === (e.runId ?? ourMetadata(e.metadata).runId) ? { cut: true } : {};
+    const cut = s.cutting && s.cutting === (e.runId ?? ourMetadata(e.metadata)?.runId) ? { cut: true } : {};
     const noLogin = e.type === EventType.RUN_ERROR && loginFailure(r.harness, e.message, ourMetadata(e.metadata));
     if (e.type === EventType.TOOL_CALL_CHUNK) s.acted = true;
     // A limit starts the fallback model and a login failure keeps the input, so neither is sent again as a dropped turn.
