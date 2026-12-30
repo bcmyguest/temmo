@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { DAY_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState } from "../lib/archive-idle.ts";
+import { DAY_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState, writeSweepState } from "../lib/archive-idle.ts";
 import { ARCHIVE_IDLE_STEP, archiveIdleTick, runIdleSweep, sweepProject, sweepSummary } from "../lib/archive-idle-sweep.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
@@ -158,4 +158,33 @@ test("a cut sweep is not re-run", async (t) => {
   const wf = { step: async (_name, _fn, opts) => opts.onCut() };
   const result = await archiveIdleTick({ env: scratch(t) })(new Date(NOW), new Date(NOW), wf);
   assert.equal(result.cut, "runner restarted during the sweep; not re-run");
+});
+
+test("a sweep that fails halfway still records what it archived", async (t) => {
+  const env = scratch(t, { archiveIdleSweep: true });
+  const client = fakeClient([
+    { id: "th_first", title: "first", status: "active", updatedAt: OLD, sessions: ["b#2"] },
+    { id: "th_second", title: "second", status: "active", updatedAt: OLD, sessions: ["b#2"] },
+  ]);
+  const realUpdate = client.update;
+  let updates = 0;
+  client.update = async (id, fields) => {
+    if (++updates === 2) throw new Error("bus down");
+    return realUpdate(id, fields);
+  };
+  await assert.rejects(() => sweepProject(CFG, { env, now: NOW, deps: deps(client) }), /bus down/);
+  // The record was saved after the first archive, so --undo can still restore that thread.
+  const state = readSweepState(env);
+  assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_first"]);
+});
+
+test("concurrent writers of different projects keep each other's records", async (t) => {
+  const env = scratch(t, { archiveIdleSweep: true });
+  // The CLI recorded another project's sweep first; the runner's write must not drop it.
+  writeSweepState({ other: { at: NOW, archived: [{ id: "th_x", title: "x", status: "active", updatedAt: OLD }] } }, env);
+  const client = fakeClient();
+  await sweepProject(CFG, { env, now: NOW, deps: deps(client) });
+  const state = readSweepState(env);
+  assert.deepEqual(state.other.archived.map((item) => item.id), ["th_x"]);
+  assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_old"]);
 });

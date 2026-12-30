@@ -37,7 +37,8 @@ export function sweepSummary(count: number, days: number): string {
 
 /**
  * One project's sweep: the threads inactiveThreads leaves at days * DAY_MS, each archived, recorded with the stamp its
- * archive wrote so undo restores exactly these. A dry run reports without writing or posting. Returns null when the
+ * archive wrote so undo restores exactly these. The record is saved after every archive, so a sweep that dies halfway
+ * stays undoable for what it already archived. A dry run reports without writing or posting. Returns null when the
  * period is 0 or the project was already swept within the day (a dry run ignores the day's gate).
  */
 export async function sweepProject(cfg: Json, { env = process.env, now = Date.now(), deps = {} }: { env?: NodeJS.ProcessEnv; now?: number; deps?: SweepDeps } = {}): Promise<{ project: string; archived: ArchivedThread[]; dryRun: boolean } | null> {
@@ -58,10 +59,15 @@ export async function sweepProject(cfg: Json, { env = process.env, now = Date.no
       const updated = await client.update(thread.id, { status: "archived" });
       // The stamp the archive wrote: undo restores a thread only while it still carries this one.
       item.updatedAt = Number(updated?.updatedAt) || now;
+      archived.push(item);
+      state[cfg.project] = { at: now, archived: [...archived] };
+      writeSweepState(state, env);
+      continue;
     }
     archived.push(item);
   }
   if (!deps.dryRun) {
+    // Per-archive writes above already saved a non-empty record; this refreshes the day's gate after an empty pass.
     state[cfg.project] = { at: now, archived };
     writeSweepState(state, env);
     if (archived.length) {

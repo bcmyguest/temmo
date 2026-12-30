@@ -32,7 +32,7 @@ export async function undoIdleSweep(cfg: Json, { env = process.env, deps = {} }:
     await client.update(item.id, { status: item.status });
     restored.push(item);
   }
-  delete state[cfg.project];
-  writeSweepState(state, env);
+  // Removing the record through the merge write: an undefined project deletes it, other projects survive.
+  writeSweepState({ [cfg.project]: undefined }, env);
   return { project: cfg.project, record, restored, skipped };
 }

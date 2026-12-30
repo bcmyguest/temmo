@@ -54,7 +54,15 @@ export function readSweepState(env: NodeJS.ProcessEnv = process.env): SweepState
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-/** Writes the sweep state to the state file. */
-export function writeSweepState(state: SweepState, env: NodeJS.ProcessEnv = process.env): void {
-  writeJson(archiveIdleStateFile(env), state);
+/**
+ * Writes sweep state to the state file, re-reading it first and merging: the runner and a CLI command can record
+ * different projects' sweeps at once. A project set to undefined removes its record.
+ */
+export function writeSweepState(state: Partial<SweepState>, env: NodeJS.ProcessEnv = process.env): void {
+  const merged: SweepState = { ...readSweepState(env) };
+  for (const [project, record] of Object.entries(state)) {
+    if (record === undefined) delete merged[project];
+    else merged[project] = record;
+  }
+  writeJson(archiveIdleStateFile(env), merged);
 }
