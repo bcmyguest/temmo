@@ -2,8 +2,9 @@
  * The wait-for-reset tick: the runner's durable schedule (runner/main.mjs) checks every minute for limit cards whose
  * plan is due and sends each planned session the one continuation message. Plans ride on the card's own JSON
  * (lib/limit-plan.ts), so a restart finds what it missed and the sent marks written under the card's lock keep a card
- * from sending twice. A member that is gone, replaced, already running, or the operator already typed into gets no
- * message; the plan still completes, so no card sends a second time.
+ * from sending twice. A member that is gone, replaced, already running, or that the operator already wrote to — a
+ * typed prompt or a message from the app or phone — gets no message; the plan still completes, so no card sends a
+ * second time.
  */
 import { cardFile, readCard } from "./limit-alert.ts";
 import { loadProjects } from "./config.ts";
@@ -64,7 +65,7 @@ async function sendDuePlans(cfg: Cfg, { now, deps = {} }: { now: number; deps?: 
       const listed = listOf(cfg).some((session) => session.id === target);
       if (!owned && !listed) continue; // gone: closed and moved, nothing left to wake
       if (owned?.replacedBy || owned?.status === "running") continue; // moved on, or already running
-      if (promptAt({ ...cfg, session: member.session }) > plan.chosenAt) continue; // the operator typed first
+      if (promptAt({ ...cfg, peer: member.peer, session: member.session }) > plan.chosenAt) continue; // the operator wrote first
       await send(cfg, target, CONTINUE_MESSAGE);
       await markPlan(cfg, card.id, (current) => ({ ...current, sent: { ...current.sent, [target]: now } }));
       sent.push(target);

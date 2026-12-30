@@ -17,6 +17,7 @@ import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { parsePhoneReply, parseQuestionText } from "./questions.ts";
 import { readState, writeState, statePath, withLock } from "./state.ts";
 import { parseMode, recordMode } from "./mode.ts";
+import { noteOperatorMessage } from "./sessions/registry.ts";
 import { imageAttachment, readAttachment } from "./attachment.ts";
 import { attachmentOf, cacheAttachmentsWithin, cacheUploadedAttachment, localizedAttachment } from "./attachment-cache.ts";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
@@ -481,6 +482,10 @@ export async function sendMessage(cfg: Cfg, target: string, body: string, option
     ...(channelOf ? { channel: channelOf } : {}),
   }, { attachment, onPublished, ...(threadId && !channelOf ? { threadId } : {}) });
   if (urgent === true) markUrgent({ ...cfg, project }, String(target));
+  // The operator's own message to a session counts as "the operator wrote first" for a wait-for-reset plan
+  // (lib/limit-plan-tick.ts), next to a prompt typed in the session's terminal; temmo's own system messages
+  // under the operator's address do not.
+  if (cfg.peer === "operator" && session !== undefined && system !== true) noteOperatorMessage({ ...cfg, project }, peer, session, Date.now());
   return sent;
 }
 

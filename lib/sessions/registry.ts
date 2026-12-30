@@ -1,5 +1,5 @@
 // Session registry, owned records and display names: what hooks, the runner and the UI read and write.
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { sessionLabel, SESSION_LABEL } from "../config.ts";
@@ -209,11 +209,30 @@ export async function claimSubagentHint(cfg: SessionCfg): Promise<boolean> {
   return Boolean(r.locked && r.value);
 }
 
-/** When the operator last typed a prompt in this session (ms), or 0. */
+/** When the operator last wrote to this session (ms), or 0: a prompt typed in its terminal or a message it was
+ * sent from the app or phone. sendMessage stamps the latter beside the registry entry (noteOperatorMessage). */
 export function lastOperatorPromptAt(cfg: SessionCfg): number {
   if (!cfg.session) return 0;
-  const at = readOwn(cfg).lastOperatorPromptAt;
-  return Number.isSafeInteger(at) && (at as number) > 0 ? (at as number) : 0;
+  const typed = readOwn(cfg).lastOperatorPromptAt;
+  let sent = 0;
+  try {
+    const at = Number(readFileSync(join(registry(cfg), `${cfg.peer}#${cfg.session}.operator-prompt`), "utf8").trim());
+    if (Number.isSafeInteger(at) && at > 0) sent = at;
+  } catch { /* no sent-message stamp beside the entry */ }
+  return Math.max(Number.isSafeInteger(typed) && (typed as number) > 0 ? (typed as number) : 0, sent);
+}
+
+/**
+ * Stamps that the operator sent a message to peer#session (ms): the wait-for-reset tick (lib/limit-plan-tick.ts)
+ * counts it as "the operator wrote first", next to a prompt typed in the session's terminal. A sidecar file keeps it
+ * out of the registry record the hook owns; best effort, like markUrgent: the message arrives either way.
+ */
+export function noteOperatorMessage(cfg: Pick<SessionCfg, "stateDir" | "project">, peer: string, session: string, now: number): void {
+  try {
+    const dir = registry(cfg);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, `${peer}#${session}.operator-prompt`), String(now), { mode: 0o600 });
+  } catch { /* the message arrives at the next poll either way */ }
 }
 
 /** Sessions on this machine for agents to find each other, newest activity first. Local only: includes cwd and the resume command. */
