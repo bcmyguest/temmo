@@ -30,10 +30,17 @@ function refusal(tasks: Json, task: Json): string {
 /** Names one submitted commit, so a new submission on the same branch counts as new. */
 export const reviewKey = (review: Json): string => review.branch + "@" + review.commit;
 
+/** The reviews the batch would open a PR for now, leaving out the ones in `opened`: rows Home's since card names. The
+ * time is the operator's "merge when green" answer, or the packet's when it carries none. */
+export function readyReviews(projects: ReviewProject[], opened: Set<string>): { project: string; id: string; title: string; at: number }[] {
+  return projects.flatMap(({ name, tasks }) => tasks.list().filter((task: Json) =>
+    authorized(task) && !refusal(tasks, task) && !opened.has(reviewKey(task.review)))
+    .map((task: Json) => ({ project: name, id: task.id, title: task.title, at: task.question?.answer?.at || task.review.at })));
+}
+
 /** How many reviews the batch would open a PR for now, leaving out the ones in `opened`. */
 export function openableReviews(projects: ReviewProject[], opened: Set<string>): number {
-  return projects.reduce((total, { tasks }) => total + tasks.list().filter((task: Json) =>
-    authorized(task) && !refusal(tasks, task) && !opened.has(reviewKey(task.review))).length, 0);
+  return readyReviews(projects, opened).length;
 }
 
 // Opens the review branch's PR into main; never pushes main.
