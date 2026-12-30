@@ -770,7 +770,7 @@ The UI server sends a Web Push notification, even with every tab closed, for act
 
 Progress, activity, and status send nothing. The server keeps every project's broadcast and inbox topics open from startup (`web/instrumentation.js`) and notifies an item once: only while it is still pending and less than 15 minutes old (a prompt open in a terminal at any age), with sent IDs remembered for 24 hours across restarts. Important notifications replace the earlier one for the same item with a new alert (`renotify`) and stay on screen until dismissed. Tapping a notification focuses or opens the UI at that session's thread.
 
-Enable it on an Android phone:
+Enable it in an Android browser (the [Android app](android.md) has its own steps):
 
 1. Open the Tailscale HTTPS URL (`TEMMO_UI_ORIGIN`) in Chrome or Firefox. Push needs HTTPS; a plain `http://` tailnet address does not work.
 2. Tap the bell in the header, then **Turn on**, and allow notifications when the browser asks. The browser asks only after this tap.
