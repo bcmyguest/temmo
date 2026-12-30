@@ -50,18 +50,17 @@ class SurfaceBoundary extends Component {
 }
 
 /**
- * The A2UI surface with this id in a card with a header row (head: the asking agent; kind: its label), or the fallback card
- * when the server sent none, the stream has no submit, or rendering fails, or the too-large card when the surface is over
- * the size cap. open lights the border while it waits for an answer; className adds to the card's.
+ * The A2UI surface with this id in a card with a header row (head: the asking agent; kind: its label), or the fallback
+ * card when the server sent none, the stream has no submit, rendering fails, or the surface is over the size cap:
+ * the legacy cards answer without A2UI, so an oversized approval can still be allowed or denied.
+ * open lights the border while it waits for an answer; className adds to the card's.
  */
 export function Surface({ id, fallback, head = null, kind = "", open = false, className = "" }) {
   const { surfaces, submit, disabled } = useContext(SurfaceContext);
   const operations = surfaces[id];
   if (!operations || !submit) return fallback;
-  // Over the cap the surface never reaches the renderer, so its validation never sees it: the card says so instead.
-  if (exceedsCap(operations)) return <section data-surface={id} className={cn(CARD, className)}>
-    <p className="text-muted-foreground">This agent sent a screen that is too large to show.</p>
-  </section>;
+  // Over the cap the surface never reaches the renderer, so its validation never sees it; the fallback card answers instead.
+  if (exceedsCap(operations)) return fallback;
   // inert blocks taps and keys while the chat is busy or not connected, as the legacy card's disabled does.
   return <SurfaceBoundary fallback={fallback}>
     <section data-surface={id} inert={disabled || undefined} aria-disabled={disabled || undefined}

@@ -1,4 +1,4 @@
-// The A2UI size cap: one huge agent-sent message shows the too-large card instead of reaching the renderer's zod validation.
+// The A2UI size cap: one huge agent-sent message shows the card's fallback instead of reaching the renderer's zod validation.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -12,11 +12,10 @@ import { A2UI_VERSION, approvalOperations, approvalSurfaceId } from "../web/lib/
 import { temmoCatalog, OptionPickerApi } from "../web/lib/a2ui-catalog.js";
 import { MAX_ARRAY_ENTRIES, MAX_JSON_BYTES, exceedsCap } from "../web/lib/a2ui-size.js";
 
-const TOO_LARGE = "This agent sent a screen that is too large to show.";
 const NOW = Date.parse("2026-11-21T10:00:00Z");
 const ID = "0123456789ab";
 
-// Loads the real Surface through swc; the lazy renderer is a stub that records whether the gate let a surface through.
+// Loads the real Surface and cards through swc; the lazy renderer is a stub that records whether the gate let a surface through.
 const require = createRequire(import.meta.url);
 const WEB = new URL("../web/", import.meta.url).pathname;
 await swc.loadBindings();
@@ -41,6 +40,7 @@ function load(file) {
   return exports;
 }
 const { Surface, SurfaceContext } = load(path.join(WEB, "components/a2ui/surface.jsx"));
+const { ApprovalCard } = load(path.join(WEB, "app/cards.jsx"));
 
 function renderSurface(id, operations) {
   return renderToStaticMarkup(createElement(SurfaceContext.Provider,
@@ -59,7 +59,7 @@ test("a normal surface still renders and passes the A2UI processor", () => {
   assert.equal(exceedsCap(operations), false);
   const html = renderSurface(approvalSurfaceId(ID), operations);
   assert.match(html, new RegExp(`data-surface="${approvalSurfaceId(ID)}"`));
-  assert.doesNotMatch(html, /too large/);
+  assert.doesNotMatch(html, /fallback card/);
 });
 
 test("an array of 2001 bad elements is refused and zod is never called", () => {
@@ -75,7 +75,7 @@ test("an array of 2001 bad elements is refused and zod is never called", () => {
   MessageProcessor.prototype.processMessagesWithErrors = function (...args) { calls += 1; return original.apply(this, args); };
   try {
     const html = renderSurface("s1", operations);
-    assert.match(html, new RegExp(TOO_LARGE.replace(".", "\\.")));
+    assert.match(html, /fallback card/);
     assert.equal(rendererMounts, 0, "the renderer never mounts for a refused surface");
     assert.equal(calls, 0, "validation never sees the refused data");
     // The spy counts real calls: validating here directly is what the renderer would have run.
@@ -92,8 +92,21 @@ test("JSON text over 256 KB is refused", () => {
   // Just under the cap, the same surface passes.
   assert.equal(exceedsCap([{ version: A2UI_VERSION, updateComponents: { surfaceId: "s1", components: [{ id: "t", component: "Text", text: "x".repeat(MAX_JSON_BYTES - 4096) }] } }]), false);
   const html = renderSurface("s1", operations);
-  assert.match(html, new RegExp(TOO_LARGE.replace(".", "\\.")));
+  assert.match(html, /fallback card/);
   assert.equal(rendererMounts, 0);
+});
+
+test("an oversized approval still shows its Allow and Deny buttons", () => {
+  const approval = { id: ID, harness: "claude", tool: "Bash", summary: "rm -rf build", state: "pending", expiresAt: NOW + 60_000 };
+  // The over-cap surface for the approval's id: the gate must fall through to the legacy card, which answers without A2UI.
+  const operations = [{ version: A2UI_VERSION, updateComponents: { surfaceId: approvalSurfaceId(ID), components: [{ id: "t", component: "Text", text: "x".repeat(MAX_JSON_BYTES) }] } }];
+  const html = renderToStaticMarkup(createElement(SurfaceContext.Provider,
+    { value: { surfaces: { [approvalSurfaceId(ID)]: operations }, submit: () => {}, disabled: false } },
+    createElement(ApprovalCard, { approval, now: NOW, disabled: false, act: () => {} })));
+  assert.equal(rendererMounts, 0, "the renderer never mounts for a refused surface");
+  assert.match(html, /data-card="approval"/, "the legacy approval card shows");
+  assert.match(html, /Allow/);
+  assert.match(html, /Deny/);
 });
 
 test("100,000 nested arrays neither crash the check nor the card", () => {
@@ -103,9 +116,9 @@ test("100,000 nested arrays neither crash the check nor the card", () => {
   let verdict;
   assert.doesNotThrow(() => { verdict = exceedsCap(operations); });
   assert.equal(typeof verdict, "boolean");
-  // Over or under the cap, the page answers without a stack overflow.
+  // Over or under the cap, the page answers with the fallback card or the surface, without a stack overflow.
   assert.doesNotThrow(() => {
     const html = renderSurface("s1", operations);
-    assert.ok(html.includes(TOO_LARGE) || html.includes(`data-surface="s1"`));
+    assert.ok(html.includes("fallback card") || html.includes(`data-surface="s1"`));
   });
 });
