@@ -2,6 +2,7 @@
 // land, and sessions the registry marks failed -- since the operator's last Mark seen. No model call, no GitHub call.
 import { UNTITLED } from "../../lib/threads.ts";
 import { homeSeen, homeSeenFile } from "../../lib/home-seen.ts";
+import { mergedPrs } from "./merged-prs.ts";
 import { shippedBuilds } from "./shipped.ts";
 import { readyReviews } from "./land-reviews.ts";
 
@@ -13,7 +14,7 @@ export const SINCE_ROWS = 6;
 
 /** One card row. The kind picks the icon and the word; title names the row by its thread or task title. */
 export type SinceRow =
-  | { kind: "merged"; title: string; project: string; at: number; id: string; commit: string }
+  | { kind: "merged"; title: string; project: string; at: number; commit: string; id?: string; url?: string }
   | { kind: "pr"; title: string; project: string; at: number; id: string }
   | { kind: "failed"; title: string; project: string; at: number; session: string; thread?: string };
 
@@ -58,6 +59,12 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
       try { doc = item.tasks.projectBoard ? item.tasks.projectBoard() : { tasks: item.tasks.list() }; } catch { doc = null; }
       if (doc) for (const build of shippedBuilds(doc.tasks, item.name, item.root, at))
         rows.push({ kind: "merged", title: build.title, project: item.name, at: build.at, id: build.id, commit: build.commit });
+    }
+    // Merged pull requests the checkout's own origin/main log names; a review packet that landed the same commit already rows it.
+    const landed = new Set(rows.filter(row => row.kind === "merged").map(row => row.commit));
+    for (const pr of mergedPrs(item.root, at)) {
+      if (landed.has(pr.commit)) continue;
+      rows.push({ kind: "merged", title: pr.title, project: item.name, at: pr.at, commit: pr.commit, ...(pr.url ? { url: pr.url } : {}) });
     }
     if (item.landable && item.tasks) {
       try {
