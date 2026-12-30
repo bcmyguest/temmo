@@ -21,7 +21,7 @@ new Function("require", "exports", code)((id) => {
   if (id.endsWith("setting-switch")) return { ask: async () => ({ ok: true }) };
   return nodeRequire(id);
 }, exports);
-const { LimitPlanNotice, stripClock } = exports;
+const { LimitPlanNotice, planShown, stripClock } = exports;
 
 const render = (limitPlan) => renderToStaticMarkup(createElement(LimitPlanNotice, { agent: { id: "alice#aabbccddeeff0011", limitPlan }, project: "p" }));
 // Local 2027-01-15 10:01 is a Friday, another day than any run of this test before it.
@@ -44,4 +44,15 @@ test("the strip stays bare when the plan fires today", () => {
 
 test("the notice renders nothing without a plan", () => {
   assert.equal(render(undefined), "");
+});
+
+// Cancelling is a click no static render can make, so the notice's show-rule is exported and tested as a rule:
+// the cancelled plan's own `at` hides it, and any later plan shows again.
+test("a cancelled plan stays hidden and a later plan shows", () => {
+  assert.equal(planShown({ at: 200 }, 0), true, "an open plan shows");
+  assert.equal(planShown({ at: 200 }, 200), false, "the cancelled plan stays hidden");
+  assert.equal(planShown({ at: 200 }, 300), false, "an earlier plan stays hidden");
+  assert.equal(planShown({ at: 300 }, 200), true, "a later plan shows again");
+  assert.equal(planShown(undefined, 0), false);
+  assert.equal(planShown(null, 0), false);
 });

@@ -12,12 +12,20 @@ export function stripClock(plan: { at: number; clock: string }): string {
   return at.toDateString() === new Date().toDateString() ? plan.clock : `${WEEKDAY[at.getDay()]} ${plan.clock}`;
 }
 
+/**
+ * The notice shows a plan until that plan is cancelled: it remembers the cancelled plan's `at`, so cancelling hides
+ * this plan alone and a later plan (a larger `at`) shows again.
+ */
+export function planShown(plan: { at: number } | null | undefined, cancelledAt: number): boolean {
+  return plan ? plan.at > cancelledAt : false;
+}
+
 /** The open wait-for-reset plan above the composer: when the session continues by itself, and Cancel. */
 export function LimitPlanNotice({ agent, project }: { agent?: LimitPlanAgent | false; project: string }) {
-  const [cancelled, setCancelled] = useState(false);
+  const [cancelledAt, setCancelledAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
-  if (!agent || cancelled || !agent.limitPlan) return null;
+  if (!agent || !agent.limitPlan || !planShown(agent.limitPlan, cancelledAt)) return null;
   const plan = agent.limitPlan;
   const cancel = async () => {
     setBusy(true);
@@ -25,7 +33,7 @@ export function LimitPlanNotice({ agent, project }: { agent?: LimitPlanAgent | f
     setBusy(false);
     // The cancel answers here alone; no broadcast reaches other views of the plan, so the strip hides optimistically.
     if (!answer.ok) return setFailed(`Not cancelled: ${answer.error}`);
-    setCancelled(true);
+    setCancelledAt(plan.at);
   };
   return <section aria-label="Continues by itself" data-limit-plan={agent.id} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/50 px-3 py-2 text-sm">
     <div className="min-w-0 flex-1 basis-60 break-words">
