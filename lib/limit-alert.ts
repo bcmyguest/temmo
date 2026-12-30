@@ -13,8 +13,8 @@ import { listModels } from "./models.ts";
 import { publishActivity } from "./activity.ts";
 import { START_HARNESSES, availableHarnesses, noSandboxRefusal, startSession } from "./sessions/launch.ts";
 import { resolveStartPlace } from "./sandbox-gateway.ts";
-import { modelShape } from "./harness.ts";
-import { fallbackList, parseHarnessModel } from "./harness.ts";
+import { fallbackList, modelShape, parseHarnessModel } from "./harness.ts";
+import { planWait, waitDescription } from "./limit-plan.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
@@ -181,7 +181,7 @@ function cardSummary(card: Card): string {
 }
 
 function cardMessage(cfg: Cfg, card: Card): string {
-  const options = [...card.replacements.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })), { label: WAIT_LABEL }];
+  const options = [...card.replacements.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })), { label: WAIT_LABEL, description: waitDescription(card) }];
   const questions = [{ question: cardText(card), header: headlineOf(card), multiSelect: false, options }];
   const first = card.sessions[0];
   const message = fitApprovalEnvelope("approval", {
@@ -382,7 +382,7 @@ export interface ChooseResult {
 }
 
 /**
- * Acts on the operator's pick for a limit card. "Wait for reset" only acknowledges. A replacement starts a new session for each
+ * Acts on the operator's pick for a limit card. "Wait for reset" stores a plan to continue the card's sessions by itself at the reset. A replacement starts a new session for each
  * session on the card, in that session's folder, with the handoff prompt; the original sessions keep running. One pick per card.
  * Returns {status: "waiting" | "started" | "duplicate" | "failed", detail, session?, started?}.
  */
@@ -393,7 +393,7 @@ export async function chooseLimit(cfg: Cfg, {
   id: string; label?: string; typed?: string; start?: typeof startSession; env?: NodeJS.ProcessEnv; now?: number;
   listed?: typeof listModels; available?: typeof availableHarnesses;
 }): Promise<ChooseResult> {
-  if (label === WAIT_LABEL) return { status: "waiting", detail: "Waiting for reset" };
+  if (label === WAIT_LABEL) { await planWait(cfg, { id, now }); return { status: "waiting", detail: "Waiting for reset" }; }
   // Typed text is resolved before the lock: listing models can spawn a CLI.
   let picked: Replacement | null = null;
   if (typeof typed === "string" && typed.trim()) {
