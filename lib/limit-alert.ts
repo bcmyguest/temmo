@@ -17,7 +17,7 @@ import { fallbackList, modelShape, parseHarnessModel } from "./harness.ts";
 import { dropPlan, planWait, waitDescription } from "./limit-plan.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { UNKNOWN_RESET_MS, chainPlan, claimChainEnd } from "./limit-chain.ts";
-import { autoAction, type WaitedAlert } from "./limit-wait.ts";
+import { autoAction, fallbackEnd, type WaitedAlert } from "./limit-wait.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
 import { statePath, withLock } from "./state.ts";
@@ -318,7 +318,7 @@ export interface StartedAlert { status: "started"; id: string; session: string; 
 export interface FailedAlert { status: "failed"; id: string; detail: string; line: string }
 
 // Starts each fallback in order, skipping one the session's limit chain says is still limited and stopping after
-// CHAIN_MAX replacements per chain; with nothing left to start, the window releases and one line per chain end says so.
+// CHAIN_MAX replacements per chain; with nothing left to start, the window releases, one line per chain end says so, and a known reset stores the wait plan (lib/limit-wait.ts).
 export async function startAuto(
   cfg: Cfg,
   pending: { id: string; replacements?: Replacement[] },
@@ -336,7 +336,7 @@ export async function startAuto(
     last = result.detail || result.status;
   }
   await releaseAuto(cfg, pending.id);
-  const line = plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} waits for you.` : `Usage limit: fallback did not start (${last}).`;
+  const line = await fallbackEnd(cfg, pending.id, plan, last, now);
   if (!plan.blocked || claimChainEnd(cfg, plan.session, plan.until, now)) await send(cfg, broadcastTopic(cfg.project), line, { title: line, priority: 3 }).catch(() => {});
   return { status: "failed", id: pending.id, detail: plan.blocked ? line : last, line };
 }

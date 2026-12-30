@@ -71,3 +71,27 @@ export async function autoAction(cfg: Cfg, decided: Decided | StartedAlert | Fai
   if (decided.status !== "auto") return decided;
   return (await autoWait(cfg, decided, { send, env, now })) ?? startAuto(cfg, decided, { start, send, env, now, listed, available });
 }
+
+/**
+ * The line an automatic report posts when no replacement started, and the plan behind it. Under the card's lock a
+ * known reset stores the automatic wait plan on the card releaseAuto just skipped — the tick honours plan.auto there
+ * — and the line says when the agent continues. An unknown reset, a busy lock or a plan already done stores nothing
+ * and keeps the line as it was.
+ */
+export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean; session: string }, last: string, now: number): Promise<string> {
+  const was = plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} waits for you.` : `Usage limit: fallback did not start (${last}).`;
+  const card = readCard(cfg, id);
+  if (!card || !knownReset(card.resetsAt)) return was;
+  const file = cardFile(cfg, id);
+  const held = await withLock(file, async (): Promise<number | null> => {
+    const current: CardWithPlan | null = readCard(cfg, id);
+    if (!current || !knownReset(current.resetsAt) || current.plan?.done) return null;
+    if (current.plan) return current.plan.dueAt;
+    const dueAt = planDueAt(current.resetsAt);
+    writeJson(file, { ...current, plan: { dueAt, chosenAt: now, auto: true } });
+    return dueAt;
+  });
+  if (!held.locked || held.value === null) return was;
+  const clock = resetClock(held.value);
+  return plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} continues at ${clock}.` : `Usage limit: fallback did not start (${last}). Continues at ${clock}.`;
+}
