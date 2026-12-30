@@ -1,7 +1,7 @@
 /**
  * The daily idle archive sweep (docs/threads.md "Archive idle threads"): the sidebar's Archive inactive rule
  * (inactiveThreads in web/lib/thread-groups.ts) at a period of its own, run at most once a day per project by the
- * UI server. Off until defaults.json sets "archiveIdleSweep": true; "archiveIdleDays" (default 7, 0 turns it off)
+ * runner. Off until defaults.json sets "archiveIdleSweep": true; "archiveIdleDays" (default 7, 0 turns it off)
  * is the period. The last sweep of each project is recorded in archive-idle-sweep.json under the state dir, so a
  * restart does not run it twice and `temmo thread archive-idle --undo` restores exactly what that sweep archived.
  */
@@ -52,7 +52,7 @@ export type SweepRecord = { at: number; archived: ArchivedThread[]; archivedAt?:
 /** The recorded sweeps, keyed by project. */
 export type SweepState = Record<string, SweepRecord>;
 
-/** Where the sweep records live: archive-idle-sweep.json under the state dir, shared by the UI server and the CLI. */
+/** Where the sweep records live: archive-idle-sweep.json under the state dir, shared by the runner and the CLI. */
 export function archiveIdleStateFile(env: NodeJS.ProcessEnv = process.env): string {
   return join(stateDir(env), "archive-idle-sweep.json");
 }
