@@ -9,6 +9,8 @@ import { runningJobs } from "../job.ts";
 import { stripControl } from "../format.ts";
 import { isRunning, parentPid } from "../process.ts";
 import { withLock, writeState } from "../state.ts";
+import { lastOperatorPromptAt, removeOperatorPrompt } from "./operator-prompt.ts";
+export { lastOperatorPromptAt }; // the tick and the tests read the marks through the registry they already import
 
 type Proc = { pid: number; start: string };
 export type Identity = { name?: string; activity?: string; tags?: string[] };
@@ -209,13 +211,6 @@ export async function claimSubagentHint(cfg: SessionCfg): Promise<boolean> {
   return Boolean(r.locked && r.value);
 }
 
-/** When the operator last typed a prompt in this session (ms), or 0. */
-export function lastOperatorPromptAt(cfg: SessionCfg): number {
-  if (!cfg.session) return 0;
-  const at = readOwn(cfg).lastOperatorPromptAt;
-  return Number.isSafeInteger(at) && (at as number) > 0 ? (at as number) : 0;
-}
-
 /** Sessions on this machine for agents to find each other, newest activity first. Local only: includes cwd and the resume command. */
 export function sessionDirectory(cfg: SessionCfg): Record<string, unknown>[] {
   return listSessions(cfg).sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0)).map((s) => ({
@@ -315,13 +310,18 @@ function httpError(status: number, message: string): Error & { status: number } 
   return Object.assign(new Error(message), { status });
 }
 
+// A session's registry file and the operator-message stamp beside it go together.
+function dropSession(cfg: Pick<SessionCfg, "stateDir" | "project">, address: string): void {
+  rmSync(join(registry(cfg), `${address}.json`), { force: true }); removeOperatorPrompt(cfg, address);
+}
+
 /** Deletes an offline session's registry file; throws status 400/404/409 for a bad address, an unknown session, or a running one. */
 export function disposeSession(cfg: SessionCfg, address: unknown): void {
   if (typeof address !== "string" || !ADDRESS.test(address)) throw httpError(400, "Invalid session address");
   const session = listSessions(cfg).find(item => item.id === address);
   if (!session) throw httpError(404, "Unknown session");
   if (session.online || session.runningJobs) throw httpError(409, "The session is running");
-  rmSync(join(registry(cfg), `${address}.json`), { force: true });
+  dropSession(cfg, address);
 }
 
 // Registry files kept past a sweep, so a session that just went quiet still shows in the list.
@@ -345,7 +345,7 @@ export function pruneRegistry(cfg: Pick<SessionCfg, "stateDir" | "project">, { k
     // The record's id is the address ("claude#<label>"), which is also its file name.
     const address = String(record.id ?? "");
     if (!ADDRESS.test(address)) continue;
-    rmSync(join(registry(cfg), `${address}.json`), { force: true });
+    dropSession(cfg, address);
     removed++;
   }
   return removed;

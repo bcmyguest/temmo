@@ -13,10 +13,11 @@ import { listModels } from "./models.ts";
 import { publishActivity } from "./activity.ts";
 import { START_HARNESSES, availableHarnesses, noSandboxRefusal, startSession } from "./sessions/launch.ts";
 import { resolveStartPlace } from "./sandbox-gateway.ts";
-import { modelShape } from "./harness.ts";
-import { fallbackList, parseHarnessModel } from "./harness.ts";
+import { fallbackList, modelShape, parseHarnessModel } from "./harness.ts";
+import { dropPlan, noteRepeatedReport, planWait, waitDescription } from "./limit-plan.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { UNKNOWN_RESET_MS, chainPlan, claimChainEnd } from "./limit-chain.ts";
+import { autoAction, fallbackEnd, type WaitedAlert } from "./limit-wait.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
 import { statePath, withLock } from "./state.ts";
@@ -180,7 +181,7 @@ function cardSummary(card: Card): string {
 }
 
 function cardMessage(cfg: Cfg, card: Card): string {
-  const options = [...card.replacements.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })), { label: WAIT_LABEL }];
+  const options = [...card.replacements.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })), { label: WAIT_LABEL, description: waitDescription(card, card.at) }];
   const questions = [{ question: cardText(card), header: headlineOf(card), multiSelect: false, options }];
   const first = card.sessions[0];
   const message = fitApprovalEnvelope("approval", {
@@ -208,12 +209,12 @@ export type Decided =
  * lists both sessions, an unknown window joins the harness's open unknown-window card the same way, and a typed window replaces this session's own earlier untyped card so the phone shows the window and reset
  * instead of "Rate limited". A session that already has a live alert for this window is a duplicate, as is an untyped report while
  * any alert for the session is live.
- * limit is a classifyLimit result (lib/limits.ts). Returns {status: "sent", id, options, line, sessions} or {status: "duplicate"}.
+ * limit is a classifyLimit result (lib/limits.ts). Returns {status: "sent", id, options, line, sessions} or {status: "duplicate"}; with limitAction "wait", an automatic report with a known reset answers {status: "waiting", id} (lib/limit-wait.ts).
  */
 export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, now = Date.now(), send = publish, listed = listModels, available = availableHarnesses, fallback = roleFallback(cfg, `${cfg.peer}#${cfg.session}`) ?? (autoDefaults(env) as { limitFallback?: string } | undefined)?.limitFallback, auto = false, start = startSession }: {
   harness: string; limit: Limit; env?: NodeJS.ProcessEnv; now?: number; send?: typeof publish; listed?: typeof listModels;
   available?: typeof availableHarnesses; fallback?: string; auto?: boolean; start?: typeof startSession;
-}): Promise<Decided | StartedAlert | FailedAlert> {
+}): Promise<Decided | StartedAlert | FailedAlert | WaitedAlert> {
   const sessionKey = `${cfg.peer}#${cfg.session}`;
   const window = limit.window ?? "unknown";
   const expiresAt = limit.resetsAt ?? now + UNKNOWN_RESET_MS;
@@ -243,7 +244,7 @@ export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, 
     // A live alert for the window covers a typed report; a live untyped alert covers a typed one it cannot replace, and every live
     // alert covers an untyped report.
     const covered = limit.window ? live(mine[window], now) || (untypedLive && !upgrading) : Object.values(mine).some((e) => live(e, now));
-    if (covered) return { status: "duplicate" };
+    if (covered) return await noteRepeatedReport(cfg, sessionKey, now);
     const index = readIndex(cfg);
     const prior = priorIndexEntry(index, harness, window, now);
     const priorCard = prior && prior.card !== upgrading?.id ? await freshen(readCard(cfg, prior.card)) : null;
@@ -310,16 +311,15 @@ export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, 
   });
   // A busy lock means a concurrent alert may be publishing this window: no second card.
   if (!decided.locked || !decided.value) return { status: "duplicate" };
-  if (decided.value.status !== "auto") return decided.value;
-  return startAuto(cfg, decided.value, { start, send, env, now, listed, available });
+  return autoAction(cfg, decided.value, { start, send, env, now, listed, available });
 }
 
 export interface StartedAlert { status: "started"; id: string; session: string; line: string; started: Array<{ from: string; session: string }> }
 export interface FailedAlert { status: "failed"; id: string; detail: string; line: string }
 
 // Starts each fallback in order, skipping one the session's limit chain says is still limited and stopping after
-// CHAIN_MAX replacements per chain; with nothing left to start, the window releases and one line per chain end says so.
-async function startAuto(
+// CHAIN_MAX replacements per chain; with nothing left to start, the window releases, one line per chain end says so, and a known reset stores the wait plan (lib/limit-wait.ts).
+export async function startAuto(
   cfg: Cfg,
   pending: { id: string; replacements?: Replacement[] },
   { start, send, env, now, listed, available }: { start: typeof startSession; send: typeof publish; env: NodeJS.ProcessEnv; now: number; listed: typeof listModels; available: typeof availableHarnesses },
@@ -336,7 +336,7 @@ async function startAuto(
     last = result.detail || result.status;
   }
   await releaseAuto(cfg, pending.id);
-  const line = plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} waits for you.` : `Usage limit: fallback did not start (${last}).`;
+  const line = await fallbackEnd(cfg, pending.id, plan, last, now);
   if (!plan.blocked || claimChainEnd(cfg, plan.session, plan.until, now)) await send(cfg, broadcastTopic(cfg.project), line, { title: line, priority: 3 }).catch(() => {});
   return { status: "failed", id: pending.id, detail: plan.blocked ? line : last, line };
 }
@@ -366,7 +366,7 @@ export async function skipLimit(cfg: Cfg, id: string): Promise<{ status: "skippe
     }
     if (!card) return "This limit card is unknown";
     if (card.chosen) return "This limit already has an answer";
-    writeCard(cfg, { ...card, skipped: true });
+    writeCard(cfg, dropPlan({ ...card, skipped: true }));
     return "";
   });
   if (!held.locked) return { status: "failed", detail: "The limit card is busy; try again" };
@@ -382,7 +382,7 @@ export interface ChooseResult {
 }
 
 /**
- * Acts on the operator's pick for a limit card. "Wait for reset" only acknowledges. A replacement starts a new session for each
+ * Acts on the operator's pick for a limit card. "Wait for reset" stores a plan to continue the card's sessions by itself at the reset. A replacement starts a new session for each
  * session on the card, in that session's folder, with the handoff prompt; the original sessions keep running. One pick per card.
  * Returns {status: "waiting" | "started" | "duplicate" | "failed", detail, session?, started?}.
  */
@@ -393,7 +393,7 @@ export async function chooseLimit(cfg: Cfg, {
   id: string; label?: string; typed?: string; start?: typeof startSession; env?: NodeJS.ProcessEnv; now?: number;
   listed?: typeof listModels; available?: typeof availableHarnesses;
 }): Promise<ChooseResult> {
-  if (label === WAIT_LABEL) return { status: "waiting", detail: "Waiting for reset" };
+  if (label === WAIT_LABEL) { const planned = await planWait(cfg, { id, now }); return planned.busy ? { status: "failed", detail: "The limit card is busy; try again" } : { status: "waiting", detail: "Waiting for reset" }; }
   // Typed text is resolved before the lock: listing models can spawn a CLI.
   let picked: Replacement | null = null;
   if (typeof typed === "string" && typed.trim()) {

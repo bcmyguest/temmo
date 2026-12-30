@@ -161,7 +161,7 @@ test("at most CHAIN_MAX automatic replacements run per chain, posted once", asyn
   assert.equal((await report(D, "opencode", t3 + 3600_000, t3)).status, "failed");
   assert.equal((await report(D, "opencode", t3 + 3600_000, t3 + 60_000)).status, "failed");
   assert.equal(calls.length, 3);
-  const lines = sent.filter((line) => /every fallback is at its limit/.test(line));
+  const lines = sent.filter((line) => /3 replacements in a row reached their limit/.test(line));
   assert.equal(lines.length, 1);
   assert.ok(lines[0].includes(`opencode#${label(D.raw)}`));
 });

@@ -85,7 +85,7 @@ import { HarnessLessons } from "./lessons";
 import { ConcurrencyLimits } from "./concurrency";
 import { OpenRepo } from "./open-repo";
 import { ProjectInfo } from "./project-info";
-import { FallbacksSettings } from "./settings";
+import { FallbacksSettings, LimitActionSetting } from "./settings";
 import { PlanUsage, UsageWarning } from "./plan-usage";
 import { chatName, shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
@@ -690,7 +690,7 @@ export function Console({ account }) {
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle>Settings</SheetTitle>
         <SheetDescription>Fallback models for every team, in the order they are tried, starts without a sandbox, auto-merge and dev server previews</SheetDescription></div>
-        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><HostStartsSetting className="border-t px-4 py-4"/><AutoMergeSetting className="border-t px-4 py-4"/><PreviewsSettings/></>}</div>
+        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><LimitActionSetting className="border-t px-4 py-4"/><HostStartsSetting className="border-t px-4 py-4"/><AutoMergeSetting className="border-t px-4 py-4"/><PreviewsSettings/></>}</div>
       </SheetContent>
     </Sheet>
     <OutcomeRequest project={outcomeProject} close={() => setOutcomeProject("")} disabled={working} error={outcomeError}

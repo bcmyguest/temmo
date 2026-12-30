@@ -138,7 +138,7 @@ function backup(file: string, now: number): string {
 }
 
 type KeyWrite = { file: string; backup: string | null };
-type KeyOfDefaults = "concurrency" | "fallbacks" | "previews" | "autoMerge" | "hostStarts";
+type KeyOfDefaults = "concurrency" | "fallbacks" | "previews" | "autoMerge" | "hostStarts" | "limitAction";
 // Only the concurrency merge writes through a function, of the limits the key already holds.
 type KeyWriter = (current: Record<string, unknown>) => Partial<Concurrency>;
 
@@ -284,4 +284,15 @@ export function writeAutoMerge(on: unknown, env: NodeJS.ProcessEnv = process.env
 export function writeHostStarts(on: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): KeyWrite {
   if (typeof on !== "boolean") throw new ConcurrencyWriteError(400, "hostStarts must be true or false");
   return replaceKey("hostStarts", on, env, now);
+}
+
+/** What a usage limit does when it hits: defaults.json "limitAction", "replace" (start the fallback, today's behaviour) or "wait" (store a plan and continue at the reset); anything else is "replace". */
+export function limitAction(env: NodeJS.ProcessEnv = process.env): "replace" | "wait" {
+  return autoDefaults(env)?.limitAction === "wait" ? "wait" : "replace";
+}
+
+/** Chooses what a usage limit does when it hits: replaces only the "limitAction" key of defaults.json, "replace" or "wait". */
+export function writeLimitAction(raw: unknown, env: NodeJS.ProcessEnv = process.env, now = Date.now()): KeyWrite {
+  if (raw !== "replace" && raw !== "wait") throw new ConcurrencyWriteError(400, 'limitAction must be "replace" or "wait"');
+  return replaceKey("limitAction", raw, env, now);
 }

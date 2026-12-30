@@ -2,6 +2,8 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ChoiceList } from "@/components/ui/choice-list";
+import { useSetting } from "./setting-switch";
 
 /** The fallbacks from defaults.json, in the order they are tried, and any entry in the file that is not a harness or harness:model. */
 export type FallbacksView = { file: string; fallbacks: string[]; problems: string[] };
@@ -117,4 +119,22 @@ function AddFallback({ busy, add }: { busy: boolean; add?: (label: string) => vo
       onChange={(event: ChangeEvent<HTMLInputElement>) => setLabel(event.target.value)} className={cn(INPUT, "flex-1 font-mono")}/>
     <Button type="submit" disabled={busy || !label.trim()} className="inline-flex min-h-9 items-center rounded-md border px-3 text-sm hover:bg-accent disabled:opacity-50 max-md:min-h-11">Add</Button>
   </form>;
+}
+
+type LimitActionSettings = { limitAction: "replace" | "wait" };
+const LIMIT_ACTIONS: { action: "replace" | "wait"; label: string; description: string }[] = [
+  { action: "replace", label: "Start a replacement", description: "The configured fallback starts right away." },
+  { action: "wait", label: "Wait for the reset", description: "Each session continues by itself when the limit resets; a limit whose reset is unknown still starts a replacement." },
+];
+
+/** What a usage limit does when it hits, in Settings beside the fallback order (GET and PUT /api/limit-action). */
+export function LimitActionSetting({ className }: { className?: string }) {
+  const { settings, error, busy, save } = useSetting<LimitActionSettings>("/api/limit-action");
+  const current = settings?.limitAction === "wait" ? "wait" : "replace";
+  const chosen = LIMIT_ACTIONS.find((option) => option.action === current)?.label ?? LIMIT_ACTIONS[0].label;
+  return <section aria-label="When a usage limit hits" className={cn("flex flex-col gap-2", className)}>
+    <ChoiceList question="When a usage limit hits" options={LIMIT_ACTIONS} value={[chosen]} disabled={busy || settings === null}
+      onValueChange={(next) => { const picked = LIMIT_ACTIONS.find((option) => option.label === next[0]); if (picked) void save({ limitAction: picked.action }); }}/>
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+  </section>;
 }
