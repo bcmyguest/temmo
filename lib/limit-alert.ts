@@ -17,6 +17,7 @@ import { fallbackList, modelShape, parseHarnessModel } from "./harness.ts";
 import { dropPlan, planWait, waitDescription } from "./limit-plan.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { UNKNOWN_RESET_MS, chainPlan, claimChainEnd } from "./limit-chain.ts";
+import { autoAction, type WaitedAlert } from "./limit-wait.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { listRuns } from "./pattern-runs.ts";
 import { statePath, withLock } from "./state.ts";
@@ -208,12 +209,12 @@ export type Decided =
  * lists both sessions, an unknown window joins the harness's open unknown-window card the same way, and a typed window replaces this session's own earlier untyped card so the phone shows the window and reset
  * instead of "Rate limited". A session that already has a live alert for this window is a duplicate, as is an untyped report while
  * any alert for the session is live.
- * limit is a classifyLimit result (lib/limits.ts). Returns {status: "sent", id, options, line, sessions} or {status: "duplicate"}.
+ * limit is a classifyLimit result (lib/limits.ts). Returns {status: "sent", id, options, line, sessions} or {status: "duplicate"}; with limitAction "wait", an automatic report with a known reset answers {status: "waiting", id} (lib/limit-wait.ts).
  */
 export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, now = Date.now(), send = publish, listed = listModels, available = availableHarnesses, fallback = roleFallback(cfg, `${cfg.peer}#${cfg.session}`) ?? (autoDefaults(env) as { limitFallback?: string } | undefined)?.limitFallback, auto = false, start = startSession }: {
   harness: string; limit: Limit; env?: NodeJS.ProcessEnv; now?: number; send?: typeof publish; listed?: typeof listModels;
   available?: typeof availableHarnesses; fallback?: string; auto?: boolean; start?: typeof startSession;
-}): Promise<Decided | StartedAlert | FailedAlert> {
+}): Promise<Decided | StartedAlert | FailedAlert | WaitedAlert> {
   const sessionKey = `${cfg.peer}#${cfg.session}`;
   const window = limit.window ?? "unknown";
   const expiresAt = limit.resetsAt ?? now + UNKNOWN_RESET_MS;
@@ -310,8 +311,7 @@ export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, 
   });
   // A busy lock means a concurrent alert may be publishing this window: no second card.
   if (!decided.locked || !decided.value) return { status: "duplicate" };
-  if (decided.value.status !== "auto") return decided.value;
-  return startAuto(cfg, decided.value, { start, send, env, now, listed, available });
+  return autoAction(cfg, decided.value, { start, send, env, now, listed, available });
 }
 
 export interface StartedAlert { status: "started"; id: string; session: string; line: string; started: Array<{ from: string; session: string }> }
@@ -319,7 +319,7 @@ export interface FailedAlert { status: "failed"; id: string; detail: string; lin
 
 // Starts each fallback in order, skipping one the session's limit chain says is still limited and stopping after
 // CHAIN_MAX replacements per chain; with nothing left to start, the window releases and one line per chain end says so.
-async function startAuto(
+export async function startAuto(
   cfg: Cfg,
   pending: { id: string; replacements?: Replacement[] },
   { start, send, env, now, listed, available }: { start: typeof startSession; send: typeof publish; env: NodeJS.ProcessEnv; now: number; listed: typeof listModels; available: typeof availableHarnesses },

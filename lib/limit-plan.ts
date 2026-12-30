@@ -11,7 +11,7 @@ import { writeJson } from "./store.ts";
 // The plan fires one minute after its reset, so the reset has taken effect before a session is woken.
 export const PLAN_DELAY_MS = 60_000;
 
-export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; canceled?: Record<string, number>; done?: boolean; auto?: boolean }
+export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; canceled?: Record<string, number>; notified?: Record<string, number>; done?: boolean; auto?: boolean }
 export type CardWithPlan = Card & { plan?: LimitPlan };
 export interface LimitPlanView { at: number; clock: string }
 
