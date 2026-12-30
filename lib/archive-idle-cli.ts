@@ -4,7 +4,7 @@
  * without writing or posting, even while the sweep is off; --undo restores exactly the threads the last recorded
  * sweep of the project archived.
  */
-import { DAY_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState } from "./archive-idle.ts";
+import { SWEEP_GATE_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState } from "./archive-idle.ts";
 import { sweepProject, type SweepDeps } from "./archive-idle-sweep.ts";
 import { undoIdleSweep, type UndoDeps } from "./archive-idle-undo.ts";
 
@@ -44,7 +44,7 @@ export async function archiveIdleCli(words: string[], { env = process.env, cfg, 
       return 0;
     }
     const record = readSweepState(env)[cfg.project];
-    if (!dryRun && record && Date.now() - Number(record.at) < DAY_MS) {
+    if (!dryRun && record && Date.now() - Number(record.at) < SWEEP_GATE_MS) {
       out.write(`archive-idle: ${cfg.project} was swept today; the next sweep is due within a day\n`);
       return 0;
     }

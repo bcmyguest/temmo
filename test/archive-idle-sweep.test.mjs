@@ -178,6 +178,17 @@ test("a sweep that fails halfway still records what it archived", async (t) => {
   assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_first"]);
 });
 
+test("the once-a-day gate is 23 hours, so an early timer still runs the next sweep", async (t) => {
+  const env = scratch(t, { archiveIdleSweep: true });
+  const client = fakeClient();
+  const d = deps(client);
+  assert.ok(await sweepProject(CFG, { env, now: NOW, deps: d }));
+  // A second sweep 5 ms short of 24 hours runs: the gate is 23 hours, not a whole day.
+  const again = await sweepProject(CFG, { env, now: NOW + DAY_MS - 5, deps: d });
+  assert.deepEqual(again.archived, []);
+  assert.equal(readSweepState(env).demo.at, NOW + DAY_MS - 5);
+});
+
 test("concurrent writers of different projects keep each other's records", async (t) => {
   const env = scratch(t, { archiveIdleSweep: true });
   // The CLI recorded another project's sweep first; the runner's write must not drop it.

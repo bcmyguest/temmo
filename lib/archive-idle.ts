@@ -20,6 +20,11 @@ export type SweepClient = {
 };
 
 export const DAY_MS = 24 * 3_600_000;
+/**
+ * The once-a-day gate: a project swept within the last 23 hours is not swept again. A day minus an hour so a timer
+ * firing a few milliseconds before 24 hours still runs the next day's sweep. Shared by the sweep and the CLI.
+ */
+export const SWEEP_GATE_MS = 23 * 3_600_000;
 export const DEFAULT_ARCHIVE_IDLE_DAYS = 7;
 const MAX_IDLE_DAYS = 365;
 

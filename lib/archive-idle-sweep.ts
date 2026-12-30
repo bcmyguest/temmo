@@ -5,7 +5,7 @@
  * run it twice and `temmo thread archive-idle --undo` restores exactly what it archived. One project's failure is
  * logged and the other projects still run.
  */
-import { DAY_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState, writeSweepState, type ArchivedThread, type SweepClient } from "./archive-idle.ts";
+import { DAY_MS, SWEEP_GATE_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState, writeSweepState, type ArchivedThread, type SweepClient } from "./archive-idle.ts";
 import { inactiveThreads } from "../web/lib/thread-groups.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { openTasks } from "./tasks.ts";
@@ -46,7 +46,7 @@ export async function sweepProject(cfg: Json, { env = process.env, now = Date.no
   if (!days) return null;
   const state = readSweepState(env);
   const record = state[cfg.project];
-  if (!deps.dryRun && record && now - Number(record.at) < DAY_MS) return null;
+  if (!deps.dryRun && record && now - Number(record.at) < SWEEP_GATE_MS) return null;
   const client = deps.client?.(cfg) || threadClient(cfg);
   const threads = await client.list(cfg.project, { archived: false });
   const sessions = deps.sessions?.(cfg) || listSessions(cfg);
