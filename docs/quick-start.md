@@ -9,6 +9,8 @@ npx -p @temmo/cli temmo setup
 
 Pick the agents with `--agent`, for example `npx -p @temmo/cli temmo setup --agent claude,cursor,opencode`. Setup copies itself to `~/.local/share/temmo/app`, so plugins and the UI keep working after npm clears its cache. From a clone, run `npm ci && node scripts/temmo.mjs setup` instead.
 
+If something does not work, run `npx -p @temmo/cli temmo doctor`: it names the part that fails and the command that fixes it ([Doctor](troubleshooting.md#doctor)).
+
 ## What setup does
 
 1. **Installs the message bus** as the systemd user service `temmo-bus`: `lib/bus.ts` on `127.0.0.1:8794`, backed by Postgres (schema `bus`, from `temmo postgres up`) with a 7-day retention, deny-all without a token. Without Postgres the bus exits and setup prints the command to start it. Setup writes a token to `~/.config/temmo/bus-token` (mode 0600). Without systemd, setup prints how to run `scripts/temmo-bus.mjs` by hand.

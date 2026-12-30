@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test, after } from "node:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { doctor } from "../lib/doctor.ts";
 import { runCli } from "../lib/cli.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
-const okProbes = { bus: async () => true, runner: async () => true, ui: async () => true };
+const okProbes = { postgres: async () => true, bus: async () => true, runner: async () => true, ui: async () => true };
 
 /** A scratch install: fake HOME, fake package root, fake PATH, scripted probes and run. */
 function make({ bins = [], probes = {}, runImpl, env = {}, root } = {}) {
@@ -87,7 +88,11 @@ test("bus, runner and ui: an answering probe is ok, a silent one fails with its 
   const down = make({ probes: { bus: async () => false, runner: async () => false, ui: async () => false } });
   const bus = line(await report(down.opts), "bus");
   assert.equal(bus.status, "fail");
-  assert.match(bus.fix, /systemctl --user restart temmo-bus/);
+  assert.equal(bus.fix, "temmo setup", "with no unit installed there is nothing to restart");
+  const units = path.join(down.home, ".config", "systemd", "user");
+  mkdirSync(units, { recursive: true });
+  writeFileSync(path.join(units, "ai-collab-bus.service"), "[Unit]\n");
+  assert.equal(line(await report(down.opts), "bus").fix, "systemctl --user restart ai-collab-bus", "the fix names the installed unit");
   assert.equal(line(await report(down.opts), "runner").status, "fail");
   assert.equal(line(await report(down.opts), "ui").status, "fail");
 });
@@ -102,12 +107,15 @@ test("services: an active unit is ok; answering without a unit says started by h
   mkdirSync(units, { recursive: true });
   const unit = path.join(units, "temmo-bus.service");
   writeFileSync(unit, "[Unit]\n");
+  const beside = line(await report(byHand.opts), "temmo-bus");
+  assert.equal(beside.status, "warn", "an installed unit that is not the one answering");
+  assert.match(beside.found, /started by hand/);
+  byHand.opts.probes.bus = async () => false;
   const inactive = line(await report(byHand.opts), "temmo-bus");
   assert.equal(inactive.status, "fail");
   assert.match(inactive.fix, /systemctl --user restart temmo-bus/);
 
   const active = make({ runImpl: (cmd, args) => (args.includes("is-active") ? { code: 0, stdout: "active\n", stderr: "" } : { code: 0, stdout: "", stderr: "" }) });
-  writeFileSync(unit, "[Unit]\n");
   mkdirSync(path.join(active.home, ".config", "systemd", "user"), { recursive: true });
   writeFileSync(path.join(active.home, ".config", "systemd", "user", "temmo-bus.service"), "[Unit]\n");
   assert.equal(line(await report(active.opts), "temmo-bus").status, "ok");
@@ -174,8 +182,8 @@ test("the text report prints one padded line per part with the fix in brackets",
   const h = make();
   const text = await report(h.opts, []);
   const rows = text.trim().split("\n");
-  assert.equal(rows.length, 14);
-  assert.match(rows[0], /^node\s+ok {2}v\d+/);
+  assert.equal(rows.length, 15);
+  assert.match(rows[0], /^node\s+ok {4}v\d+/);
   const sandbox = rows.find((r) => r.startsWith("sandbox"));
   assert.match(sandbox, /warn {2}.*\[fix: .+\]/);
 });
@@ -188,4 +196,36 @@ test("temmo doctor runs without TEMMO_PROJECT and TEMMO_PEER, and --json reaches
   assert.doesNotMatch(text, /disabled/);
   const lines = JSON.parse(text);
   assert.ok(lines.some((l) => l.part === "node" && l.status === "ok"));
+});
+
+test("a command that blocks does not make an answering service look down, and every command has a time limit", async () => {
+  // The probe gives up after 300 ms of wall clock, as the real ones do after 3 s; each command blocks the process for 200 ms.
+  const slow = () => new Promise((resolve) => { const start = Date.now(); setTimeout(() => resolve(Date.now() - start < 300), 20); });
+  const limits = [];
+  // The sandbox check runs its commands as soon as the runner answers, while the bus and the UI are still being asked.
+  const h = make({ bins: ["git", "gh", "openshell", "systemctl"], probes: { bus: slow, ui: slow }, runImpl: (_cmd, _args, opts) => {
+    limits.push(opts?.timeout);
+    spawnSync(process.execPath, ["-e", "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)"]);
+    return { code: 0, stdout: "active\n", stderr: "" };
+  } });
+  const lines = await report(h.opts);
+  for (const part of ["bus", "ui"]) assert.equal(line(lines, part).status, "ok", part);
+  assert.ok(limits.length >= 4 && limits.every((ms) => ms > 0), `each command is limited: ${limits}`);
+});
+
+test("gh that never answers is not called signed out, and a mistyped flag is refused", async () => {
+  const hung = make({ bins: ["gh"], runImpl: () => ({ code: 1, stdout: "", stderr: "spawnSync gh ETIMEDOUT" }) });
+  assert.match(line(await report(hung.opts), "gh").found, /no answer/);
+  const typo = make();
+  assert.equal(await doctor(["--jsno"], typo.opts), 1);
+  assert.match(typo.text(), /unknown argument --jsno/);
+  assert.deepEqual(typo.calls, [], "nothing ran");
+});
+
+test("postgres down is its own failing line, before the services that need it", async () => {
+  const lines = await report(make({ probes: { postgres: async () => false, bus: async () => false } }).opts);
+  assert.equal(line(lines, "postgres").status, "fail");
+  assert.match(line(lines, "postgres").fix, /postgres up/);
+  assert.ok(lines.findIndex((l) => l.part === "postgres") < lines.findIndex((l) => l.part === "bus"));
+  assert.equal(line(await report(make().opts), "postgres").status, "ok");
 });

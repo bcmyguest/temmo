@@ -12,7 +12,7 @@ type Out = NodeJS.WritableStream & { isTTY?: boolean };
 type Streams = { out: Out; err: Out };
 export type KeyInput = Pick<ReadStream, "isRaw" | "readableFlowing" | "isTTY" | "on" | "off" | "once" | "pause" | "resume" | "setRawMode">;
 
-async function waitForLocalKey(input: KeyInput): Promise<boolean> {
+function waitForLocalKey(input: KeyInput): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const wasRaw = input.isRaw;
     const wasFlowing = input.readableFlowing === true;

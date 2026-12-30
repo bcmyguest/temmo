@@ -6,6 +6,9 @@ import { appCli, NPM_LOCK } from "../npm-app.ts";
 import { readJson } from "../store.ts";
 import type { DoctorCheck } from "./types.ts";
 
+// Projects named on the line; the count covers the rest.
+const SHOWN = 5;
+
 const major = (v: string) => Number(v.split(".")[0]);
 
 /** Node against package.json engines.node; an engines field doctor cannot read passes with a note. */
@@ -36,7 +39,7 @@ export const checkConfig: DoctorCheck = ({ env }) => {
 export const checkProjects: DoctorCheck = ({ env }) => {
   const projects = listProjects(env);
   return projects.length
-    ? { part: "projects", status: "ok", found: `${projects.length}: ${projects.map((p) => p.project).join(", ")}` }
+    ? { part: "projects", status: "ok", found: `${projects.length}: ${projects.slice(0, SHOWN).map((p) => p.project).join(", ")}${projects.length > SHOWN ? ", …" : ""}` }
     : { part: "projects", status: "warn", found: "no projects recorded", fix: "temmo setup" };
 };
 

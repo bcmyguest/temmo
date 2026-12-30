@@ -11,8 +11,10 @@ export interface DoctorDeps {
   root: string;
   run: Run;
   which: Which;
-  probes: { bus: () => Promise<boolean>; runner: () => Promise<boolean>; ui: () => Promise<boolean> };
+  probes: { postgres: () => Promise<boolean>; bus: () => Promise<boolean>; runner: () => Promise<boolean>; ui: () => Promise<boolean> };
 }
 
+/** Time budget for one command a check runs; it blocks the others meanwhile, so it is short. */
+export const COMMAND_TIMEOUT_MS = 8000;
 /** Time budget for one check; a check past it becomes a fail line and never hangs the report. */
 export const CHECK_TIMEOUT_MS = 20_000;
