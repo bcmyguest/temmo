@@ -89,7 +89,7 @@ import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 import { createUsagePoll } from "./usage-poll.ts";
-import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
+import { localModel, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
 import { droppedConnection, resendInput } from "../lib/turn-retry.ts";
 import { createStallWatch } from "./stall-watch.ts";
 import { DROPPED_RETRY_MS, stopResend, waitToResend } from "./dropped-turn.ts";
