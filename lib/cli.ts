@@ -42,6 +42,7 @@ import { REQUIRE_RUN_CODE_ENV } from "./code-mode.ts";
 import { readsThroughRunCode } from "./code-run.ts";
 import { harnessProcess } from "./process.ts";
 import { threadListen, threadMessages } from "./thread-channels.ts";
+import { archiveIdleCli } from "./archive-idle-cli.ts";
 import { MESSAGES_MAX } from "./thread-channel-store.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { approvalCli } from "./approval-cli.ts";
@@ -66,6 +67,9 @@ export const USAGE = `usage: temmo <command>
   thread listen <id> on|off   listen to every post in a thread, or only to posts that @mention this session
   thread messages <id> [--since ISO|ID] [--limit N]
                               show a thread's posts, oldest first (default 30, max 100); read-only
+  thread archive-idle [--dry-run | --undo]
+                              run the daily idle-archive sweep by hand, report what it would archive without writing
+                              (--dry-run), or restore the threads the last recorded sweep archived (--undo)
   wait [SECONDS]              block up to SECONDS (default 25, max 45) for a new message, then show it
   wait idle:<peer#session> [SECONDS]
                               block until that agent has no turn running (or its session ended)
@@ -623,6 +627,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
 
     if (cmd === "thread") {
       const [sub, id, ...words] = rest;
+      if (sub === "archive-idle") return await archiveIdleCli(rest.slice(1), { env, cfg, out, err });
       if (sub === "listen" && id && words.length === 1 && (words[0] === "on" || words[0] === "off")) {
         const set = await threadListen(cfg, id, words[0] === "on");
         out.write(`${set.listening ? "listening" : "muted"} in ${set.thread}\n`);
