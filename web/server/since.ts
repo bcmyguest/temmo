@@ -2,7 +2,7 @@
 // land, and sessions the registry marks failed -- since the operator's last Mark seen. No model call, no GitHub call.
 import { UNTITLED } from "../../lib/threads.ts";
 import { homeSeen, homeSeenFile } from "../../lib/home-seen.ts";
-import { mergedPrs } from "./merged-prs.ts";
+import type { MergedReader } from "./merged-prs.ts";
 import { shippedBuilds } from "./shipped.ts";
 import { readyReviews } from "./land-reviews.ts";
 
@@ -51,7 +51,7 @@ export function sessionNames(projects: { threads?: Json[]; tasks?: Json }[]): Ma
 }
 
 /** The card's rows since `at`, newest first: merged builds, ready reviews (leaving out `opened`) and failed sessions. */
-export function sinceRows(projects: SinceProject[], at: number, opened: Set<string> = new Set(), names = new Map()): SinceRow[] {
+export function sinceRows(projects: SinceProject[], at: number, opened: Set<string> = new Set(), names = new Map(), merged: MergedReader = () => []): SinceRow[] {
   const rows: SinceRow[] = [];
   for (const item of projects) {
     if (item.tasks && item.root) {
@@ -62,7 +62,7 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
     }
     // Merged pull requests the checkout's own origin/main log names; a review packet that landed the same commit already rows it.
     const landed = new Set(rows.filter(row => row.kind === "merged").map(row => row.commit));
-    for (const pr of mergedPrs(item.root, at)) {
+    for (const pr of merged(item.root, at)) {
       if (landed.has(pr.commit)) continue;
       rows.push({ kind: "merged", title: pr.title, project: item.name, at: pr.at, commit: pr.commit, ...(pr.url ? { url: pr.url } : {}) });
     }
@@ -90,8 +90,8 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
 }
 
 /** The snapshot's since field: the last Mark seen, the newest rows since it, and how many the card folds away. */
-export function sinceCard(projects: SinceProject[], at: number, opened: Set<string> = new Set(), names = sessionNames(projects)) {
-  const rows = sinceRows(projects, at, opened, names);
+export function sinceCard(projects: SinceProject[], at: number, opened: Set<string> = new Set(), names = sessionNames(projects), merged: MergedReader = () => []) {
+  const rows = sinceRows(projects, at, opened, names, merged);
   return { at, rows: rows.slice(0, SINCE_ROWS), more: Math.max(0, rows.length - SINCE_ROWS) };
 }
 
@@ -111,12 +111,12 @@ export function homeSeenAction(stateDir: string, by: string | undefined, at: num
  * Home's since field for one snapshot: the shown projects become the card's sources only on Home's view of a
  * not-hosted server; `parts` fills one shown project's checkout, threads and registry sessions from the snapshot.
  */
-export function homeSinceField({ shown, project, scope, hosted, stateDir, opened, operator, at, parts }: {
-  shown: Json[]; project: Json; scope?: string; hosted: boolean; stateDir: string; opened: Set<string>; operator: string; at: number;
+export function homeSinceField({ shown, project, scope, hosted, stateDir, opened, operator, at, parts, merged }: {
+  shown: Json[]; project: Json; scope?: string; hosted: boolean; stateDir: string; opened: Set<string>; operator: string; at: number; merged: MergedReader;
   parts: (item: Json) => { root: string; threads: Json[]; sessions: Json[]; landable: boolean };
 }) {
   const sources = scope === "home" && !hosted ? shown.filter(item => !item.failed).map(item => ({ name: item.cfg.project, tasks: item.tasks, ...parts(item) })) : [];
-  return sinceField(stateDir, sources, opened, operator, at);
+  return sinceField(stateDir, sources, opened, operator, at, merged);
 }
 
 /**
@@ -127,12 +127,12 @@ export function homeSinceField({ shown, project, scope, hosted, stateDir, opened
  * Only the Home view of a not-hosted server passes sources (the snapshot builds them for that view alone), so any
  * other view reads and stores nothing: the mark belongs to the card the operator sees on Home, and nowhere else.
  */
-export function sinceField(stateDir: string, sources: SinceProject[], opened: Set<string>, operator: string, at: number) {
+export function sinceField(stateDir: string, sources: SinceProject[], opened: Set<string>, operator: string, at: number, merged: MergedReader = () => []) {
   if (!sources.length) return { since: null, homeNames: null };
   const seenStore = homeSeen(homeSeenFile(stateDir));
   const lastSeen = seenStore.read(operator);
   if (!lastSeen) seenStore.mark(operator, at);
   const homeNames = sources.length ? sessionNames(sources) : null;
-  const card = lastSeen && homeNames ? sinceCard(sources, lastSeen, opened, homeNames) : null;
+  const card = lastSeen && homeNames ? sinceCard(sources, lastSeen, opened, homeNames, merged) : null;
   return { since: card && card.rows.length ? card : null, homeNames };
 }

@@ -81,6 +81,7 @@ import { taskTags } from "../lib/task-tags.js";
 import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { homeSinceField, homeSeenAction } from "./since.ts";
+import { createMergedPrs } from "./merged-prs.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -662,6 +663,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     pushTimer.unref?.();
   }
   const cardWork = createSessionCardWork({ env, broadcast });
+  const mergedPrs = createMergedPrs({ broadcast });
   const updatesHold = hosted ? null : deployHold(env);
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
@@ -1882,7 +1884,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     // Run requests and previews show in their session's view and in that session's thread, nowhere else.
     const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
     // The "Since <time>" card (docs/phone-ui.md): rows built in since.ts, absent until a change comes after the mark.
-    const { since, homeNames } = homeSinceField({ shown, project, scope, hosted, stateDir: project.cfg.stateDir, opened: openedReviews, operator: operator ?? "", at: now(), parts: (item: Json) => ({ root: taskRoot(item), threads: item.threads?.list(operator) || [], sessions: item === project ? list : agentsOf(item), landable: canLand(item) }) });
+    const { since, homeNames } = homeSinceField({ shown, project, scope, hosted, stateDir: project.cfg.stateDir, opened: openedReviews, operator: operator ?? "", at: now(), parts: (item: Json) => ({ root: taskRoot(item), threads: item.threads?.list(operator) || [], sessions: item === project ? list : agentsOf(item), landable: canLand(item) }), merged: mergedPrs.rows });
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
