@@ -137,39 +137,63 @@ function backup(file: string, now: number): string {
   }
 }
 
-/**
- * Replaces the "concurrency" key of defaults.json with raw, leaving every other key as it was. raw must parse with no
- * problem; only the fields it sets are written. The old file is copied to <file>.bak-<unix seconds> first, and the new one
- * lands through a temp file and a rename under the file's lock. A missing defaults.json is created and needs no backup;
- * one that is not a JSON object is refused, since rewriting it would drop whatever it holds.
- */
-/** Replaces one key of defaults.json, leaving every other key as it was; see writeConcurrency. The value may be a
- * function of the whole file, so a write can merge into what the key already holds (mergeConcurrency). */
 type KeyWrite = { file: string; backup: string | null };
 type KeyOfDefaults = "concurrency" | "fallbacks" | "previews" | "autoMerge" | "hostStarts";
 // Only the concurrency merge writes through a function, of the limits the key already holds.
 type KeyWriter = (current: Record<string, unknown>) => Partial<Concurrency>;
+
+/**
+ * The held core of replaceKey: reads defaults.json at `file`, refuses a file that is not a JSON object (a rewrite
+ * would drop whatever it holds), backs the old file up, and lands the new one through a temp file and a rename.
+ * `apply` maps the parsed file to what it becomes; a missing file needs no backup. Returns the backup path, or
+ * null when the file did not exist. Callers must hold the file's lock: replaceKey is the version that takes it.
+ */
+function rewriteDefaultsHeld(file: string, apply: (current: Record<string, unknown>) => Record<string, unknown>, now: number): string | null {
+  let text: string | null = null;
+  try { text = readFileSync(file, "utf8"); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
+  let current: Record<string, unknown> = {};
+  if (text !== null) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { parsed = undefined; }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new ConcurrencyWriteError(409, `${file} is not a JSON object; fix it by hand first`);
+    current = parsed as Record<string, unknown>;
+  }
+  const saved = text === null ? null : backup(file, now);
+  writeFileAtomic(file, JSON.stringify(apply(current), null, 2) + "\n");
+  return saved;
+}
+
+/**
+ * Replaces one key of defaults.json, leaving every other key as it was; see writeConcurrency. The value may be a
+ * function of the whole file, so a write can merge into what the key already holds (mergeConcurrency).
+ */
 function replaceKey(key: KeyOfDefaults, value: KeyWriter, env: NodeJS.ProcessEnv, now: number): KeyWrite;
 function replaceKey(key: KeyOfDefaults, value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite;
 function replaceKey(key: KeyOfDefaults, value: unknown, env: NodeJS.ProcessEnv, now: number): KeyWrite {
   const file = path.join(configDir(env), "defaults.json");
-  const locked = withLockSync(file, () => {
-    let text: string | null = null;
-    try { text = readFileSync(file, "utf8"); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
-    let current: Record<string, unknown> = {};
-    if (text !== null) {
-      let parsed: unknown;
-      try { parsed = JSON.parse(text); } catch { parsed = undefined; }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new ConcurrencyWriteError(409, `${file} is not a JSON object; fix it by hand first`);
-      current = parsed as Record<string, unknown>;
-    }
+  const locked = withLockSync(file, () => rewriteDefaultsHeld(file, (current) => {
     const next = typeof value === "function" ? (value as KeyWriter)(current) : value;
-    const saved = text === null ? null : backup(file, now);
-    writeFileAtomic(file, JSON.stringify({ ...current, [key]: next }, null, 2) + "\n");
-    return saved;
-  });
+    return { ...current, [key]: next };
+  }, now));
   if (!locked.locked) throw new ConcurrencyWriteError(409, `${file} is busy; retry`);
   return { file, backup: locked.value };
+}
+
+/**
+ * Replaces several keys of defaults.json at once, for a caller that already holds the file's lock (temmo phone's
+ * setPhoneOrigin): the same rules replaceKey enforces — a file that is not a JSON object is refused, the old file
+ * is backed up, and the new one lands atomically. A null value removes that key. Returns the backup path, or null
+ * when the file did not exist.
+ */
+export function replaceKeysUnlocked(file: string, changes: Record<string, unknown>, now = Date.now()): string | null {
+  return rewriteDefaultsHeld(file, (current) => {
+    const next = { ...current };
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) delete next[key];
+      else next[key] = value;
+    }
+    return next;
+  }, now);
 }
 
 /**
