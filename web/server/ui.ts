@@ -25,7 +25,7 @@ import { buzzes, readAlertLevel, writeAlertLevel } from "../../lib/alerts.ts";
 import { MAX_BODY_CHARS, autoDefaults, claudePermissionSetting, hostStartsAllowed, loadConfig, loadProjects, activityTopic, startDefaultSetting, startPlaceSetting, broadcastTopic, configDir, stateDir, inboxTopic, receiptsTopic, statusTopic, threadTopic, SESSION_LABEL, isGithubLogin, isValidName } from "../../lib/config.ts";
 import { ACTIVITY_TYPES } from "../../lib/activity.ts";
 import { formatInbox, stripControl } from "../../lib/format.ts";
-import { createDecisions, replyBy } from "./decisions.ts";
+import { createDecisions, outcomes, replyBy } from "./decisions.ts";
 import { RESEND_MS, publishKey } from "../../lib/bus-resend.ts";
 import { withOperatorToken } from "../../lib/operator-token.ts";
 import { ensureApprovalKey, signApproval } from "../../lib/approval-signer.ts";
@@ -50,7 +50,7 @@ import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
-import { APPROVAL_ID, CLAUDE_SWITCH_MODES, END_REASONS, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
+import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, childEnv, hostOnlyAgent, claudePermissionFor, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -80,6 +80,8 @@ import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDes
 import { taskTags } from "../lib/task-tags.js";
 import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
+import { homeSinceField, homeSeenAction } from "./since.ts";
+import { createMergedPrs } from "./merged-prs.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -151,7 +153,7 @@ const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 // A move waits for the old session to land its work and the new one to open.
 const HANDOFF_TIMEOUT_MS = 300_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "continue", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "continue", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "home-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const THREAD_ARCHIVE_MS = 60_000;
@@ -344,29 +346,6 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
     ...(e.signedFor ? { signed: e.signedFor } : {}),
   };
   return { id, time, kind: "Approval", sender, from: sender, body: approval.summary, approval };
-}
-
-// Outcome of each approval and the answers to each question (with who sent them), from the broadcast topic's replies and end envelopes.
-function outcomes(events: Json) {
-  const ends = new Map();
-  const endMeta = new Map();
-  const replies = new Map();
-  const senders = new Map();
-  for (const event of events) {
-    const match = readReply(event);
-    if (match && !match.skipped) {
-      if (!replies.has(match.id)) { replies.set(match.id, []); senders.set(match.id, []); }
-      replies.get(match.id).push(match.answer);
-      senders.get(match.id).push(replyBy(event));
-      continue;
-    }
-    const e = parseEnvelope(event.message);
-    if (e?.kind === "approval-end" && APPROVAL_ID.test(e.id as string) && END_REASONS.includes(e.reason as string) && !ends.has(e.id)) {
-      ends.set(e.id, e.reason);
-      endMeta.set(e.id, e);
-    }
-  }
-  return { ends, endMeta, replies, senders };
 }
 
 // The id an approval or question event opens, or a reply or end closes; null for any other event. Cached per event.
@@ -684,6 +663,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     pushTimer.unref?.();
   }
   const cardWork = createSessionCardWork({ env, broadcast });
+  const mergedPrs = createMergedPrs({ broadcast });
   const updatesHold = hosted ? null : deployHold(env);
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
@@ -1084,7 +1064,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
     const newest = latestActivity(project);
-    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus, login: heldLogin } of listSessions(cfg)) {
+    for (const { id, peer, session, online, offlineReason, offlineAt, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus, login: heldLogin } of listSessions(cfg)) {
       // The runner's model for a session it holds, else the one its hooks last recorded.
       const model = heldModel || hookModel;
       const login = heldLogin ?? (online && !runnerStatus ? reportedLogin(newest.get(id)) : null);
@@ -1102,6 +1082,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(where ? { where: cleanText(where, ACTIVITY_NAME_MAX) } : {}), ...(checkout ? { checkout: { ...(checkout.branch ? { branch: cleanText(checkout.branch, ACTIVITY_NAME_MAX) } : {}), head: checkout.head.slice(0, 12), ...(checkout.detached ? { detached: true } : {}) } } : {}),
         ...(typeof model === "string" && model ? { model: cleanText(model, ACTIVITY_NAME_MAX) } : {}),
         ...(offlineReason ? { offlineReason: cleanText(offlineReason, ACTIVITY_NAME_MAX) } : {}),
+        ...(offlineReason && offlineAt ? { offlineAt } : {}),
         ...(login ? { login } : {}),
       });
     }
@@ -1902,6 +1883,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     // Run requests and previews show in their session's view and in that session's thread, nowhere else.
     const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
+    // The "Since <time>" card (docs/phone-ui.md): rows built in since.ts, absent until a change comes after the mark.
+    const { since, homeNames } = homeSinceField({ shown, project, scope, hosted, stateDir: project.cfg.stateDir, opened: openedReviews, operator: operator ?? "", at: now(), parts: (item: Json) => ({ root: taskRoot(item), threads: item.threads?.list(operator) || [], sessions: item === project ? list : agentsOf(item), landable: canLand(item) }), merged: mergedPrs.rows });
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -1928,6 +1911,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       // Unfinished subagent runs ride on each agent for the composer's @session/run picker.
       agents: markMoved(list, shown.filter(item => item !== project && !item.failed).map(item => ({ project: item.cfg.project, cards: agentsOf(item) }))).map((agent: Json) => {
         const card = cardsById.get(agent.id);
+        const threadTitle = homeNames?.get(agent.id)?.title;
         const subagents = [...(card?.subagents || []), ...(kids.get(agent.id) || [])];
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;
         const modelControl = owned?.address === agent.id && ["idle", "running"].includes(owned.status)
@@ -1938,7 +1922,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), ...(held?.address === agent.id ? savedView(held, Boolean(agent.offlineReason) && !agent.online) : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), ...(held?.address === agent.id ? savedView(held, Boolean(agent.offlineReason) && !agent.online) : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}), ...(threadTitle ? { threadTitle } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);
@@ -1954,6 +1938,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(!hosted ? { accountUsage: accountUsage(shown.flatMap(item => item.failed ? [] : startable(item))), shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
         unavailable: shown.filter(item => item.failed).map(item => item.cfg.project),
+        ...(since ? { since } : {}),
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.
         ...(wantProgress ? { progress: shown.flatMap(item => item.failed ? [] : progressPosts(item))
           .sort((a: Json, b: Json) => b.time - a.time).slice(0, MAX_PROGRESS) } : {}) } : {}),
@@ -2805,6 +2790,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         broadcast();
         return json(201, { status: "Marked seen" });
       }
+      if (action === "home-seen") return json(201, homeSeenAction(project.cfg.stateDir, by, now(), broadcast));
       // AG-UI run input from an A2UI surface: its userAction is the answer, mapped onto the approval or question reply path.
       if (action === "a2ui") {
         const run = runTerminal.answer(cfg, forwardedProps?.a2uiAction?.userAction, by);
