@@ -72,7 +72,7 @@ Keep the server private: authenticated, with deny-all default access. See [Secur
 
 ## Phone access
 
-Setup prints these steps:
+`temmo phone` does it in one step: it checks tailscale is installed and signed in, serves the UI port privately (step 2), stores the `https` origin in `~/.config/temmo/defaults.json` (no unit file edited) and prints the restart command. Setup prints these steps:
 
 1. Install [Tailscale](https://tailscale.com/download) on this machine and your phone, both signed in to one tailnet.
 2. `tailscale serve --bg --https=443 http://127.0.0.1:8795`
