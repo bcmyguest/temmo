@@ -393,7 +393,7 @@ export async function chooseLimit(cfg: Cfg, {
   id: string; label?: string; typed?: string; start?: typeof startSession; env?: NodeJS.ProcessEnv; now?: number;
   listed?: typeof listModels; available?: typeof availableHarnesses;
 }): Promise<ChooseResult> {
-  if (label === WAIT_LABEL) { await planWait(cfg, { id, now }); return { status: "waiting", detail: "Waiting for reset" }; }
+  if (label === WAIT_LABEL) { const planned = await planWait(cfg, { id, now }); return planned.busy ? { status: "failed", detail: "The limit card is busy; try again" } : { status: "waiting", detail: "Waiting for reset" }; }
   // Typed text is resolved before the lock: listing models can spawn a CLI.
   let picked: Replacement | null = null;
   if (typeof typed === "string" && typed.trim()) {

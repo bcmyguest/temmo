@@ -32,17 +32,19 @@ export function planDueAt(resetsAt: number): number {
 /**
  * Stores the wait-for-reset plan on a card: every session on it continues one minute after the reset. A card with an
  * unknown reset time gets no plan and stays as it is: the operator continues those sessions themselves. A plan already
- * done is never rewritten.
+ * done is never rewritten. A busy card lock is reported, not swallowed: the caller says the card is busy instead of
+ * claiming a wait that was not stored.
  */
-export async function planWait(cfg: Cfg, { id, now = Date.now() }: { id: string; now?: number }): Promise<void> {
+export async function planWait(cfg: Cfg, { id, now = Date.now() }: { id: string; now?: number }): Promise<{ busy: boolean }> {
   const card: CardWithPlan | null = readCard(asCfg(cfg), id);
-  if (!card || !knownReset(card.resetsAt)) return;
+  if (!card || !knownReset(card.resetsAt)) return { busy: false };
   const plan: LimitPlan = { dueAt: planDueAt(card.resetsAt), chosenAt: now };
-  await withLock(cardFile(asCfg(cfg), id), async () => {
+  const held = await withLock(cardFile(asCfg(cfg), id), async () => {
     const current: CardWithPlan | null = readCard(asCfg(cfg), id);
     if (!current || !knownReset(current.resetsAt) || current.plan?.done) return;
     writeJson(cardFile(asCfg(cfg), id), { ...current, plan });
   });
+  return { busy: !held.locked };
 }
 
 /** Every limit card in a project's store; a card that cannot be read is left out. */
