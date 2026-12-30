@@ -10,6 +10,7 @@ import { BRANCH, LandRefused, execRun, landRun, requestLand, type LandRun } from
 import { runOfBranch } from "./merge-sweep.ts";
 import { pollCached, publish, type Cfg } from "./messaging.ts";
 import { requestPr } from "./pr-card.ts";
+import { guardRun } from "./push-guard.ts";
 import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
@@ -204,7 +205,8 @@ export function prStatePhrase(state: PrState): string {
 /**
  * Host side: copies the sandbox commits to the worktree (syncBack), then pushes the worktree's branch and opens its PR
  * into main, or updates the open one's body. The note is the PR body; an empty note lets gh fill it from the commits.
- * With branch, the worktree must be on team/<run id>: that local branch (landBranch copies it from the sandbox clone,
+ * A push whose pre-push hook edits the worktree and refuses leaves the worktree as it was, and its failure names the
+ * hook's files and output (lib/push-guard.ts). With branch, the worktree must be on team/<run id>: that local branch (landBranch copies it from the sandbox clone,
  * else the host repo has it) is pushed as team/<run id>--<slug> and gets its own PR, so each lane of a run lands apart.
  */
 export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBranch, run = landRun }: {
@@ -229,7 +231,8 @@ export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBran
   }
   await refuseLanded(pushed, { run, cwd });
   const body = String(note).trim().slice(0, PR_BODY_MAX);
-  const opened = await requestLand(pushed, { run, cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
+  // The push runs the repo's hooks: guardRun restores whatever a refusing hook edited in the worktree and names it (lib/push-guard.ts).
+  const opened = await requestLand(pushed, { run: guardRun(run, cwd), cwd, newBranchOnRewrite: true, ...(body ? { description: body } : {}) });
   if (!opened.created && body) {
     const edited = await run("gh", ["pr", "edit", opened.url, "--body", body], { cwd, encoding: "utf8" });
     if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
