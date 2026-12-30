@@ -1,0 +1,84 @@
+name: android
+
+# Tests and builds the Android app (docs/android.md) when it changes. A run by hand from main publishes the version in
+# android/app/build.gradle.kts. Its tag, android-X.Y.Z, must stay clear of cliff.toml's tag_pattern for Temmo's releases.
+on:
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.4"
+      - run: gradle -p android testDebugUnitTest lintDebug assembleDebug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: temmo-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Holds the signing key; its protection rule asks the operator before each release.
+    environment: android-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.4"
+          cache-disabled: true
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TEMMO_ANDROID_KEYSTORE: ${{ runner.temp }}/release.keystore
+          TEMMO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TEMMO_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TEMMO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 TEMMO_ANDROID_KEYSTORE_PASSWORD TEMMO_ANDROID_KEY_ALIAS TEMMO_ANDROID_KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the android-release environment"; exit 1; }
+          done
+          trap 'rm -f "$TEMMO_ANDROID_KEYSTORE"' EXIT
+          base64 -d <<<"$KEYSTORE_BASE64" > "$TEMMO_ANDROID_KEYSTORE"
+          gradle -p android assembleRelease
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify --print-certs "$apk"
+          version=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $version is not X.Y.Z"; exit 1; }
+          file=temmo-android-$version.apk
+          cp "$apk" "$file"
+          sha256sum "$file" > "$file.sha256"
+          gh release create "android-$version" "$file" "$file.sha256" --target "$GITHUB_SHA" --latest=false \
+            --title "Temmo for Android $version" --notes "Install and setup: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/android.md"

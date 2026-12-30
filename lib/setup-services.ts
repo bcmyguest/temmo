@@ -39,7 +39,7 @@ const START_TIMEOUT_MS = 60_000;
 const NO_POSTGRES_TIMEOUT_MS = 5000;
 const POLL_MS = 250;
 const OPENSHELL_TIMEOUT_MS = 15_000;
-const POSTGRES_UP = "npx -p @temmo/cli temmo postgres up";
+export const POSTGRES_UP = "npx -p @temmo/cli temmo postgres up";
 // The release temmo is tested with; from 0.1.14 the installer finds no Debian or RPM package in the latest release.
 const OPENSHELL_INSTALL = "curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh";
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Temmo</string>
+    <string name="connect_title">Connect to your Temmo</string>
+    <string name="address_label">Server address</string>
+    <string name="address_hint" translatable="false">https://host.tailnet.ts.net</string>
+    <string name="address_help">Your phone must reach this address. With Tailscale, turn it on first.</string>
+    <string name="connect">Connect</string>
+    <string name="address_http">Use the https address.</string>
+    <string name="address_invalid">Enter an address such as https://host.tailnet.ts.net.</string>
+    <string name="unreachable">Cannot reach %1$s</string>
+    <string name="try_again">Try again</string>
+    <string name="change_server">Change server</string>
+    <string name="channel_important">Needs you</string>
+    <string name="channel_messages">Messages</string>
+</resources>
