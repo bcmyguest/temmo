@@ -45,7 +45,7 @@ import { BUILDER_START_TIMEOUT_MS, builderPaths, builderResumePrompt, stoppedBui
 import { gitRunner, pickedWorktree } from "../lib/sessions/git-refs.ts";
 import { parentBranch } from "../lib/thread-branch.ts";
 import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, noSandboxRefusal, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
-import { acpAgent } from "../lib/acp-agents.ts";
+import { acpAgent, builderContinuationRefusal } from "../lib/acp-agents.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
 import { addSample, appendTurnUsage, turnRecords, type UsageSample } from "../lib/turn-usage.ts";
@@ -2137,6 +2137,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   async function continueBuilder({ project, taskId, harness }: Json) {
     if (!configs.has(project)) fail(400, "Unknown project");
     if (isProjectPaused(configs.get(project))) fail(409, PROJECT_PAUSED);
+    const refusal = builderContinuationRefusal(harness, env);
+    if (refusal) fail(400, refusal);
     if (typeof taskId !== "string" || !taskId) fail(400, "Invalid task id");
     const task = openTasks(project, env).list().find(task => task.id === taskId);
     const previous = task && stoppedBuilder(project, task, env);

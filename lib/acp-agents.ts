@@ -111,3 +111,12 @@ export function acpAgent(name: unknown, env: NodeJS.ProcessEnv = process.env): A
 export function isHarnessName(name: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
   return typeof name === "string" && (BUILT_IN_HARNESSES.includes(name) || acpAgent(name, env) !== undefined);
 }
+
+/**
+ * Why this harness may not continue a stopped builder, or null when it may. A builder continuation opens with no place
+ * and no mode asked of the operator, and an ACP agent starts only where both are shown; the UI route refuses the same.
+ */
+export function builderContinuationRefusal(harness: unknown, env: NodeJS.ProcessEnv = process.env): string | null {
+  const agent = acpAgent(harness, env);
+  return agent ? `${agent.label} cannot continue a builder; pick a built-in harness` : null;
+}
