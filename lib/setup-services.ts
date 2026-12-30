@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { hostStartsAllowed, startPlaceSetting } from "./config.ts";
+import { hostStartsAllowed, startPlaceSetting, stateDir } from "./config.ts";
 import { type ServiceRole, installedServices, unitsDir } from "./names.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { parseSandboxList } from "./sandbox.ts";
@@ -168,17 +168,30 @@ export async function ensureService(service: Service, { env, root, run, which, p
   return await waitForAnswer(name, answers, run, timeoutMs) ? { works: true, note: `running${where}` } : silent(`started ${name}`, log);
 }
 
-// The environment the runner process really has, drop-ins included; null when systemd or /proc does not say.
+// The environment the runner process really has, drop-ins included; null when the pid and /proc do not say.
 function runnerEnvironment({ env, run, which }: ServiceContext): Env | null {
-  if (!which("systemctl", env)) return null;
-  const pid = run("systemctl", ["--user", "show", "-p", "MainPID", "--value", installedServices(env, ["runner"])[0]]).stdout.trim();
-  if (!/^[1-9]\d*$/.test(pid)) return null;
+  const pid = runnerPid({ env, run, which });
+  if (!pid) return null;
   try {
     return Object.fromEntries(fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").filter(Boolean).map((pair) => {
       const at = pair.indexOf("=");
       return [pair.slice(0, at), pair.slice(at + 1)];
     }));
   } catch { return null; }
+}
+
+// The runner's pid: systemd's MainPID while the unit runs it; a runner started outside systemd leaves its pid in
+// the lock file beside the durable log, which the runner writes while it holds the single-instance lock (runner/main.mjs).
+function runnerPid({ env, run, which }: Pick<ServiceContext, "env" | "run" | "which">): string {
+  if (which("systemctl", env)) {
+    const pid = run("systemctl", ["--user", "show", "-p", "MainPID", "--value", installedServices(env, ["runner"])[0]]).stdout.trim();
+    if (/^[1-9]\d*$/.test(pid)) return pid;
+  }
+  try {
+    const lock = path.join(path.dirname(env.TEMMO_RUNNER_DB || path.join(stateDir(env), "runner.db")), "runner.lock");
+    const pid = fs.readFileSync(lock, "utf8").trim();
+    return /^[1-9]\d*$/.test(pid) ? pid : "";
+  } catch { return ""; }
 }
 
 /** What a start does while the app offers no sandbox (defaultStartPlace in lib/sessions/launch.ts). */
