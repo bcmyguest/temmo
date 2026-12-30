@@ -1,6 +1,5 @@
 // Single-instance lock: a pid file beside the workflow log, replaced only when its process is gone.
-// A pid alone does not identify the holder: once reused it can name an unrelated process, so the file also
-// records the holder's /proc start tick, and anything that is not one whole holder line is treated as stale.
+// <file>.start names the same pid with its /proc start tick, so a reused pid is told from the holder.
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { processStart } from "../lib/process.ts";
@@ -17,56 +16,48 @@ const alive = (pid: number): boolean => {
   }
 };
 
-interface Holder {
-  pid: number;
-  // The /proc start tick written with the pid, or null where /proc was unavailable; a tick proves the pid is
-  // still the holder's process, a null leaves the pid as the only identity.
-  start: string | null;
-}
-
-/** The lock file's holder, or null when the file is absent or not one whole line this writer produces. */
-const holder = (file: string): Holder | null => {
-  let raw: string;
+const read = (file: string): string => {
   try {
-    raw = readFileSync(file, "utf8");
+    return readFileSync(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
     throw error;
   }
-  const parsed = /^(\d+) (-|\d+)\n?$/.exec(raw);
-  if (!parsed) return null;
-  return { pid: Number(parsed[1]), start: parsed[2] === "-" ? null : parsed[2] };
 };
 
-/** Whether the recorded process is still the one that wrote the file: alive, and with an unchanged start tick. */
-const holds = ({ pid, start }: Holder): boolean => {
-  if (!alive(pid)) return false;
-  if (start === null) return true;
-  return processStart(pid) === start;
+/** The live process that holds the lock, or 0. A pid without its newline was cut off mid-write and names nobody. */
+const holder = (file: string): number => {
+  const pid = Number(/^(\d+)\n$/.exec(read(file))?.[1] ?? 0);
+  if (!alive(pid)) return 0;
+  // A runner from before the start file wrote only its pid, which then stays the only identity.
+  const [of, start] = read(`${file}.start`).trim().split(" ");
+  const now = processStart(pid);
+  return Number(of) === pid && start && now && start !== now ? 0 : pid;
+};
+
+// Renamed into place, so a crash never leaves half a line.
+const replace = (file: string, text: string) => {
+  writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
 };
 
 /** Takes the lock at file; throws while another live runner holds it. Resolves to a release function. */
 export function acquireLock(file: string): () => void {
   // SQLite's file lock ends with its process, so a guard left by a crash never blocks the next start.
   const guard = new DatabaseSync(`${file}.guard`, { timeout: GUARD_WAIT_MS });
-  const line = `${process.pid} ${processStart(process.pid) ?? "-"}\n`;
   try {
     guard.exec("BEGIN EXCLUSIVE");
-    const current = holder(file);
-    if (current && holds(current)) throw new Error(`another runner holds ${file} (pid ${current.pid})`);
-    // The rename is atomic, so a reader never sees a half-written pid.
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, line, { mode: 0o600 });
-    renameSync(tmp, file);
+    const pid = holder(file);
+    if (pid) throw new Error(`another runner holds ${file} (pid ${pid})`);
+    replace(`${file}.start`, `${process.pid} ${processStart(process.pid) ?? ""}\n`);
+    replace(file, `${process.pid}\n`);
   } finally {
     guard.close();
   }
-  // Release removes the lock only while the file is still this holder's; a replaced lock belongs to the next holder.
   return () => {
-    try {
-      if (readFileSync(file, "utf8") === line) rmSync(file, { force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    // A lock that names another process belongs to the next holder.
+    if (read(file) !== `${process.pid}\n`) return;
+    rmSync(file, { force: true });
+    rmSync(`${file}.start`, { force: true });
   };
 }

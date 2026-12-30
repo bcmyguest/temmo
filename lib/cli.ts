@@ -420,8 +420,8 @@ async function interrupt([address, ...extra]: string[], env: Env, { out, err }: 
       return 1;
     }
     if (r.status === 200 || r.status === 202) {
-      out.write("succeeded\tThe runner interrupted the turn.\n");
-      return 0;
+      out.write(r.body?.status === "landing" ? `unsupported\t${r.body.detail}\n` : "succeeded\tThe runner interrupted the turn.\n");
+      return r.body?.status === "landing" ? 1 : 0;
     }
     out.write(`failed\t${r.body?.error || "the runner refused"}\n`);
     return 1;

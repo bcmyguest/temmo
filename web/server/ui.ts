@@ -3075,7 +3075,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           const r = await runner({ socket: runnerSocket(env) }).interrupt(target).catch(() => reject(503, "The session runner is unavailable"));
           if (![200, 202].includes(r.status ?? 0)) reject(r.status ?? 502, r.body?.error || "The runner refused the interrupt");
           broadcast();
-          return json(200, { status: "Interrupted", detail: target });
+          return json(200, r.body?.status === "landing" ? { status: "Not stopped", detail: r.body.detail } : { status: "Interrupted", detail: target });
         }
         return json(200, await interrupt(listSessions(cfg).find(item => item.id === target)));
       }
@@ -3506,10 +3506,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // GET: the concurrency limits from defaults.json (lib/concurrency.ts) and the starts waiting in the runner's start queue
-  // (null when the runner does not answer). PUT {concurrency}: writes only that key, with the checks of the other
-  // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write. It replaces the key, or,
-  // with merge: true, merges the change into the limits already stored under the file's lock, so a save running at the
-  // same time keeps the limit it set instead of being overwritten from a page that read the limits a moment ago.
+  // (null when the runner does not answer). PUT {concurrency}: replaces only that key, with the checks of the other
+  // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write; merge: true keeps the other limits.
   async function concurrency(request: Request) {
     try {
       caller(request);

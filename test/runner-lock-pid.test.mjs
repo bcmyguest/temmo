@@ -1,6 +1,4 @@
-// runner/lock.ts: pid reuse, half-written pid and release ownership.
-// The lock file must name the holder in a way that survives pid reuse, must never be read as a half-written pid,
-// and a release must not remove a lock the file has since passed to another holder.
+// runner/lock.ts: a reused pid, a half-written pid file, and a release after the lock passed on.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -10,63 +8,49 @@ import { acquireLock } from "../runner/lock.ts";
 import { processStart } from "../lib/process.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
-const tmp = () => tempDir({ after }, "temmo-lock-");
+const linux = { skip: process.platform !== "linux" && "needs /proc" };
 
-// A live process whose pid we can point a lock file at, with the /proc start tick that identifies it.
-function liveHolder(t, dir) {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", env: { ...process.env, HOME: dir } });
+// A live process a lock file can name, with its /proc start tick.
+function lab(t) {
+  const file = path.join(tempDir({ after }, "temmo-lock-"), "runner.lock");
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   t.after(() => child.kill());
-  const start = processStart(child.pid);
-  assert.ok(start, "expected /proc to expose a start tick on this platform");
-  return { pid: child.pid, start };
+  return { file, pid: child.pid, start: processStart(child.pid) };
 }
 
-test("a release removes the lock while the file is still the holder's", (t) => {
-  const file = path.join(tmp(), "runner.lock");
+test("a pid that now belongs to another process does not block the next start", linux, (t) => {
+  const { file, pid, start } = lab(t);
+  writeFileSync(file, `${pid}\n`);
+  writeFileSync(`${file}.start`, `${pid} ${start}\n`);
+  assert.throws(() => acquireLock(file), /another runner holds/, "the holder itself keeps the lock");
+  writeFileSync(`${file}.start`, `${pid} ${Number(start) + 1}\n`);
+  acquireLock(file)();
+});
+
+test("a live runner from before the start file keeps its lock", (t) => {
+  const { file, pid } = lab(t);
+  writeFileSync(file, `${pid}\n`);
+  assert.throws(() => acquireLock(file), /another runner holds/);
+  // Left by an earlier holder: it says nothing about this pid.
+  writeFileSync(`${file}.start`, `${pid + 1} 1\n`);
+  assert.throws(() => acquireLock(file), /another runner holds/);
+});
+
+test("a half-written pid does not block the next start", (t) => {
+  const { file, pid } = lab(t);
+  // No newline: the write was cut off, so the digits may be the front of a longer pid.
+  writeFileSync(file, String(pid));
+  acquireLock(file)();
+});
+
+test("a release removes its own lock and leaves one that passed to another process", (t) => {
+  const { file, pid } = lab(t);
   const release = acquireLock(file);
-  assert.match(readFileSync(file, "utf8"), new RegExp(`^${process.pid} (\\d+|-)\\n$`));
+  writeFileSync(file, `${pid}\n`);
+  release();
+  assert.equal(readFileSync(file, "utf8"), `${pid}\n`);
+  writeFileSync(file, `${process.pid}\n`);
   release();
   assert.equal(existsSync(file), false);
-});
-
-test("a live pid whose start tick no longer matches the lock file does not block the next start", (t) => {
-  const dir = tmp();
-  const file = path.join(dir, "runner.lock");
-  const holder = liveHolder(t, dir);
-  writeFileSync(file, `${holder.pid} ${holder.start}\n`);
-  // The recorded process is alive and unchanged: it still holds the lock.
-  assert.throws(() => acquireLock(file), /another runner holds/);
-  // The recorded process is gone and its pid was reused: the live process has a different start tick.
-  writeFileSync(file, `${holder.pid} ${Number(holder.start) + 100_000}\n`);
-  const release = acquireLock(file);
-  assert.match(readFileSync(file, "utf8"), new RegExp(`^${process.pid} (\\d+|-)\\n$`));
-  release();
-});
-
-test("a half-written pid file does not block the next start", (t) => {
-  const dir = tmp();
-  const file = path.join(dir, "runner.lock");
-  // A crash mid-write leaves the first bytes of a holder line; here they name pid 1, which is alive.
-  // A pid alone proves nothing, so a file that is not one whole holder line must not be honored.
-  const oneAlive = (() => { try { process.kill(1, 0); return true; } catch (error) { return error.code === "EPERM"; } })();
-  assert.ok(oneAlive, "precondition: pid 1 is alive on this host");
-  writeFileSync(file, "1\n");
-  const release = acquireLock(file);
-  assert.match(readFileSync(file, "utf8"), new RegExp(`^${process.pid} (\\d+|-)\\n$`));
-  release();
-});
-
-test("a release leaves a lock file another process has replaced", (t) => {
-  const dir = tmp();
-  const file = path.join(dir, "runner.lock");
-  const release = acquireLock(file);
-  const holder = liveHolder(t, dir);
-  // The lock passed to the next holder while this release function was still outstanding.
-  const line = `${holder.pid} ${holder.start}\n`;
-  writeFileSync(file, line);
-  release();
-  assert.ok(existsSync(file), "the new holder's lock file must survive the old holder's release");
-  assert.equal(readFileSync(file, "utf8"), line);
-  // The file is still the child's: a fresh acquire is refused.
-  assert.throws(() => acquireLock(file), /another runner holds/);
+  assert.equal(existsSync(`${file}.start`), false);
 });

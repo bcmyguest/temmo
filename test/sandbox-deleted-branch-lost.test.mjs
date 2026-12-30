@@ -65,9 +65,9 @@ test("the last close keeps the sandbox and tells the operator when its copy hold
   assert.equal(await box.close((m) => l.logs.push(m), { tell: (m) => told.push(m) }), true, l.logs.join("\n"));
   assert.deepEqual(names(l), [BOX], l.logs.join("\n"));
   assert.match(l.logs.join("\n"), new RegExp(`kept sandbox ${BOX}`));
-  assert.match(l.logs.join("\n"), /an unreachable commit/);
+  assert.match(l.logs.join("\n"), /deleted branch side/);
   assert.equal(told.length, 1, l.logs.join("\n"));
-  for (const part of [BOX, "/sandbox/work/repo", "an unreachable commit", sha.slice(0, 8)]) assert.match(told[0], new RegExp(part));
+  for (const part of [BOX, "/sandbox/work/repo", "deleted branch side", sha.slice(0, 8)]) assert.match(told[0], new RegExp(part));
   assert.ok(existsSync(path.join(l.work, "repo", ".git")), "the copy is still there to copy out");
   assert.equal(hasCommit(path.join(l.work, "repo"), sha), true, "the commit is still in the sandbox copy");
   l.git(l.root, "fetch", "--quiet", path.join(l.work, "repo"), sha);
@@ -84,7 +84,22 @@ test("the hourly sweep keeps a sandbox whose other copy holds a commit on a bran
   assert.deepEqual(names(l), [BOX], l.logs.join("\n"));
   const kept = await sweepAll(l);
   assert.deepEqual(kept.kept, [BOX], l.logs.at(-1));
-  assert.match(l.logs.at(-1), /an unreachable commit/);
+  assert.match(l.logs.at(-1), /deleted branch side/);
   l.git(l.root, "fetch", "--quiet", other, sha);
   assert.deepEqual((await sweepAll(l)).destroyed, [BOX], l.logs.at(-1));
+});
+
+test("a commit that an amend replaced does not keep the sandbox", async (t) => {
+  const l = lab(t);
+  const box = await open(l);
+  const other = path.join(l.work, "earlier");
+  execFileSync("git", ["clone", "--quiet", l.root, other]);
+  l.git(other, "checkout", "--quiet", "-b", "side");
+  l.git(other, "commit", "--quiet", "--allow-empty", "-m", "first wording");
+  l.git(other, "checkout", "--quiet", "main");
+  l.git(other, "checkout", "--quiet", "side");
+  l.git(other, "commit", "--quiet", "--amend", "--allow-empty", "-m", "second wording");
+  l.git(l.root, "fetch", "--quiet", other, "side");
+  assert.equal(await box.close((m) => l.logs.push(m)), true, l.logs.join("\n"));
+  assert.deepEqual(names(l), [], l.logs.join("\n"));
 });

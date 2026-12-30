@@ -8,9 +8,8 @@ import {
 } from "./sandbox.ts";
 import type { Env, Run } from "./sandbox.ts";
 import { listProjects, stateDir } from "./config.ts";
-import { ignoredFiles, ignoredText } from "./sandbox-ignored.ts";
-import { REFLOG_LOST } from "./sandbox-reflog.ts";
-import type { IgnoredCopy } from "./sandbox-ignored.ts";
+import { ignoredFiles, ignoredText, type IgnoredCopy } from "./sandbox-ignored.ts";
+import { DELETED_BRANCHES } from "./sandbox-reflog.ts";
 import type { ClaimLedger } from "./claim-ledger.ts";
 import { LandingDeferred, landInTurn, track, unlessStopping } from "./landing-queue.ts";
 import type { Stopping } from "./landing-queue.ts";
@@ -204,7 +203,7 @@ for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
     && w=$("$G" -C "$d" worktree list --porcelain 2>/dev/null) && m=$("$G" -C "$d" ls-files -s 2>/dev/null) || { put error; continue; }
   h=$("$G" -C "$d" rev-parse --verify -q HEAD 2>/dev/null) || h=""
   if [ -n "$s" ]; then s=dirty; else s=clean; fi
-  l=$("$G" -C "$d" reflog show --format=%gs HEAD 2>/dev/null | sed -n 's/^checkout: moving from \([0-9a-f]\{40,64\}\) to .*/\1 a detached HEAD/p'; ${REFLOG_LOST})
+  l=$("$G" -C "$d" reflog show --format=%gs HEAD 2>/dev/null | sed -n 's/^checkout: moving from \([0-9a-f]\{40,64\}\) to .*/\1 a detached HEAD/p'; ${DELETED_BRANCHES})
   w=$(printf '%s\n' "$w" | sed -n 's/^HEAD \(.*\)/\1 a linked worktree/p')
   x=""; [ -z "$(ls -A "$c/modules" 2>/dev/null)" ] || x=submodule
   x="$x $(printf '%s\n' "$m" | grep '^160000' | while read -r _ _ _ p; do case "$p" in \"*) echo submodule ;; *) [ ! -e "$d/$p/.git" ] || echo submodule ;; esac; done)"
@@ -232,8 +231,8 @@ const shownName = (name: string) => (/[\p{Cc}]/u.test(name) ? JSON.stringify(nam
 /**
  * What is under WORK that no live claim owns. Something may go only when it is a clone that is clean (no changed tracked files and
  * no untracked ones; ignored files do not count) and the host has its HEAD, every ref, every stash, each detached HEAD it left
- * behind, and every commit HEAD's reflog names that no ref reaches — what a deleted branch, a reset or an amend dropped. A submodule
- * or a worktree outside WORK keeps it unchecked. A failed or cut-off listing is an error, so a caller never takes it for an empty WORK.
+ * behind, and the last commit of each branch it deleted. A submodule or a worktree outside WORK keeps it unchecked. Commits dropped by
+ * a reset, an amend or a rebase do not count. A failed or cut-off listing is an error, so a caller never takes it for an empty WORK.
  */
 export async function unclaimedWork(a: WorkQuery): Promise<{ work: WorkCopy[] } | { error: string }> {
   const listed = await a.exec(a.sandbox, ["sh", "-c", LIST_WORK, "sh", WORK, `${TOOLS}/git-core`, `${TOOLS}/lib`, `${TOOLS}/git-core/git`, a.only ?? ""]);

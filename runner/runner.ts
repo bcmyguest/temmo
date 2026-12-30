@@ -24,7 +24,6 @@ import { autoDecline, replyDecision, APPROVAL_ID } from "../lib/approvals.ts";
 import { cleanQuestions } from "../lib/approval-card.ts";
 import { currentMode, storedMode } from "../lib/mode.ts";
 import { fetchOriginEnd } from "../lib/fetch-origin.ts";
-import { claimableRecord, workdirName } from "../lib/sandbox-claims.ts";
 import { LandingDeferred, landingsSettled } from "../lib/landing-queue.ts";
 import { execRun, type LandRun } from "../lib/land.ts";
 import { rerecordStaleVerifies } from "../lib/verify-record.ts";
@@ -74,7 +73,7 @@ import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spaw
 import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
 import { loginClause, loginFailure, loginNeed } from "../lib/agent-login.ts";
 import { sandboxCapRefusal } from "../lib/sandbox.ts";
-import { boxKey, sessionSandbox } from "../lib/session-box.ts";
+import { sessionSandbox } from "../lib/session-box.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
@@ -84,6 +83,7 @@ import { patternHandoff } from "./pattern-handoff.ts";
 import { createContinue } from "./continue.ts";
 import { createTurnEnd } from "./turn-end.ts";
 import { createLandingWatch } from "./landing-watch.ts";
+import { openWorkdirs } from "./open-workdirs.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
@@ -431,7 +431,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Codex reports the run after its send returns, and an interrupt before that report does nothing.
   function turnSent(s: Json, handle: Json, runId: string) {
     if (!settleStart(s) || s.finished.has(runId) || !owesCut(s)) return;
-    const stop = () => { handle.interrupt().catch((error: Json) => { log(`${s.record.harness}: interrupt failed: ${error.message}`); enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: ERROR, value: `interrupt failed: ${error.message}` })); }); };
+    const failed = (error: Json) => {
+      const value = `interrupt failed: ${error.message}`;
+      log(`${s.record.harness}: ${value}`);
+      void enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: ERROR, value }));
+    };
+    const stop = () => { handle.interrupt().catch(failed); };
     if (s.record.run) stop();
     else s.onRunStarted = stop;
   }
@@ -731,7 +736,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   const rootOf = (project: string) => projectRoot(project, env);
   const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping: () => stopped });
-  // A landing runs with no adapter event and past the stall watchdog's limit, so it gets its own report (runner/landing-watch.ts).
   const landingWatch = createLandingWatch({ now, log, sessions: () => [...sessions.values()] });
   const resolveContinue = createContinue({
     env, fail, saveSession, startInput, rootOf,
@@ -2924,20 +2928,6 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     return sweepOrphanSandboxes({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, live, log });
   }
 
-  // Per project, the workdirs of this harness's open sandbox sessions: at boot an idle one holds no claim until its restore runs.
-  function openWorkdirs(harness: string): Map<string, Set<string>> {
-    const keep = new Map<string, Set<string>>();
-    for (const cfg of configs.values()) {
-      for (const record of listOwned(cfg) as Json[]) {
-        const work = workdirName(record.cwd || "");
-        if (record.harness !== harness || !claimableRecord(record) || !work) continue;
-        const key = boxKey(record.project, record.cwd);
-        keep.set(key, (keep.get(key) ?? new Set()).add(work));
-      }
-    }
-    return keep;
-  }
-
   /**
    * Replaces the policy on each harness's project sandboxes that exist now, so a config change (an approved
    * sandbox proposal, docs/sandbox-proposals.md) reaches idle sandboxes without a runner restart. boot runs it
@@ -2949,7 +2939,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const failed: Array<{ harness: string; why: string }> = [];
     for (const adapter of adapters.values()) {
       try {
-        const open = openWorkdirs(adapter.harness);
+        const open = openWorkdirs(adapter.harness, configs.values());
         await adapter.reapplyPolicy?.([...new Set([...projectNames, ...open.keys()])], log, open);
         refreshed.push(adapter.harness);
       } catch (error: Json) {
