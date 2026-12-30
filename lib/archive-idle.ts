@@ -1,0 +1,60 @@
+/**
+ * The daily idle archive sweep (docs/threads.md "Archive idle threads"): the sidebar's Archive inactive rule
+ * (inactiveThreads in web/lib/thread-groups.ts) at a period of its own, run at most once a day per project by the
+ * UI server. Off until defaults.json sets "archiveIdleSweep": true; "archiveIdleDays" (default 7, 0 turns it off)
+ * is the period. The last sweep of each project is recorded in archive-idle-sweep.json under the state dir, so a
+ * restart does not run it twice and `temmo thread archive-idle --undo` restores exactly what that sweep archived.
+ */
+import { join } from "node:path";
+import { autoDefaults, stateDir } from "./config.ts";
+import { readJson, writeJson } from "./store.ts";
+
+// oxlint-disable-next-line typescript/no-explicit-any -- thread rows and session records are JSON
+type Json = any;
+
+/** The bus's /threads routes over one project (lib/thread-routes.ts threadClient), as the sweep and its undo use them. */
+export type SweepClient = {
+  list(project: string, options: { archived?: boolean }): Promise<Json>;
+  update(id: string, fields: Json): Promise<Json>;
+  get(id: string): Promise<Json>;
+};
+
+export const DAY_MS = 24 * 3_600_000;
+export const DEFAULT_ARCHIVE_IDLE_DAYS = 7;
+const MAX_IDLE_DAYS = 365;
+
+/** Days idle before a sweep archives a thread: defaults.json "archiveIdleDays", default 7; 0 turns the sweep off. */
+export function archiveIdleDays(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = autoDefaults(env)?.archiveIdleDays;
+  if (raw === null || raw === undefined) return DEFAULT_ARCHIVE_IDLE_DAYS;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 && value <= MAX_IDLE_DAYS ? value : DEFAULT_ARCHIVE_IDLE_DAYS;
+}
+
+/** Whether the daily sweep runs at all: defaults.json "archiveIdleSweep"; off until the operator has seen the dry run. */
+export function archiveIdleSweepEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return autoDefaults(env)?.archiveIdleSweep === true;
+}
+
+/** One thread a sweep archived: its id, its title, the status it held before, and the stamp its archive wrote. */
+export type ArchivedThread = { id: string; title: string; status: string; updatedAt: number };
+/** One project's last sweep: when it ran and exactly which threads it archived. */
+export type SweepRecord = { at: number; archived: ArchivedThread[] };
+/** The recorded sweeps, keyed by project. */
+export type SweepState = Record<string, SweepRecord>;
+
+/** Where the sweep records live: archive-idle-sweep.json under the state dir, shared by the UI server and the CLI. */
+export function archiveIdleStateFile(env: NodeJS.ProcessEnv = process.env): string {
+  return join(stateDir(env), "archive-idle-sweep.json");
+}
+
+/** The recorded sweeps as {project: record}; a missing or unreadable file reads as none. */
+export function readSweepState(env: NodeJS.ProcessEnv = process.env): SweepState {
+  const value = readJson<SweepState>(archiveIdleStateFile(env));
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+/** Writes the sweep state to the state file. */
+export function writeSweepState(state: SweepState, env: NodeJS.ProcessEnv = process.env): void {
+  writeJson(archiveIdleStateFile(env), state);
+}

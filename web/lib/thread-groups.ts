@@ -107,13 +107,14 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
 }
 
 /**
- * Threads Archive inactive takes: not archived or pinned, updated over 24 h ago, and every listed session offline, ended
- * or gone, with none failed or holding an open question.
+ * Threads Archive inactive takes: not archived or pinned, updated over idleMs ago, and every listed session offline, ended
+ * or gone, with none failed or holding an open question. The daily idle archive sweep (lib/archive-idle.ts) shares this
+ * rule with a period of its own; the sidebar's manual button keeps the 24 h default.
  */
-export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = []): Thread[] {
+export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = [], idleMs: number = INACTIVE_MS): Thread[] {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   const asked = new Set(tasks.filter(asksOperator).flatMap(task => [task.question?.by, task.owner]));
-  return threads.filter(thread => thread.status !== "archived" && !thread.pinned && now - (thread.updatedAt || 0) > INACTIVE_MS
+  return threads.filter(thread => thread.status !== "archived" && !thread.pinned && now - (thread.updatedAt || 0) > idleMs
     && (thread.sessions || []).every(id => {
       const agent = byId.get(id);
       if (asked.has(id)) return false;

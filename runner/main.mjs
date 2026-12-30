@@ -15,6 +15,8 @@ import { createRunner } from "./runner.ts";
 import { listenControl, runnerSocket } from "./control.ts";
 import { loadSchedules, registerSchedules } from "./schedules.ts";
 import { reflectEnabled, reflectEveryMs, reflectTick, SWEEP_STEP } from "../lib/reflect.ts";
+import { archiveIdleSweepEnabled, archiveIdleDays, DAY_MS } from "../lib/archive-idle.ts";
+import { archiveIdleTick, ARCHIVE_IDLE_SCHEDULE, ARCHIVE_IDLE_STEP } from "../lib/archive-idle-sweep.ts";
 import { startTaskWakes } from "./task-wake.ts";
 import { acquireLock } from "./lock.ts";
 import { factoriesEntry } from "../lib/factory-ticks.ts";
@@ -83,6 +85,12 @@ export async function main(env = process.env) {
     if (reflectEnabled(env)) {
       durable.scheduled("reflect", { everyMs: reflectEveryMs(env), firstStep: SWEEP_STEP }, reflectTick({ env, log }));
       schedules.push("reflect");
+    }
+    // The daily idle archive sweep archives threads idle for archiveIdleDays days, once a day per project
+    // (lib/archive-idle.ts, docs/threads.md "Archive idle threads"); off until defaults.json enables it.
+    if (archiveIdleSweepEnabled(env) && archiveIdleDays(env) > 0) {
+      durable.scheduled(ARCHIVE_IDLE_SCHEDULE, { everyMs: DAY_MS, firstStep: ARCHIVE_IDLE_STEP }, archiveIdleTick({ env, log, projects }));
+      schedules.push(ARCHIVE_IDLE_SCHEDULE);
     }
     runner = createRunner({ projects, adapters, durable, env, log, scheduleErrors: errors, scheduleEntries: entries });
     const recovered = await runner.boot();
