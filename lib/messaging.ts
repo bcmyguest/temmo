@@ -7,7 +7,7 @@
  */
 import { isHarnessName } from "./acp-agents.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { keepsKeys, noteBus, publishedId, resend } from "./bus-resend.ts";
 import { autoDefaults, MAX_BODY_CHARS, MESSAGE_MAX_BYTES, SEND_MAX_BYTES, SESSION_LABEL, isGithubLogin, isValidName, statusTopic, inboxTopic, broadcastTopic, threadTopic, type loadConfig } from "./config.ts";
@@ -18,6 +18,8 @@ import { parsePhoneReply, parseQuestionText } from "./questions.ts";
 import { readState, writeState, statePath, withLock } from "./state.ts";
 import { parseMode, recordMode } from "./mode.ts";
 import { noteOperatorMessage } from "./sessions/operator-prompt.ts";
+import { markUrgent, urgentSince } from "./urgent.ts";
+export { markUrgent, urgentSince }; // ui.ts and the tests import the urgent markers through the bus client
 import { imageAttachment, readAttachment } from "./attachment.ts";
 import { attachmentOf, cacheAttachmentsWithin, cacheUploadedAttachment, localizedAttachment } from "./attachment-cache.ts";
 import { encodeEnvelope, parseWireEnvelope } from "./agui.ts";
@@ -482,6 +484,7 @@ export async function sendMessage(cfg: Cfg, target: string, body: string, option
     ...(channelOf ? { channel: channelOf } : {}),
   }, { attachment, onPublished, ...(threadId && !channelOf ? { threadId } : {}) });
   if (urgent === true) markUrgent({ ...cfg, project }, String(target));
+  // The operator's own message counts as "the operator wrote first" (lib/limit-plan-tick.ts); temmo's system ones do not.
   if (cfg.peer === "operator" && session !== undefined && system !== true) noteOperatorMessage({ ...cfg, project }, peer, session, Date.now());
   return sent;
 }
@@ -509,30 +512,6 @@ export async function publishThreadPost(cfg: Cfg, threadId: string, body: string
     to: `thread:${threadId}`, ts: new Date().toISOString(), body, threadId,
     ...(cfg.peer === "operator" && isGithubLogin(by) ? { by } : {}),
   }, { attachment, threadId, onPublished });
-}
-
-function urgentFile(cfg: Cfg, target: string): string {
-  return path.join(cfg.stateDir, cfg.project, "urgent", target);
-}
-
-/**
- * Records that an urgent message for target (all, peer, or peer#session) was published. Hooks on this machine read
- * the marker before their poll throttle, so the next hook event polls the bus at once. Best effort: errors are ignored.
- */
-export function markUrgent(cfg: Cfg, target: string, now = Date.now()): void {
-  try {
-    const file = urgentFile(cfg, target);
-    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    writeFileSync(file, String(now), { mode: 0o600 });
-  } catch { /* the message still arrives at the next unthrottled poll */ }
-}
-
-/** True when an urgent message for this peer or session was marked after `at` (ms). Costs up to three small file reads. */
-export function urgentSince(cfg: Cfg, at: number): boolean {
-  const targets = ["all", cfg.peer, ...(cfg.session ? [`${cfg.peer}#${cfg.session}`] : [])];
-  return targets.some((target) => {
-    try { return Number(readFileSync(urgentFile(cfg, target), "utf8")) > at; } catch { return false; }
-  });
 }
 
 async function sendEnvelope(cfg: Cfg, topic: string, fields: Record<string, unknown>, { attachment, onPublished, threadId }: { attachment?: AttachmentInput; onPublished?: (ev: TransportEvent) => void; threadId?: string } = {}) {
