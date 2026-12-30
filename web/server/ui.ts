@@ -80,6 +80,7 @@ import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDes
 import { taskTags } from "../lib/task-tags.js";
 import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
+import { sessionNames, sinceCard } from "./since.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -121,6 +122,7 @@ import { CARD_TTL_MS, PREVIEW_ID, PREVIEW_TOOL, previewRequest, previewsEnabled,
 import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal.ts";
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
+import { homeSeen, homeSeenFile } from "../../lib/home-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
 import { SENT_FILE, isPicks, openPrs, prComments } from "./pr-comments.ts";
 import { emptyProject, startableConfigs } from "./empty-project.ts";
@@ -151,7 +153,7 @@ const INSTANCE = Symbol.for("temmo.ui");
 const shared = globalThis as typeof globalThis & { [INSTANCE]?: Json };
 // A move waits for the old session to land its work and the new one to open.
 const HANDOFF_TIMEOUT_MS = 300_000;
-const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "continue", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "thread", "clear-history", "search", "around"];
+const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "continue", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "home-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
 const THREAD_ARCHIVE_MS = 60_000;
@@ -1902,6 +1904,17 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     // Run requests and previews show in their session's view and in that session's thread, nowhere else.
     const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
+    // The "Since <time>" card (docs/phone-ui.md): what changed since this operator last marked seen. A first visit
+    // starts at now, so the card stays absent until something changes afterwards.
+    const seenStore = homeSeen(homeSeenFile(project.cfg.stateDir));
+    const lastSeen = seenStore.read(operator ?? "");
+    if (!lastSeen) seenStore.mark(operator ?? "", now());
+    const sinceSources = scope === "home" && !hosted ? shown.filter(item => !item.failed).map(item => ({
+      name: item.cfg.project, tasks: item.tasks, root: taskRoot(item), threads: item.threads?.list(operator) || [],
+      sessions: item === project ? list : agentsOf(item), landable: canLand(item),
+    })) : [];
+    const homeNames = sinceSources.length ? sessionNames(sinceSources) : null;
+    const since = lastSeen && homeNames ? sinceCard(sinceSources, lastSeen, openedReviews, homeNames) : null;
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -1928,6 +1941,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       // Unfinished subagent runs ride on each agent for the composer's @session/run picker.
       agents: markMoved(list, shown.filter(item => item !== project && !item.failed).map(item => ({ project: item.cfg.project, cards: agentsOf(item) }))).map((agent: Json) => {
         const card = cardsById.get(agent.id);
+        // Home names the agent by its thread or task title (docs/phone-ui.md); the address stays in the ⋯ menu.
+        const threadTitle = homeNames?.get(agent.id)?.title;
         const subagents = [...(card?.subagents || []), ...(kids.get(agent.id) || [])];
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;
         const modelControl = owned?.address === agent.id && ["idle", "running"].includes(owned.status)
@@ -1938,7 +1953,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         const runnerStatus = held?.address === agent.id && held.status !== "ended" ? String(held.status) : "";
         // The held session's mode and place, so the Actions menu's /mode lists what the approval card's menu lists.
         const runnerMode = runnerStatus && typeof held.permissionMode === "string" ? { current: held.permissionMode, place: typeof held.place === "string" ? held.place : "folder" } : null;
-        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), ...(held?.address === agent.id ? savedView(held, Boolean(agent.offlineReason) && !agent.online) : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}),
+        const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), ...(held?.address === agent.id ? savedView(held, Boolean(agent.offlineReason) && !agent.online) : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}), ...(threadTitle ? { threadTitle } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
         const context = sessionContext(project.cfg, agent);
@@ -1954,6 +1969,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(!hosted ? { accountUsage: accountUsage(shown.flatMap(item => item.failed ? [] : startable(item))), shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
         unavailable: shown.filter(item => item.failed).map(item => item.cfg.project),
+        // The "Since <time>" card rides Home only, and only once the operator has a stored last-seen time.
+        ...(since ? { since } : {}),
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.
         ...(wantProgress ? { progress: shown.flatMap(item => item.failed ? [] : progressPosts(item))
           .sort((a: Json, b: Json) => b.time - a.time).slice(0, MAX_PROGRESS) } : {}) } : {}),
@@ -2802,6 +2819,12 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         if (!project.tasks) reject(400, "This project has no task store");
         const root = taskRoot(project);
         await project.tasks.markSeen({ by: by ? `operator:${by}` : "operator", ...(root ? { landed: onMain(root) } : {}) });
+        broadcast();
+        return json(201, { status: "Marked seen" });
+      }
+      // Home's since card: stores this operator's mark-seen time; the next snapshot rows only what came after it.
+      if (action === "home-seen") {
+        homeSeen(homeSeenFile(project.cfg.stateDir)).mark(by || "operator", now());
         broadcast();
         return json(201, { status: "Marked seen" });
       }
