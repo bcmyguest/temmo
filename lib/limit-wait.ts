@@ -44,14 +44,19 @@ export async function autoWait(cfg: Cfg, pending: { id: string }, { send, env, n
     if (!current || !knownReset(current.resetsAt)) return null;
     const plan = current.plan;
     if (plan && !plan.done && !plan.canceled?.[address]) {
-      if (plan.notified?.[address]) return { card: current, line: null, fresh: false };
+      // A repeated report posts no second line, but moves the session's latest-report mark: the tick continues
+      // the session unless the operator wrote after this report.
+      if (plan.notified?.[address]) {
+        writeJson(file, { ...current, plan: { ...plan, reported: { ...plan.reported, [address]: now } } });
+        return { card: current, line: null, fresh: false };
+      }
       const notified = { ...plan.notified, [address]: now };
       writeJson(file, { ...current, plan: { ...plan, notified } });
       return { card: current, line: waitLine(current, address, plan.dueAt, now), fresh: false };
     }
     // A fresh plan for this report: the reporting session's own old marks are spent, the others still hold.
     const kept = (marks: Record<string, number> | undefined) => Object.fromEntries(Object.entries(marks ?? {}).filter(([other]) => other !== address));
-    const next: LimitPlan = { dueAt: planDueAt(current.resetsAt), chosenAt: now, auto: true, notified: { [address]: now } };
+    const next: LimitPlan = { dueAt: planDueAt(current.resetsAt), chosenAt: now, auto: true, notified: { [address]: now }, reported: { [address]: now } };
     if (plan?.sent) next.sent = kept(plan.sent);
     if (plan?.canceled) next.canceled = kept(plan.canceled);
     writeJson(file, { ...current, plan: next });
@@ -94,9 +99,14 @@ export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean
   const held = await withLock(file, async (): Promise<{ dueAt: number; card: CardWithPlan | null } | null> => {
     const current: CardWithPlan | null = readCard(cfg, id);
     if (!current || !knownReset(current.resetsAt) || current.plan?.done) return null;
-    if (current.plan) return { dueAt: current.plan.dueAt, card: null };
+    // A repeated report stores no second plan, but moves the reporting session's latest-report mark: the tick
+    // continues the session unless the operator wrote after this report.
+    if (current.plan) {
+      writeJson(file, { ...current, plan: { ...current.plan, reported: { ...current.plan.reported, [plan.session]: now } } });
+      return { dueAt: current.plan.dueAt, card: null };
+    }
     const dueAt = planDueAt(current.resetsAt);
-    writeJson(file, { ...current, plan: { dueAt, chosenAt: now, auto: true } });
+    writeJson(file, { ...current, plan: { dueAt, chosenAt: now, auto: true, reported: { [plan.session]: now } } });
     return { dueAt, card: current };
   });
   if (!held.locked || held.value === null) return was;

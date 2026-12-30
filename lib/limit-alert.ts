@@ -14,7 +14,7 @@ import { publishActivity } from "./activity.ts";
 import { START_HARNESSES, availableHarnesses, noSandboxRefusal, startSession } from "./sessions/launch.ts";
 import { resolveStartPlace } from "./sandbox-gateway.ts";
 import { fallbackList, modelShape, parseHarnessModel } from "./harness.ts";
-import { dropPlan, planWait, waitDescription } from "./limit-plan.ts";
+import { dropPlan, noteRepeatedReport, planWait, waitDescription } from "./limit-plan.ts";
 import { CURSOR_FALLBACK, OPENCODE_FALLBACK, REPLACEMENT_MAX, fallbackChain, replacementOptions, who } from "./limits.ts";
 import { UNKNOWN_RESET_MS, chainPlan, claimChainEnd } from "./limit-chain.ts";
 import { autoAction, fallbackEnd, type WaitedAlert } from "./limit-wait.ts";
@@ -244,7 +244,7 @@ export async function alertLimit(cfg: Cfg, { harness, limit, env = process.env, 
     // A live alert for the window covers a typed report; a live untyped alert covers a typed one it cannot replace, and every live
     // alert covers an untyped report.
     const covered = limit.window ? live(mine[window], now) || (untypedLive && !upgrading) : Object.values(mine).some((e) => live(e, now));
-    if (covered) return { status: "duplicate" };
+    if (covered) return await noteRepeatedReport(cfg, sessionKey, now);
     const index = readIndex(cfg);
     const prior = priorIndexEntry(index, harness, window, now);
     const priorCard = prior && prior.card !== upgrading?.id ? await freshen(readCard(cfg, prior.card)) : null;

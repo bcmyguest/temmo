@@ -19,7 +19,12 @@ export function resetDayClock(resetsAt: number, now: number): string {
   return at.toDateString() === new Date(now).toDateString() ? resetClock(resetsAt) : `${WEEKDAY[at.getDay()]} ${resetClock(resetsAt)}`;
 }
 
-export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; canceled?: Record<string, number>; notified?: Record<string, number>; done?: boolean; auto?: boolean }
+/**
+ * The plan a card carries. `reported` marks, per session address, when that session last reported a usage limit: a
+ * repeated report moves the mark past an operator message, and the tick (lib/limit-plan-tick.ts) continues the
+ * session unless the operator wrote after its latest report. A plan without the mark behaves as before.
+ */
+export interface LimitPlan { dueAt: number; chosenAt: number; sent?: Record<string, number>; canceled?: Record<string, number>; notified?: Record<string, number>; reported?: Record<string, number>; done?: boolean; auto?: boolean }
 export type CardWithPlan = Card & { plan?: LimitPlan };
 export interface LimitPlanView { at: number; clock: string }
 
@@ -94,6 +99,25 @@ export async function cancelOtherPlans(cfg: CardCfg, card: CardWithPlan, now: nu
     else if (held.value) removed.push(held.value);
   }
   return { removed, busy };
+}
+
+/**
+ * A limit report the live alert already covers: it posts nothing — a repeated report stays silent — but moves the
+ * reporting session's latest-report mark on every open plan covering it, so the tick still continues the session
+ * when the operator wrote to it before this report. A session with no open plan is left alone.
+ */
+export async function noteRepeatedReport(cfg: CardCfg, address: string, now: number): Promise<{ status: "duplicate" }> {
+  for (const card of limitCards(cfg)) {
+    const plan = card.plan;
+    if (!plan || plan.done || !(card.sessions || []).some((member) => `${member.peer}#${member.session}` === address)) continue;
+    const file = cardFile(asCfg(cfg), card.id);
+    await withLock(file, async () => {
+      const current: CardWithPlan | null = readCard(asCfg(cfg), card.id);
+      if (!current?.plan || current.plan.done) return;
+      writeJson(file, { ...current, plan: { ...current.plan, reported: { ...current.plan.reported, [address]: now } } });
+    });
+  }
+  return { status: "duplicate" };
 }
 
 /** Every limit card in a project's store; a card that cannot be read is left out. */

@@ -2,9 +2,9 @@
  * The wait-for-reset tick: the runner's durable schedule (runner/main.mjs) checks every minute for limit cards whose
  * plan is due and sends each planned session the one continuation message. Plans ride on the card's own JSON
  * (lib/limit-plan.ts), so a restart finds what it missed and the sent marks written under the card's lock keep a card
- * from sending twice. A member that is gone, replaced, already running, or that the operator already wrote to — a
- * typed prompt or a message from the app or phone — gets no message; the plan still completes, so no card sends a
- * second time.
+ * from sending twice. A member that is gone, replaced, already running, or that the operator wrote to after the
+ * session's latest limit report — a typed prompt or a message from the app or phone — gets no message; the plan
+ * still completes, so no card sends a second time.
  */
 import { cardFile, readCard } from "./limit-alert.ts";
 import { loadProjects } from "./config.ts";
@@ -42,9 +42,9 @@ async function markPlan(cfg: Cfg, id: string, patch: (plan: LimitPlan) => LimitP
 
 /**
  * One project's due plans: every member of a due card that no send has covered, that still exists, was not replaced,
- * is not already running and that the operator has not typed into since the pick gets the continuation message; each
- * send is marked on the card before the next, so a crash leaves at most the one in flight to repeat. The plan is
- * marked done once every member was visited, skipped or not, so the card never sends again.
+ * is not already running and that the operator has not written to after the session's latest limit report gets the
+ * continuation message; each send is marked on the card before the next, so a crash leaves at most the one in flight
+ * to repeat. The plan is marked done once every member was visited, skipped or not, so the card never sends again.
  */
 async function sendDuePlans(cfg: Cfg, { now, deps = {} }: { now: number; deps?: LimitPlanDeps }): Promise<LimitPlanRun> {
   const sent: string[] = [];
@@ -65,7 +65,10 @@ async function sendDuePlans(cfg: Cfg, { now, deps = {} }: { now: number; deps?: 
       const listed = listOf(cfg).some((session) => session.id === target);
       if (!owned && !listed) continue; // gone: closed and moved, nothing left to wake
       if (owned?.replacedBy || owned?.status === "running") continue; // moved on, or already running
-      if (promptAt({ ...cfg, peer: member.peer, session: member.session }) > plan.chosenAt) continue; // the operator wrote first
+      // The operator writing first stops the continuation — unless the session reported a usage limit after that
+      // write: a repeated report means the message could not have replaced the session's work, so the plan still wakes it.
+      const wroteAt = promptAt({ ...cfg, peer: member.peer, session: member.session });
+      if (wroteAt > plan.chosenAt && wroteAt > (plan.reported?.[target] ?? 0)) continue;
       await send(cfg, target, CONTINUE_MESSAGE);
       await markPlan(cfg, card.id, (current) => ({ ...current, sent: { ...current.sent, [target]: now } }));
       sent.push(target);
