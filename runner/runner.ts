@@ -90,6 +90,7 @@ import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 import { createUsagePoll } from "./usage-poll.ts";
 import { localModel, MODEL_FIRST_PROBE_MS, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
+import { droppedConnection, droppedRetryNotice, retryDroppedTurn } from "../lib/turn-retry.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- harness protocol frames, session records and runner requests are JSON
 type Json = any;
@@ -112,6 +113,8 @@ type RunnerOptions = {
   prCloseTimer?: (fire: () => void, ms: number) => () => void;
   // The first wait before a dropped bus stream reconnects; it doubles per failure.
   streamRetryMs?: number;
+  // The first wait before a turn that died on a dropped model connection is resent; each resend waits this much more.
+  droppedRetryMs?: number;
 };
 
 export const START_TIMEOUT_MS = 60_000;
@@ -131,6 +134,8 @@ export const CLOSE_WAIT_MS = 10_000;
 // How long Stop, Close and a steer wait for a turn that is starting; past it they act on the record as it is.
 const START_WAIT_MS = 5_000;
 const STREAM_RETRY_MS = 1000;
+// The first wait before a turn that died on a dropped model connection is resent (lib/turn-retry.ts bounds the resends).
+const DROPPED_RETRY_MS = 2000;
 // How long a handoff waits for origin/main to reach the run's sandbox clone before it goes on without it.
 export const CLONE_FETCH_MS = 120_000;
 export const MANUAL_RUN_GAP_MS = 10_000;
@@ -265,7 +270,7 @@ function unrefTimer(fire: () => void, ms: number): () => void {
   return () => clearTimeout(timer);
 }
 
-export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), modelProbeMs = MODEL_PROBE_MS, restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, startWaitMs = START_WAIT_MS, stopWaitMs = STOP_WAIT_MS, startTimer = (ms, signal) => delay(ms, undefined, { signal }), spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS, prCloseTimer = unrefTimer, streamRetryMs = STREAM_RETRY_MS }: RunnerOptions) {
+export function createRunner({ projects, adapters, durable: rawDurable, env = process.env, git = runGit, now = Date.now, startGapMs = START_GAP_MS, approvalMs = approvalTimeoutMs(env), stallMs = stallLimitMs(env), modelProbeMs = MODEL_PROBE_MS, restartTokens = padRestartTokens(env), watch = true, log: writeLog = () => {}, scheduleErrors = [], scheduleEntries = [], pumpMs = PUMP_MS, reapMs = REAP_MS, sweepMs = SWEEP_MS, verifySweepMs = VERIFY_SWEEP_MS, delivery = {}, startTimeoutMs = START_TIMEOUT_MS, startWaitMs = START_WAIT_MS, stopWaitMs = STOP_WAIT_MS, startTimer = (ms, signal) => delay(ms, undefined, { signal }), spawnTrace, landRun = execRun, prIdleCloseMs = PR_IDLE_CLOSE_MS, prCloseTimer = unrefTimer, streamRetryMs = STREAM_RETRY_MS, droppedRetryMs = DROPPED_RETRY_MS }: RunnerOptions) {
   // Every runner log line goes out with the known secrets masked (lib/redact.ts).
   const log = redactingLog(writeLog, () => secretSeeds(env, [autoDefaults(env)?.tokenFile], projects.map((p) => (p as { token?: unknown }).token)));
   // Tests hand createRunner a raw sqlite log; the runner itself passes an openWorkflows engine. One async surface either way.
@@ -598,6 +603,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (!r.padOff && (e.type === EventType.TOOL_CALL_CHUNK || e.type === EventType.TOOL_CALL_RESULT)) trackEvent(s.padActivity ??= createPadActivity(), e);
     const cut = s.cutting && s.cutting === (e.runId ?? ourMetadata(e.metadata).runId) ? { cut: true } : {};
     const noLogin = e.type === EventType.RUN_ERROR && loginFailure(r.harness, e.message, ourMetadata(e.metadata));
+    // A dropped model connection is marked so the turn loop can resend the turn; a login failure keeps the input instead.
+    const dropped = e.type === EventType.RUN_ERROR && !noLogin && droppedConnection(e.message);
     switch (e.type) {
       case EventType.RUN_STARTED:
         r.status = "running";
@@ -631,7 +638,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         for (const card of [...r.approvals]) closeApproval(s, card.id, "cancelled");
         if (noLogin) needLogin(s);
         save(s);
-        if (e.type === EventType.RUN_ERROR) s.finished.set(ourMetadata(e.metadata).runId, { outcome: "error", ...cut, ...(noLogin ? { noLogin } : {}), message: e.message, ...(r.builder && isBlockingLimit(limit) ? { usageLimit: true } : {}) });
+        if (e.type === EventType.RUN_ERROR) s.finished.set(ourMetadata(e.metadata).runId, { outcome: "error", ...cut, ...(noLogin ? { noLogin } : {}), ...(dropped ? { dropped: true } : {}), message: e.message, ...(r.builder && isBlockingLimit(limit) ? { usageLimit: true } : {}) });
         else {
           const outcome = e.outcome?.type ?? "success";
           const handoff = outcome === "success" ? patternHandoff(s.lastReply?.text) : undefined;
@@ -1251,11 +1258,15 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     let sources: Json[] = [];
     // A replay counts the same turns, so a restart before the send names this turn as it did the first time.
     let turns = 0;
+    // How many times the current turn has been resent after a dropped model connection; new input starts the count anew.
+    let droppedRetries = 0;
     for (;;) {
       s.turning = false;
       if (!next) {
         const late = carried.length > 0;
         const received = late ? carried : await wf.recv("input", { all: true });
+        // New input is a new turn: its dropped-connection resend budget starts fresh.
+        droppedRetries = 0;
         if (received.some((i: Json) => i.close)) {
           s.closing = true;
           unread = [...overtaken, ...held, ...received.filter((i: Json) => !i.close && !i.retry)];
@@ -1418,6 +1429,21 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         continue;
       }
       if (finished?.noLogin && !builder) keepInput();
+      // A dropped model connection ends the turn without doing its work: the same input is resent a bounded number of
+      // times, each resend announced on the bus, until it lands or the attempts run out.
+      if (retryDroppedTurn(finished, { builder, patternRun, retries: droppedRetries })) {
+        droppedRetries += 1;
+        const notice = droppedRetryNotice(finished.message, droppedRetries);
+        if (!wf.replaying) {
+          await enqueuePublish(s, () => publishEvent(cfg, harness, { type: EventType.CUSTOM, name: NOTICE, value: notice }));
+          // A model server that dropped the connection recovers in seconds; each resend waits a little longer, and a
+          // cut during the wait ends the turn as any cut does.
+          await delay(droppedRetryMs * droppedRetries, undefined, { signal: s.signal }).catch(() => {});
+        }
+        next = turn;
+        sources = queued;
+        continue;
+      }
       if (finished && !finished.cut && s.record.restartResumes) {
         delete s.record.restartResumes;
         save(s);
