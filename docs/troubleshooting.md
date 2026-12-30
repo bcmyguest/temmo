@@ -22,6 +22,21 @@ npx -p @temmo/cli@0.98.0 temmo setup
 systemctl --user restart temmo-bus temmo-runner temmo-ui
 ```
 
+## Doctor
+
+`temmo doctor` checks each part of the install and prints one line per part — `ok`, `warn` or `fail` — with the finding and the command that fixes it. `--json` prints the same lines as JSON; the exit code is 1 when any part fails. It is read-only: it changes and starts nothing. Checks run beside each other under a time limit, and a check that hangs or throws becomes a `fail` line, so the report always prints.
+
+| Line | What it checks |
+|---|---|
+| `node` | The running Node satisfies `engines.node` from package.json. |
+| `config` | `defaults.json` exists and is valid JSON (warn when absent). |
+| `projects` | At least one project is recorded (warn when none). |
+| `bus`, `runner`, `ui` | The part answers its health probe. |
+| `temmo-bus`, `temmo-ui`, `temmo-runner` | The systemd user unit is active; a part that answers without its unit reports "started by hand". |
+| `sandbox` | OpenShell is ready, through the same check `temmo setup` runs; warn only, since sessions then run on this machine. |
+| `git`, `gh`, `agents` | git is required (fail without it); a signed-in `gh` and at least one agent CLI on PATH are optional (warn). |
+| `version` | The running copy matches the app `temmo setup` installed. |
+
 ## The plugin does nothing
 
 - **Fail open.** A timeout, outage, bad config, or malformed input prints `{}` and exits 0, so a broken setup looks like silence. Run `temmo peers`: invalid values disable the plugin and it prints the reason.
