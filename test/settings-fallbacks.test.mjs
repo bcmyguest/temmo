@@ -16,13 +16,19 @@ import { tempDir } from "./helpers/tmp.mjs";
 
 const require = createRequire(import.meta.url);
 await swc.loadBindings();
+// settings.tsx imports local modules by the app's own specifiers; the swc output asks the require passed in, so
+// they are stubbed here the way the other component tests stub their dependencies (test/agenda.test.mjs).
+const dependencies = {
+  "@/components/ui/choice-list": { ChoiceList: () => null },
+  "./setting-switch": { useSetting: () => ({ settings: null, error: "", busy: false, load: async () => {}, save: async () => false }) },
+};
 async function load(name) {
   const { code } = await swc.transform(readFileSync(new URL("../web/app/" + name, import.meta.url), "utf8"), {
     jsc: { parser: { syntax: "typescript", tsx: true }, transform: { react: { runtime: "automatic" } } },
     module: { type: "commonjs" },
   });
   const exports = {};
-  new Function("require", "exports", code)(require, exports);
+  new Function("require", "exports", code)(id => dependencies[id] ?? require(id), exports);
   return exports;
 }
 const settings = await load("settings.tsx");
