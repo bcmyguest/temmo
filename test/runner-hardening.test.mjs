@@ -226,7 +226,7 @@ test("the lock admits one live holder and replaces a pid whose process is gone",
   const exited = spawnSync(process.execPath, ["-e", ""]);
   writeFileSync(file, `${exited.pid}\n`);
   const replaced = acquireLock(file);
-  assert.equal(readFileSync(file, "utf8").trim(), String(process.pid));
+  assert.match(readFileSync(file, "utf8"), new RegExp(`^${process.pid} (\\d+|-)\\n$`));
   replaced();
 });
 
