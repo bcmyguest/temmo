@@ -859,7 +859,6 @@ export function Console({ account }) {
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {/* Home's since card stands above the agent list; its rows open the task, the thread, or the session. */}
             {home && data.since && <SinceCard since={data.since}
               open={row => row.kind === "failed" && !row.thread ? openSession({ project: row.project, harness: peerOf(row.session), session: row.session })
                 : row.thread ? navigate({ project: row.project, level: "thread", thread: row.thread })

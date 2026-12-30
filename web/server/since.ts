@@ -1,6 +1,7 @@
 // Home's "Since <time>" card (docs/phone-ui.md): rows built from stored data only -- merged builds, reviews ready to
 // land, and sessions the registry marks failed -- since the operator's last Mark seen. No model call, no GitHub call.
 import { UNTITLED } from "../../lib/threads.ts";
+import { homeSeen, homeSeenFile } from "../../lib/home-seen.ts";
 import { shippedBuilds } from "./shipped.ts";
 import { readyReviews } from "./land-reviews.ts";
 
@@ -82,4 +83,23 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
 export function sinceCard(projects: SinceProject[], at: number, opened: Set<string> = new Set(), names = sessionNames(projects)) {
   const rows = sinceRows(projects, at, opened, names);
   return { at, rows: rows.slice(0, SINCE_ROWS), more: Math.max(0, rows.length - SINCE_ROWS) };
+}
+
+/** Stores the operator's mark-seen time for Home's card, on the home-seen action. Only Mark seen moves it. */
+export function markHomeSeen(stateDir: string, by: string, at: number): void {
+  homeSeen(homeSeenFile(stateDir)).mark(by, at);
+}
+
+/**
+ * Home's since field, built for the snapshot: the operator's stored mark, the rows since it, and the thread or task
+ * names for Home's agent cards. A first visit stores now and rows nothing, so the card stays absent until a change
+ * comes after the mark; no rows, no card. Home's stream makes no model call and no GitHub call.
+ */
+export function sinceField(stateDir: string, sources: SinceProject[], opened: Set<string>, operator: string, at: number) {
+  const seenStore = homeSeen(homeSeenFile(stateDir));
+  const lastSeen = seenStore.read(operator);
+  if (!lastSeen) seenStore.mark(operator, at);
+  const homeNames = sources.length ? sessionNames(sources) : null;
+  const card = lastSeen && homeNames ? sinceCard(sources, lastSeen, opened, homeNames) : null;
+  return { since: card && card.rows.length ? card : null, homeNames };
 }

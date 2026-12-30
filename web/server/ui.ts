@@ -80,7 +80,7 @@ import { mentions, mentionedNames, mentionedTeams, startOnlyMentions, messageDes
 import { taskTags } from "../lib/task-tags.js";
 import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
-import { sessionNames, sinceCard } from "./since.ts";
+import { markHomeSeen, sinceField } from "./since.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -122,7 +122,6 @@ import { CARD_TTL_MS, PREVIEW_ID, PREVIEW_TOOL, previewRequest, previewsEnabled,
 import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal.ts";
 import { projectThreads } from "./threads.ts";
 import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
-import { homeSeen, homeSeenFile } from "../../lib/home-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
 import { SENT_FILE, isPicks, openPrs, prComments } from "./pr-comments.ts";
 import { emptyProject, startableConfigs } from "./empty-project.ts";
@@ -1904,19 +1903,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     // Run requests and previews show in their session's view and in that session's thread, nowhere else.
     const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
-    // The "Since <time>" card (docs/phone-ui.md): what changed since this operator last marked seen. A first visit
-    // starts at now, so the card stays absent until something changes afterwards.
-    const seenStore = homeSeen(homeSeenFile(project.cfg.stateDir));
-    const lastSeen = seenStore.read(operator ?? "");
-    if (!lastSeen) seenStore.mark(operator ?? "", now());
-    const sinceSources = scope === "home" && !hosted ? shown.filter(item => !item.failed).map(item => ({
-      name: item.cfg.project, tasks: item.tasks, root: taskRoot(item), threads: item.threads?.list(operator) || [],
-      sessions: item === project ? list : agentsOf(item), landable: canLand(item),
-    })) : [];
-    const homeNames = sinceSources.length ? sessionNames(sinceSources) : null;
-    // No rows, no card: the field rides only when something changed since the mark.
-    const card = lastSeen && homeNames ? sinceCard(sinceSources, lastSeen, openedReviews, homeNames) : null;
-    const since = card && card.rows.length ? card : null;
+    // The "Since <time>" card (docs/phone-ui.md): rows built in since.ts, absent until a change comes after the mark.
+    const homeSince = scope === "home" && !hosted ? shown.filter(item => !item.failed).map(item => ({ name: item.cfg.project, tasks: item.tasks, root: taskRoot(item), threads: item.threads?.list(operator) || [], sessions: item === project ? list : agentsOf(item), landable: canLand(item) })) : [];
+    const { since, homeNames } = sinceField(project.cfg.stateDir, homeSince, openedReviews, operator ?? "", now());
     return {
       project: project.cfg.project, operator: project.operator.peer, mode, ...(afkScope ? { afkScope } : {}), afk, alerts: readAlertLevel(env),
       // Sessions per project as running and inactive, read by the sidebar rows; kept apart from projects. A session
@@ -1943,7 +1932,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       // Unfinished subagent runs ride on each agent for the composer's @session/run picker.
       agents: markMoved(list, shown.filter(item => item !== project && !item.failed).map(item => ({ project: item.cfg.project, cards: agentsOf(item) }))).map((agent: Json) => {
         const card = cardsById.get(agent.id);
-        // Home names the agent by its thread or task title (docs/phone-ui.md); the address stays in the ⋯ menu.
         const threadTitle = homeNames?.get(agent.id)?.title;
         const subagents = [...(card?.subagents || []), ...(kids.get(agent.id) || [])];
         const owned: Json = agent.peer === "claude" && agent.id === session ? readOwned(project.cfg, agent.session) : null;
@@ -1971,7 +1959,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(!hosted ? { accountUsage: accountUsage(shown.flatMap(item => item.failed ? [] : startable(item))), shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
         unavailable: shown.filter(item => item.failed).map(item => item.cfg.project),
-        // The "Since <time>" card rides Home only, and only once the operator has a stored last-seen time.
         ...(since ? { since } : {}),
         // Only the Recent progress view asks (progress=1), so Home's other views skip the scan.
         ...(wantProgress ? { progress: shown.flatMap(item => item.failed ? [] : progressPosts(item))
@@ -2824,9 +2811,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         broadcast();
         return json(201, { status: "Marked seen" });
       }
-      // Home's since card: stores this operator's mark-seen time; the next snapshot rows only what came after it.
       if (action === "home-seen") {
-        homeSeen(homeSeenFile(project.cfg.stateDir)).mark(by || "operator", now());
+        markHomeSeen(project.cfg.stateDir, by || "operator", now());
         broadcast();
         return json(201, { status: "Marked seen" });
       }
