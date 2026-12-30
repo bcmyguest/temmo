@@ -5,12 +5,12 @@ export const MOVE_RESEND_NOTE = "The previous agent was stopped while working on
 // oxlint-disable-next-line typescript/no-explicit-any -- session runtimes are JSON
 type Json = any;
 
-// The cut turn's held inputs, narrowed to what the operator typed: peer, schedule and system-started turns never resend.
+// The cut turn's held inputs, narrowed to what the operator typed: peer, schedule, system-started turns and commands never resend.
 // A text that already carries the note (this thread moved before) keeps its operator text: strip the note, then prepend
 // it again, so the resend is a fixed point and an operator who typed the note verbatim loses nothing.
 export function cutResend(s: Json) {
   const held = Array.isArray(s.record?.heldTurn) ? s.record.heldTurn : [];
-  const mine = held.filter((i: Json) => i && i.operator === true && !i.system);
+  const mine = held.filter((i: Json) => i && i.operator === true && !i.system && !i.command);
   if (!mine.length) return null;
   const note = `${MOVE_RESEND_NOTE}\n\n`;
   const texts = mine.map((i: Json) => {

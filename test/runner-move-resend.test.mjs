@@ -181,3 +181,17 @@ test("a cut turn started by a runner notice resends nothing", async (t) => {
   assert.equal(record(old).cut.reason, CUT_REASON, "the move did cut the turn");
   assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "a runner notice never resends");
 });
+
+test("a cut turn started by a slash command resends nothing", async (t) => {
+  const { claude, runner, begin, idle, handoff, stall, record, settle } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  // A command-flagged input whose turn stays running on a card; the stamp is the operator's, so only the command gate can stop the resend.
+  await runner.send(old, { text: "approve: rm build", command: true, operator: true });
+  await until(() => runner.get(old).approvals.length, "the approval");
+  await stall();
+  const moved = await handoff(old);
+  assert.ok(await settle(moved.session), "the new session settled");
+  assert.equal(record(old).cut.reason, CUT_REASON, "the move did cut the turn");
+  assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "a command never resends as a sentence");
+});
