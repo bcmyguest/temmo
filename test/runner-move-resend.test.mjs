@@ -132,3 +132,26 @@ test("a cut turn that was a peer message resends nothing", async (t) => {
   assert.equal(record(old).cut.reason, CUT_REASON, "the move did cut the turn");
   assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "a peer message never resends");
 });
+
+test("a thread moved twice resends the same message, never a doubled note", async (t) => {
+  const { claude, runner, begin, idle, handoff, stall, answer, record } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  await runner.send(old, { text: "approve: rm build" });
+  await until(() => runner.get(old).approvals.length, "the approval");
+  await stall();
+  const b = (await handoff(old)).session;
+  const resent = `${NOTE}\n\napprove: rm build`;
+  // Answer B's digest card so the resent message becomes B's running turn; leave that turn running for the next move.
+  const [card1] = await until(() => runner.get(b).approvals.length && runner.get(b).approvals, "B's approval");
+  await runner.respond(b, card1.id, { decision: "allow" });
+  await until(() => sends(claude).includes(resent), "the resent message at B");
+  await stall();
+  const c = (await handoff(b, BACK)).session;
+  const [card2] = await until(() => runner.get(c).approvals.length && runner.get(c).approvals, "C's approval");
+  await runner.respond(c, card2.id, { decision: "allow" });
+  await until(() => sends(claude).filter((text) => text === resent).length >= 2, "the resent message at C");
+  assert.equal(record(b).cut.reason, CUT_REASON, "the second move cut B's turn");
+  assert.equal(sends(claude).every((text) => text.split(NOTE).length <= 2), true, "no send carries a doubled note");
+  await answer(c);
+});
