@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff, BellRing, MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { openOnPhone } from "@/lib/phone-history";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ALERT_LEVELS, AlertLevelItems } from "./alert-level";
+import { APP_HINTS, APP_LABELS, appChannel, connectAppPush } from "@/lib/app-push";
 import { summaryDetail, toolName } from "@/lib/a2ui";
 import { bellBadge } from "@/lib/thread-unread";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel, subscriptionUsesKey } from "@/lib/alert-level";
@@ -41,6 +42,11 @@ async function call(method, path, body) {
   return result;
 }
 
+// A tapped notification shows its item's thread in the open page.
+function openItem(hash) {
+  if (window.matchMedia("(min-width: 768px)").matches) location.hash = hash; else openOnPhone(hash.slice(1));
+}
+
 // Header bell: one Notifications menu with the browser push state, its actions, and the phone alert level.
 // level is the server's stored level; undefined before the first state frame, so the last choice shows instead.
 /** One line for a pending decision: the approval's title and detail, the suspension's title, or the question itself. */
@@ -58,15 +64,24 @@ function decisionText(item) {
 export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], unread = 0, now = 0, openInbox, open, onOpenChange, opener }) {
   const [state, setState] = useState("loading");
   const [busy, setBusy] = useState(false);
+  // The Android app's push connection; null in a browser.
+  const app = useRef(null);
 
   useEffect(() => {
+    const channel = appChannel();
+    if (channel) {
+      const connection = connectAppPush(channel, { call, onState: setState, onOpen: openItem });
+      app.current = connection;
+      connection.load().catch(() => setState(current => current === "loading" ? "off" : current));
+      return () => { app.current = null; connection.close(); };
+    }
     if (!supported()) { setState(apple() ? "install" : "unsupported"); return; }
     let live = true;
     // A tapped notification asks an open tab to show the item's thread.
     const onMessage = event => {
       const hash = event.data?.type === "temmo-open" && event.data.hash;
       if (typeof hash !== "string" || !hash.startsWith("#")) return;
-      if (window.matchMedia("(min-width: 768px)").matches) location.hash = hash; else openOnPhone(hash.slice(1));
+      openItem(hash);
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     navigator.serviceWorker.register("/sw.js", { scope: "/" })
@@ -92,7 +107,20 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
     return () => { live = false; navigator.serviceWorker.removeEventListener("message", onMessage); };
   }, []);
 
+  async function viaApp(action, done, failed) {
+    setBusy(true);
+    try {
+      const next = await app.current[action]();
+      if (action !== "enable" || next === "on") toast.success(done);
+    } catch (err) {
+      toast.error(failed + ": " + err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function enable() {
+    if (app.current) return viaApp("enable", "Notifications on", "Notifications failed");
     // Firefox shows the prompt only from a user gesture, so requestPermission runs before any other await.
     const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
     if (permission !== "granted") { setState(permission === "denied" ? "blocked" : "off"); return; }
@@ -114,6 +142,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   }
 
   async function disable() {
+    if (app.current) return viaApp("disable", "Notifications off", "Could not turn notifications off");
     setBusy(true);
     try {
       const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
@@ -131,6 +160,7 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   }
 
   async function test() {
+    if (app.current) return viaApp("test", "Test sent", "Test failed");
     setBusy(true);
     try {
       const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
@@ -151,7 +181,9 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
     rememberAlertLevel(globalThis.localStorage, next);
     setLevel?.(next);
   };
-  const [label, Icon] = STATES[state];
+  const [browserLabel, Icon] = STATES[state];
+  const label = (app.current && APP_LABELS[state]) || browserLabel;
+  const hint = (app.current && APP_HINTS[state]) || HINTS[state];
   const alerts = ALERT_LEVELS.find(([id]) => id === shown)?.[1] || "All";
   const pending = decisions.filter(item => !(item.expiresAt && item.expiresAt < now));
   const count = pending.length;
@@ -177,14 +209,14 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
         {count > BELL_ITEMS ? "All " + count + " in Decisions" : "Open Decisions"}
       </DropdownMenuItem>}
       <DropdownMenuSeparator/>
-      <DropdownMenuLabel>Browser push · {label}</DropdownMenuLabel>
+      <DropdownMenuLabel>{app.current ? "App push" : "Browser push"} · {label}</DropdownMenuLabel>
       <DropdownMenuSeparator/>
       {state === "off" && <DropdownMenuItem disabled={busy} onSelect={enable}>Turn on</DropdownMenuItem>}
       {state === "on" && <>
         <DropdownMenuItem disabled={busy} onSelect={test}>Send test</DropdownMenuItem>
         <DropdownMenuItem disabled={busy} onSelect={disable}>Turn off</DropdownMenuItem>
       </>}
-      {HINTS[state] && <p className="px-2 py-1.5 text-xs text-muted-foreground">{HINTS[state]}</p>}
+      {hint && <p className="px-2 py-1.5 text-xs text-muted-foreground">{hint}</p>}
       <AlertLevelItems level={shown} set={choose}/>
     </DropdownMenuContent>
   </DropdownMenu>;

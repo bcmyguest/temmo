@@ -30,6 +30,7 @@ The peer hooks and MCP server need only Node 24+ (builtin `fetch`). The operator
 | [Code mode](code-mode.md) | Native code mode for started sessions, and `run_code`: one program in an OpenShell sandbox over the temmo tools |
 | [Harness improvement](harness-improvement.md) | Reflect at every session end and feed learned lessons into future starts, borrowing from google-research/harness2 |
 | [Activity](activity.md) | What hooks publish, per harness |
+| [Android app](android.md) | Install, connect to your server, notifications, build and release |
 | [GitHub sign-in](github-sign-in.md) | Optional OAuth sign-in for the UI |
 | [Security model](security.md) | What is sent and what is trusted |
 | [Troubleshooting](troubleshooting.md) | Known limits and fixes |
