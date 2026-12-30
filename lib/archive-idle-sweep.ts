@@ -60,8 +60,9 @@ export async function sweepProject(cfg: Json, { env = process.env, now = Date.no
       // The stamp the archive wrote: undo restores a thread only while it still carries this one.
       item.updatedAt = Number(updated?.updatedAt) || now;
       archived.push(item);
-      state[cfg.project] = { at: now, archived: [...archived] };
-      writeSweepState(state, env);
+      // Only this project's record: a whole-state write would put the sweep's start-of-run copy of the other
+      // projects over records another writer moved during the sweep.
+      writeSweepState({ [cfg.project]: { at: now, archived: [...archived] } }, env);
       continue;
     }
     archived.push(item);

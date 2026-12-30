@@ -212,3 +212,22 @@ test("concurrent writers of different projects keep each other's records", async
   assert.deepEqual(state.other.archived.map((item) => item.id), ["th_x"]);
   assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_old"]);
 });
+
+test("a record another writer moves during the sweep survives the sweep's own write", async (t) => {
+  const env = scratch(t, { archiveIdleSweep: true });
+  // Another project's record exists before the sweep, so the sweep holds an older copy of it in memory.
+  writeSweepState({ other: { at: NOW, archived: [] } }, env);
+  const client = fakeClient();
+  const realUpdate = client.update;
+  client.update = async (id, fields) => {
+    const row = await realUpdate(id, fields);
+    // Mid-sweep, another writer moves that project's record forward.
+    writeSweepState({ other: { at: NOW + 60_000, archived: [] } }, env);
+    return row;
+  };
+  await sweepProject(CFG, { env, now: NOW, deps: deps(client) });
+  const state = readSweepState(env);
+  // The sweep's write carries only its own project: the newer record survives, not the sweep's older copy.
+  assert.equal(state.other.at, NOW + 60_000);
+  assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_old"]);
+});
