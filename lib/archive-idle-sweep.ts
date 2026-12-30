@@ -74,13 +74,13 @@ export async function sweepProject(cfg: Json, { env = process.env, now = Date.no
 }
 
 /** Every enabled project's sweep; a project that throws is logged and the rest still run. */
-export async function runIdleSweep({ env = process.env, log = () => {}, projects, deps = {} }: { env?: NodeJS.ProcessEnv; log?: (line: string) => void; projects?: Json[]; deps?: SweepDeps } = {}): Promise<{ ran: boolean; swept: Array<{ project: string; archived: ArchivedThread[]; dryRun: boolean }> }> {
+export async function runIdleSweep({ env = process.env, log = () => {}, now = Date.now(), projects, deps = {} }: { env?: NodeJS.ProcessEnv; log?: (line: string) => void; now?: () => number; projects?: Json[]; deps?: SweepDeps } = {}): Promise<{ ran: boolean; swept: Array<{ project: string; archived: ArchivedThread[]; dryRun: boolean }> }> {
   if (!archiveIdleSweepEnabled(env)) return { ran: false, swept: [] };
   const list = projects || loadProjects(env, { host: "runner" });
   const swept: Array<{ project: string; archived: ArchivedThread[]; dryRun: boolean }> = [];
   for (const cfg of list) {
     try {
-      const result = await sweepProject(cfg, { env, deps });
+      const result = await sweepProject(cfg, { env, now: now(), deps });
       if (result) swept.push(result);
     } catch (error) {
       log(`${cfg.project}: archive-idle failed: ${(error as Error).message}`);
