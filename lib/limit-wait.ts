@@ -10,6 +10,7 @@ import { cardFile, readCard, who, type Decided, type FailedAlert, type StartedAl
 import type { availableHarnesses, startSession } from "./sessions/launch.ts";
 import type { listModels } from "./models.ts";
 import type { publish, Cfg } from "./messaging.ts";
+import { CHAIN_MAX } from "./limit-chain.ts";
 import { cancelOtherPlans, planDueAt, resetDayClock, type CardWithPlan, type LimitPlan } from "./limit-plan.ts";
 import { withLock } from "./state.ts";
 import { writeJson } from "./store.ts";
@@ -79,10 +80,14 @@ export async function autoAction(cfg: Cfg, decided: Decided | StartedAlert | Fai
  * The line an automatic report posts when no replacement started, and the plan behind it. Under the card's lock a
  * known reset stores the automatic wait plan on the card releaseAuto just skipped — the tick honours plan.auto there
  * — and the line says when the agent continues. An unknown reset, a busy lock or a plan already done stores nothing
- * and keeps the line as it was.
+ * and keeps the line as it was. A chain the cap ended names the cap; a chain every fallback limits says so.
  */
-export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean; session: string }, last: string, now: number): Promise<string> {
-  const was = plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} waits for you.` : `Usage limit: fallback did not start (${last}).`;
+export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean; session: string; capped: boolean }, last: string, now: number): Promise<string> {
+  // The chain end says why nothing started: the cap ran out of replacements, or every fallback is at its limit.
+  const end = plan.capped
+    ? `Usage limit: ${CHAIN_MAX} replacements in a row reached their limit. ${plan.session} waits for you`
+    : `Usage limit: every fallback is at its limit. ${plan.session} waits for you`;
+  const was = plan.blocked ? `${end}.` : `Usage limit: fallback did not start (${last}).`;
   const card = readCard(cfg, id);
   if (!card || !knownReset(card.resetsAt)) return was;
   const file = cardFile(cfg, id);
@@ -98,5 +103,5 @@ export async function fallbackEnd(cfg: Cfg, id: string, plan: { blocked: boolean
   // One message per session: this plan's sessions lose their older open plans on any other card.
   if (held.value.card) await cancelOtherPlans(cfg, held.value.card, now);
   const clock = resetDayClock(held.value.dueAt, now);
-  return plan.blocked ? `Usage limit: every fallback is at its limit. ${plan.session} continues at ${clock}.` : `Usage limit: fallback did not start (${last}). Continues at ${clock}.`;
+  return plan.blocked ? `${end} until ${clock}, then continues.` : `Usage limit: fallback did not start (${last}). Continues at ${clock}.`;
 }

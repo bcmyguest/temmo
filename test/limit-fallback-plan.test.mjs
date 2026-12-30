@@ -91,8 +91,7 @@ test("replace: every fallback at its limit stores the plan and the line says whe
   const last = await s.report(C, "cursor", NOW + 10_800_000);
   assert.equal(last.status, "failed");
   const line = s.sent.find((l) => /every fallback is at its limit/.test(l));
-  assert.match(line, new RegExp(`continues at ${CLOCK}\\.$`));
-  assert.doesNotMatch(line, /waits for you/);
+  assert.match(line, new RegExp(`waits for you until ${CLOCK}, then continues\\.$`));
   const card = readCard(s.cfg, last.id);
   assert.equal(card.skipped, true);
   assert.equal(card.plan.auto, true);

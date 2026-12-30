@@ -36,6 +36,20 @@ export function retryAtOf(card: { resetsAt?: unknown; at?: unknown }, now: numbe
 }
 
 /**
+ * The model a card's session ran as: its own model, or — real OpenCode cards store none — the model of the option
+ * that started it, read from the starter card's `chosen` label (`harness:model`). No starter card, or a label
+ * without that shape, leaves the model empty.
+ */
+function modelOf(card: Card, cards: Card[]): string {
+  if (card.model) return card.model;
+  const members = new Set((Array.isArray(card.sessions) ? card.sessions : []).map(address).filter(Boolean));
+  const starter = cards.find((other) => other && Array.isArray(other.replacedBy) && other.replacedBy.some((s) => members.has(s)));
+  const chosen = starter?.chosen ?? "";
+  const at = chosen.indexOf(":");
+  return at > 0 ? chosen.slice(at + 1) : "";
+}
+
+/**
  * Every limit in the session's chain, oldest report first: the session's own limit, then the limit each parent
  * card recorded, walking `replacedBy` back. `cards` are the project's cards, read once by the caller. A cycle in
  * the cards ends the walk; a missing, damaged or half-written card is skipped, not followed.
@@ -52,12 +66,12 @@ export function walkChain(session: string, cards: Card[], now: number): Chain {
       const own = cards.find((card) => card && Array.isArray(card.sessions) && card.sessions.some((m) => address(m) === current) && !seenCards.has(card.id));
       if (own) {
         seenCards.add(own.id);
-        entries.push({ harness: own.harness, model: own.model, retryAt: retryAtOf(own, now) });
+        entries.push({ harness: own.harness, model: modelOf(own, cards), retryAt: retryAtOf(own, now) });
       }
       const parent = cards.find((card) => card && Array.isArray(card.replacedBy) && card.replacedBy.includes(current) && !seenCards.has(card.id));
       if (parent) {
         seenCards.add(parent.id);
-        entries.push({ harness: parent.harness, model: parent.model, retryAt: retryAtOf(parent, now) });
+        entries.push({ harness: parent.harness, model: modelOf(parent, cards), retryAt: retryAtOf(parent, now) });
         replacements += 1;
         if (Array.isArray(parent.sessions)) for (const member of parent.sessions) {
           const from = address(member);
@@ -97,10 +111,14 @@ export function autoPlan(chain: Chain, options: readonly Option[], now: number):
   return { open, blocked, until };
 }
 
+/** The plan chainPlan builds: autoPlan's answer plus whether the cap, not a limit, is what blocks the chain. */
+export interface ChainPlan extends AutoPlan { capped: boolean }
+
 /** The plan for a session's automatic replacements, walking its chain over the project's cards read once. */
-export function chainPlan(cfg: Cfg, options: readonly Option[], now: number): AutoPlan {
+export function chainPlan(cfg: Cfg, options: readonly Option[], now: number): ChainPlan {
   const session = `${cfg.peer}#${cfg.session}`;
-  return { session, ...autoPlan(walkChain(session, projectCards(cfg), now), options, now) };
+  const chain = walkChain(session, projectCards(cfg), now);
+  return { session, capped: chain.replacements >= CHAIN_MAX, ...autoPlan(chain, options, now) };
 }
 
 /** The project's limit cards, read once: a missing directory or a damaged file is skipped, not fatal. */
@@ -119,7 +137,7 @@ export function projectCards(cfg: Cfg): Card[] {
 const chainEndedFile = (cfg: Cfg): string => join(cfg.stateDir, cfg.project, "limit-chain-ended.json");
 
 /**
- * Claims this chain end for the session, so the "every fallback is at its limit" line goes out once per chain end
+ * Claims this chain end for the session, so the chain-end line goes out once per chain end
  * and not once per report: true when the line may be posted now (no live claim, or the claimed limits have reset),
  * recording the claim with `until`, the time the last blocking limit resets.
  */
