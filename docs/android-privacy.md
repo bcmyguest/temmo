@@ -31,7 +31,7 @@ The server sends each notification encrypted, and the app decrypts it on the pho
 - With a UnifiedPush app, such as ntfy, it goes through that app.
 - With neither, notifications are off until you install a UnifiedPush app.
 
-The app shows each notification with Android's notification system. On a secure lock screen, Android conceals its content.
+The app shows each notification with Android's notification system. The app marks its notifications private, so Android can hide their content on a secure lock screen. Your phone's settings decide.
 
 ## Files you send
 
@@ -39,12 +39,13 @@ When a page asks for a file, Android's file picker opens. The file you choose go
 
 ## Permissions
 
-The app asks for two permissions:
+The app uses three permissions:
 
 - **Internet**: to connect to your server and the push service.
 - **Notifications**: to show notifications. The app asks when you turn notifications on.
+- **Wake lock**: to keep the phone awake while a notification arrives. Android grants it without asking.
 
-The app asks for no other permission.
+The app has no access to your location, contacts, camera, microphone or phone storage. It sees only the files you pick.
 
 ## Deleting data
 
