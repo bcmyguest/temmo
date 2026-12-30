@@ -15,6 +15,7 @@ import { listOwned } from "../lib/sessions/registry.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../lib/project-pause.ts";
 import { openTasks } from "../lib/tasks.ts";
 import { permissionSettings } from "./contract.ts";
+import { cutResend } from "./move-resend.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- session records, handles and runner requests are JSON
 type Json = any;
@@ -237,19 +238,24 @@ export function createHandoff({ env, log, durable, sessions, configs, adapterOf,
   async function forwardInput(s: Json, workflowId: string, inputs: Json[]): Promise<Json[]> {
     // Runner-made turns (a brief, a pad restart) belong to the old conversation.
     const operator = inputs.filter((input) => !input.system);
-    if (!operator.length) return [];
+    // A move that cut a running turn resends that turn's operator message ahead of the queue; the key keeps a replay of the close step, or a restart mid-move, to one send.
+    const resend = s.record.cut?.reason === HANDOFF_CUT ? cutResend(s) : null;
+    const all = resend ? [resend, ...operator] : operator;
+    if (!all.length) return [];
     const to = heirOf(s.record);
-    if (!to) return operator;
+    if (!to) return all;
     if (hasEnded(to)) {
       // Only a direct message wakes a session, and an fyi wakes nothing.
       const wakes = operator.some((input) => input.wake && !input.fyi);
       if (wakes) await startWake(to.project, to.address, operator.flatMap((input) => (input.wake ? [input.wake] : [])));
-      return wakes ? operator.filter((input) => !input.wake) : operator;
+      const undelivered = wakes ? operator.filter((input) => !input.wake) : operator;
+      return resend ? [resend, ...undelivered] : undelivered;
     }
     const lost: Json[] = [];
     // A bus message keeps the key deliver() gives it at the successor, so a redelivery stays one input.
-    for (const [i, input] of operator.entries()) {
-      await durable.send(to.workflowId, "input", input, { dedupe: input.wake ? `ntfy:${input.wake.id}:${to.label}` : `handoff:${workflowId}:${i}` })
+    for (const [i, input] of all.entries()) {
+      const dedupe = resend && i === 0 ? `handoff-cut:${workflowId}` : input.wake ? `ntfy:${input.wake.id}:${to.label}` : `handoff:${workflowId}:${i}`;
+      await durable.send(to.workflowId, "input", input, { dedupe })
         .catch((error: Json) => {
           log(`${s.record.address}: input not forwarded to ${to.address}: ${error.message}`);
           lost.push(input);

@@ -4,7 +4,7 @@ type Held = { status?: string; harness?: string };
 type SendNowRunner = {
   get(target: string): Held | null | undefined;
   harnesses(): Promise<Array<{ harness: string; capabilities?: { steer?: boolean } }>> | Array<{ harness: string; capabilities?: { steer?: boolean } }>;
-  send(target: string, msg: { text: unknown; steer: boolean | "interrupt"; messageIds?: string[]; dedupe?: string }): Promise<SendAnswer>;
+  send(target: string, msg: { text: unknown; steer: boolean | "interrupt"; messageIds?: string[]; dedupe?: string; operator?: boolean }): Promise<SendAnswer>;
   interrupt(target: string): Promise<{ status?: string }>;
 };
 
@@ -16,9 +16,9 @@ export async function sendQueuedNow(runner: SendNowRunner, target: string, input
   const listed = await runner.harnesses();
   const rows = Array.isArray(listed) ? listed : [];
   const canSteer = rows.find((h) => h.harness === view?.harness)?.capabilities?.steer === true;
-  let result = await runner.send(target, { text: input.text, steer: true, ...extra });
+  let result = await runner.send(target, { text: input.text, steer: true, operator: true, ...extra });
   if (result?.status === "queued" && result.steerable === false && view?.status === "running") {
-    result = await runner.send(target, { text: input.text, steer: "interrupt", ...extra });
+    result = await runner.send(target, { text: input.text, steer: "interrupt", operator: true, ...extra });
   }
   // A harness that cannot steer queued the first copy. The repeat is a duplicate, and the turn still has to be cut.
   if (result?.status === "duplicate" && !canSteer && runner.get(target)?.status === "running") {

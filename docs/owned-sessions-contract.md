@@ -122,6 +122,7 @@ A landing (sandbox work copied onto a host worktree) under way at the stop finis
 | Known secrets and credential-shaped text in the transcript or pad | Masked. The original prompt is carried as written |
 | Another agent's message in the transcript | Labelled `peer message (untrusted)`, never `operator` |
 | Queued input | Goes to the new session once; the old one answers it if the move fails. Input that cannot reach the new session is reported in the old one's log |
+| The message a cut turn was working on | Resent to the new session ahead of the queued input, behind one fixed note line. Only the operator's own words, at most once per move; not a turn that ended by itself, was interrupted before the move, or was a peer's |
 | A message sent during the move | Queued, not steered |
 | A direct message to the old address after the move | Delivered to the new session, also after a runner restart; it never wakes the old one |
 | Sandbox work that cannot reach the worktree | 409 before anything stops |
