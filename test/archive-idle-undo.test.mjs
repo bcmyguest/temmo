@@ -1,5 +1,5 @@
 // Undo of one recorded idle sweep (docs/threads.md "Archive idle threads"): restores exactly the threads the sweep
-// archived, leaves alone a thread touched since, and consumes the record either way.
+// archived, leaves alone a thread touched since, and keeps the sweep's time with an emptied list.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -39,7 +39,7 @@ function fakeClient(rows = []) {
 
 const depsFor = (client) => ({ client: () => client });
 
-test("undo restores exactly the sweep's threads and consumes the record", async (t) => {
+test("undo restores exactly the sweep's threads and keeps the time with an emptied list", async (t) => {
   const env = seed(t, [
     { id: "a", title: "A", status: "active", updatedAt: 100 },
     { id: "b", title: "B", status: "archived", updatedAt: 200 },
@@ -56,8 +56,8 @@ test("undo restores exactly the sweep's threads and consumes the record", async 
   assert.equal(client.db.get("a").status, "active");
   assert.equal(client.db.get("b").status, "archived");
   assert.equal(client.db.get("c").status, "archived");
-  // The record is consumed either way: one undo undoes exactly one sweep.
-  assert.deepEqual(readSweepState(env), {});
+  // Undo keeps the sweep's time and empties the list: the project still counts as swept, one undo per sweep.
+  assert.deepEqual(readSweepState(env), { demo: { at: NOW, archived: [] } });
 });
 
 test("a thread touched since the sweep stays archived and is named as skipped", async (t) => {
@@ -68,7 +68,7 @@ test("a thread touched since the sweep stays archived and is named as skipped", 
   assert.deepEqual(result.restored, []);
   assert.deepEqual(result.skipped.map((item) => item.id), ["a"]);
   assert.equal(client.db.get("a").status, "archived");
-  assert.deepEqual(readSweepState(env), {});
+  assert.deepEqual(readSweepState(env), { demo: { at: NOW, archived: [] } });
 });
 
 test("gone and already-active threads are skipped while the rest are restored", async (t) => {
@@ -86,7 +86,17 @@ test("gone and already-active threads are skipped while the rest are restored", 
   assert.deepEqual(result.restored.map((item) => item.id), ["ok"]);
   assert.deepEqual(result.skipped.map((item) => item.id), ["gone", "live"]);
   assert.equal(client.db.get("ok").status, "active");
-  assert.deepEqual(readSweepState(env), {});
+  assert.deepEqual(readSweepState(env), { demo: { at: NOW, archived: [] } });
+});
+
+test("an undo of an already-empty list changes no thread and keeps the record", async (t) => {
+  const env = seed(t, []);
+  const client = fakeClient([{ id: "a", title: "A", status: "archived", updatedAt: 100 }]);
+  const result = await undoIdleSweep(CFG, { env, deps: depsFor(client) });
+  assert.deepEqual(result.restored, []);
+  assert.deepEqual(result.skipped, []);
+  assert.equal(client.db.get("a").status, "archived");
+  assert.deepEqual(readSweepState(env), { demo: { at: NOW, archived: [] } });
 });
 
 test("an unrecorded project reports no record and changes no thread", async (t) => {

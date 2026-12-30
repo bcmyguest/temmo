@@ -5,7 +5,7 @@
  * run it twice and `temmo thread archive-idle --undo` restores exactly what it archived. One project's failure is
  * logged and the other projects still run.
  */
-import { DAY_MS, SWEEP_GATE_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState, writeSweepState, type ArchivedThread, type SweepClient } from "./archive-idle.ts";
+import { DAY_MS, SWEEP_GATE_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState, writeSweepState, type ArchivedThread, type SweepClient, type SweepRecord } from "./archive-idle.ts";
 import { inactiveThreads } from "../web/lib/thread-groups.ts";
 import { listSessions } from "./sessions/registry.ts";
 import { openTasks } from "./tasks.ts";
@@ -67,10 +67,15 @@ export async function sweepProject(cfg: Json, { env = process.env, now = Date.no
     archived.push(item);
   }
   if (!deps.dryRun) {
-    // Per-archive writes above already saved a non-empty record; this refreshes the day's gate after an empty pass.
-    state[cfg.project] = { at: now, archived };
-    writeSweepState(state, env);
-    if (archived.length) {
+    if (!archived.length) {
+      // An empty pass refreshes only the day's gate: the earlier list stays undoable, with the time it was archived.
+      const prev = readSweepState(env)[cfg.project];
+      const kept: ArchivedThread[] = prev && Array.isArray(prev.archived) ? prev.archived : [];
+      const record: SweepRecord = { at: now, archived: kept };
+      const listedAt = prev?.archivedAt ?? (kept.length ? Number(prev?.at) : undefined);
+      if (listedAt !== undefined) record.archivedAt = listedAt;
+      writeSweepState({ [cfg.project]: record }, env);
+    } else {
       const summary = sweepSummary(archived.length, days);
       if (deps.send) await deps.send(cfg, summary);
       else await sendMessage(cfg, "all", summary);

@@ -76,7 +76,12 @@ async function undoReport(cfg: Json, { env, out, deps }: { env: NodeJS.ProcessEn
     out.write(`archive-idle: no sweep recorded for ${cfg.project}\n`);
     return 0;
   }
-  const lines = [`archive-idle: restored ${result.restored.length} thread(s) in ${cfg.project} from the sweep of ${new Date(result.record.at).toISOString()}`];
+  if (!result.record.archived.length) {
+    out.write(`archive-idle: nothing to undo for ${cfg.project}\n`);
+    return 0;
+  }
+  // The list's own time: an empty sweep since keeps the list but moves the record's at.
+  const lines = [`archive-idle: restored ${result.restored.length} thread(s) in ${cfg.project} from the sweep of ${new Date(result.record.archivedAt ?? result.record.at).toISOString()}`];
   for (const item of result.restored) lines.push(`  restored ${named(item)}`);
   for (const item of result.skipped) lines.push(`  left alone (changed since the sweep): ${named(item)}`);
   out.write(`${lines.join("\n")}\n`);

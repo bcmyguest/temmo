@@ -172,7 +172,7 @@ The runner archives idle threads on a schedule of its own, with the same rule th
 
 `lib/archive-idle-sweep.ts` runs on the runner's durable schedule like the factory and reflect ticks, once a day per project: each project's last sweep — when it ran and exactly which threads it archived, each with the `updated_at` stamp its archive wrote — is recorded in `archive-idle-sweep.json` under the state dir, so a runner restart does not sweep twice and one project's failure does not stop the others. After a sweep that archived something, one line with the count goes to the project channel.
 
-`temmo thread archive-idle` runs the sweep for the current project when it is enabled. `--dry-run` reports what a sweep would archive without writing, recording or posting, even while the sweep is off. `--undo` restores exactly the threads the last recorded sweep archived and consumes the record either way: a thread whose `updated_at` moved since the archive (someone edited or ran it) is left as it is and named in the report.
+`temmo thread archive-idle` runs the sweep for the current project when it is enabled. `--dry-run` reports what a sweep would archive without writing, recording or posting, even while the sweep is off. `--undo` restores exactly the threads the last recorded sweep archived: a thread whose `updated_at` moved since the archive (someone edited or ran it) is left as it is and named in the report. Undo keeps the sweep's time and empties the recorded list — the project still counts as swept that day, and a further undo says there is nothing to undo. A sweep that archives nothing keeps the earlier list and only moves the time, so the last sweep stays undoable until it is undone.
 
 ## Thread channels
 

@@ -103,16 +103,16 @@ test("a real run archives, posts one summary, refuses a same-day second run, and
   const second = cli(env);
   assert.equal(await runCli(["thread", "archive-idle"], second.io), 0);
   assert.match(second.out.join(""), /demo was swept today/);
-  // Undo restores exactly that sweep's thread.
+  // Undo restores exactly that sweep's thread, naming the sweep's time.
   const undo = cli(env);
   assert.equal(await runCli(["thread", "archive-idle", "--undo"], undo.io), 0);
-  assert.match(undo.out.join(""), /restored 1 thread\(s\) in demo from the sweep of/);
+  assert.match(undo.out.join(""), /restored 1 thread\(s\) in demo from the sweep of \d{4}-\d{2}-\d{2}T/);
   assert.match(undo.out.join(""), /restored stale work \(th_a{16}\)/);
   assert.equal(rows.get(row.id).status, "active");
-  // The record is consumed: a second undo has nothing left to restore.
+  // Undo kept the time and emptied the list: a second undo says there is nothing to undo.
   const again = cli(env);
   assert.equal(await runCli(["thread", "archive-idle", "--undo"], again.io), 0);
-  assert.match(again.out.join(""), /no sweep recorded for demo/);
+  assert.match(again.out.join(""), /nothing to undo for demo/);
 });
 
 test("archiveIdleDays 0 turns the run off", async (t) => {

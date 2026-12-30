@@ -178,6 +178,19 @@ test("a sweep that fails halfway still records what it archived", async (t) => {
   assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_first"]);
 });
 
+test("an empty sweep keeps the earlier archived list and the time it was archived", async (t) => {
+  const env = scratch(t, { archiveIdleSweep: true });
+  const client = fakeClient();
+  assert.ok(await sweepProject(CFG, { env, now: NOW, deps: deps(client) }));
+  // The next day nothing is idle: the pass refreshes the gate but the earlier sweep stays undoable, with its own time.
+  const again = await sweepProject(CFG, { env, now: NOW + DAY_MS, deps: deps(client) });
+  assert.deepEqual(again.archived, []);
+  const state = readSweepState(env);
+  assert.equal(state.demo.at, NOW + DAY_MS);
+  assert.deepEqual(state.demo.archived.map((item) => item.id), ["th_old"]);
+  assert.equal(state.demo.archivedAt, NOW);
+});
+
 test("the once-a-day gate is 23 hours, so an early timer still runs the next sweep", async (t) => {
   const env = scratch(t, { archiveIdleSweep: true });
   const client = fakeClient();

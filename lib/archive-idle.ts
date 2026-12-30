@@ -43,8 +43,12 @@ export function archiveIdleSweepEnabled(env: NodeJS.ProcessEnv = process.env): b
 
 /** One thread a sweep archived: its id, its title, the status it held before, and the stamp its archive wrote. */
 export type ArchivedThread = { id: string; title: string; status: string; updatedAt: number };
-/** One project's last sweep: when it ran and exactly which threads it archived. */
-export type SweepRecord = { at: number; archived: ArchivedThread[] };
+/**
+ * One project's last sweep: when it ran and exactly which threads it archived. A sweep that archives nothing keeps
+ * the earlier list and only refreshes at, recording in archivedAt when that list was archived; without archivedAt
+ * the list dates from at.
+ */
+export type SweepRecord = { at: number; archived: ArchivedThread[]; archivedAt?: number };
 /** The recorded sweeps, keyed by project. */
 export type SweepState = Record<string, SweepRecord>;
 
@@ -59,15 +63,7 @@ export function readSweepState(env: NodeJS.ProcessEnv = process.env): SweepState
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-/**
- * Writes sweep state to the state file, re-reading it first and merging: the runner and a CLI command can record
- * different projects' sweeps at once. A project set to undefined removes its record.
- */
-export function writeSweepState(state: Partial<SweepState>, env: NodeJS.ProcessEnv = process.env): void {
-  const merged: SweepState = { ...readSweepState(env) };
-  for (const [project, record] of Object.entries(state)) {
-    if (record === undefined) delete merged[project];
-    else merged[project] = record;
-  }
-  writeJson(archiveIdleStateFile(env), merged);
+/** Writes sweep state to the state file, re-reading it first and merging per project: the runner and a CLI command can record different projects' sweeps at once. */
+export function writeSweepState(state: SweepState, env: NodeJS.ProcessEnv = process.env): void {
+  writeJson(archiveIdleStateFile(env), { ...readSweepState(env), ...state });
 }
