@@ -2425,7 +2425,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * today, gets "interrupt": its adapter has no way to add input mid-run, so without this an urgent message waited for
    * the whole turn to end, which the operator reads as a send that hangs.
    */
-  async function send(address: string, { text, steer = false, fyi = false, messageIds = [], dedupe = null, wake = null, command = false, peer = false }: Json = {}) {
+  async function send(address: string, { text, steer = false, fyi = false, messageIds = [], dedupe = null, wake = null, command = false, operator = false }: Json = {}) {
     const s = find(address);
     if (typeof text !== "string" || !text.trim() || text.length > MAX_BODY_CHARS) fail(400, `Enter 1–${MAX_BODY_CHARS} characters`);
     if (s.record.status === "ended") fail(409, "The owned session has ended");
@@ -2450,7 +2450,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           return { status: "steered" };
         }
         // Queue first, so the turn cannot end into an empty loop between the cut and the input.
-        const fresh = await durable.send(s.workflowId, "input", { text, messageIds, operator: !peer, ...(wake ? { wake } : {}) }, { dedupe });
+        const fresh = await durable.send(s.workflowId, "input", { text, messageIds, operator, ...(wake ? { wake } : {}) }, { dedupe });
         if (!fresh) return { status: "duplicate" };
         if (starting && s.starting === starting) { starting.cancel.abort(); startCut(s); }
         else if (!interruptRemembered(s)) await (handle ?? s.live)?.interrupt?.().catch((error: Json) => log(`${s.record.harness}: interrupt failed: ${error.message}`));
@@ -2458,7 +2458,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         return { status: "interrupted", detail: "the running turn was cut; this message starts the next one" };
       }
     }
-    const fresh = await durable.send(s.workflowId, "input", { text, messageIds, operator: !peer, ...(wake ? { wake } : {}), ...(fyi ? { fyi: true } : {}), ...(command ? { command: true } : {}) }, { dedupe });
+    const fresh = await durable.send(s.workflowId, "input", { text, messageIds, operator, ...(wake ? { wake } : {}), ...(fyi ? { fyi: true } : {}), ...(command ? { command: true } : {}) }, { dedupe });
     if (!fresh) return { status: "duplicate" };
     // Queued behind the restart, never silently: the caller offers it.
     if (s.record.down) return { status: "offline", detail: s.record.down.reason, restart: true };
@@ -3102,7 +3102,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const [cached] = await cacheAttachmentsWithin({ ...cfg, peer: s.record.harness, session: s.record.label }, [message], { budgetMs: ATTACHMENT_BUDGET_MS });
     const text = formatInbox([cached as Json], { session: s.record.label, peer: s.record.harness });
     // A harness that cannot steer (Cursor) takes an urgent message by cutting the turn instead of waiting it out.
-    await send(s.record.address, { text, steer: urgent === true && !fyi ? "interrupt" : !fyi, fyi, peer: from !== "operator" && message.operatorBroadcast !== true, messageIds: [message.id], dedupe: `ntfy:${message.id}:${s.record.label}`, ...(isDirect && !s.record.builder ? { wake: message } : {}) }).catch(async (error: Json) => {
+    await send(s.record.address, { text, steer: urgent === true && !fyi ? "interrupt" : !fyi, fyi, operator: from === "operator" || message.operatorBroadcast === true, messageIds: [message.id], dedupe: `ntfy:${message.id}:${s.record.label}`, ...(isDirect && !s.record.builder ? { wake: message } : {}) }).catch(async (error: Json) => {
       // A close that began while the attachment cached turns the delivery into a wake.
       if (s.closing && isDirect && !fyi && !s.record.builder && !s.record.spawn) return wake(cfg, s.record.address, message);
       log(`delivery failed: ${error.message}`);

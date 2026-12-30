@@ -50,14 +50,25 @@ async function withRunner(t, { watch = false } = {}) {
   const answer = async (address) => {
     for (const card of runner.get(address)?.approvals ?? []) await runner.respond(address, card.id, { decision: "allow" });
   };
-  return { ctx, codex, claude, runner, begin, record, idle, handoff, stall, answer };
+  // Idle held across consecutive polls, answering cards as they appear: a resent turn would start within
+  // milliseconds of the previous one ending, so a gap between turns can never pass for settled.
+  const settle = async (address) => {
+    let calm = 0;
+    for (let i = 0; i < 500 && calm < 30; i++) {
+      for (const card of runner.get(address)?.approvals ?? []) void runner.respond(address, card.id, { decision: "allow" }).catch(() => {});
+      calm = runner.get(address)?.status === "idle" && !record(address).run && record(address).status === "idle" ? calm + 1 : 0;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return calm >= 30;
+  };
+  return { ctx, codex, claude, runner, begin, record, idle, handoff, stall, answer, settle };
 }
 
 test("a cut turn's message is resent to the new session with the note line", async (t) => {
   const { claude, runner, begin, idle, handoff, stall, answer, record } = await withRunner(t);
   const old = await begin();
   await idle(old);
-  await runner.send(old, { text: "approve: rm build" });
+  await runner.send(old, { text: "approve: rm build", operator: true });
   await until(() => runner.get(old).approvals.length, "the approval");
   await stall();
   const moved = await handoff(old);
@@ -76,9 +87,9 @@ test("the resent message goes ahead of the inputs queued behind it, in order", a
   const { claude, runner, begin, idle, handoff, stall, answer, record } = await withRunner(t);
   const old = await begin();
   await idle(old);
-  await runner.send(old, { text: "approve: rm build" });
+  await runner.send(old, { text: "approve: rm build", operator: true });
   await until(() => runner.get(old).approvals.length, "the approval");
-  await runner.send(old, { text: "queued behind the move", steer: false });
+  await runner.send(old, { text: "queued behind the move", steer: false, operator: true });
   await stall();
   const moved = await handoff(old);
   // The resent message is its own turn and, carrying "approve:", raises a card that gates the queued input behind it.
@@ -109,7 +120,7 @@ test("a turn the operator interrupted before the move resends nothing", async (t
   const { claude, runner, begin, idle, handoff, record } = await withRunner(t);
   const old = await begin();
   await idle(old);
-  await runner.send(old, { text: "hang on the parser" });
+  await runner.send(old, { text: "hang on the parser", operator: true });
   await until(() => runner.get(old).run, "the turn");
   await runner.interrupt(old);
   await idle(old);
@@ -137,7 +148,7 @@ test("a thread moved twice resends the same message, never a doubled note", asyn
   const { claude, runner, begin, idle, handoff, stall, answer, record } = await withRunner(t);
   const old = await begin();
   await idle(old);
-  await runner.send(old, { text: "approve: rm build" });
+  await runner.send(old, { text: "approve: rm build", operator: true });
   await until(() => runner.get(old).approvals.length, "the approval");
   await stall();
   const b = (await handoff(old)).session;
@@ -154,4 +165,19 @@ test("a thread moved twice resends the same message, never a doubled note", asyn
   assert.equal(record(b).cut.reason, CUT_REASON, "the second move cut B's turn");
   assert.equal(sends(claude).every((text) => text.split(NOTE).length <= 2), true, "no send carries a doubled note");
   await answer(c);
+});
+
+test("a cut turn started by a runner notice resends nothing", async (t) => {
+  const { claude, runner, begin, idle, handoff, stall, record, settle } = await withRunner(t);
+  const old = await begin();
+  await idle(old);
+  // Exactly what the runner's own notices pass: no operator stamp, because they are the runner's words, not the operator's.
+  // The "approve:" line keeps the turn running on a card, so the cut has a turn to cut and the heir's first turn stays answerable.
+  await runner.send(old, { text: "approve: rm build" });
+  await until(() => runner.get(old).approvals.length, "the approval");
+  await stall();
+  const moved = await handoff(old);
+  assert.ok(await settle(moved.session), "the new session settled");
+  assert.equal(record(old).cut.reason, CUT_REASON, "the move did cut the turn");
+  assert.equal(sends(claude).some((text) => text.includes(NOTE)), false, "a runner notice never resends");
 });
