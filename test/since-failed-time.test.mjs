@@ -1,12 +1,12 @@
 // A failed row is dated by when the runner marked the session offline, so a restart that refreshes seenAt adds no row.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { sessionLabel } from "../lib/config.ts";
 import { listSessions } from "../lib/sessions/registry.ts";
 import { sinceRows } from "../web/server/since.ts";
+import { tempDir } from "./helpers/tmp.mjs";
 
 const MARK = Date.parse("2026-12-20T00:00:00Z");
 const DOWN = Date.parse("2026-12-09T00:00:00Z");
@@ -34,8 +34,7 @@ test("a failure without offlineAt rows at its seen time", () => {
 });
 
 function registry(t) {
-  const stateDir = mkdtempSync(join(tmpdir(), "since-failed-time-"));
-  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+  const stateDir = tempDir(t, "since-failed-time-");
   mkdirSync(join(stateDir, "p", "registry"), { recursive: true });
   mkdirSync(join(stateDir, "p", "owned"), { recursive: true });
   const native = "owned-crashed";

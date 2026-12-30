@@ -10,6 +10,9 @@ import { stripControl } from "../format.ts";
 import { isRunning, parentPid } from "../process.ts";
 import { withLock, writeState } from "../state.ts";
 import { lastOperatorPromptAt, removeOperatorPrompt } from "./operator-prompt.ts";
+import { downAt, downReason } from "./down.ts";
+
+export { downReason };
 export { lastOperatorPromptAt }; // the tick and the tests read the marks through the registry they already import
 
 type Proc = { pid: number; start: string };
@@ -92,18 +95,6 @@ function isOnline(session: Session, sharesParentPid: boolean, ownedEndedAt: numb
   if (!isRunning({ pid: session.pid as number, start: session.pidStart as string })) return false;
   const shared = session.event !== "owned" && (sharesParentPid || session.harness === "opencode");
   return !shared || now - (session.seenAt || 0) < SHARED_PROCESS_IDLE_MS;
-}
-
-/** The reason the runner marked an owned record's harness offline, or "". */
-export function downReason(owned: Record<string, unknown> | null | undefined): string {
-  const reason = (owned?.down as { reason?: unknown } | undefined)?.reason;
-  return typeof reason === "string" ? stripControl(reason).slice(0, ACTIVITY_MAX) : "";
-}
-
-// When the runner marked the owned harness down; 0 when the record holds no positive finite time.
-function downAt(owned: Record<string, unknown> | null | undefined): number {
-  const at = (owned?.down as { at?: unknown } | undefined)?.at;
-  return typeof at === "number" && Number.isFinite(at) && at > 0 ? at : 0;
 }
 
 function registry(cfg: Pick<SessionCfg, "stateDir" | "project">): string {
