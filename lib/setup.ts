@@ -26,7 +26,7 @@ import { installCursorPlugin, packageRoot } from "./install-cursor.ts";
 import { installOpenCode } from "./install-opencode.ts";
 import { piMissing, piVersionProblem } from "./pi.ts";
 
-interface Harness { peer: string; bin: string; fallback?: string }
+export interface Harness { peer: string; bin: string; fallback?: string }
 interface Defaults { url?: string; tokenFile?: string; peers?: string }
 interface Flags { port?: string; "no-ui"?: boolean; "no-runner"?: boolean; agent?: string[]; force?: boolean }
 interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]>; answers?: Partial<Answers> }
@@ -37,13 +37,13 @@ const BUS_PORT = 8794;
 // Long enough for one service restart; a setup that dies in between leaves no lasting hold.
 const HOLD_MS = 120_000;
 const UI_PORT = 8795;
-const UI_URL = `http://127.0.0.1:${UI_PORT}`;
+export const UI_URL = `http://127.0.0.1:${UI_PORT}`;
 // Set for the setup that runs from a fresh copy, so it restarts services still running the replaced one.
 const COPIED_ENV = "TEMMO_SETUP_COPIED";
 // Claude and Codex copy their marketplace folder; a checkout with worktrees once made a 42 GB plugin cache.
 const SHARE_DIR = [".local", "share", "temmo"];
 const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, "no-runner": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
-const HARNESSES = [
+export const HARNESSES = [
   { peer: "claude", bin: "claude" },
   { peer: "codex", bin: "codex" },
   // Cursor renamed its CLI to `agent`; the older `cursor-agent` still counts as installed.
@@ -53,16 +53,16 @@ const HARNESSES = [
 ];
 
 /** Whether one harness's CLI is installed: its binary, or else the fallback name older installs use. */
-function installed(h: Harness, env: NodeJS.ProcessEnv, which: Which): string {
+export function installedHarness(h: Harness, env: NodeJS.ProcessEnv, which: Which): string {
   return which(h.bin, env) || (h.fallback ? which(h.fallback, env) : "");
 }
 
-function defaultRun(cmd: string, args: string[], opts: RunOptions = {}): RunResult {
+export function defaultRun(cmd: string, args: string[], opts: RunOptions = {}): RunResult {
   const r = spawnSync(cmd, args, { encoding: "utf8", ...opts, env: { ...process.env, ...opts.env } });
   return { code: r.status ?? 1, stdout: r.stdout || "", stderr: r.stderr || String(r.error?.message || "") };
 }
 
-function defaultWhich(bin: string, env: NodeJS.ProcessEnv): string {
+export function defaultWhich(bin: string, env: NodeJS.ProcessEnv): string {
   for (const dir of String(env.PATH || "").split(path.delimiter)) {
     if (dir && fs.existsSync(path.join(dir, bin))) return path.join(dir, bin);
   }
@@ -223,7 +223,7 @@ function installPlugin(peer: string, { root, home, env, run }: { root: string; h
 
 // pi installs nothing: the runner loads lib/pi-extension.mjs with -e and pi's built-in MCP serves the tools (docs/pi.md).
 function piNote(h: Harness, { env, run, which }: { env: NodeJS.ProcessEnv; run: Run; which: Which }): string {
-  if (!installed(h, env, which)) return piMissing();
+  if (!installedHarness(h, env, which)) return piMissing();
   const r = run("pi", ["--version"], { env: { PI_OFFLINE: "1" } });
   return piVersionProblem(`${r.stdout}\n${r.stderr}`) || "nothing to install; the runner loads the temmo extension with -e and pi's built-in MCP serves the tools";
 }
@@ -288,7 +288,7 @@ function relocate(root: string, home: string, env: NodeJS.ProcessEnv, argv: stri
 
 /** The harnesses to install: --agent names (comma or repeated), else every one on PATH; throws on an unknown name. */
 function chosenHarnesses(agents: string[] | undefined, env: NodeJS.ProcessEnv, which: Which): Harness[] {
-  if (!agents?.length) return HARNESSES.filter(h => installed(h, env, which));
+  if (!agents?.length) return HARNESSES.filter(h => installedHarness(h, env, which));
   const names = agents.flatMap(a => a.split(",")).map(a => a.trim().toLowerCase()).filter(Boolean);
   const unknown = names.filter(n => !HARNESSES.some(h => h.peer === n));
   if (unknown.length) throw new Error(`unknown --agent ${unknown.join(", ")}; pick from ${HARNESSES.map(h => h.peer).join(", ")}`);
@@ -355,13 +355,13 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   if (!found.length) say("harnesses: none found on PATH (claude, codex, agent, opencode, pi); pick with --agent claude,cursor");
   for (const h of found) {
     // Claude Code and Codex install through their CLI; Cursor and OpenCode plugins are plain files.
-    if ((h.peer === "claude" || h.peer === "codex") && !installed(h, env, which)) { say(`${h.peer}: ${h.bin} not found on PATH; install it, then rerun`); continue; }
+    if ((h.peer === "claude" || h.peer === "codex") && !installedHarness(h, env, which)) { say(`${h.peer}: ${h.bin} not found on PATH; install it, then rerun`); continue; }
     if (h.peer === "pi") { say(`pi: ${piNote(h, { env, run, which })}`); continue; }
     const note = installPlugin(h.peer, { root, home, env, run });
     say(`${h.peer}: ${note.startsWith("failed") || note.includes(" failed") ? note : `installed${note ? `; ${note}` : ""}`}`);
   }
 
-  if (!found.some((h) => installed(h, env, which))) parts.push(["agents", { works: false, note: "no agent CLI found on PATH", fix: "install one of claude, codex, agent (Cursor), opencode" }]);
+  if (!found.some((h) => installedHarness(h, env, which))) parts.push(["agents", { works: false, note: "no agent CLI found on PATH", fix: "install one of claude, codex, agent (Cursor), opencode" }]);
 
   const runner: Part = flags["no-runner"]
     ? { works: await askRunner(homeEnv), note: "skipped by --no-runner; most sessions cannot start from the phone" }

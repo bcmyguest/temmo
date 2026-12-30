@@ -16,6 +16,7 @@ import { agentDirectory, listSessions, readOwned, sessionDirectory, setIdentity 
 import { respond, sendAndAwait, waitForIdle, waitForMessages, waitForReply } from "./agents.ts";
 import { interruptSession } from "./sessions/control.ts";
 import { setup } from "./setup.ts";
+import { doctor } from "./doctor.ts";
 import { postgresCommand } from "./postgres.ts";
 import { deleteTeam, listTeams, teamStatus } from "./catalog/teams.ts";
 import { createTeam, teamStart } from "./catalog/roster.ts";
@@ -49,6 +50,8 @@ export const USAGE = `usage: temmo <command>
   setup [--agent claude,codex,cursor,opencode] [--port N] [--no-ui] [--no-runner] [--force]
                               install the local message bus, the plugin for each agent (default: every one on PATH), the session runner and the UI service;
                               moves an ai-collab install to temmo (--force: even while runner turns run)
+  doctor [--json]             read-only health check of this install: one line per part (ok, warn, fail) with the fix;
+                              exit 1 when any part fails
   postgres <up|down|status>   manage the local Postgres the message bus and the DBOS workflow engine use (docker compose, loopback only)
   peers                       list TEMMO_PEERS with the last status each reported
   send <peer|peer#session|all|thread:<id>> [message] [--file /abs/image.png] [--urgent] [--priority normal|urgent|fyi] [--expect-reply] [--await SECONDS] [--reply-to ID] [--progress]
@@ -443,6 +446,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   }
 
   if (cmd === "setup") return setup(rest, { env, out });
+  if (cmd === "doctor") return doctor(rest, { env, out });
   if (cmd === "approval") return approvalCli(rest, { env, out, err });
   if (cmd === "postgres") return postgresCommand(rest, { env });
   if (cmd === "afk") return afk(rest, { env, out, err, now: io.now, input: io.stdin || process.stdin });
