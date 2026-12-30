@@ -1062,7 +1062,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     let root = "";
     try { root = projectRoot(cfg.project, env); } catch { /* no registered root */ }
     const newest = latestActivity(project);
-    for (const { id, peer, session, online, offlineReason, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus, login: heldLogin } of listSessions(cfg)) {
+    for (const { id, peer, session, online, offlineReason, offlineAt, seenAt, parent, cwd, name, identityName, activity, sandbox, model: hookModel, heldModel, runningJobs, runnerStatus, login: heldLogin } of listSessions(cfg)) {
       // The runner's model for a session it holds, else the one its hooks last recorded.
       const model = heldModel || hookModel;
       const login = heldLogin ?? (online && !runnerStatus ? reportedLogin(newest.get(id)) : null);
@@ -1080,6 +1080,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(where ? { where: cleanText(where, ACTIVITY_NAME_MAX) } : {}), ...(checkout ? { checkout: { ...(checkout.branch ? { branch: cleanText(checkout.branch, ACTIVITY_NAME_MAX) } : {}), head: checkout.head.slice(0, 12), ...(checkout.detached ? { detached: true } : {}) } } : {}),
         ...(typeof model === "string" && model ? { model: cleanText(model, ACTIVITY_NAME_MAX) } : {}),
         ...(offlineReason ? { offlineReason: cleanText(offlineReason, ACTIVITY_NAME_MAX) } : {}),
+        ...(offlineReason && offlineAt ? { offlineAt } : {}),
         ...(login ? { login } : {}),
       });
     }

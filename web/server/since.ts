@@ -74,15 +74,15 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
       } catch { /* an unreadable store rows nothing */ }
     }
     for (const session of item.sessions || []) {
-      // A failure is a session the registry holds offline with a reason; its last seen time is when the card sorts it.
+      // A failure is a session the registry holds offline with a reason, dated by when the runner marked it offline.
       const failed = session && !session.online && typeof session.offlineReason === "string" && session.offlineReason;
-      const seenAt = failed ? Number(session.seenAt) || 0 : 0;
-      if (!failed || seenAt <= at) continue;
+      const failedAt = failed ? (typeof session.offlineAt === "number" ? session.offlineAt : Number(session.seenAt) || 0) : 0;
+      if (!failed || failedAt <= at) continue;
       const name = names.get(session.id);
       // The name Home's list gives the session: its thread or task title, else the registry's name (the generated
       // fallback when the agent never chose one); the address only when there is no name at all.
       const named = name?.title || (typeof session.name === "string" ? session.name.trim() : "");
-      rows.push({ kind: "failed", title: named || session.id, project: item.name, at: seenAt, session: session.id,
+      rows.push({ kind: "failed", title: named || session.id, project: item.name, at: failedAt, session: session.id,
         ...(name?.thread ? { thread: name.thread } : {}) });
     }
   }

@@ -43,6 +43,8 @@ export type Session = Identity & {
   runningJobs?: unknown;
   online?: boolean;
   offlineReason?: string;
+  /** When the runner marked the session offline, in epoch ms; set only with offlineReason. */
+  offlineAt?: number;
   /** The runner's note that the harness has no login, until its next turn. */
   login?: { name: string; command?: string; at: number };
 };
@@ -96,6 +98,12 @@ function isOnline(session: Session, sharesParentPid: boolean, ownedEndedAt: numb
 export function downReason(owned: Record<string, unknown> | null | undefined): string {
   const reason = (owned?.down as { reason?: unknown } | undefined)?.reason;
   return typeof reason === "string" ? stripControl(reason).slice(0, ACTIVITY_MAX) : "";
+}
+
+// When the runner marked the owned harness down; 0 when the record holds no positive finite time.
+function downAt(owned: Record<string, unknown> | null | undefined): number {
+  const at = (owned?.down as { at?: unknown } | undefined)?.at;
+  return typeof at === "number" && Number.isFinite(at) && at > 0 ? at : 0;
 }
 
 function registry(cfg: Pick<SessionCfg, "stateDir" | "project">): string {
@@ -279,6 +287,7 @@ export function listSessions(cfg: Pick<SessionCfg, "stateDir" | "project" | "pee
       ...(running ? { runningJobs: running } : {}),
       online: !down && isOnline(session, sharesParentPid(session, parents.get(session.parent as string)), ownedEndedAt),
       ...(down ? { offlineReason: down } : {}),
+      ...(down && downAt(owned) ? { offlineAt: downAt(owned) } : {}),
       ...(owned?.address === session.id && owned.status !== "ended" && owned.login ? { login: owned.login as Session["login"] } : {}),
       ...(owned?.address === session.id && typeof owned.model === "string" && owned.model ? { heldModel: owned.model } : {}),
       ...(owned?.address === session.id && typeof owned.status === "string" && owned.status !== "ended" ? { runnerStatus: owned.status } : {}),
