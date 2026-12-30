@@ -57,12 +57,12 @@ export async function saveLimits(change, request = fetch) {
     if (!read.ok) return view.error || "HTTP " + read.status;
     // A server from before these fields cannot say what a write would drop.
     if (!Array.isArray(view.problems) || !Array.isArray(view.set)) return "the UI server is older than this page; restart it, then save again";
-    // A write replaces the whole key, so an invalid limit would be lost.
+    // The write merges into the stored limits and keeps whatever is there, so a broken value must be fixed first, not saved over.
     const broken = view.problems.filter(line => line.startsWith("concurrency"));
     if (broken.length) return "fix defaults.json first: " + broken.join("; ");
-    const kept = Object.fromEntries(view.set.map(key => [key, view.limits[key]]));
-    const concurrency = Object.fromEntries(Object.entries({ ...kept, ...change }).filter(([key, value]) => value !== null || key === "teamRuns"));
-    const response = await request("/api/concurrency", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ concurrency }) });
+    // The server merges the change into the limits defaults.json already holds under the file's lock, so a save
+    // running at the same time keeps its own limit instead of this page replacing the whole key from what it read.
+    const response = await request("/api/concurrency", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ concurrency: change, merge: true }) });
     if (response.ok) return "";
     return (await response.json().catch(() => ({}))).error || "HTTP " + response.status;
   } catch {
