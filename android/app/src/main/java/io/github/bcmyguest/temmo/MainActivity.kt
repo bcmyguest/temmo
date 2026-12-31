@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         settings = Settings(this)
-        bridge = PushBridge(this, settings)
+        bridge = PushBridge(this, settings, ::showForm)
         bridge.start()
         files = FilePicker(this)
         root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.background)) }

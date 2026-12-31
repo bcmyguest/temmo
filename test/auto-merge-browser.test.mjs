@@ -56,13 +56,15 @@ test("the switch turns auto-merge on where the reason shows, and says when the s
     setting = { autoMerge: false, fixed: false };
     await page.reload();
     await reason.waitFor();
-    await page.locator('button[aria-label="Menu"]:visible').click();
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Settings" });
-    const second = sheet.getByRole("switch", { name: "Auto-merge" });
+    await page.getByRole("button", { name: "Settings", exact: true }).filter({ visible: true }).click();
+    await list.waitFor({ state: "detached" });
+    const second = page.getByRole("switch", { name: "Auto-merge" });
     await second.scrollIntoViewIfNeeded();
     await shot("settings");
     await second.click();
+    await page.waitForFunction(() => document.querySelector("[data-setting=merge] [role=switch]")?.getAttribute("aria-checked") === "true");
+    await page.goto(`${fixture.url}/#level=pull-requests&project=${fixture.project}`);
+    await list.getByText("Fix the queue").first().waitFor();
     await reason.waitFor({ state: "detached" });
     await context.close();
   }

@@ -34,7 +34,7 @@ test("defaults show as defaults, with no not-applied note", () => {
   assert.match(html, /Feature lanes per factory run.*?>3</s);
   assert.doesNotMatch(html, /Fallback models, in order/);
   assert.match(html, /4 live, 2 levels deep/);
-  assert.match(html, /Edit <code>concurrency<\/code> in \/home\/op\/.config\/temmo\/defaults.json\. Fallback models are on the Settings page/);
+  assert.match(html, /Edit <code>concurrency<\/code> in \/home\/op\/.config\/temmo\/defaults.json\.<\/p>/);
   assert.doesNotMatch(html, /Not applied yet/);
   assert.match(render({ status: "ready", view: { ...VIEW, exists: false } }), /No defaults.json yet/);
 });
@@ -53,10 +53,7 @@ test("problems in defaults.json are listed", () => {
   assert.match(html, /lanes must be a whole number from 1 to 8/);
 });
 
-test("the console opens the sheet from the app menu", () => {
-  const console = readFileSync(new URL("../web/app/chat-console.jsx", import.meta.url), "utf8");
-  const sidebar = readFileSync(new URL("../web/app/thread-sidebar.tsx", import.meta.url), "utf8");
-  assert.match(console, /openConcurrency: \(\) => setConcurrencyOpen\(true\)/);
-  assert.match(console, /<ConcurrencyLimits\/>/);
-  assert.match(sidebar, /onSelect=\{openConcurrency\}>.*Concurrency limits/);
+test("the Settings page shows the limits", () => {
+  const page = readFileSync(new URL("../web/app/settings-page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<ConcurrencyLimits\/>/);
 });

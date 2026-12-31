@@ -13,6 +13,11 @@ const MINUTE_MS = 60_000;
 
 export const stateLabel = state => FACTORY_STATES.find(([id]) => id === state)?.[1] || "Off";
 
+/** The state in words for a project: "Factory on", "Factory off" or "Factory draining". */
+export function factoryWord(state) {
+  return state === "off" || state === "draining" ? "Factory " + stateLabel(state).toLowerCase() : "Factory on";
+}
+
 /** Why a project starts no session, for project rows: "draining", "new work held" (a hold while the factory does not run) or "". */
 export function heldNote(factory) {
   if (factory?.state === "draining") return "draining";

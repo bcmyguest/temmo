@@ -82,12 +82,12 @@ export function FallbacksBody({ loaded, notice, busy = false, move, remove, add 
   loaded: Loaded; notice?: string | null; busy?: boolean;
   move?: (index: number, direction: -1 | 1) => void; remove?: (index: number) => void; add?: (label: string) => void;
 }) {
-  if (loaded.status === "loading") return <p className="px-4 pb-6 text-sm text-muted-foreground">Loading fallbacks…</p>;
+  if (loaded.status === "loading") return <p data-loading="" className="px-4 pb-6 text-sm text-muted-foreground">Loading fallbacks…</p>;
   if (loaded.status === "error") return <p className="px-4 pb-6 text-sm text-destructive">Could not load fallbacks: {loaded.error}</p>;
   const { view } = loaded;
   return <div className="flex flex-col gap-3 px-4 pb-6">
     {notice && <p role="status" className="break-words text-sm">{notice}</p>}
-    <p className="break-words text-xs text-muted-foreground">Tried in this order by every team that sets no fallbacks of its own. Saved to {view.file}.</p>
+    <p className="break-words text-xs text-muted-foreground">Tried in this order by every team that sets no fallbacks of its own, and saved to {view.file}.</p>
     {view.problems.length > 0 && <section aria-label="Problems in defaults.json" className="flex flex-col gap-1 text-sm text-destructive">
       <p>defaults.json has entries that are not a harness or harness:model:</p>
       <ul className="flex list-disc flex-col gap-0.5 pl-5">{view.problems.map((line) => <li key={line} className="break-words">{line}</li>)}</ul>

@@ -43,13 +43,8 @@ test("an open question stays in Decisions and Recent progress links each milesto
   await asked.scrollIntoViewIfNeeded();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "decisions-390.png") });
 
-  await bar.getByRole("button", { name: "Menu", exact: true }).tap();
-  const menu = page.getByRole("menu");
-  await menu.waitFor();
-  // The phone menu slides up as a sheet; wait for it to settle before the shot and the tap.
-  await page.waitForTimeout(800);
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, "menu-390.png") });
-  await menu.getByRole("menuitem", { name: "Recent progress" }).click();
+  await bar.getByRole("button", { name: "Home", exact: true }).tap();
+  await page.getByRole("tab", { name: "Recent progress" }).tap();
   const feed = page.getByRole("region", { name: "Recent progress" });
   await feed.getByText("PR #140 opened with screenshots.").waitFor();
   await page.getByRole("menu").waitFor({ state: "detached" });

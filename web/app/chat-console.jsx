@@ -33,11 +33,10 @@ import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
 import { LoginNotice } from "./login-notice";
-import { AutoMergeSetting } from "./auto-merge";
-import { HostStartsSetting } from "./no-sandbox";
-import { PreviewLinks, PreviewsSettings } from "./previews";
+import { PreviewLinks } from "./previews";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
+import { usePushState } from "./push-state";
 import { lastActivityOf } from "@/lib/thread-unread";
 import { readFleet } from "@/lib/fleet-threads";
 import { DecisionQueue, WaitingItem } from "./decisions";
@@ -69,13 +68,14 @@ import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
-import { FactoryControl, FactoryLine } from "./factory-control";
+import { FactoryButton, FactoryControl, FactoryLine } from "./factory-control";
 import { FactoryPage } from "./factory-page";
 import { ContextChip } from "./context-chip";
 import { MessageSearch } from "./message-search";
 import { projectTab } from "./project-tabs";
 import { ProjectsPage } from "./projects-page";
-import { SidebarMenu, ThreadSidebar } from "./thread-sidebar";
+import { ThreadSidebar, sidebarProject } from "./thread-sidebar";
+import { SettingsPage } from "./settings-page";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
@@ -85,12 +85,8 @@ import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
 import { ThreadHeaderTools, WatchButton } from "./thread-watch-menu";
 import { AgentName } from "./agent-mark";
-import { ScheduledJobs } from "./scheduled";
-import { HarnessLessons } from "./lessons";
-import { ConcurrencyLimits } from "./concurrency";
 import { OpenRepo } from "./open-repo";
 import { ProjectInfo } from "./project-info";
-import { FallbacksSettings, LimitActionSetting } from "./settings";
 import { PlanUsage, UsageWarning } from "./plan-usage";
 import { chatName, shortName } from "@/lib/thread-groups";
 import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
@@ -123,15 +119,11 @@ export function Console({ account }) {
   const [pullSide, setPullSide] = useState("top");
   const [outcomeProject, setOutcomeProject] = useState("");
   const [outcomeError, setOutcomeError] = useState("");
-  const [schedulesOpen, setSchedulesOpen] = useState(false);
-  const [lessonsOpen, setLessonsOpen] = useState(false);
-  const [concurrencyOpen, setConcurrencyOpen] = useState(false);
   // The project whose factory sheet is open, "" when closed.
   const [factoryOpen, setFactoryOpen] = useState("");
   const [openRepoOpen, setOpenRepoOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
   const { notice, quiet, setNotice, failed, settle, hear, dismiss } = useActionNotices();
   const [replyTo, setReplyTo] = useState(null);
@@ -322,7 +314,7 @@ export function Console({ account }) {
   const inbox = level === "inbox";
   const progressView = level === "progress", prsView = level === "pull-requests", factoryView = level === "factory";
   // Two pages only a phone has: a thread list and Projects.
-  const threadsView = level === "threads", projectsView = level === "projects";
+  const threadsView = level === "threads", projectsView = level === "projects", settingsView = level === "settings";
   // Home's own overview: the other views of every project share its stream but not its cards.
   const overview = level === "home";
   const identity = agentName(agent);
@@ -330,7 +322,7 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : factoryView ? "Factory" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = settingsView ? "Settings" : projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : factoryView ? "Factory" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -520,21 +512,19 @@ export function Console({ account }) {
   const phoneChat = !wide && isChat({ ...selected, project });
   // A project's Threads, Tasks and PRs carry its name there, on the sidebar's tone with the thread lists and Projects.
   const phoneTabs = !wide && Boolean(selected.project) && Boolean(projectTab(level));
-  const phoneList = phoneTabs || (!wide && (threadsView || projectsView));
+  const phoneList = phoneTabs || (!wide && (threadsView || projectsView || settingsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
   const awayProps = { mode: data.mode || undefined, scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
+  // The factory's state in the header; the project chat has its status line and the Factory page says it itself.
+  const factory = !phoneChat && !data.hosted && !["project", "factory"].includes(level) && data.factories?.[sidebarProject(data, selected)];
   const headerRef = useRef(null);
   const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
-  const [awayOpen, setAwayOpen] = useState(false), [alertsOpen, setAlertsOpen] = useState(false);
-  const barRef = useRef(null);
-  const barMenu = () => barRef.current?.querySelector('[aria-label="Menu"]');
-  // Alerts opens from the bar's Menu or a chat's menu, and closing it gives focus back to that one.
-  const alertsOpener = useRef(barMenu);
-  const alertsBy = opener => { alertsOpener.current = opener; requestAnimationFrame(() => setAlertsOpen(true)); };
+  const [awayOpen, setAwayOpen] = useState(false);
   const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
   const awayState = awayProps.mode ? AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off : "Loading";
   const awayMark = awayProps.mode !== undefined && awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
-  const alertProps = { level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
+  const push = usePushState();
+  const alertProps = { push, level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
     decisions: allDecisions, now, openInbox: () => navigate({ level: "inbox" }) };
   const threadProps = {
     data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, phone: !wide, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
@@ -543,10 +533,10 @@ export function Console({ account }) {
     threadAction: (op, thread, fields, done) => action("thread", { op, thread, ...fields }, done),
     stop: session => action("interrupt", { target: session }, "Stop requested"),
     archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length),
-    openSchedules: () => setSchedulesOpen(true), openLessons: () => setLessonsOpen(true), openConcurrency: () => setConcurrencyOpen(true), openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, openSettings: () => setSettingsOpen(true), account: account.user?.login, signOut: account.user ? signOut : undefined,
+    openRepo: () => setOpenRepoOpen(true), openInfo: setInfoOpen, account: account.user?.login, signOut: account.user ? signOut : undefined,
     openFactory: data.hosted ? undefined : setFactoryOpen,
     // Before the first state frame the bell shows this browser's last choice.
-    controls: wide && <NotifyToggle {...alertProps}/>, openAlerts: wide ? undefined : () => alertsBy(barMenu),
+    controls: wide && <NotifyToggle {...alertProps}/>,
   };
   // The session's display name: a set_identity name, else a few words of its title, else the thread's.
   const sessionName = level === "session" ? identity || chatName(agent, currentThread?.title) || short(selected.session) : "";
@@ -556,7 +546,7 @@ export function Console({ account }) {
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "tasks" })}><ListTodo/>Tasks</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ project, level: "pull-requests" })}><GitPullRequest/>PRs</DropdownMenuItem>
     <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "inbox" })}><Inbox/>Decisions{allDecisions.length > 0 && <span className="ml-auto text-xs font-medium text-primary">{allDecisions.length} waiting on you</span>}</DropdownMenuItem>
-    <DropdownMenuItem className="md:hidden" onSelect={() => requestAnimationFrame(() => appMenuRef.current?.querySelector("button")?.click())}><Settings2/>Menu</DropdownMenuItem>
+    <DropdownMenuItem className="md:hidden" onSelect={() => navigate({ level: "settings" })}><Settings2/>Settings</DropdownMenuItem>
   </>;
   // A phone or a narrow column has no room for the wide header's buttons, so the menu holds them.
   const phoneItems = <>
@@ -574,7 +564,6 @@ export function Console({ account }) {
     className={cn("flex min-w-0 shrink-0 items-center gap-1 rounded-md font-medium text-foreground", level === "project" || level === "session" ? "max-w-full" : "max-w-[55%]")}><span className="truncate">{level === "project" ? "Project · " + project : project}</span><ChevronDown aria-hidden className="size-3.5 shrink-0"/></button>;
   const switcher = <ThreadSwitcher thread={currentThread} agents={data.agents || []} current={selected.session}
     open={session => session && openSession({ harness: session.split("#")[0], session })}/>;
-  const appMenuRef = useRef(null);
   const phoneScreen = wide ? "" : phoneChat ? "chat" : level;
   const shownScreen = useRef(phoneScreen);
   // Swapping a phone's screens can take the focused control away, so focus moves to the first control of the one now shown.
@@ -596,28 +585,6 @@ export function Console({ account }) {
   return <SurfaceContext.Provider value={{ surfaces, answerOf: sentTo, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
     <ConnectionLight connection={connection} freshAt={freshAt} now={now} retry={retry}/><UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
     {wide && <aside aria-label="Projects and threads" className="hidden w-72 shrink-0 bg-sidebar text-sidebar-foreground md:block"><ThreadSidebar {...threadProps}/></aside>}
-    <Sheet open={schedulesOpen} onOpenChange={setSchedulesOpen}>
-      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
-        <SheetTitle className="sr-only">Scheduled jobs</SheetTitle>
-        <SheetDescription className="sr-only">Scheduled jobs of the runner, read-only</SheetDescription>
-        <div className="pt-4"><ScheduledJobs project={home ? "" : project} openRun={hash => { setSchedulesOpen(false); location.hash = hash.slice(1); }}/></div>
-      </SheetContent>
-    </Sheet>
-    <Sheet open={lessonsOpen} onOpenChange={setLessonsOpen}>
-      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
-        <div className="px-4 pt-4"><SheetTitle>Harness lessons</SheetTitle>
-        <SheetDescription>Learned from ended sessions, read-only</SheetDescription></div>
-        <div className="pt-3"><HarnessLessons project={home ? "" : project}
-          openTask={(owner, task) => { setLessonsOpen(false); navigate({ level: "tasks", project: owner, task }); }}/></div>
-      </SheetContent>
-    </Sheet>
-    <Sheet open={concurrencyOpen} onOpenChange={setConcurrencyOpen}>
-      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
-        <div className="px-4 pt-4"><SheetTitle>Concurrency limits</SheetTitle>
-        <SheetDescription>How many runs and sessions go at once</SheetDescription></div>
-        <div className="pt-3">{concurrencyOpen && <ConcurrencyLimits/>}</div>
-      </SheetContent>
-    </Sheet>
     <Sheet open={Boolean(factoryOpen)} onOpenChange={open => !open && setFactoryOpen("")}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle className="break-all">Factory in {factoryOpen}</SheetTitle>
@@ -637,13 +604,6 @@ export function Console({ account }) {
         <div className="px-4 pt-4"><SheetTitle>Open a repo</SheetTitle>
         <SheetDescription>It becomes a project with its factory on.</SheetDescription></div>
         <div className="pt-3">{openRepoOpen && <OpenRepo opened={project => { setOpenRepoOpen(false); navigate({ project, level: "project" }); }}/>}</div>
-      </SheetContent>
-    </Sheet>
-    <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-      <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
-        <div className="px-4 pt-4"><SheetTitle>Settings</SheetTitle>
-        <SheetDescription>Fallback models for every team, in the order they are tried, starts without a sandbox, auto-merge and dev server previews</SheetDescription></div>
-        <div className="pt-3">{settingsOpen && <><FallbacksSettings/><LimitActionSetting className="border-t px-4 py-4"/><HostStartsSetting className="border-t px-4 py-4"/><AutoMergeSetting className="border-t px-4 py-4"/><PreviewsSettings/></>}</div>
       </SheetContent>
     </Sheet>
     <OutcomeRequest project={outcomeProject} close={() => setOutcomeProject("")} disabled={working} error={outcomeError}
@@ -695,10 +655,11 @@ export function Console({ account }) {
             {project.length <= LONG_NAME && <p className="text-xs text-muted-foreground">{projectTab(level)}</p>}
             <h1 className="line-clamp-2 text-base font-semibold leading-tight wrap-anywhere">{project}</h1>
           </> : <>
-            {!projectsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
+            {!projectsView && !settingsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
+        {factory && <span className="contents md:@max-[48rem]:hidden"><FactoryButton project={project} factory={factory} disabled={!ready} open={name => navigate({ project: name, level: "factory" })}/></span>}
         {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. With no project picked, its form names the project and picks another. */}
         {project && !selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="order-2 max-md:size-11 max-md:[&_svg]:size-5 md:hidden" aria-label="New thread" title="New thread"
           disabled={!ready || working} onClick={() => newSession(project)}><Plus/></Button>}
@@ -750,7 +711,10 @@ export function Console({ account }) {
       </header>
       {/* Kept while a chat shows, so Back finds its groups and sessions as they were left. */}
       {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
-      {projectsView && <ProjectsPage data={threadProps.data} current={selected.current} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
+      {projectsView && <ProjectsPage data={threadProps.data} current={selected.current || project} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
+      {settingsView && <SettingsPage section={selected.section} wide={wide} closed={data.closedProjects || []} account={threadProps.account} signOut={threadProps.signOut}
+        alerts={alertProps} project={data.project || ""} projects={data.projects.map(item => item.id)}
+        navigate={navigate} reopen={name => projectAction("reopen", name)} openTask={(owner, task) => navigate({ level: "tasks", project: owner, task })}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
       {level === "thread" && !comparingTab && <ThreadAgents comparing={compare.comparing} project={project} compare={() => showTab("compare")} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
@@ -799,7 +763,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={ownerStates[address] || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} comparing={compare.comparing} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} comparing={compare.comparing} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || settingsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
@@ -877,7 +841,7 @@ export function Console({ account }) {
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !threadsView && !factoryView && !tasksView && !prsView && !composing && !comparingTab && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
+      {!home && !listing && !patterns && !threadsView && !settingsView && !factoryView && !tasksView && !prsView && !composing && !comparingTab && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing || compare.held || (level === "thread" && !currentThread)} picker={compare.picker} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} watch={currentThread && !data.hosted && <WatchButton project={project} thread={currentThread} agents={data.agents || []} now={now}/>} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
@@ -910,9 +874,8 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    {phoneChat ? <div ref={appMenuRef} className="sr-only"><SidebarMenu {...threadProps} openAlerts={() => alertsBy(chatMenu)} opener={chatMenu}/><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
-    {!wide && <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} chat={phoneChat}/></div>}
-    {/* One bell stays mounted on every phone screen: it answers a tapped notification. */}
-    {!wide && <div className="sr-only"><NotifyToggle {...alertProps} open={alertsOpen} onOpenChange={setAlertsOpen} opener={() => alertsOpener.current()}/></div>}
+    {phoneChat ? <div className="sr-only"><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
+    {!wide && <PhoneNav sidebar={threadProps} chat={phoneChat}/>}
+    {!wide && <div className="sr-only"><NotifyToggle {...alertProps} concealed/></div>}
   </div></SurfaceContext.Provider>;
 }

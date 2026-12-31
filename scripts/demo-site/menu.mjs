@@ -1,4 +1,4 @@
-// Answers for the menu pages that read a runner, GitHub or a git remote; the recorded workspace has none of them.
+// Answers for the pages that read a runner, GitHub, a git remote or a sign-in; the recorded workspace has none of them.
 import { API, PROJECT } from "./checkouts.mjs";
 
 const MINUTE = 60_000;
@@ -22,11 +22,13 @@ export function menuAnswers(at) {
     [API]: [{ harness: "all", lessons: [lesson("a test that compares times", "Compare seconds until the reset, not a date.", "The rate limit test failed when the clock passed a full second.", 3, 2)] }],
   };
   return {
+    "/api/auth/me": { enabled: true, user: { login: "harbor-demo" } },
     "/api/schedules": { status: "up", configError: null, schedules: jobs.map(({ name, every, project, command, runs }) => ({ name, everyMs: every * MINUTE, cwd: "/work/" + project, command,
       nextRun: iso(runs[0][0] - every), last: { status: "SUCCESS", scheduledTime: iso(runs[0][0]) } })) },
     ...Object.fromEntries(jobs.map(job => [`/api/schedules?runs=${job.name}`, runsOf(job)])),
     "/api/lessons": { project: PROJECT, harnesses: lessons[PROJECT] },
     ...Object.fromEntries(Object.entries(lessons).map(([project, harnesses]) => [`/api/lessons?project=${project}`, { project, harnesses }])),
+    ...Object.fromEntries(Object.entries(lessons).map(([project, harnesses]) => [`/api/lessons?count=1&project=${project}`, { project, total: harnesses.reduce((sum, each) => sum + each.lessons.length, 0) }])),
     "/api/concurrency": { file: "/work/.config/temmo/defaults.json", exists: true, limits: { factoryRuns: 1, teamRuns: null, lanes: 3, starts: {} }, set: [], spawn: { children: 4, depth: 2 }, problems: [], queued: [] },
     "/api/repos": { home: "/work", githubError: null, local: [], github: [
       { repo: "example/harbor-docs", pushedAt: iso(3 * 60), local: null, mission: null },

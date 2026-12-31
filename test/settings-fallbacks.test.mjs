@@ -156,12 +156,11 @@ test("the row controls are ui-sdk Buttons, not bare buttons", () => {
   assert.match(source, /<Button type="button" aria-label=\{`Remove/);
 });
 
-test("the app menu opens a Settings sheet from the console", () => {
+test("the console opens the Settings page, which holds the fallback order", () => {
   const sidebar = readFileSync(new URL("../web/app/thread-sidebar.tsx", import.meta.url), "utf8");
   const console = readFileSync(new URL("../web/app/chat-console.jsx", import.meta.url), "utf8");
-  assert.match(sidebar, /openSettings\?: \(\) => void/);
-  assert.match(sidebar, /onSelect=\{openSettings\}[^]*?>Settings</);
-  assert.match(console, /openSettings: \(\) => setSettingsOpen\(true\)/);
-  assert.match(console, /<Sheet open=\{settingsOpen\} onOpenChange=\{setSettingsOpen\}>/);
-  assert.match(console, /<FallbacksSettings\/>/);
+  const page = readFileSync(new URL("../web/app/settings-page.tsx", import.meta.url), "utf8");
+  assert.match(sidebar, /<SettingsButton navigate=\{navigate\}/);
+  assert.match(console, /settingsView && <SettingsPage /);
+  assert.match(page, /<FallbacksSettings\/>/);
 });

@@ -5,6 +5,7 @@ import { Check, Plus, Search } from "lucide-react";
 import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
 import { heldNote } from "@/lib/factory-state";
+import { FactoryButton } from "./factory-control";
 import { projectGroups, projectNames, projectRows, projectSummary } from "@/lib/project-rows";
 import { recentProjects } from "@/lib/recent-projects";
 import { CountBadge, type Project } from "./project-row";
@@ -35,9 +36,10 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
         <h2 className="px-3 pb-0.5 pt-2.5 text-xs text-muted-foreground">{label}</h2>
         <ul>{list.map(row => {
           const summary = [projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ");
-          return <li key={row.id}>
+          const factory = data.factories?.[row.id];
+          return <li key={row.id} className="flex min-w-0 items-center gap-1">
             <button type="button" data-project-row={row.id} aria-current={row.id === current ? "true" : undefined} onClick={() => navigate({ project: row.id, level: "threads" })}
-              className={cn(ROW, row.id === current && "bg-accent")}>
+              className={cn(ROW, "min-w-0 flex-1", row.id === current && "bg-accent")}>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[0.875rem] font-medium leading-5 wrap-anywhere">{names.get(row.id)}</span>
                 {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
@@ -45,6 +47,7 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
               {row.waiting > 0 && <><CountBadge count={row.waiting}/><span className="sr-only">{row.waiting} waiting on you</span></>}
               {row.id === current && <Check aria-hidden className="size-4 shrink-0"/>}
             </button>
+            {factory && !data.hosted && <FactoryButton project={row.id} factory={factory} open={project => navigate({ project, level: "factory" })}/>}
           </li>;
         })}</ul>
       </section>)}

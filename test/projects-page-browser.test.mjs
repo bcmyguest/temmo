@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LONG, level, openPhone, shown } from "./helpers/projects-fixture.mjs";
-import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
 const rows = scope => scope.locator("[data-project-row]").evaluateAll(nodes => nodes.map(node => node.dataset.projectRow));
@@ -58,26 +57,19 @@ test("the project's name in a chat opens Projects; Back returns to the chat and 
   await shown(page, "Threads");
 });
 
-test("Menu on All threads and on Projects offers nothing for one project, and its Alerts opens the bell", browserTest, async t => {
+test("Settings on All threads and on Projects offers nothing for one project, and its Alerts opens in the page", browserTest, async t => {
   const { page, bar } = await openPhone(t, { hash: "level=threads" });
-  const trigger = bar.getByRole("button", { name: "Menu", exact: true });
+  const trigger = bar.getByRole("button", { name: "Settings", exact: true });
   for (const hash of ["level=threads", "level=projects&current=harbor-api"]) {
     await page.evaluate(to => { location.hash = to; }, hash);
     await level(page, hash.match(/level=(\w+)/)[1]);
     await trigger.tap();
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
-    assert.equal(await page.getByRole("menuitem", { name: /^(Factory|Project actions|Close project|Delete project)/ }).count(), 0, hash);
-    await page.keyboard.press("Escape");
-    await page.getByRole("menu").waitFor({ state: "detached" });
+    await page.locator('[data-settings-group="notifications"]').waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Factory|Project actions|Close project|Delete project)/ }).count(), 0, hash);
   }
-  await trigger.tap();
-  const alerts = page.getByRole("menuitem", { name: "Alerts", exact: true });
-  await settled(alerts);
-  await alerts.tap();
-  await page.getByRole("menuitemradio").first().waitFor();
-  await page.keyboard.press("Escape");
-  await page.getByRole("menu").waitFor({ state: "detached" });
-  assert.equal(await trigger.evaluate(node => node === document.activeElement), true, "focus returns to Menu");
+  await page.getByRole("radio").first().waitFor();
+  await page.goBack();
+  await level(page, "projects");
 });
 
 test("a wide screen given a phone's address opens the project chat or Home", browserTest, async t => {

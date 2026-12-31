@@ -216,15 +216,14 @@ test("a phone's chat keeps the bottom bar under its composer; its menu reaches t
   await list.waitFor();
   await page.goBack();
   await composer.waitFor();
-  await open("Menu");
+  await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
+  await header.getByRole("button", { name: "Chat actions" }).tap();
   const settings = page.getByRole("menuitem", { name: "Settings", exact: true });
   await settled(settings);
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Chat actions", "focus returns to the menu that opened it");
-  await open("Menu");
-  await settled(settings);
-  await settings.tap();
+  await open("Settings");
   await page.getByRole("switch", { name: "Dev server previews" }).waitFor();
 });
 

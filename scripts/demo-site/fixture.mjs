@@ -10,6 +10,7 @@ import { startFakeNtfy } from "../../test/helpers/fake-ntfy.mjs";
 import { fakeGh, prUrl, pullRequests, writeTasks } from "./board.mjs";
 import { createCheckouts } from "./checkouts.mjs";
 import { menuAnswers } from "./menu.mjs";
+import { CLOSED } from "./conversations.mjs";
 import { AGENTS, APPROVAL, CHANNELS, QUESTION, THREADS } from "./script.mjs";
 
 const PEERS = "claude,codex,cursor,opencode";
@@ -30,7 +31,10 @@ export async function demoFixture(dir) {
   const { roots, trees } = createCheckouts(dir);
   mkdirSync(join(env.XDG_CONFIG_HOME, "temmo"), { recursive: true });
   const projectList = Object.entries(roots).map(([project, root]) => ({ root, project, url: fake.url, peers: PEERS }));
-  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify(projectList));
+  // One closed project, so Settings lists it; no page opens it.
+  const closed = { root: join(dir, CLOSED), project: CLOSED, url: fake.url, peers: PEERS, closed: true };
+  mkdirSync(closed.root);
+  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify([...projectList, closed]));
   // Auto-merge is on, so an approved pull request with green checks can land.
   writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ startDefault: "claude:opus-5-5", startPlace: "folder", autoMerge: true }));
   const projects = loadProjects(env, { host: "operator" });

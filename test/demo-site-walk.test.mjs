@@ -8,8 +8,10 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { productionDistDir } from "../lib/ui-build-output.ts";
-import { CONVERSATIONS, PANEL_TABS, PROJECTS } from "../scripts/demo-site/conversations.mjs";
+import { SECTION_IDS } from "../web/lib/settings-sections.js";
+import { CLOSED, CONVERSATIONS, PANEL_TABS, PROJECTS } from "../scripts/demo-site/conversations.mjs";
 import { serveDemo, watchedPage } from "./helpers/demo-site.mjs";
+import { openProjectMenu } from "./helpers/project-menu.mjs";
 import { fileEnd, tempDir } from "./helpers/tmp.mjs";
 
 const run = promisify(execFile);
@@ -24,6 +26,14 @@ const LEVELS = ["factory", "tasks", "pull-requests", "threads", "patterns", "com
 const WAIT = { timeout: 15_000 };
 const BAD = /Loading\b[^\n]*|Not in the demo|not in the demo|Not recorded/;
 const NOTICE = "This is a demo. Nothing is sent.";
+const SIZES = [{ width: 390, height: 844 }, { width: 1280, height: 900 }];
+// Text each Settings group shows once its data is there.
+const SETTINGS = {
+  notifications: ["Phone alerts", "This device"], appearance: ["Theme"], agents: ["Fallback models", "When a usage limit hits", "Factory runs at once"], "pull-requests": ["Auto-merge"],
+  previews: ["Previews"], scheduled: ["nightly-tests", "link-check"], lessons: ["360 px"], closed: ["Reopen " + CLOSED], account: ["Signed in as harbor-demo", "Sign out"],
+};
+// A project's own entries that open a page, and the level each opens.
+const PROJECT_PAGES = { "Project chat": "project", Teams: "patterns", "All sessions": "session", History: "compactions" };
 
 describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
   let demo;
@@ -94,8 +104,8 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
     });
   }
 
-  test("the overview pages and every project page load at 390 px, and the four harness logos show", { timeout: 600_000 }, async () => {
-    const page = await watchedPage(browser, demo.base);
+  for (const size of SIZES) test(`the overview pages and every project page load at ${size.width} px, and the four harness logos show`, { timeout: 600_000 }, async () => {
+    const page = await watchedPage(browser, demo.base, size);
     const hashes = ["#home", "#inbox", "#progress", "#level=projects", "#level=pull-requests", ...PROJECTS.flatMap(project => [`#project=${project}`, ...LEVELS.map(level => `#level=${level}&project=${project}`)])];
     for (const hash of hashes) {
       await open(page, hash);
@@ -145,16 +155,52 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
     await page.close();
   });
 
-  test("every page the menu opens holds sample data at 390 px", { timeout: 300_000 }, async () => {
-    const page = await watchedPage(browser, demo.base);
-    const pages = { "Project info": "example/harbor-web", "Open a repo": "example/harbor-docs", "Scheduled jobs": "nightly-tests", "Harness lessons": "360 px", "Concurrency limits": "Factory runs", Settings: "When a usage limit hits" };
-    for (const [item, text] of Object.entries(pages)) {
-      await open(page, "#project=harbor-web");
-      await page.getByRole("button", { name: /^Menu/ }).last().click(WAIT);
-      await page.getByRole("menuitem", { name: item, exact: true }).click(WAIT);
-      await page.getByText(text).first().waitFor(WAIT);
-      await assertSettled(page, item);
+  for (const size of SIZES) test(`every Settings group and its search hold sample data at ${size.width} px`, { timeout: 300_000 }, async () => {
+    const page = await watchedPage(browser, demo.base, size);
+    await open(page, "#level=settings");
+    await page.locator("[data-settings-group]").first().waitFor(WAIT);
+    await assertSettled(page, "Settings");
+    assert.deepEqual(await page.locator("[data-settings-group]").evaluateAll(groups => groups.map(group => group.dataset.settingsGroup)), SECTION_IDS, "every group is on the page");
+    for (const id of SECTION_IDS) {
+      await open(page, "#level=settings&section=" + id);
+      const group = page.locator(`[data-settings-group="${id}"]`);
+      for (const text of SETTINGS[id]) await group.getByText(text).and(page.locator(":visible")).first().waitFor(WAIT);
+      await assertSettled(page, "Settings, " + id);
     }
+    for (const [project, text] of [["harbor-api", "Compare seconds"], ["harbor-web", "360 px"]]) {
+      await open(page, "#level=settings&section=lessons");
+      await page.getByRole("combobox", { name: "Project" }).selectOption(project, WAIT);
+      await page.getByText(text).first().waitFor(WAIT);
+      await assertSettled(page, "Lessons, " + project);
+    }
+    await open(page, "#level=settings");
+    await page.getByRole("searchbox", { name: "Search settings" }).fill("logout");
+    await page.getByRole("button", { name: "Sign out" }).waitFor(WAIT);
+    assert.equal(await page.locator("[data-settings-group]:visible").count(), 1, "the search leaves one group");
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  for (const size of SIZES) test(`every entry of a project's More menu, and Open a repo, hold sample data at ${size.width} px`, { timeout: 300_000 }, async () => {
+    const page = await watchedPage(browser, demo.base, size);
+    for (const project of PROJECTS) {
+      for (const [entry, level] of Object.entries(PROJECT_PAGES)) {
+        await open(page, `#project=${project}&level=tasks`);
+        await openProjectMenu(page, project);
+        await page.getByRole("menuitem", { name: new RegExp(`^${entry}`) }).click(WAIT);
+        await page.waitForFunction(want => location.hash.includes("project=" + want.project) && (new URLSearchParams(location.hash.slice(1)).get("level") || "project") === want.level, { project, level }, WAIT);
+        await assertSettled(page, `${project}, ${entry}`);
+      }
+      await open(page, `#project=${project}&level=tasks`);
+      await openProjectMenu(page, project);
+      await page.getByRole("menuitem", { name: "Project info", exact: true }).click(WAIT);
+      await page.getByRole("dialog").getByText("example/" + project).first().waitFor(WAIT);
+      await assertSettled(page, project + ", Project info");
+    }
+    await open(page, size.width < 768 ? "#level=projects" : "#home");
+    await page.getByRole("button", { name: "Open a repo" }).and(page.locator(":visible")).first().click(WAIT);
+    await page.getByRole("dialog").getByText("example/harbor-docs").first().waitFor(WAIT);
+    await assertSettled(page, "Open a repo");
     assert.deepEqual(page.problems, []);
     await page.close();
   });
@@ -175,10 +221,9 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
 
   test("a side sheet starts below the demo banner on a desktop", { timeout: 120_000 }, async () => {
     const page = await watchedPage(browser, demo.base, { width: 1280, height: 900 });
-    await open(page, "#project=harbor-web");
-    await page.getByRole("button", { name: /^Menu/ }).last().click(WAIT);
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).click(WAIT);
-    const heading = page.getByRole("dialog").getByRole("heading", { name: "Settings", exact: true });
+    await open(page, "#home");
+    await page.getByRole("button", { name: "Open a repo" }).and(page.locator(":visible")).first().click(WAIT);
+    const heading = page.getByRole("dialog").getByRole("heading", { name: "Open a repo", exact: true });
     await heading.waitFor(WAIT);
     const banner = await page.locator("#demo-banner").boundingBox();
     assert.ok((await heading.boundingBox()).y >= banner.y + banner.height, "the sheet's title is not under the banner");

@@ -1,14 +1,13 @@
 "use client";
-// The phone's bottom bar: the same four buttons on every screen. A project's pages stand right above it, topped by the live threads in a chat and by a row of projects elsewhere. Hidden from md up, where the sidebar holds them.
+// The phone's bottom bar: the same four buttons on every screen, the last one Settings. A project's pages stand right above it, topped by the live threads in a chat and by a row of projects elsewhere. Hidden from md up, where the sidebar holds them.
 import { useEffect, useState, type ReactNode } from "react";
 import { Folders, House, Inbox, Settings2 } from "lucide-react";
-import { SidebarMenu, sidebarProject, type SidebarProps } from "./thread-sidebar";
+import { sidebarProject, type SidebarProps } from "./thread-sidebar";
 import { CountBadge, ProjectRow } from "./project-row";
 import { ProjectPages } from "./project-tabs";
 import { LiveLine } from "./live-line";
 
 const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground";
-const MENU_TAB = TAB + " data-open:bg-sidebar-accent data-open:text-foreground";
 const TEXT_BOX = "textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file], [type=range])";
 
 // More than a browser's own toolbars take, less than any keyboard.
@@ -54,7 +53,7 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
   const keyboard = useKeyboard();
   const project = sidebarProject(sidebar.data, selected);
   const { level } = selected;
-  const here = level === "inbox" ? "Decisions" : level === "projects" || project ? "Projects" : "Home";
+  const here = level === "inbox" ? "Decisions" : level === "settings" ? "Settings" : level === "projects" || project ? "Projects" : "Home";
   const projects = () => navigate({ level: "projects", current: project, ...(chat && { from: "chat" }) });
   if (keyboard) return null;
   return <div className="flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden">
@@ -69,7 +68,7 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
         {decisions > 0 && <CountBadge count={decisions} className="absolute -right-3 -top-1.5"/>}
       </Tab>
       <Tab label="Projects" current={here === "Projects"} onClick={projects} icon={<Folders aria-hidden className="size-5"/>}/>
-      <SidebarMenu {...sidebar} placement={{ trigger: MENU_TAB, side: "top", align: "end", children: <><Settings2 aria-hidden className="size-5"/><span>Menu</span></> }}/>
+      <Tab label="Settings" current={here === "Settings"} onClick={() => navigate({ level: "settings" })} icon={<Settings2 aria-hidden className="size-5"/>}/>
     </nav>
   </div>;
 }

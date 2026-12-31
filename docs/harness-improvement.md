@@ -179,7 +179,7 @@ runnable implementations with per-node evaluation logs), endorsed by the operato
   prompt. A resume gets no note; its conversation already carries one. `defaults.json` `lessonsAtStart: false` or
   `TEMMO_LESSONS=off` turns it off.
 - **By hand.** `temmo reflect run [--limit N]` does one sweep; `temmo reflect show [harness]`
-  prints what is stored; `temmo reflect scan` lists stored lessons that evade a refusal. In the web UI, the app menu's **Harness lessons** opens the same library
+  prints what is stored; `temmo reflect scan` lists stored lessons that evade a refusal. In the web UI, **Settings > Lessons** opens the same library
   read-only (`GET /api/lessons?project=`): each lesson's cue, how many sessions reinforced it, its
   evidence, and a link to the task that proposes folding it into the harness. Tests:
   `test/reflect.test.mjs`, `test/lessons.test.mjs`, `test/harness2-library.test.mjs`,

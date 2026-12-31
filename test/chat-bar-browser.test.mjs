@@ -114,7 +114,7 @@ test("a chat at its last message stays there as the keyboard opens and closes, a
   assert.ok(await form.isVisible());
 });
 
-test("closing a chat's Alerts gives focus back to the menu it opened from", browserTest, async t => {
+test("Settings opens from the bar and from a chat's menu, and Back returns to the chat", browserTest, async t => {
   const { fixture, page, bar } = await openPhone(t);
   await bar.waitFor();
   await page.goto(fixture.url + "/#" + new URLSearchParams({ project: fixture.project, level: "project" }));
@@ -123,16 +123,14 @@ test("closing a chat's Alerts gives focus back to the menu it opened from", brow
     await settled(item);
     await item.click();
   };
-  const closeAlerts = async want => {
-    await page.getByRole("menuitemradio").first().waitFor();
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(name => document.activeElement?.getAttribute("aria-label") === name, want);
+  const alertsAndBack = async () => {
+    await page.getByRole("radio").first().waitFor();
+    await page.goBack();
+    await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
   };
-  await bar.getByRole("button", { name: "Menu", exact: true }).tap();
-  await pick("Alerts");
-  await closeAlerts("Menu");
+  await bar.getByRole("button", { name: "Settings", exact: true }).tap();
+  await alertsAndBack();
   await page.getByRole("button", { name: "Chat actions" }).tap();
-  await pick("Menu");
-  await pick("Alerts");
-  await closeAlerts("Chat actions");
+  await pick("Settings");
+  await alertsAndBack();
 });

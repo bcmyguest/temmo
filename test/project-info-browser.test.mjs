@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
+import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { openProjectMenu } from "./helpers/project-menu.mjs";
 
 const SHOTS = process.env.TEMMO_SCREENSHOTS || "";
 const NAME = "<b>Phone</b> app";
@@ -20,11 +21,7 @@ for (const [name, options] of [
     const open = async () => {
       await page.goto("about:blank");
       await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");
-      if (options.isMobile) await fromChat(page, "Menu");
-      else {
-        await page.getByRole("complementary", { name: "Projects and threads" }).getByRole("button", { name: "Menu", exact: true }).click();
-        await page.getByRole("menu").evaluate(menu => Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished)));
-      }
+      await openProjectMenu(page, fixture.project);
       await page.getByRole("menuitem", { name: "Project info", exact: true }).click();
       const sheet = page.getByRole("dialog", { name: "Project info" });
       await sheet.getByText("Project id", { exact: true }).waitFor();

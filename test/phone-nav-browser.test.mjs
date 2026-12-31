@@ -37,7 +37,7 @@ test("at 360px the chat keeps the bar and its menu opens the project's threads, 
   const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
   await sidebar.waitFor();
   await bar.waitFor();
-  const tabs = ["Home", /^Decisions/, "Projects", "Menu"];
+  const tabs = ["Home", /^Decisions/, "Projects", "Settings"];
   for (const name of tabs) {
     const box = await bar.getByRole("button", { name, exact: typeof name === "string" }).boundingBox();
     assert.ok(box && box.height >= 44 && box.width >= 44, String(name) + " is a 44px target: " + JSON.stringify(box));
@@ -49,7 +49,7 @@ test("at 360px the chat keeps the bar and its menu opens the project's threads, 
   assert.ok(listBox && barBox && listBox.y + listBox.height <= barBox.y + 0.5, "the list ends where the bar starts: " + JSON.stringify({ listBox, barBox }));
   assert.ok(barBox.y + barBox.height <= 780 + 0.5, "the bar sits inside the viewport");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
-  assert.equal(await page.getByRole("button", { name: "Menu", exact: true }).count(), 1, "the sidebar Menu is hidden");
+  assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).count(), 1, "the sidebar Settings is hidden");
 
   const decisions = bar.getByRole("button", { name: /^Decisions/ });
   await decisions.tap();
@@ -65,17 +65,16 @@ test("at 360px the chat keeps the bar and its menu opens the project's threads, 
   assert.equal(await decisions.getAttribute("aria-current"), null);
 });
 
-test("a chat's Tasks opens the project's Tasks and Menu opens the app menu", browserTest, async (t) => {
+test("a chat's Tasks opens the project's Tasks and Settings opens its page", browserTest, async (t) => {
   const { page } = await open(t, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true }, { level: "project" });
   const bar = page.getByRole("navigation", { name: "Sections" });
   await fromChat(page, "Tasks");
   await page.getByRole("heading", { name: "decision-first", exact: true, level: 1 }).waitFor();
   await shown(page, "Tasks");
   assert.equal(await bar.getByRole("button", { name: "Projects", exact: true }).getAttribute("aria-current"), "page");
-  await bar.getByRole("button", { name: "Menu", exact: true }).tap();
-  const menu = page.getByRole("menu");
-  await menu.waitFor();
-  assert.ok(await menu.getByRole("menuitem", { name: /^Decisions/ }).isVisible());
+  await bar.getByRole("button", { name: "Settings", exact: true }).tap();
+  await page.getByRole("heading", { name: "Settings", exact: true, level: 1 }).waitFor();
+  assert.ok(await bar.getByRole("button", { name: /^Decisions/ }).isVisible());
 });
 
 test("at desktop width the bar is absent and the sidebar's Decisions button opens the inbox", browserTest, async (t) => {
@@ -89,5 +88,5 @@ test("at desktop width the bar is absent and the sidebar's Decisions button open
   await button.click();
   await page.getByRole("region", { name: "Decisions", exact: true }).waitFor();
   assert.equal(await button.getAttribute("aria-current"), "page");
-  assert.ok(await sidebar.getByRole("button", { name: "Menu", exact: true }).isVisible(), "the footer Menu stays on desktop");
+  assert.ok(await sidebar.getByRole("button", { name: "Settings", exact: true }).isVisible(), "the footer Settings stays on desktop");
 });

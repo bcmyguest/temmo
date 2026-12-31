@@ -51,7 +51,7 @@ A session in a git repo without a `projects.json` entry then joins under a proje
 | `lanes` | `3` | feature lanes in one factory run (1 to 8) |
 | `starts` | `{}` | live sessions per `"harness"` or `"harness:model"`, e.g. `{"claude:claude-opus-5-5": 2}` (1 to 32 each) |
 
-A value out of range or of the wrong type falls back to its default, so a typo never widens a limit. The menu's **Concurrency limits** sheet shows each value, whether it came from `defaults.json`, the `"fallbacks"` chain, the fixed spawn caps (4 live children per session, 2 levels deep), and every value it could not use (`lib/concurrency.ts`). How the runner applies each limit:
+A value out of range or of the wrong type falls back to its default, so a typo never widens a limit. **Settings > Agents and models > Concurrency limits** shows each value, whether it came from `defaults.json`, the `"fallbacks"` chain, the fixed spawn caps (4 live children per session, 2 levels deep), and every value it could not use (`lib/concurrency.ts`). How the runner applies each limit:
 
 - `factoryRuns`: the factory tick (`lib/factory-tick.ts`) starts a new run while fewer than this many are running or suspended. Runs share one backlog; a lane takes a task with a claim (`task_update owner=you status=building`, `lib/tasks.ts` `claimTask`), and a second claim on a held task is refused, so two runs never build the same task. The Patterns page shows two or more running runs side by side.
 - `teamRuns`: the runner refuses a new top-level team run with 429 while this many are unsettled in the project. A child run started by a call role belongs to its parent and does not count.

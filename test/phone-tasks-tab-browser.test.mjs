@@ -6,7 +6,7 @@ import { phoneFixture } from "../tools/smoke-ui.mjs";
 import { shown } from "./helpers/projects-fixture.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 90_000 };
-const TABS = ["Home", "Decisions", "Projects", "Menu"];
+const TABS = ["Home", "Decisions", "Projects", "Settings"];
 
 async function open(t) {
   const fixture = await phoneFixture({ peers: "claude" });

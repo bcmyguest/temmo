@@ -23,12 +23,17 @@ export function recordKey(url) {
   return pathname + (kept.length ? "?" + new URLSearchParams(kept).toString() : "");
 }
 
-/** Forwards every request to target and records each GET it answers; streams keep their first frames only. */
-function startProxy(target) {
-  const entries = {};
+/** Forwards every request to target and records each GET it answers; streams keep their first frames only. answers holds bodies served in the target's place. */
+function startProxy(target, answers) {
+  const entries = Object.fromEntries(Object.entries(answers).map(([key, body]) => [key, { stream: false, status: 200, type: "application/json", body: JSON.stringify(body) }]));
   const page = { html: "" };
   const statics = {};
   const server = http.createServer((req, res) => {
+    const key = recordKey(req.url);
+    if (req.method === "GET" && Object.hasOwn(answers, key)) {
+      res.writeHead(200, { "content-type": "application/json" }).end(entries[key].body);
+      return;
+    }
     const sent = [];
     req.on("data", chunk => sent.push(chunk));
     // The server refuses a POST whose origin is not its own.
@@ -51,7 +56,6 @@ function startProxy(target) {
         if (req.url === "/" && !page.html && body.includes("<head")) page.html = body;
         if (req.url !== "/" && !req.url.startsWith("/api/") && !req.url.startsWith("/_next/") && !stream && up.statusCode === 200) statics[req.url.split("?")[0]] = { type, body };
         if (!req.url.startsWith("/api/")) return;
-        const key = recordKey(req.url);
         if (stream) {
           // The longest recording wins: a page left early has only the first frames.
           if (up.statusCode === 200 && !(entries[key]?.frames.length >= body.length)) entries[key] = { stream: true, status: 200, frames: body };
@@ -100,7 +104,7 @@ const MENU_READS = ["fallbacks", "limit-action", "host-starts", "previews", "per
 function routes(sessions) {
   const each = (make) => PROJECTS.flatMap(make);
   return [
-    "#home", "#inbox", "#level=threads", "#level=projects", "#level=pull-requests",
+    "#home", "#inbox", "#level=threads", "#level=projects", "#level=pull-requests", "#level=settings",
     ...each(project => [`#project=${project}`, ...["threads", "pull-requests", "factory", "patterns", "compactions", "session", "tasks"].map(level => `#level=${level}&project=${project}`)]),
     ...CONVERSATIONS.map(({ project, id }) => `#project=${project}&level=thread&thread=${id}`),
     ...sessions.flatMap(({ project, address }) => {
@@ -151,6 +155,13 @@ async function record({ page, visit, press, type }, hash) {
   await visit(hash);
   if (hash.includes("level=pull-requests")) await press(page.locator("summary", { hasText: /^Diff$/ }));
   if (hash.includes("level=factory")) await press(page.getByRole("button", { name: /^Factory settings for/ }));
+  if (hash === "#level=projects") await press(page.getByRole("button", { name: "Open a repo" }));
+  const [, project] = hash.match(/^#level=threads&project=(.+)$/) || [];
+  if (project) {
+    // The project's own menu: More on a phone, the project switcher on a desktop.
+    await press(page.getByRole("button", { name: "More for " + project }).or(page.getByRole("complementary").getByRole("button", { name: new RegExp(`^${project}(,|$)`) })));
+    await press(page.getByRole("menuitem", { name: "Project info" }));
+  }
   if (hash.includes("&task=")) await press(page.getByRole("button", { name: "View the diff" }));
   // Slash commands are asked for when the composer holds a slash.
   if (!/level=(?!thread&|session&)|tab=/.test(hash)) await type(page.locator("#composer"), "/");
@@ -158,7 +169,7 @@ async function record({ page, visit, press, type }, hash) {
 
 /** Opens the workspace and visits every screen a visitor can reach at a phone and a desktop width; returns the recording. */
 export async function capture(fixtureUrl, { recordedAt, sessions, tasks, answers, executablePath }) {
-  const proxy = await startProxy(fixtureUrl);
+  const proxy = await startProxy(fixtureUrl, answers);
   let browser;
   try {
     for (const path of MENU_READS) {
@@ -186,6 +197,5 @@ export async function capture(fixtureUrl, { recordedAt, sessions, tasks, answers
     await proxy.close();
   }
   const { entries, page, statics } = proxy;
-  for (const [key, body] of Object.entries(answers)) entries[key] = { stream: false, status: 200, type: "application/json", body: JSON.stringify(body) };
   return { recordedAt, html: page.html, entries, statics };
 }

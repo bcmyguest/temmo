@@ -33,13 +33,8 @@ test("Open a repo: search, pick, say what to build, and the new project opens wi
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(fixture.url + "/#level=home");
-    const menu = phone ? page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Menu", exact: true })
-      : page.getByRole("complementary", { name: "Projects and threads" }).getByRole("button", { name: "Menu", exact: true });
-    await (phone ? menu.tap() : menu.click());
-    await page.getByRole("menu").waitFor();
-    // The phone menu slides up as a sheet; wait for it to settle before the tap, as progress-decisions-browser does.
-    await page.waitForTimeout(800);
-    await page.getByRole("menu").getByRole("menuitem", { name: "Open a repo" }).click();
+    if (phone) await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Projects", exact: true }).tap();
+    await page.getByRole("button", { name: "Open a repo", exact: true }).filter({ visible: true }).click();
     const sheet = page.getByRole("dialog", { name: "Open a repo" });
     const search = sheet.getByRole("searchbox", { name: /Search \d+ repos/ });
     await search.waitFor();

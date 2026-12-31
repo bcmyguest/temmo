@@ -39,11 +39,8 @@ test("the attention count is 3 on the switcher, Needs you, the tab badge and Hom
       mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: SHOTS + "/attention-project-" + name + ".png", animations: "disabled" });
     }
-    // The tab badge: the app menu's Tasks row reads "3 waiting on you".
-    const menu = phone ? bar.getByRole("button", { name: "Menu", exact: true }) : sidebar.getByRole("button", { name: "Menu", exact: true });
-    await menu.click();
-    await page.getByRole("menuitem", { name: /Tasks/ }).getByText("3 waiting on you", { exact: true }).waitFor();
-    await page.keyboard.press("Escape");
+    // The badge: Decisions, on the bar or in the sidebar, reads "3 waiting on you".
+    await (phone ? bar : sidebar).getByRole("button", { name: /^Decisions[\s,]*3 waiting on you$/ }).waitFor();
     // Home: the Waiting on you header reads the same number.
     await page.goto(fixture.url + "/#level=home");
     await page.getByRole("heading", { name: "Waiting on you · 3", exact: true }).waitFor();
