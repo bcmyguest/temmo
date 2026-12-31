@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
 import { FPS, GIF_FPS, GIF_MAX_BYTES, LAYOUT, MP4_ARGS, VIEWPORT, WEBM_ARGS, captureStats, gifAttempts, gifFilter, plan, renderFrames } from "../scripts/demo/encode.mjs";
+import { tempDir } from "./helpers/tmp.mjs";
 
 const T0 = 1_000_000;
 // Paints at uneven gaps, as a screencast under load delivers them.
@@ -57,13 +57,13 @@ test("captureStats reports paint rate and the long gaps", () => {
   assert.equal(s.p95GapMs, 50);
 });
 
-test("the README GIF cuts fps (20 to 15) before it shrinks, and stays under 6 MB", () => {
+test("the README GIF tries full size before it shrinks, and stays under 10 MB", () => {
   const attempts = gifAttempts();
   assert.deepEqual(attempts.slice(0, GIF_FPS.length).map((a) => a.scale), GIF_FPS.map(() => 1));
   for (const a of attempts) assert.ok(a.fps >= 15 && a.fps <= 20);
   const firstSmaller = attempts.findIndex((a) => a.scale < 1);
   assert.ok(attempts.slice(firstSmaller).every((a) => a.fps === Math.min(...GIF_FPS)));
-  assert.ok(GIF_MAX_BYTES <= 6 * 1024 * 1024);
+  assert.ok(GIF_MAX_BYTES < 10_000_000);
   assert.match(gifFilter(), /palettegen=stats_mode=diff/);
   assert.match(gifFilter(), /paletteuse=dither=bayer/);
   assert.match(gifFilter(0.8), /^scale=\d*[02468]:-2:flags=lanczos,/);
@@ -79,23 +79,19 @@ test("the MP4 is H.264 yuv420p with faststart and the WebM is VP9", () => {
   assert.equal(LAYOUT.height % 2, 0);
 });
 
-test("renderFrames writes one canvas-sized PNG per planned frame, including a sub-pixel zoom", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "demo-encode-"));
-  try {
-    const tl = timeline({ gaps: [100], span: 1000, cameras: [{ t: T0 + 200, rect: { x: 10.5, y: 20.25, w: 195, h: 422 } }] });
-    const solid = (w, h, c) => sharp({ create: { width: w, height: h, channels: 4, background: c } }).png().toBuffer();
-    const shot = await solid(VIEWPORT.width * 2, VIEWPORT.height * 2, "#336699");
-    for (const f of tl.frames) writeFileSync(join(dir, f.file), shot);
-    for (const name of ["stage-1.png", "title.png", "end.png"]) writeFileSync(join(dir, name), await solid(LAYOUT.width, LAYOUT.height, "#0b1020"));
-    const p = await renderFrames(dir, tl, join(dir, "out"), 15);
-    const written = readdirSync(join(dir, "out")).sort();
-    assert.equal(written.length, p.frames.length);
-    assert.equal(written[0], "00000.png");
-    const mid = await sharp(join(dir, "out", written[p.bodyStart + 10])).raw().toBuffer({ resolveWithObject: true });
-    assert.deepEqual([mid.info.width, mid.info.height], [LAYOUT.width, LAYOUT.height]);
-    const s = LAYOUT.screen, i = ((s.top + 400) * LAYOUT.width + s.left + 200) * mid.info.channels;
-    assert.deepEqual([...mid.data.subarray(i, i + 3)], [0x33, 0x66, 0x99]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("renderFrames writes one canvas-sized PNG per planned frame, including a sub-pixel zoom", async (t) => {
+  const dir = tempDir(t, "demo-encode-");
+  const tl = timeline({ gaps: [100], span: 1000, cameras: [{ t: T0 + 200, rect: { x: 10.5, y: 20.25, w: 195, h: 422 } }] });
+  const solid = (w, h, c) => sharp({ create: { width: w, height: h, channels: 4, background: c } }).png().toBuffer();
+  const shot = await solid(VIEWPORT.width * 2, VIEWPORT.height * 2, "#336699");
+  for (const f of tl.frames) writeFileSync(join(dir, f.file), shot);
+  for (const name of ["stage-1.png", "title.png", "end.png"]) writeFileSync(join(dir, name), await solid(LAYOUT.width, LAYOUT.height, "#0b1020"));
+  const p = await renderFrames(dir, tl, join(dir, "out"), 15);
+  const written = readdirSync(join(dir, "out")).sort();
+  assert.equal(written.length, p.frames.length);
+  assert.equal(written[0], "00000.png");
+  const mid = await sharp(join(dir, "out", written[p.bodyStart + 10])).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([mid.info.width, mid.info.height], [LAYOUT.width, LAYOUT.height]);
+  const s = LAYOUT.screen, i = ((s.top + 400) * LAYOUT.width + s.left + 200) * mid.info.channels;
+  assert.deepEqual([...mid.data.subarray(i, i + 3)], [0x33, 0x66, 0x99]);
 });

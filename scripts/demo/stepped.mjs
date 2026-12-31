@@ -3,9 +3,9 @@
  * still between pictures: step() moves its time on, lets it draw and takes a picture. Played back, the page runs
  * at its own speed. Runs in the page; it covers frames, timers, dates and CSS animations.
  */
-const PICTURE_MS = 50;
+const PICTURE_MS = 1000 / 30;
 // A page draws this many frames for each picture, as on a 60 Hz phone, so it never sees itself as slow.
-const DRAWS = 3;
+const DRAWS = 2;
 
 /** Installs the clock in every page but the UI's own; a page's time starts at 0 and moves only with demoStep, so every recording shows the same moments. */
 export function installClock(uiOrigin) {
@@ -50,9 +50,9 @@ export const skip = (tab, ms) => draw(tab, Math.round(ms / PICTURE_MS) * DRAWS);
 
 /** Moves tab on by ms, one picture at a time; act(share of ms gone) runs before each, and save gets it with its time from the start. */
 export async function step(tab, ms, save, act) {
-  for (let at = PICTURE_MS; at <= ms; at += PICTURE_MS) {
-    await act?.(at / ms);
+  for (let n = 1; n <= Math.round(ms / PICTURE_MS); n++) {
+    await act?.(n * PICTURE_MS / ms);
     await draw(tab, DRAWS);
-    await save(await tab.screenshot({ type: "png" }), at);
+    await save(await tab.screenshot({ type: "png" }), (n - 1) * PICTURE_MS);
   }
 }

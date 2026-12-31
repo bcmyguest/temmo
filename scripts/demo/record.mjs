@@ -71,28 +71,35 @@ async function startNext(instance) {
 async function recorder(page, dir) {
   const frames = [], cameras = [], captions = [], speeds = [], taps = [];
   const writes = [];
-  let count = 0, cdp, late = 0;
-  // Recording time: wall-clock time without what stepping a page took beyond the time it shows.
-  const now = () => Date.now() - late;
-  const save = (picture, t, extra) => {
+  let count = 0, cdp, late = 0, held = null;
+  // Recording time. It is held while a page is filmed or work goes unseen, and runs on with the next live picture, so nothing in between adds time.
+  const now = () => held ?? Date.now() - late;
+  const save = (picture, t, filmed) => {
     const file = `f${String(count++).padStart(5, "0")}.png`;
     writes.push(writeFile(join(dir, file), picture));
-    frames.push({ t, file, ...(extra && { extra }) });
+    frames.push({ t, file, ...(filmed && { filmed }) });
   };
   const stopCast = () => cdp?.send("Page.stopScreencast").catch(() => {});
   // Records this browser tab from now on; the phone shows one tab at a time.
   const show = async (tab) => {
     await stopCast();
+    const from = held ?? -Infinity;
+    let first;
+    const painted = new Promise((ok) => { first = ok; });
     const own = cdp = await tab.context().newCDPSession(tab);
     own.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
       own.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
       if (own !== cdp) return;
-      save(Buffer.from(data, "base64"), metadata.timestamp ? Math.round(metadata.timestamp * 1000) - late : now());
+      save(Buffer.from(data, "base64"), held ?? (metadata.timestamp ? Math.max(from, Math.round(metadata.timestamp * 1000) - late) : now()));
+      first();
     });
     await tab.bringToFront();
     await own.send("Page.startScreencast", { format: "png", maxWidth: VIEWPORT.width * 2, maxHeight: VIEWPORT.height * 2, everyNthFrame: 1 });
     // A paint at the start, so the tab has a frame even if it stays still.
     await tab.evaluate(() => { document.body.style.outline = "0 solid transparent"; requestAnimationFrame(() => { document.body.style.outline = ""; }); });
+    await painted;
+    if (held !== null) late = Date.now() - held;
+    held = null;
   };
   await show(page);
   const wait = (ms) => page.waitForTimeout(ms);
@@ -109,7 +116,7 @@ async function recorder(page, dir) {
     },
     wait,
     // Runs fn off the recording: no pictures, and its time does not count.
-    async unseen(fn) { await stopCast(); cdp = null; const from = Date.now(); await fn(); late += Date.now() - from; },
+    async unseen(fn) { held = now(); await stopCast(); cdp = null; await fn(); },
     // Leaves out a wait or a repeated step on the phone: fn runs unseen, and the film goes on from the screen it ends on.
     async cut(fn) { await this.unseen(fn); await show(page); },
     skip,
@@ -119,8 +126,8 @@ async function recorder(page, dir) {
       cdp = null;
       const film = async (length, act) => {
         const from = now();
-        await step(tab, length, (picture, at) => save(picture, from + at, at % (touch.drag ? 200 : 400) !== 0), act);
-        late = Date.now() - from - length;
+        await step(tab, length, (picture, at) => save(picture, from + at, true), act);
+        held = from + length;
       };
       if (touch.tap) {
         taps.push({ t: now(), points: [touch.tap] });

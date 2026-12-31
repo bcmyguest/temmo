@@ -4,7 +4,7 @@
  * Speed marks compress waits, camera marks ease the crop toward the element of interest, a ring marks each tap, and
  * each frame sits in a phone frame under its caption. Frames are resampled from their paint timestamps to a steady rate, composed with
  * sharp, and encoded by ffmpeg in Docker (never a host install): an H.264 MP4 and a VP9 WebM at 30 fps, and a
- * palettegen/paletteuse GIF at 20 fps or fewer, cut until it fits GIF_MAX_BYTES.
+ * palettegen/paletteuse GIF at 20 fps, whose filmed maps skip ever larger colour changes until it fits GIF_MAX_BYTES.
  * Usage: node scripts/demo/encode.mjs <recording-dir> [out.gif] [--stills 4,9.5]
  *   writes out.gif, out.mp4, out.webm and out-poster.png; stills are PNGs of the GIF and the MP4 at those output seconds.
  */
@@ -29,11 +29,16 @@ export const LAYOUT = {
   bezel: BEZEL,
 };
 export const FPS = 30;
-// README GIF rates, tried in order until the file fits; below the last one the width shrinks instead.
-export const GIF_FPS = [20, 18, 15];
+// The README GIF keeps this rate; to fit, its filmed maps leave smaller colour changes out (GIF_HOLDS), and only then does the width shrink.
+export const GIF_FPS = [20];
+export const GIF_HOLDS = [20, 24, 28, 32];
+// A pixel that stands still this long gets its true colour back.
+const SETTLE_S = 0.5;
 export const GIF_SCALES = [1, 0.9, 0.8];
-export const GIF_MAX_BYTES = 6 * 1024 * 1024;
+export const GIF_MAX_BYTES = 9.5 * 1024 * 1024;
 export const FFMPEG_IMAGE = process.env.DEMO_FFMPEG_IMAGE || "jrottenberg/ffmpeg:7.1-ubuntu2404";
+// Pixels that must differ before a picture counts as a new one; a map whose camera stands still changes 50 or more as its vans drive.
+const NEW_PICTURE_PIXELS = 20;
 const EASE_S = 0.8;
 const TITLE_S = 2.5;
 const END_S = 3;
@@ -103,7 +108,7 @@ export function plan(tl, fps = FPS) {
     const o = i / fps;
     const t = map.back(o);
     while (f + 1 < frames.length && frames[f + 1].t <= t) f++;
-    body.push({ kind: "body", file: frames[f].file, rect: camera(o), stage: stageAt(t), tap: tapAt(o) });
+    body.push({ kind: "body", file: frames[f].file, filmed: Boolean(frames[f].filmed), rect: camera(o), stage: stageAt(t), tap: tapAt(o) });
   }
   const fade = Math.round(FADE_S * fps);
   const out = [];
@@ -138,8 +143,36 @@ function mix(a, b, k) {
   return out;
 }
 
-/** Writes the planned frames as numbered PNGs in outDir; repeated frames reuse the last render. */
-export async function renderFrames(dir, tl, outDir, fps) {
+/** Returns a function for the pictures (RGBA) of one filmed map in order: each pixel keeps the colour last shown until it changes by more than hold levels, so a GIF need not store it again, or stops changing for still pictures. */
+export function pixelHold(hold, still) {
+  let shown = null, before, stood;
+  const within = (a, b, i, most) => Math.abs(a[i] - b[i]) <= most && Math.abs(a[i + 1] - b[i + 1]) <= most && Math.abs(a[i + 2] - b[i + 2]) <= most;
+  return (next) => {
+    const out = Buffer.from(next);
+    if (!shown) stood = new Uint32Array(next.length / 4);
+    else for (let i = 0, n = 0; i < next.length; i += 4, n++) {
+      stood[n] = within(next, before, i, 0) ? stood[n] + 1 : 0;
+      if (stood[n] < still && within(next, shown, i, hold)) shown.copy(out, i, i, i + 4);
+    }
+    [before, shown] = [next, out];
+    return out;
+  };
+}
+
+const isNew = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n >= NEW_PICTURE_PIXELS; };
+
+/** The fewest new pictures any full second of one filmed map gets, from frames marked { filmed, stage, changed }; Infinity without a filmed second. */
+export function filmedRate(frames, fps) {
+  let least = Infinity;
+  for (let i = 1; i + fps <= frames.length; i++) {
+    const second = frames.slice(i, i + fps);
+    if (second.every((fr) => fr.filmed && fr.stage === frames[i - 1].stage)) least = Math.min(least, second.filter((fr) => fr.changed).length);
+  }
+  return least;
+}
+
+/** Writes the planned frames as numbered PNGs in outDir; repeated frames reuse the last render. hold applies to filmed maps (see pixelHold). Throws when a filmed map changes less often than fps. */
+export async function renderFrames(dir, tl, outDir, fps, hold = 0) {
   const p = plan(tl, fps);
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
@@ -155,16 +188,22 @@ export async function renderFrames(dir, tl, outDir, fps) {
     return raw(sharp(join(dir, fr.stage)).composite([{ input: screen, left: s.left, top: s.top }]));
   };
   const first = await compose(firstBody), last = await compose(lastBody);
-  let prevKey = null, prevPng = null;
+  let prevKey = null, prevPng = null, shown = null, reel = null, settle = null;
   for (const [i, fr] of p.frames.entries()) {
     const key = fr.kind === "body" ? `${fr.file}|${fr.stage}|${fr.rect.x},${fr.rect.y},${fr.rect.w},${fr.rect.h}|${JSON.stringify(fr.tap)}` : fr.kind + (fr.k ?? "");
     if (key !== prevKey) {
-      const rgba = fr.kind === "title" ? title : fr.kind === "end" ? end : fr.kind === "fade-in" ? mix(title, first, fr.k) : fr.kind === "fade-out" ? mix(last, end, fr.k) : await compose(fr);
+      const next = fr.kind === "title" ? title : fr.kind === "end" ? end : fr.kind === "fade-in" ? mix(title, first, fr.k) : fr.kind === "fade-out" ? mix(last, end, fr.k) : await compose(fr);
+      if (reel !== (fr.filmed ? fr.stage : null)) { reel = fr.filmed ? fr.stage : null; settle = reel && hold ? pixelHold(hold, SETTLE_S * fps) : null; }
+      const rgba = settle ? settle(next) : next;
+      fr.changed = fr.filmed && (!shown || isNew(shown, rgba));
+      shown = rgba;
       prevPng = await sharp(rgba, size).png({ compressionLevel: 1 }).toBuffer();
       prevKey = key;
     }
     writeFileSync(join(outDir, `${String(i).padStart(5, "0")}.png`), prevPng);
   }
+  const rate = filmedRate(p.frames, fps);
+  if (rate < fps) throw new Error(`a filmed map shows only ${rate} new pictures in one second; the video needs ${fps}`);
   return { ...p, title };
 }
 
@@ -182,8 +221,8 @@ export function gifFilter(scale = 1) {
   const resize = scale === 1 ? "" : `scale=${Math.round(LAYOUT.width * scale / 2) * 2}:-2:flags=lanczos,`;
   return `${resize}split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`;
 }
-/** GIF attempts in order: every rate at full size first, then smaller widths at the lowest rate. */
-export const gifAttempts = () => [...GIF_FPS.map((fps) => ({ fps, scale: 1 })), ...GIF_SCALES.slice(1).map((scale) => ({ fps: GIF_FPS.at(-1), scale }))];
+/** GIF attempts in order: full size with ever fewer small colour changes, then smaller widths; the rate stays. */
+export const gifAttempts = () => [...GIF_HOLDS.map((hold) => ({ fps: GIF_FPS[0], scale: 1, hold })), ...GIF_SCALES.slice(1).map((scale) => ({ fps: GIF_FPS[0], scale, hold: GIF_HOLDS.at(-1) }))];
 
 /** Encodes dir/timeline.json into out (GIF) plus the MP4, WebM and poster beside it. */
 export async function encode(dir, out, { stills = [] } = {}) {
@@ -195,14 +234,12 @@ export async function encode(dir, out, { stills = [] } = {}) {
   ffmpeg(dir, [...input(FPS, "out-30"), ...MP4_ARGS, "out.mp4"]);
   ffmpeg(dir, [...input(FPS, "out-30"), ...WEBM_ARGS, "out.webm"]);
   await sharp(video.title, { raw: { width: LAYOUT.width, height: LAYOUT.height, channels: 4 } }).png().toFile(join(dir, "out-poster.png"));
-  // The GIF stores every changed pixel, so it leaves out the filmed maps' extra pictures.
-  const light = { ...tl, frames: tl.frames.filter((frame) => !frame.extra) };
   let gif = null;
-  for (const { fps, scale } of gifAttempts()) {
+  for (const { fps, scale, hold } of gifAttempts()) {
     const sub = `out-${fps}`;
-    if (fps !== FPS) await renderFrames(dir, light, join(dir, sub), fps);
+    await renderFrames(dir, tl, join(dir, sub), fps, hold);
     ffmpeg(dir, [...input(fps, sub), "-filter_complex", gifFilter(scale), "-loop", "0", "out.gif"]);
-    gif = { fps, scale, bytes: statSync(join(dir, "out.gif")).size };
+    gif = { fps, scale, hold, bytes: statSync(join(dir, "out.gif")).size };
     if (gif.bytes <= GIF_MAX_BYTES) break;
   }
   for (const s of stills) {
@@ -220,7 +257,7 @@ export async function encode(dir, out, { stills = [] } = {}) {
 
 export const summary = (r) => [
   `capture: ${r.capture.frames} paints in ${r.capture.seconds} s (${r.capture.fps} fps mean, p95 gap ${r.capture.p95GapMs} ms), resampled to ${r.fps} fps, ${r.seconds} s`,
-  ...["mp4", "webm", "gif"].map((k) => `${r.files[k]}: ${(r.bytes[k] / 1048576).toFixed(2)} MB${k === "gif" ? ` at ${r.gif.fps} fps${r.gif.scale === 1 ? "" : `, ${r.gif.scale}× width`}` : ` at ${r.fps} fps`}`),
+  ...["mp4", "webm", "gif"].map((k) => `${r.files[k]}: ${(r.bytes[k] / 1048576).toFixed(2)} MB${k === "gif" ? ` at ${r.gif.fps} fps, hold ${r.gif.hold}${r.gif.scale === 1 ? "" : `, ${r.gif.scale}× width`}` : ` at ${r.fps} fps`}`),
 ].join("\n");
 
 if (import.meta.url === `file://${process.argv[1]}`) {
