@@ -33,7 +33,12 @@ export type Comparison = {
   base: string; from: string;
   createdAt: number; attempts: AttemptRow[];
   review?: StoredReview; kept?: Kept;
+  /** What the operator sent the attempts after the task, oldest first. */
+  followUps?: FollowUp[];
 };
+
+/** One operator message and the attempts that got it, each with its copy's id on the bus; `image` says one was attached. */
+export type FollowUp = { at: number; text: string; to: { n: number; id: string }[]; image?: boolean };
 
 /** The attempt the operator kept, for good; `failed` names the others whose session could not be closed. */
 export type Kept = { n: number; at: number; failed?: { n: number; reason: string }[] };

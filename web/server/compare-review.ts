@@ -4,7 +4,7 @@ import { randomInt } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blindText, LETTERS, parseReview, REVIEW_DIR, reviewPrompt } from "../../lib/attempt-review.ts";
+import { blindText, LETTERS, parseReview, REVIEW_DIR, reviewPrompt, taskFile } from "../../lib/attempt-review.ts";
 import type { Attempt } from "../../lib/attempts.ts";
 import { changeComparison, readComparison } from "../../lib/comparison.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
@@ -98,10 +98,10 @@ export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = P
   }
 
   async function start(project: CompareProject, comparison: ComparisonView, read: ReadWork[], order: number[]): Promise<void> {
-    const { thread, base, prompt } = comparison;
+    const { thread, base, prompt, followUps } = comparison;
     const lead = comparison.attempts.find((row) => row.n === read[0].n);
     const own = comparison.attempts.flatMap((row) => [row.name, row.branch, ...(row.model ? [row.model] : [])]);
-    const files = new Map([["task.md", blindText(prompt, own)], ...order.map((n, index): [string, string] => [`${LETTERS[index]}.diff`, blindText(read.find((item) => item.n === n)?.diff ?? "", own)])]);
+    const files = new Map([["task.md", taskFile(prompt, followUps, order, own)], ...order.map((n, index): [string, string] => [`${LETTERS[index]}.diff`, blindText(read.find((item) => item.n === n)?.diff ?? "", own)])]);
     const from = await commitFiles(rootOf(project), base, files, env);
     const branch = `compare/${thread.slice(3, 11)}-review-${now().toString(36)}`;
     const result = await client(START_TIMEOUT_MS).start({
