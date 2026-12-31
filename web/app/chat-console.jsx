@@ -752,7 +752,7 @@ export function Console({ account }) {
       {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
       {projectsView && <ProjectsPage data={threadProps.data} current={selected.current} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
-      {level === "thread" && !comparingTab && <ThreadAgents comparing={compare.comparing} compare={() => showTab("compare")} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
+      {level === "thread" && !comparingTab && <ThreadAgents comparing={compare.comparing} project={project} compare={() => showTab("compare")} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
         {composing && <div className="mx-auto mt-auto w-full max-w-3xl px-1 pb-2">
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
@@ -793,13 +793,13 @@ export function Console({ account }) {
         </div>}
         <PageProblem problem={problem} ready={ready} connection={connection} retry={retry}/>
         {!composing && <RunRequests requests={data.runRequests} now={now}/>}
-        {!composing && <PreviewLinks previews={data.previews} now={now}/>}
+        {!composing && !comparingTab && <PreviewLinks previews={data.previews} now={now}/>}
       </div>
       {patterns && <div ref={keepScroll} data-keep-scroll={["teams", project, selected.pattern, selected.run, selected.edit].filter(Boolean).join(" ")} className="min-h-0 flex-1 overflow-y-auto">
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={ownerStates[address] || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} comparing={compare.comparing} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} comparing={compare.comparing} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}

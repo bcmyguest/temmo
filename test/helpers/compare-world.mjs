@@ -32,6 +32,7 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
     chmodSync(join(bin, "openshell"), 0o755);
   } else if (sandbox) gatewayCli(bin);
   const starts = [];
+  const closed = [];
   let fixture;
   const cfg = () => ({ stateDir: fixture.stateDir, project: fixture.project });
   const records = new Map();
@@ -39,6 +40,7 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
   const real = {
     health: async () => ({ status: 200, body: {} }),
     close: async address => {
+      closed.push(address);
       const refused = onClose(address);
       if (refused) return refused;
       for (const [n, record] of records) if (record.address === address) own(n, { status: "ended" });
@@ -74,7 +76,7 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
   const problems = [];
   page.on("pageerror", error => problems.push(error.message));
   const world = {
-    fixture, page, starts, own, root, problems, cfg,
+    fixture, page, starts, closed, own, root, problems, cfg,
     /** Puts attempt n's work where a sandboxed turn's save leaves it: a worktree of its base, and a commit under its saved ref. */
     work: (n, files) => saveWorkOf({ root, cwd: records.get(n).cwd, label: records.get(n).label, base: starts.find(start => start.attempt.n === n).base, files }),
     /** Starts these agents on one task and waits until each has a card at work. */

@@ -2,6 +2,7 @@
 import { allStopped, attemptViews, changeComparison, readComparison } from "../../lib/comparison.ts";
 import type { Comparison, ComparisonView } from "../lib/compare.ts";
 import { createChecks, type ChecksDeps } from "./compare-checks.ts";
+import { keepAttempt } from "./compare-keep.ts";
 import { createReviews } from "./compare-review.ts";
 import { workReader } from "./compare-work.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
@@ -77,6 +78,11 @@ export function createCompareApi(deps: CompareDeps) {
       const stored = readComparison(project.cfg, String(input?.thread ?? ""));
       if (!stored) return refuse(404, "This thread holds no comparison");
       const comparison = await view(project, stored);
+      // Closing what is left stays possible while the kept agent works on.
+      if (input.op === "keep" && (comparison.stopped || comparison.kept)) {
+        await keepAttempt(project, comparison, input.n, deps);
+        return json(200, { comparison: await view(project, readComparison(project.cfg, stored.thread) ?? stored) });
+      }
       if (!comparison.stopped) refuse(409, "The agents are still working");
       if (input.op === "checks") {
         if (input.commands !== undefined) checks.save(project, input.commands);

@@ -1,0 +1,92 @@
+"use client";
+// The footer of a comparison: one button per finished attempt, one question, and what was kept once the server said so.
+import { useState } from "react";
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { Button } from "@/components/ui/button";
+import type { AttemptView, ComparisonView } from "@/lib/compare";
+import { HarnessMark } from "./agent-mark";
+import { closingOf, type Comparing } from "./compare-attempts";
+import { ask } from "./setting-switch";
+
+const BAR = "shrink-0 border-t bg-background px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]";
+const DIALOG = "fixed inset-0 m-auto h-fit w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
+
+type Props = { comparing: Comparing; project: string; thread: string; suggested: number | null; open: (session: string) => void };
+
+const list = (names: string[]) => names.join(" and ");
+const theirs = (names: string[]) => (names.length > 1 ? "Their branches and saved work stay." : "Its branch and saved work stay.");
+
+/** Sends the choice; `busy` holds the attempt that is being kept and `error` why it was not. */
+function useKeep({ comparing, project, thread }: Pick<Props, "comparing" | "project" | "thread">) {
+  const [busy, setBusy] = useState(0);
+  const [error, setError] = useState("");
+  const keep = async (n: number) => {
+    setBusy(n);
+    setError("");
+    const answer = await ask<{ comparison: ComparisonView }>("/api/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "keep", project, thread, n }) });
+    if (answer.ok) comparing.set(answer.body.comparison); else setError(answer.error);
+    setBusy(0);
+    return answer.ok;
+  };
+  return { busy, error, keep, clear: () => setError("") };
+}
+
+/** What became of the choice, in the footer and in the thread; null while none was made. */
+export function KeptLine({ comparing, project, thread }: Omit<Props, "suggested" | "open">) {
+  const { busy, error, keep } = useKeep({ comparing, project, thread });
+  const { comparison } = comparing;
+  const kept = comparison?.kept;
+  if (!comparison || !kept) return null;
+  const nameOf = (n: number) => comparison.attempts.find(attempt => attempt.n === n)?.name ?? "";
+  const others = comparison.attempts.filter(attempt => attempt.n !== kept.n && attempt.session);
+  const failed = (kept.failed ?? []).filter(item => others.some(attempt => attempt.n === item.n && attempt.open));
+  const closing = closingOf(comparison);
+  const closed = others.filter(attempt => !attempt.open);
+  return <div data-kept={kept.n} className="flex flex-col gap-1 text-sm">
+    <p role="status"><span className="font-medium">You kept {nameOf(kept.n)}.</span> {closed.length > 0 && <>{list(closed.map(attempt => attempt.name))} {closed.length > 1 ? "are" : "is"} closed. {theirs(closed.map(attempt => attempt.name))}</>} {closing.length > 0 && <>Closing {list(closing.map(attempt => attempt.name))}…</>}</p>
+    {failed.map(item => <p key={item.n} role="alert" className="text-destructive wrap-anywhere">{nameOf(item.n)} is still open: {item.reason}</p>)}
+    {error && <p role="alert" className="text-destructive wrap-anywhere">Not closed: {error}</p>}
+    {failed.length > 0 && <Button type="button" size="sm" variant="outline" className="self-start max-sm:min-h-11" disabled={Boolean(busy)} onClick={() => void keep(kept.n)}>{busy ? "Closing…" : "Close " + list(failed.map(item => nameOf(item.n)))}</Button>}
+  </div>;
+}
+
+function Question({ picked, others, busy, error, keep, close }: { picked: AttemptView; others: AttemptView[]; busy: boolean; error: string; keep: () => void; close: () => void }) {
+  const names = others.map(attempt => attempt.name);
+  const unsaved = others.filter(attempt => attempt.unsaved).map(attempt => attempt.name);
+  return <AlertDialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+    <AlertDialogContent className={DIALOG}>
+      <AlertDialogTitle className="text-base font-semibold">Keep {picked.name}?</AlertDialogTitle>
+      <AlertDialogDescription className="mt-1 text-muted-foreground">{names.length ? `This closes ${list(names)}. ${theirs(names)}` : "No other agent is open."} You can choose only once.</AlertDialogDescription>
+      {unsaved.length > 0 && <p className="mt-2 text-destructive">The last edits of {list(unsaved)} were not saved and may be lost.</p>}
+      {error && <p role="alert" className="mt-2 text-destructive wrap-anywhere">Not kept: {error}</p>}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button type="button" variant="ghost" className="max-md:min-h-11" disabled={busy} onClick={close}>Cancel</Button>
+        <Button type="button" className="max-md:min-h-11" disabled={busy} onClick={keep}>{busy ? "Keeping…" : "Yes, keep " + picked.name}</Button>
+      </div>
+    </AlertDialogContent>
+  </AlertDialog>;
+}
+
+export function KeepBar({ comparing, project, thread, suggested, open }: Props) {
+  const { busy, error, keep, clear } = useKeep({ comparing, project, thread });
+  const [asked, setAsked] = useState(0);
+  const { comparison } = comparing;
+  if (!comparison) return null;
+  const { kept, attempts } = comparison;
+  if (kept) {
+    const own = attempts.find(attempt => attempt.n === kept.n);
+    return <footer className={BAR}><div className="mx-auto flex w-full max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <KeptLine comparing={comparing} project={project} thread={thread}/>
+      {own?.session && <Button type="button" className="shrink-0 max-sm:min-h-11" onClick={() => open(own.session ?? "")}>Open the chat with {own.name}</Button>}
+    </div></footer>;
+  }
+  const finished = attempts.filter(attempt => attempt.phase === "finished");
+  const picked = finished.find(attempt => attempt.n === asked);
+  return <footer className={BAR}>
+    <div className="mx-auto flex w-full max-w-5xl gap-2">
+      {finished.map(attempt => <Button key={attempt.n} type="button" variant={attempt.n === suggested ? "default" : "outline"} data-keep={attempt.n} className="min-h-11 min-w-0 flex-1 px-2 whitespace-normal" onClick={() => { clear(); setAsked(attempt.n); }}>
+        <HarnessMark peer={attempt.harness} className={finished.length > 2 ? "max-sm:hidden" : attempt.n === suggested ? "text-current" : undefined}/>Keep {attempt.name}</Button>)}
+    </div>
+    {picked && <Question picked={picked} others={attempts.filter(attempt => attempt !== picked && attempt.open)} busy={busy === picked.n} error={error} close={() => setAsked(0)} keep={() => void keep(picked.n).then(ok => { if (ok) setAsked(0); })}/>}
+  </footer>;
+}

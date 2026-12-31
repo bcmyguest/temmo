@@ -19,8 +19,11 @@ export type Comparison = {
   /** The full commit every attempt starts from, and what the operator picked to name it. */
   base: string; from: string;
   createdAt: number; attempts: AttemptRow[];
-  review?: StoredReview;
+  review?: StoredReview; kept?: Kept;
 };
+
+/** The attempt the operator kept, for good; `failed` names the others whose session could not be closed. */
+export type Kept = { n: number; at: number; failed?: { n: number; reason: string }[] };
 
 export type AttemptPhase = "waiting" | "starting" | "queued" | "working" | "needs-you" | "saving" | "finished" | "failed" | "refused";
 export type AttemptView = AttemptRow & {

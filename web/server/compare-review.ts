@@ -117,7 +117,7 @@ export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = P
   async function open(project: CompareProject, comparison: ComparisonView, again: boolean): Promise<void> {
     const { thread } = comparison;
     const finished = comparison.attempts.filter((attempt) => attempt.phase === "finished");
-    if (finished.length < 2 || busy.has(thread)) return;
+    if (finished.length < 2 || comparison.kept || busy.has(thread)) return;
     const held = readComparison(project.cfg, thread)?.review;
     if (held && (held.state !== "done" || !again)) return;
     busy.add(thread);
@@ -130,8 +130,8 @@ export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = P
         : read.some((item) => item.diff.length > DIFF_MAX) ? "A change is too large to review" : "";
       const past = [...(held?.past ?? []), ...(held?.session ? [held.session] : [])];
       const review: StoredReview = { state: reason ? "done" : "starting", at: now(), order, commits: read.map((item) => item.commit), past, ...(reason ? { reason } : {}) };
-      changeComparison(project.cfg, thread, (saved) => { saved.review = review; });
-      if (reason) { busy.delete(thread); return; }
+      changeComparison(project.cfg, thread, (saved) => { if (!saved.kept) saved.review = review; });
+      if (reason || readComparison(project.cfg, thread)?.kept) { busy.delete(thread); return; }
       void start(project, comparison, read, order).catch((error: Error) => { change(project, thread, { state: "done", reason: error.message }); })
         .then(() => watch(project, thread)).catch((error: Error) => log(thread, error)).finally(() => busy.delete(thread));
     } catch (error) { busy.delete(thread); throw error; }

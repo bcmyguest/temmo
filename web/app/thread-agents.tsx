@@ -11,8 +11,8 @@ import { HelperChips, ParentChip, type OpenThread } from "./helper-threads";
 type StripProps = { thread?: Thread; agents: Agent[]; now: number; open: (session: string) => void; openThread?: OpenThread };
 
 /** The thread chat's top: its attempts at one task when it holds a comparison, under the strip of its agents. */
-export function ThreadAgents({ comparing, compare, ...strip }: StripProps & { comparing: Comparing; compare: () => void }) {
-  return <><AgentStrip {...strip}/><CompareAttempts comparing={comparing} compare={compare} now={strip.now} open={strip.open}/></>;
+export function ThreadAgents({ comparing, project, compare, ...strip }: StripProps & { comparing: Comparing; project: string; compare: () => void }) {
+  return <><AgentStrip {...strip}/><CompareAttempts comparing={comparing} project={project} thread={strip.thread?.id ?? ""} compare={compare} now={strip.now} open={strip.open}/></>;
 }
 
 function AgentStrip({ thread, agents, now, open, openThread }: StripProps) {

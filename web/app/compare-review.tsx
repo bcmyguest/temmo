@@ -59,9 +59,10 @@ function Verdict({ result, attempts }: { result: ReviewResult; attempts: Attempt
 }
 
 /** The card above the table: the suggestion, the wait for it, or why there is none. */
-export function ReviewCard({ review: { view, error, busy, again }, attempts }: { review: Review; attempts: AttemptView[] }) {
+export function ReviewCard({ review: { view, error, busy, again }, attempts, kept }: { review: Review; attempts: AttemptView[]; kept: boolean }) {
   const done = view?.state === "done";
-  const retry = (done && (!view.result || view.older)) || (!view && error);
+  // After the choice a new review would change nothing.
+  const retry = !kept && ((done && (!view.result || view.older)) || (!view && error));
   return <section aria-label="Suggestion" aria-live="polite" data-review={view?.state ?? ""} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3">
     {done && view.result ? <Verdict result={view.result} attempts={attempts}/>
       : done || error ? <><h2 className="font-semibold">No suggestion</h2>{done && <p className="text-sm text-muted-foreground wrap-anywhere">{view.reason}</p>}</>
