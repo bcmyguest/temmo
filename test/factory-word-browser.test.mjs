@@ -32,3 +32,21 @@ for (const width of [360, 1280]) test(`the header says whether the factory runs 
   // The Factory page says it itself; the header redraws just after the address changes.
   await header.getByRole("button", { name: /^Factory / }).waitFor({ state: "detached" });
 });
+
+test("a project's name keeps one line beside its factory word in the sidebar", browserTest, async t => {
+  const fixture = await phoneFixture({ factory: true });
+  t.after(() => fixture.close());
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  t.after(() => browser.close());
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 844 } })).newPage();
+  setFactoryState({ project: fixture.project, stateDir: fixture.stateDir }, "running");
+  setFactoryState({ project: fixture.project, stateDir: fixture.stateDir }, "draining");
+  await page.goto(fixture.url + "/#level=settings");
+  const name = page.locator(`[data-project-id="${fixture.project}"]`);
+  const word = page.getByRole("complementary").getByRole("button", { name: `Factory draining in ${fixture.project}`, exact: true });
+  await word.getByText("Factory draining", { exact: true }).waitFor();
+  const [whole, box, wordBox] = [await name.evaluate(el => el.scrollWidth <= el.clientWidth), await name.boundingBox(), await word.boundingBox()];
+  assert.ok(whole, "the whole name shows");
+  assert.ok(box.height < 28, "on one line");
+  assert.ok(wordBox.y + 4 >= box.y + box.height - 4, "the word stands on the line below");
+});

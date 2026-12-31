@@ -288,21 +288,24 @@ export function ThreadSidebar(props: SidebarProps) {
       {home ? <><h2 className="px-2 text-xs font-medium text-foreground">Projects</h2><ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {
           const factory = data.factories?.[row.id];
-          const summary = projectSummary(row);
-          return <li key={row.id} className="flex min-w-0 items-center gap-1">
+          const summary = projectSummary(row), held = row.paused && factory?.state !== "draining", word = factory && props.openFactory;
+          return <li key={row.id} className="relative">
             <button type="button" onClick={() => navigate({ project: row.id, level: "project" })} data-project-row={row.id}
-              className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
+              className="flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5">
               {/* A div, not a span: the row's first span must stay the id alone (tools/smoke-ui.mjs reads it). */}
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex min-w-0 items-start gap-2">
-                  <span className="min-w-0 flex-1 break-all" data-project-id={row.id}>{row.id}</span>
+                  <span className="min-w-0 flex-1 truncate" title={row.id} data-project-id={row.id}>{row.id}</span>
                   {row.waiting > 0 && <span className="shrink-0 text-xs font-medium text-primary">{row.waiting} waiting on you</span>}
-                  {row.paused && factory?.state !== "draining" && <span className="shrink-0 text-xs text-muted-foreground">new work held</span>}
                 </div>
-                {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
+                {/* The factory word lies over this line's right end: a button cannot hold a button. */}
+                {(summary || held || word) && <div className={cn("flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted-foreground", word && "pr-32")}>
+                  {summary && <span data-project-counts={row.id}>{summary}</span>}
+                  {held && <span>new work held</span>}
+                </div>}
               </div>
             </button>
-            {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={project => navigate({ project, level: "factory" })}/>}
+            {word && <FactoryButton className="absolute bottom-0.5 right-0 min-h-7" project={row.id} factory={factory} disabled={disabled} open={project => navigate({ project, level: "factory" })}/>}
           </li>;
         })}
         {props.openRepo && <li><button type="button" onClick={props.openRepo} disabled={disabled}

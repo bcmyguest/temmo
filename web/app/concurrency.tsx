@@ -129,7 +129,7 @@ export function ConcurrencyBody({ loaded, edit, cancel }: { loaded: Loaded; edit
     </dl>
     <WaitingStarts queued={view.queued} cancel={cancel}/>
     {edit && <button type="button" onClick={edit} className={cn(BUTTON, "self-start border")}>Edit limits</button>}
-    <p className="break-words text-xs text-muted-foreground">Edit <code>concurrency</code> in {view.file}. Fallback models are on the Settings page.</p>
+    <p className="break-words text-xs text-muted-foreground">Edit <code>concurrency</code> in {view.file}.</p>
   </div>;
 }
 

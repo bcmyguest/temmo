@@ -43,10 +43,10 @@ const STEP = "grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent
 const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:border-foreground/40 data-[checked]:bg-background data-[checked]:font-semibold data-[checked]:text-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 
 /** A project's factory state as a button that opens the sheet. */
-export function FactoryButton({ project, factory, disabled, open }: { project: string; factory: FactoryBrief; disabled?: boolean; open: (project: string) => void }) {
+export function FactoryButton({ project, factory, disabled, open, className }: { project: string; factory: FactoryBrief; disabled?: boolean; open: (project: string) => void; className?: string }) {
   const Icon = ICONS[factory.state];
   return <button type="button" disabled={disabled} onClick={() => open(project)} aria-label={`${factoryWord(factory.state)} in ${project}`}
-    className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground disabled:opacity-50 max-md:min-h-11">
+    className={cn("flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground disabled:opacity-50 max-md:min-h-11", className)}>
     <Icon aria-hidden className="size-3.5"/>{factoryWord(factory.state)}
   </button>;
 }
