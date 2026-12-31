@@ -1,5 +1,8 @@
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { COMMIT_ID } from "../../lib/build-review.ts";
+import { gitConfigFile } from "../../lib/git-config-file.ts";
 import { acceptedAt, pendingAt, seenAt } from "../../lib/shipped.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- task records are JSON
@@ -10,18 +13,49 @@ export type Shipped = { project: string; id: string; title: string; commit: stri
 /** A build the operator has not checked in on: accepted, its commit on origin/main, and what its check-in row shows. */
 export type ShippedBuild = Shipped & { priority?: string; by?: string; note?: string; branch?: string; files?: Json[]; insertions?: number; deletions?: number; more?: number; criteria?: string; check?: string };
 
+const MAIN = "refs/remotes/origin/main";
+const FULL_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
 const checkouts = new Map<string, MainState>();
 const options = { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] } satisfies ExecFileSyncOptionsWithStringEncoding;
+
+const textOf = (file: string): string => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
+
+/** origin/main's commit from git's own files; "" leaves it to git (another ref store, or no such branch). */
+function tipFromFiles(root: string): string {
+  const config = gitConfigFile(root);
+  if (!config) return "";
+  const loose = textOf(join(dirname(config), MAIN)).trim();
+  if (FULL_ID.test(loose)) return loose;
+  const packed = textOf(join(dirname(config), "packed-refs")).split("\n").find(line => line.endsWith(" " + MAIN))?.split(" ")[0] ?? "";
+  return FULL_ID.test(packed) ? packed : "";
+}
+
+const contains = (root: string, tip: string, commit: string): boolean | undefined => {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", commit, tip], { ...options, cwd: root });
+    return true;
+  } catch (error) {
+    return (error as { status?: number }).status === 1 ? false : undefined;
+  }
+};
+
+/** What the last tip held still holds for a tip built on it; a rewritten main starts over. */
+function carried(root: string, tip: string | undefined, previous: MainState | undefined): Map<string, boolean> {
+  if (!previous || tip === previous.tip) return previous?.commits ?? new Map();
+  const landed = [...previous.commits].filter(([, on]) => on);
+  return tip && previous.tip && landed.length && contains(root, tip, previous.tip) ? new Map(landed) : new Map();
+}
 
 function mainState(root: string): MainState {
   const now = Date.now();
   const previous = checkouts.get(root);
   if (previous && now - previous.at < 2000) return previous;
-  let tip: string | undefined;
-  try {
-    tip = execFileSync("git", ["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"], { ...options, cwd: root }).trim();
+  let tip: string | undefined = tipFromFiles(root) || undefined;
+  if (!tip) try {
+    tip = execFileSync("git", ["rev-parse", "--verify", MAIN + "^{commit}"], { ...options, cwd: root }).trim();
   } catch {}
-  const state = { tip, at: now, commits: tip === previous?.tip ? previous?.commits ?? new Map() : new Map() };
+  const state = { tip, at: now, commits: carried(root, tip, previous) };
   if (checkouts.size >= 32) checkouts.clear();
   checkouts.set(root, state);
   return state;
@@ -33,12 +67,8 @@ export function onMain(root: string): (commit: string) => boolean {
   return commit => {
     if (!tip) return false;
     if (!commits.has(commit)) {
-      try {
-        execFileSync("git", ["merge-base", "--is-ancestor", commit, tip], { ...options, cwd: root });
-        commits.set(commit, true);
-      } catch (error) {
-        if ((error as { status?: number }).status === 1) commits.set(commit, false);
-      }
+      const on = contains(root, tip, commit);
+      if (on !== undefined) commits.set(commit, on);
     }
     return commits.get(commit) === true;
   };
