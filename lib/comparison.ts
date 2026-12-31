@@ -14,6 +14,8 @@ import { THREAD_ID } from "./threads.ts";
 const KEEP_ARCHIVED_MS = 30 * 24 * 60 * 60_000;
 // How long a start that left the queue may take to open its session (the runner's own limit is shorter).
 const QUEUE_OPEN_MS = 5 * 60_000;
+// How long after a turn its work may still be on its way out of the sandbox (runner/turn-end.ts saveTurn).
+const SAVE_MS = 60_000;
 const FILE = /^(th_[a-f0-9]{16})\.json$/;
 const LABELS = new Map<string, string>(Object.entries({ ...HARNESS_LABELS, claude: "Claude" }));
 
@@ -99,6 +101,14 @@ function phaseOf(row: AttemptRow, record: Owned | undefined, cut: boolean, now: 
   return record.status === "ended" ? { phase: "failed", reason: "Ended before it finished" } : { phase: "working" };
 }
 
+const savedAt = (record: Owned): number => Math.max(...[record.saved, record.saveFailed].map((save) => (save as { at?: number } | undefined)?.at ?? 0));
+
+// A sandboxed turn has ended and its work is still being copied to the host: a diff now would show the older one.
+const saving = (record: Owned, now: number): boolean => {
+  const ended = Number(record.lastTurnAt ?? 0);
+  return record.place === "openshell" && record.status === "idle" && savedAt(record) < ended && now - ended < SAVE_MS;
+};
+
 /** Each attempt with what its session does now and where that session really runs; starting is true while this server still starts them. */
 export function attemptViews(cfg: SessionCfg, comparison: Pick<Comparison, "thread" | "project" | "attempts">, starting: boolean, now: number): AttemptView[] {
   const owned = listOwned(cfg);
@@ -106,12 +116,28 @@ export function attemptViews(cfg: SessionCfg, comparison: Pick<Comparison, "thre
     const record = attemptRecord(owned, { of: comparison.thread, n: row.n });
     const { reason, ...rest } = row;
     const inSandbox = record?.place === "openshell";
+    const phase = phaseOf(row, record, !starting, now);
+    if (record && phase.phase === "finished" && saving(record, now)) phase.phase = "saving";
+    const unsaved = (record?.saveFailed as { reason?: string } | undefined)?.reason;
     return {
-      ...rest, ...phaseOf(row, record, !starting, now), ...(record ? { session: String(record.address), at: record.updatedAt } : {}),
+      ...rest, ...phase, ...(unsaved ? { unsaved } : {}), ...(record ? { session: String(record.address), at: record.updatedAt, open: record.status !== "ended" } : {}),
       place: record ? (inSandbox ? "sandbox" : "host") : null,
       ...(record && inSandbox ? { sandbox: sessionSandbox({ harness: String(record.harness), project: comparison.project, cwd: String(record.cwd) }) } : {}),
     };
   });
+}
+
+/** The open sessions of a thread's attempts: all a post there may reach, whatever its text tags. Null when the thread holds no comparison. */
+export function attemptAddresses(cfg: SessionCfg, thread: unknown): string[] | null {
+  const comparison = typeof thread === "string" && THREAD_ID.test(thread) ? readComparison(cfg, thread) : null;
+  if (!comparison) return null;
+  const owned = listOwned(cfg);
+  const open = comparison.attempts.flatMap((row) => {
+    const record = attemptRecord(owned, { of: comparison.thread, n: row.n });
+    return record && record.status !== "ended" ? [String(record.address)] : [];
+  });
+  if (!open.length) throw Object.assign(new Error("No agent of this comparison can take a message now"), { status: 409 });
+  return open;
 }
 
 const STOPPED = new Set<AttemptPhase>(["finished", "failed", "refused"]);

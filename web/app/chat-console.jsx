@@ -80,7 +80,7 @@ import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
 import { SessionFacts } from "./session-facts";
-import { ThreadAgents } from "./thread-agents";
+import { ThreadAgents } from "./thread-agents"; import { useComparePost } from "./compare-post";
 import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
 import { ThreadHeaderTools, WatchButton } from "./thread-watch-menu";
@@ -338,7 +338,7 @@ export function Console({ account }) {
   const currentThread = level === "thread" ? (data.threads || []).find(item => item.id === selected.thread)
     : level === "session" && selected.session ? (data.threads || []).find(item => (item.sessions || []).includes(selected.session)) : undefined;
   // Only the thread view posts to the thread's channel; a session's chat, even a thread member's, is a direct chat no other session reads.
-  const channelThread = level === "thread" ? currentThread : undefined;
+  const channelThread = level === "thread" ? currentThread : undefined, compare = useComparePost(data.hosted ? "" : project, level === "thread" ? selected.thread : "", data.agents);
   const panelDiffRevision = useMemo(() => diffRevision(activity, currentThread?.sessions || [selected.session]), [activity, currentThread, selected.session]);
   useEffect(() => {
     // The query itself: `wide` still holds its first value, true, when a phone's first effects run.
@@ -351,7 +351,7 @@ export function Console({ account }) {
   const routing = { project, target, session: level === "session" && Boolean(target), tasks: data.tasks?.tasks || [],
     thread: channelThread ? { id: channelThread.id, title: channelThread.title } : null,
     peers: data.projects.find(item => item.id === project)?.peers || [],
-    patterns: data.patterns || [], hosted: data.hosted };
+    patterns: data.patterns || [], hosted: data.hosted, only: compare.only };
   // Posts an action and says how it ended; resolves { ok, result }. A failure shows wherever the operator is by then.
   async function attempt(sent) {
     const at = requested;
@@ -751,7 +751,7 @@ export function Console({ account }) {
       {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
       {projectsView && <ProjectsPage data={threadProps.data} current={selected.current} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
-      {level === "thread" && <ThreadAgents project={project} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
+      {level === "thread" && <ThreadAgents comparing={compare.comparing} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
         {composing && <div className="mx-auto mt-auto w-full max-w-3xl px-1 pb-2">
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
@@ -835,7 +835,7 @@ export function Console({ account }) {
             {progressView && <ProgressFeed posts={data.progress || []} agents={data.sessions || []} now={now}/>}
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
-          {!home && !listing && !finding && !compactions && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
+          {!home && !listing && !finding && !compactions && !compare.only && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
             {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : problem || isBlank(ready, connection) ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
           {ready && !home && !listing && <ThreadPrimitive.Messages>
               {({ message }) => {
@@ -877,7 +877,7 @@ export function Console({ account }) {
         </ul>
       </section>}
       {!home && !listing && !patterns && !threadsView && !factoryView && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
-        <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
+        <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing || compare.held || (level === "thread" && !currentThread)} picker={compare.picker} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} watch={currentThread && !data.hosted && <WatchButton project={project} thread={currentThread} agents={data.agents || []} now={now}/>} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
           // Project chat never runs commands: a leading / there is ordinary chat.
@@ -888,7 +888,7 @@ export function Console({ account }) {
           const drop = () => setPending(list => list.filter(item => item !== echo));
           if (echo) { setPending(list => [...list, echo]); requestAnimationFrame(() => stick.current?.scrollToBottom()); }
           // In the open thread view the post goes to the thread channel (docs/threads.md "Thread channels").
-          const sent = await action("send", { target, body, ...(channelThread ? { thread: channelThread.id, channel: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(urgent ? { urgent: true } : {}), ...(replyTo ? { replyTo: replyTo.id, quote: { sender: replyTo.sender, body: replyTo.body } } : {}) }, "Sent", image);
+          const sent = await action("send", { target, body, ...(compare.one ? { target: compare.one, literal: true, thread: channelThread.id } : channelThread ? { thread: channelThread.id, channel: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(urgent ? { urgent: true } : {}), ...(replyTo ? { replyTo: replyTo.id, quote: { sender: replyTo.sender, body: replyTo.body } } : {}) }, "Sent", image);
           if (sent === true) setTimeout(drop, PENDING_MS); else drop();
           if (sent === true && requested === route.current) {
             setReplyTo(null); stick.current?.scrollToBottom();

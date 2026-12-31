@@ -4,15 +4,14 @@ import { STATE_LABELS, sessionState } from "@/lib/session-state";
 import { shortName, type Agent, type Thread } from "@/lib/thread-groups";
 import { cn } from "@/lib/utils";
 import { AgentName } from "./agent-mark";
-import { CompareAttempts, useComparison } from "./compare-attempts";
+import { CompareAttempts, type Comparing } from "./compare-attempts";
 import { Dot } from "./chat-shared";
 import { HelperChips, ParentChip, type OpenThread } from "./helper-threads";
 
 type StripProps = { thread?: Thread; agents: Agent[]; now: number; open: (session: string) => void; openThread?: OpenThread };
 
 /** The thread chat's top: its attempts at one task when it holds a comparison, under the strip of its agents. */
-export function ThreadAgents({ project = "", ...strip }: StripProps & { project?: string }) {
-  const comparing = useComparison(project, project && strip.thread?.id || "", strip.agents);
+export function ThreadAgents({ comparing, ...strip }: StripProps & { comparing: Comparing }) {
   return <><AgentStrip {...strip}/><CompareAttempts comparing={comparing} now={strip.now} open={strip.open}/></>;
 }
 

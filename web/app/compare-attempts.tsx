@@ -1,21 +1,22 @@
 "use client";
 // The thread's attempts at one task: a working card per agent, from GET /api/compare (docs/threads.md "Compare attempts").
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Agent } from "@/lib/thread-groups";
-import type { BoardTask, StepName } from "../../lib/factory-home";
+import type { BoardTask } from "../../lib/factory-home";
 import type { AttemptPhase, AttemptView, ComparisonView } from "@/lib/compare";
+import { cn } from "@/lib/utils";
 import { WorkingCard } from "./factory-page";
 import { ask } from "./setting-switch";
 
 const POLL_MS = 3_000;
 const DOING: Record<AttemptPhase, string> = {
   waiting: "waiting for its turn to start", starting: "starting", queued: "waiting in the start queue", working: "working",
-  "needs-you": "needs your answer", finished: "finished", failed: "failed", refused: "did not start",
+  "needs-you": "needs your answer", saving: "saving its work", finished: "finished", failed: "failed", refused: "did not start",
 };
 const PLACE = { sandbox: "In a sandbox", host: "On this machine, no sandbox" };
 
-export type Comparing = { comparison: ComparisonView | null; error: string; reload: () => void; set: (comparison: ComparisonView) => void };
+export type Comparing = { comparison: ComparisonView | null; loading: boolean; error: string; reload: () => void; set: (comparison: ComparisonView) => void };
 
 /** A thread's comparison, read on opening and whenever its agents change, and every few seconds while an attempt can still change. */
 export function useComparison(project: string, thread: string, agents: Agent[]): Comparing {
@@ -42,17 +43,19 @@ export function useComparison(project: string, thread: string, agents: Agent[]):
     return () => clearInterval(timer);
   }, [live, reload]);
   const set = useCallback((comparison: ComparisonView) => { latest.current++; setHeld({ key, comparison, error: "" }); }, [key]);
-  return useMemo(() => ({ comparison: now.comparison, error: now.error, reload, set }), [now.comparison, now.error, reload, set]);
+  const loading = Boolean(thread) && held.key !== key;
+  return useMemo(() => ({ comparison: now.comparison, loading, error: now.error, reload, set }), [now.comparison, loading, now.error, reload, set]);
 }
 
-const stepOf = (phase: AttemptPhase): StepName => (phase === "finished" ? "check" : "build");
+// Only an agent at work, or one that failed at it, marks Build; no step is marked that nobody does.
+const BUILDING = new Set<AttemptPhase>(["working", "needs-you", "saving", "failed"]);
 
 function cardOf(attempt: AttemptView, createdAt: number): BoardTask {
   const stopped = attempt.phase === "failed" || attempt.phase === "refused";
   const doing = DOING[attempt.phase] + (attempt.reason ? ": " + attempt.reason : "");
   return {
     id: String(attempt.n), title: attempt.name, status: "in-progress", owner: attempt.session ?? "", ownerRunningJobs: 0, review: null, updated: 0, last: null,
-    activity: "", at: attempt.at ?? createdAt, step: stepOf(attempt.phase), doing, ...(stopped ? { failure: doing } : {}),
+    activity: "", at: attempt.at ?? createdAt, step: attempt.phase === "finished" ? "check" : "build", resting: !BUILDING.has(attempt.phase), doing, ...(stopped ? { failure: doing } : {}),
   };
 }
 
@@ -64,16 +67,38 @@ export function attemptsLine({ attempts, stopped }: Pick<ComparisonView, "attemp
   return lost.length ? `${done} finished; ${lost.join(" and ")} did not` : `${done} attempts finished`;
 }
 
+/** The task every attempt got, as the operator wrote it: one that does not fit three lines is cut until it is tapped. */
+function TaskText({ text }: { text: string }) {
+  const [whole, setWhole] = useState(false);
+  const [cut, setCut] = useState(false);
+  const words = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const node = words.current;
+    if (!node || whole) return;
+    const measure = () => setCut(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, whole]);
+  const shown = <span ref={words} className={cn("block whitespace-pre-wrap wrap-anywhere", !whole && "line-clamp-3")}>{text}</span>;
+  if (!cut) return <div data-task-text className="shrink-0 text-sm">{shown}</div>;
+  return <button type="button" data-task-text aria-expanded={whole} onClick={() => setWhole(!whole)} className="min-h-11 shrink-0 cursor-pointer rounded-md text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    {shown}<span className="mt-1 block text-xs font-medium text-primary">{whole ? "Show less" : "Show the whole task"}</span></button>;
+}
+
 export function CompareAttempts({ comparing, now, open }: { comparing: Comparing; now: number; open: (session: string) => void }) {
   const { comparison, error, reload } = comparing;
   if (!comparison) return error ? <p role="alert" className="mx-auto mt-2 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 px-3 text-sm text-destructive">Could not load the attempts: {error}
     <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={reload}>Try again</Button></p> : null;
   return <section aria-label="Attempts" className="mx-auto flex max-h-[50dvh] w-full max-w-3xl shrink-0 flex-col gap-2 overflow-y-auto px-3 pt-2 pb-px">
+    <TaskText text={comparison.prompt}/>
     <p role="status" className="text-xs font-medium text-muted-foreground">{attemptsLine(comparison)}{error && " · could not refresh: " + error}</p>
     <ul className="grid gap-2 sm:grid-cols-2">
       {comparison.attempts.map(({ session, ...attempt }) => <li key={attempt.n} data-attempt={attempt.n} data-phase={attempt.phase} data-place={attempt.place ?? ""} className="min-w-0 wrap-anywhere">
-        <WorkingCard item={cardOf(attempt, comparison.createdAt)} owner={attempt.place ? PLACE[attempt.place] : "No session"} now={now}/>
-        {session && <Button type="button" variant="link" size="sm" className="px-1 max-sm:min-h-11" onClick={() => open(session)}>Open the chat with {attempt.name}</Button>}
+        <WorkingCard item={cardOf(attempt, comparison.createdAt)} owner={attempt.place ? PLACE[attempt.place] : "No session"} now={now}>
+          {session && <Button type="button" variant="outline" size="sm" className="mt-3 w-full max-sm:min-h-11" onClick={() => open(session)}>Open the chat with {attempt.name}</Button>}
+        </WorkingCard>
       </li>)}
     </ul>
   </section>;
