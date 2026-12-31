@@ -181,7 +181,7 @@ export function SettingsPage(props: SettingsProps) {
           onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); location.replace(event.currentTarget.href); arrive(id); }}>{label}</a></li>)}
       </ul></nav>}
       <div className="flex min-w-0 max-w-2xl flex-1 flex-col">
-        <div role="search" className={cn("sticky top-0 z-5 -mx-1 px-1 py-2", props.wide ? "bg-background" : "bg-sidebar")}>
+        <div role="search" className="sticky top-0 z-5 -mx-1 bg-background px-1 py-2">
           <Input ref={field} type="search" aria-label="Search settings" placeholder="Search settings" enterKeyHint="search" autoComplete="off" spellCheck={false} maxLength={100} value={query}
             onChange={event => search(event.target.value)} onKeyDown={escape} className="min-h-11 w-full rounded-md border border-muted-foreground/70 bg-background pl-3 pr-11 text-base md:text-sm [&::-webkit-search-cancel-button]:hidden"/>
           {query && <button type="button" aria-label="Clear search" onClick={clear} className="absolute right-1 top-2 grid size-11 place-items-center rounded-md text-muted-foreground hover:text-foreground"><X aria-hidden className="size-4"/></button>}

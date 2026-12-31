@@ -287,7 +287,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
     }}>
       <ImagePicker files={images} onChange={selectImages} onError={setImageError} disabled={busy}>
         <ComposerPrimitive.Root onSubmit={event => { event.preventDefault(); send(); }}
-          className={cn("cursor-text rounded-2xl bg-card p-2 shadow-raised focus-within:ring-2 focus-within:ring-ring", busy && "cursor-not-allowed opacity-60")}>
+          className={cn("cursor-text rounded-xl bg-card p-2 shadow-raised focus-within:ring-2 focus-within:ring-ring", busy && "cursor-not-allowed opacity-60")}>
           {image && <ImageDraft file={image} disabled={busy} remove={() => { selectImages([]); focus(); }}/>}
           {imageError && <p role="alert" className="px-3 text-sm text-destructive">{imageError}</p>}
           {/* The warning shares the destination's line, held to one line beforehand, so typing does not move the composer. */}

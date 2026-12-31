@@ -24,7 +24,7 @@ export function PlanUsage({ usage, now }: Props) {
   const { bars, unreadable, ended, silent } = usageView(usage, now);
   if (!bars.length && !unreadable.length && !ended.length && !silent.length) return null;
   return <section aria-label="Plan usage" className="flex flex-col gap-3">
-    <h2 className="text-sm font-medium">Plan usage</h2>
+    <h2 className="text-lg font-bold">Plan usage</h2>
     {bars.map(bar => <Meter key={bar.id} value={bar.fill} getValueLabel={() => `${bar.percent}% used, ${detail(bar)}`} className="flex flex-col gap-1 text-sm">
       <span className="flex items-baseline justify-between gap-2"><MeterLabel className="min-w-0 truncate">{bar.title}</MeterLabel><span aria-hidden className="shrink-0 tabular-nums">{bar.percent}% used</span></span>
       <MeterTrack className="relative h-1.5 overflow-hidden rounded-full bg-muted">

@@ -28,7 +28,7 @@ export function LandPanel({ state, busy, result, onMerge }) {
 /** The banner every screen shows while `temmo deploy --from` serves a tree other than main. */
 export function DeployedBanner({ deployed }) {
   if (!deployed) return null;
-  return <p role="status" className="rounded-md border border-amber-500 bg-amber-500/15 px-3 py-1 text-sm font-medium break-all">deployed: {deployed}</p>;
+  return <p role="status" className="rounded-md border border-warning bg-warning/15 px-3 py-1 text-sm font-medium break-all">deployed: {deployed}</p>;
 }
 
 /** The Land panel: loads /api/land and merges through POST /api/land with the same sign-in as approvals. */

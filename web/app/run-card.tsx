@@ -113,7 +113,7 @@ export function PendingCard({ request, density, decide, disabled, sent, open, in
   const { check, hex } = useScriptCheck(request.script, request.sha256);
   const actions = <Actions request={request} hex={hex} decide={decide} disabled={disabled} sent={sent}/>;
   return <section data-run-card={request.id} inert={disabled || undefined} aria-label={"Run in terminal: " + request.reason}
-    className={cn(CARD, "flex flex-col gap-1.5 border-primary/50 py-2.5", disabled && "opacity-60")}>
+    className={cn(CARD, "flex flex-col gap-1.5 border-primary py-2.5", disabled && "opacity-60")}>
     {!inRow && <><header className="flex min-h-5 min-w-0 items-center gap-2">
       <h3 className="min-w-0 flex-1 truncate text-sm font-medium">Run in terminal</h3>
       {!density.actionsInHeader && <span className="shrink-0 text-xs text-muted-foreground">Expires {expires(request)}</span>}

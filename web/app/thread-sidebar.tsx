@@ -70,7 +70,7 @@ export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fie
 /** The mark and wordmark; together they are the way home. */
 function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate }) {
   return <button type="button" data-tap onClick={() => navigate({ level: "home" })} aria-current={current ? "page" : undefined} title="Home: every project"
-    className="flex items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight text-foreground">
+    className="flex items-center gap-2 rounded-md px-1 text-xl font-extrabold tracking-tight text-foreground">
     <Logo/><span>temmo</span>
   </button>;
 }
@@ -144,7 +144,7 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
   return <li className="flex min-w-0 flex-col">
     <div className="flex min-w-0 items-start">
       <button type="button" data-thread={row.id} data-working={busy || undefined} aria-current={open ? "true" : undefined} onClick={() => navigate({ project, level: "thread", thread: row.id })}
-        className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-sidebar-accent/60")}>
+        className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-selected text-selected-foreground hover:bg-selected [&_.text-muted-foreground]:text-selected-foreground [&_.text-primary]:text-selected-foreground")}>
       <span className="flex min-w-0 items-center gap-2">
         {waiting && <span role="img" aria-label="Waiting on you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
         {unread && <span role="img" aria-label="Unread" data-unread className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
@@ -216,7 +216,7 @@ export function sidebarProject(data: Data, selected: Selected) {
 /** Opens the Decisions page; marked current while it is open. */
 function DecisionsButton({ count, current, navigate }: { count: number; current: boolean; navigate: Navigate }) {
   return <button type="button" onClick={() => navigate({ level: "inbox" })} aria-current={current ? "page" : undefined}
-    className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "bg-sidebar-accent/60 font-medium")}>
+    className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "bg-selected font-semibold text-selected-foreground hover:bg-selected [&_.text-muted-foreground]:text-selected-foreground [&_.text-primary]:text-selected-foreground")}>
     <Inbox aria-hidden className="size-4 text-muted-foreground"/>
     <span className="flex-1">Decisions</span>
     {count > 0 && <span className="text-xs font-medium tabular-nums text-primary"><span className="sr-only">, </span>{count}<span className="sr-only"> waiting on you</span></span>}
@@ -226,7 +226,7 @@ function DecisionsButton({ count, current, navigate }: { count: number; current:
 /** The way to Settings: the desktop footer; the phone's fourth tab is its own button. */
 export function SettingsButton({ navigate, open = false }: { navigate: Navigate; open?: boolean }) {
   return <button type="button" onClick={() => navigate({ level: "settings" })} aria-current={open ? "page" : undefined}
-    className="flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:text-foreground max-md:min-h-11">
+    className="flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:text-selected-foreground max-md:min-h-11">
     <Settings2 aria-hidden className="size-4"/>Settings
   </button>;
 }
@@ -285,7 +285,7 @@ export function ThreadSidebar(props: SidebarProps) {
     <div data-sidebar-list className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">
     {home && data.fleet && filter && <FleetThreadList fleet={data.fleet} now={now} filter={filter} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}/>}
     {!(phone && home) && <nav aria-label="Threads" className="flex flex-col gap-2">
-      {home ? <><h2 className="px-2 text-xs font-medium text-foreground">Projects</h2><ul className="flex flex-col">
+      {home ? <><h2 className="px-2 text-sm font-bold text-foreground">Projects</h2><ul className="flex flex-col">
         {projectRows(data.projects, data.projectCounts, data.projectQuiet).map(row => {
           const factory = data.factories?.[row.id];
           const summary = projectSummary(row), held = row.paused && factory?.state !== "draining", word = factory && props.openFactory;
@@ -315,7 +315,7 @@ export function ThreadSidebar(props: SidebarProps) {
       </ul></> : <>
         <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
         <div className="flex min-h-7 items-center gap-2 px-2">
-          <h2 id="sidebar-mine" className="flex-1 text-xs font-medium text-foreground">{filter?.on ? "Unread threads" : "My threads"}</h2>
+          <h2 id="sidebar-mine" className="flex-1 text-sm font-bold text-foreground">{filter?.on ? "Unread threads" : "My threads"}</h2>
           {filter && <UnreadCount count={unread.length} filter={filter}/>}
         </div>
         {filter?.on ? unread.length > 0 ? <ul className="flex flex-col">{unread.map(threadRow)}</ul> : <p className="px-2 text-sm text-muted-foreground">No unread threads.</p> : <>

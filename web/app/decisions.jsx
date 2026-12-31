@@ -26,7 +26,7 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
     {sender && age && " · "}{age && age + " ago"}
     {item.run && <> · <a className="underline" href={"#" + selectionHash({ project, level: "patterns", run: item.run })}>Run {item.run}</a></>}
   </p>;
-  const note = "flex flex-col gap-2 rounded-2xl border border-primary/50 bg-card p-3 text-sm shadow-surface";
+  const note = "flex flex-col gap-2 rounded-2xl border border-primary bg-card p-3 text-sm shadow-surface";
   const skip = skippable && <Button variant="ghost" size="sm" className="h-9 w-fit rounded-md text-muted-foreground max-md:h-11" disabled={disabled} {...sent?.button("skip")}
     onClick={() => action("skip", { project, id: item.key }, "Skipped")}>{sent?.word("skip") ?? "Skip"}</Button>;
   return <div className="flex min-w-0 flex-col gap-1.5">

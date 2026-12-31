@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Temmo" };
 export const viewport = {
   width: "device-width", initialScale: 1, interactiveWidget: "resizes-content",
-  themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#101117" }, { media: "(prefers-color-scheme: light)", color: "#f9fafe" }],
+  themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#1d2254" }, { media: "(prefers-color-scheme: light)", color: "#1d2254" }],
 };
 
 export default async function RootLayout({ children }) {

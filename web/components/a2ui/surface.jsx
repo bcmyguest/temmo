@@ -70,7 +70,7 @@ export function Surface({ id, fallback, head = null, kind = "", open = false, cl
   // inert blocks taps and keys while the chat is busy or not connected, as the legacy card's disabled does.
   return <SurfaceBoundary fallback={fallback}>
     <section ref={card} data-surface={id} inert={disabled || undefined} aria-disabled={disabled || undefined}
-      className={cn(CARD, "flex flex-col gap-2.5", open && !sent?.done && "border-primary/50", disabled && "opacity-60", className)} style={THEME}>
+      className={cn(CARD, "flex flex-col gap-2.5", open && !sent?.done && "border-primary", disabled && "opacity-60", className)} style={THEME}>
       {(head || kind) && <header className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
         {head && <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">{head}</div>}
         {kind && <span className="shrink-0 font-medium">{kind}</span>}

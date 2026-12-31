@@ -21,7 +21,7 @@ function AgentStrip({ thread, agents, now, open, openThread }: StripProps) {
   const ordered = thread?.leadSession && ids.includes(thread.leadSession) ? [thread.leadSession, ...ids.filter(id => id !== thread.leadSession)] : ids;
   const shown = ordered.map(id => byId.get(id)).filter((agent): agent is Agent => Boolean(agent));
   if (!shown.length && !thread?.parent?.title && !thread?.helpers?.length) return null;
-  return <nav aria-label="Agents in this thread" className="shrink-0 border-b bg-background">
+  return <nav aria-label="Agents in this thread" className="dark shrink-0 bg-sidebar pb-1 text-foreground">
     <ul className="mx-auto flex w-full max-w-3xl gap-1.5 overflow-x-auto px-3 py-1.5">
       {openThread && <ParentChip parent={thread?.parent} open={openThread}/>}
       {shown.map(agent => {
@@ -30,7 +30,7 @@ function AgentStrip({ thread, agents, now, open, openThread }: StripProps) {
         return <li key={agent.id} className="shrink-0">
           <button type="button" data-thread-agent={agent.id} onClick={() => open(agent.id)}
             aria-label={"Open " + name + (agent.gone ? " (ended)" : " (" + STATE_LABELS[state] + ")")} title={agent.id}
-            className={cn("flex min-h-9 max-w-56 items-center gap-1.5 rounded-full border px-2.5 text-sm hover:bg-accent", agent.gone && "text-muted-foreground")}>
+            className={cn("flex min-h-9 max-md:min-h-11 max-w-56 items-center gap-1.5 rounded-full border px-2.5 text-sm hover:bg-accent", agent.gone && "text-muted-foreground")}>
             <Dot state={state} silent/>
             <AgentName address={agent.id} name={name}/>
             {agent.id === thread?.leadSession && <span className="shrink-0 text-xs text-muted-foreground">lead</span>}

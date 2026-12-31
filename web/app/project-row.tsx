@@ -13,11 +13,11 @@ import type { SidebarProps } from "./thread-sidebar";
 export type Project = { id: string; waiting: number };
 
 const ORDER = "project row";
-const CHIP = "flex h-11 min-w-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] border border-input px-3 text-sm focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=true]:border-foreground aria-[current=true]:bg-foreground aria-[current=true]:font-semibold aria-[current=true]:text-background";
+const CHIP = "flex h-11 min-w-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-input px-3 text-sm focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:border-transparent aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:text-selected-foreground";
 
 /** A count in a filled circle; the control around it says what it counts. */
 export function CountBadge({ count, className }: { count: number; className?: string }) {
-  return <span aria-hidden className={cn("min-w-4 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-medium leading-4 tabular-nums text-primary-foreground", className)}>{count}</span>;
+  return <span aria-hidden className={cn("min-w-4 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-bold leading-4 tabular-nums text-primary-foreground", className)}>{count}</span>;
 }
 
 /** The row's order, sorted again only when Home opens, so no project moves under the thumb. */
@@ -52,10 +52,10 @@ export function ProjectRow({ sidebar, project, more }: { sidebar: SidebarProps; 
       {chip("", "All", !project, () => navigate({ level: "home" }), "All projects")}
       {rows.map(row => chip(row.id, <>
         <span className="max-w-22 truncate min-[360px]:max-w-33">{row.id}</span>
-        {row.waiting > 0 && <CountBadge count={row.waiting} className={cn(row.id === project && "bg-background text-foreground")}/>}
+        {row.waiting > 0 && <CountBadge count={row.waiting}/>}
       </>, row.id === project, () => open(row.id), row.id + (row.waiting > 0 ? `, ${row.waiting} waiting on you` : "")))}
     </div>
-    <button type="button" onClick={more} aria-label="More projects" className="ml-1 mr-1.5 flex h-11 shrink-0 items-center gap-1 rounded-[10px] px-2.5 text-sm font-medium active:bg-sidebar-accent">
+    <button type="button" onClick={more} aria-label="More projects" className="ml-1 mr-1.5 flex h-11 shrink-0 items-center gap-1 rounded-lg px-2.5 text-sm font-medium active:bg-sidebar-accent">
       More<ChevronRight aria-hidden className="size-4 max-[359px]:hidden"/>
     </button>
   </nav>;

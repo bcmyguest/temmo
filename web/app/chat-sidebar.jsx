@@ -2,7 +2,7 @@
 // The AFK control in the header of the screen shown: the mode agents follow now, why, and the operator's override.
 // The sidebar itself is thread-sidebar.tsx.
 import { useId, useRef } from "react";
-import { Coffee, Hand, Monitor, Sparkles, VolumeX } from "lucide-react";
+import { Coffee, Hand, Monitor, Moon, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -10,7 +10,7 @@ import { AUTO_SCOPE_VALUES } from "@/lib/composer-actions";
 import { AWAY_CHOICES, IDLE_CHOICES, SOURCES, afkLabel, afkReason, afkSource, awayChoice } from "@/lib/afk-state";
 
 export const AWAY_STATES = { off: "Off", on: "On", quiet: "Quiet", auto: "Auto" };
-const ICONS = { off: Monitor, on: Coffee, quiet: VolumeX, auto: Sparkles };
+const ICONS = { off: Monitor, on: Coffee, quiet: VolumeX, auto: Moon };
 
 const Choice = ({ value, label, detail }) =>
   <DropdownMenuRadioItem value={value} className="min-h-11 items-start md:min-h-8">
@@ -46,7 +46,7 @@ export function AfkToggle({ mode, scope, afk, now, disabled, set, open, onOpenCh
   return <DropdownMenu open={open} onOpenChange={onOpenChange}>
     {reason && <span id={reasonId} data-away-reason className="min-w-0 truncate text-xs text-muted-foreground max-lg:hidden @max-[44rem]:hidden">{reason}</span>}
     <DropdownMenuTrigger asChild>
-      <Button ref={trigger} data-away-control {...(concealed && { "aria-hidden": true, tabIndex: -1 })} aria-describedby={reason ? reasonId : undefined} variant="outline" size="sm" className={cn("h-8 max-w-30 shrink-0 transition-colors max-md:order-1 max-md:h-11 max-md:gap-1.5 min-[360px]:max-md:px-2.5 gap-1 px-2 md:@max-[16rem]:invisible md:@max-[16rem]:absolute md:@max-[16rem]:right-3",
+      <Button ref={trigger} data-away-control {...(concealed && { "aria-hidden": true, tabIndex: -1 })} aria-describedby={reason ? reasonId : undefined} variant="outline" size="sm" className={cn("h-8 max-w-60 shrink-0 max-md:max-w-30 transition-colors max-md:order-1 max-md:h-11 max-md:gap-1.5 min-[360px]:max-md:px-2.5 gap-1 px-2 md:@max-[16rem]:invisible md:@max-[16rem]:absolute md:@max-[16rem]:right-3",
         compact && mode === "off" && "md:@max-[35rem]:invisible md:@max-[35rem]:absolute md:@max-[35rem]:right-3")} aria-label={`${label}${held ? ", held" : ""}. AFK settings`} disabled={disabled}>
         <Icon/><span className={cn("min-w-0 truncate text-xs", compact && "@max-[35rem]:hidden")}><span className="max-md:hidden">{label}</span><span className="md:hidden">{label.split(", ")[0]}</span></span>{held && <Hand aria-hidden="true" className={cn("size-3 text-muted-foreground", compact && "@max-[35rem]:hidden")}/>}
       </Button>

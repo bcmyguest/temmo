@@ -109,9 +109,9 @@ export function PrFlow() {
   }
 
   // Home names the list and links to it; only a PR the operator can land now keeps its card there.
-  const heading = <h2 className="text-sm font-medium text-muted-foreground">
-    <a href="#level=pull-requests" data-home-prs={flow?.prs.length} className="flex min-h-9 items-center gap-1 rounded-md hover:text-foreground max-md:min-h-11">
-      Pull requests{flow && !(flow.lost && flow.error) && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5 max-md:ml-auto max-md:mr-3 max-md:size-4 max-md:text-foreground"/>
+  const heading = <h2 className="text-lg font-bold">
+    <a href="#level=pull-requests" data-home-prs={flow?.prs.length} className="flex min-h-9 items-center gap-1 rounded-md hover:underline max-md:min-h-11">
+      Pull requests{flow && !(flow.lost && flow.error) && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5 max-md:ml-auto max-md:size-4"/>
     </a>
   </h2>;
   if (!flow && home) return <section aria-label="PR flow">{heading}</section>;

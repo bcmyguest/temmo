@@ -4,7 +4,7 @@ import { axisPercent, clearText, compactionText, headroom, mapAxis, modelText, t
 import { HARNESS_LABELS } from "@/lib/new-session";
 import { Avatar, ago } from "./chat-shared";
 
-const MARK = { auto: "bg-foreground", manual: "bg-muted-foreground", failed: "bg-destructive", clear: "bg-sky-500", model: "bg-emerald-500" };
+const MARK = { auto: "bg-foreground", manual: "bg-muted-foreground", failed: "bg-destructive", clear: "bg-ring", model: "bg-added" };
 
 // The sentence for one history entry: a compaction, a clear or a model switch.
 const textOf = entry => entry.kind === "clear" ? clearText(entry) : entry.kind === "model" ? modelText(entry) : compactionText(entry);

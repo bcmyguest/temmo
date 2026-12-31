@@ -99,7 +99,7 @@ export function ReviewTask({ task, review, decide, age, sent }) {
   const send = async (decision, text) => {
     if (await decide(task.id, decision, text, { commit: review.commit, submission: review.submission })) setNote("");
   };
-  return <li className={cn(WAITING_CARD, open && "border-primary/50")}>
+  return <li className={cn(WAITING_CARD, open && "border-primary")}>
     <TaskMetadata task={task} fullId/>
     <p className="font-medium leading-snug wrap-break-word">{task.title}</p>
     {review.criteria && <p className="text-xs text-muted-foreground break-words">Asked for: {review.criteria}</p>}
@@ -117,13 +117,13 @@ export function ReviewTask({ task, review, decide, age, sent }) {
     </p> : review.stale && <p className="text-xs text-muted-foreground">
       The branch moved past this commit, so this packet can no longer be decided. Queue the task for a fresh build.
     </p>}
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 max-md:gap-x-1">
       {open && sent?.done ? sent.result : open && <>
         <Button type="button" size="sm" className={CONTROL} {...sent?.button("accept")} onClick={() => send("accept")}>{sent?.word("accept") ?? "Accept build"}</Button>
         <Button ref={returnButton} type="button" size="sm" variant="outline" className={CONTROL} aria-expanded={returning} {...sent?.button()}
           onClick={() => !sent?.locked && setReturning(!returning)}>Return</Button>
       </>}
-      <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} aria-expanded={diff === true}
+      <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground max-md:px-1.5")} aria-expanded={diff === true}
         onClick={() => setDiff(!diff)}>View the diff</Button>
     </div>
     {open && returning && !sent?.done && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}
@@ -180,7 +180,7 @@ const Card = memo(function Card({ task, age, compose, open, fullId, continuation
       {task.blockers?.length > 0 && <span>waits on {task.blockers.join(", ")}</span>}
     </div>
     {task.question?.answer && <p className="break-words text-xs"><span className="text-muted-foreground">{task.question.text} → </span><span className="font-medium">{task.question.answer.text}</span></p>}
-    {task.last && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
+    {task.last && <p className="flex min-w-0 gap-2 text-xs">
       <span ref={noteLine} className={cn("min-w-0 flex-1 wrap-anywhere", longNote && (wholeNote ? "whitespace-pre-line" : "line-clamp-6"))}>{task.last.text}</span>
       <span className="shrink-0 text-muted-foreground">{age} ago</span>
     </p>}
@@ -245,7 +245,7 @@ function BuilderRecovery({ task, recover }) {
     try { await recover(task.id, nextHarness); }
     finally { setBusy(false); }
   }
-  return <section aria-label="Builder recovery" className="flex flex-col gap-2 rounded-xl border border-primary/50 p-3 text-xs">
+  return <section aria-label="Builder recovery" className="flex flex-col gap-2 rounded-xl border border-primary p-3 text-xs">
     <p className="font-medium">Builder needs recovery</p>
     {!task.last && <p>No progress update recorded</p>}
     <p className="wrap-anywhere">Worktree {worktree}</p>
@@ -272,7 +272,7 @@ export function TaskQuestionCard({ task, decide, skip, compose, fullId, asked, s
   const q = task.question;
   // A tapped option says what happens to it; the Answer button does for typed text.
   const tapped = q.options?.includes(sent?.value) ? sent.value : "";
-  return <li className={cn(WAITING_CARD, !sent?.done && "border-primary/50")}>
+  return <li className={cn(WAITING_CARD, !sent?.done && "border-primary")}>
     <TaskMetadata task={task} fullId={fullId}/>
     <button type="button" onClick={() => compose(task.id)} className="w-full text-left max-md:min-h-11 font-medium leading-snug wrap-break-word hover:underline">{task.title}</button>
     <p className="wrap-anywhere">{q.text}</p>
@@ -345,7 +345,7 @@ function AgendaRow({ task, now, inspect, group, ownerStates }) {
     {task.review && <ReviewLine review={task.review}/>}
     {reason && <p className="text-xs text-muted-foreground">{statusLabel(task.status)} · no action for you: {reason}</p>}
     {task.question && !task.question.answer && <p className="text-xs text-muted-foreground wrap-anywhere">Unanswered: {task.question.text}</p>}
-    {task.last && task.status !== "done" && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
+    {task.last && task.status !== "done" && <p className="flex min-w-0 gap-2 text-xs">
       <span className="line-clamp-3 min-w-0 flex-1 wrap-anywhere">{task.last.text}</span>
       <span className="shrink-0 text-muted-foreground">{ageOf(task.last.at, now)} ago</span>
     </p>}

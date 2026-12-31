@@ -118,7 +118,7 @@ export function LegacyApprovalCard({ approval, now, disabled, act, setMode, skip
       {outcome && <p className="text-xs text-muted-foreground" data-outcome={approval.state}>{outcome}{approval.by && " · " + approval.by}</p>}
     </div>;
   }
-  return <div className={cn(CARD, "flex flex-col gap-2", open && !sent?.done && "border-primary/50")} data-card="approval" data-terminal={terminal || undefined}>
+  return <div className={cn(CARD, "flex flex-col gap-2", open && !sent?.done && "border-2 border-primary")} data-card="approval" data-terminal={terminal || undefined}>
     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldQuestion className="size-3.5"/>Permission · {toolName(approval.tool)}</p>
     {summaryDetail(approval) && <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/50 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{summaryDetail(approval)}</pre>}
     {asked}
@@ -157,7 +157,7 @@ function LegacyPrCard({ createPr }) {
   const outcome = prOutcome(createPr);
   const sent = outcome ? undefined : answerOf?.(createPr.id);
   const send = name => submit?.({ forwardedProps: { a2uiAction: { userAction: { surfaceId: prSurfaceId(createPr.id), name, context: { id: createPr.id } } } } });
-  return <div className={cn(CARD, "flex flex-col gap-2", !outcome && "border-primary/50")} data-card="pr">
+  return <div className={cn(CARD, "flex flex-col gap-2", !outcome && "border-2 border-primary")} data-card="pr">
     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><GitPullRequest className="size-3.5"/>Create PR · {createPr.harness}</p>
     {createPr.note && <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/50 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{createPr.note}</pre>}
     {outcome ? <p className="text-xs text-muted-foreground wrap-anywhere" data-outcome={createPr.state}>{outcome}</p>
@@ -174,7 +174,7 @@ export function LegacyQuestionCard({ question, body, answer, by, skipped, disabl
   const [draft, setDraft] = useState("");
   const answered = useContext(SurfaceContext).answerOf?.(question);
   const sent = answer || skipped ? undefined : answered;
-  return <div className={cn(CARD, "flex flex-col gap-2", !answer && !skipped && !sent?.done && "border-primary/50")} data-card="question">
+  return <div className={cn(CARD, "flex flex-col gap-2", !answer && !skipped && !sent?.done && "border-2 border-primary")} data-card="question">
     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><CircleHelp className="size-3.5"/>Question</p>
     {!answer && !skipped && isBlocking(body) && <Badge variant="secondary" className="h-5 border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary">{BLOCKING_LABEL}</Badge>}
     <MessageContent markdown taskLinks={taskLinks} className="bubble max-w-full bg-transparent p-0 text-base leading-relaxed">{typeof body === "string" ? questionText(body) : body}</MessageContent>

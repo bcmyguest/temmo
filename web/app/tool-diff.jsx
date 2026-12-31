@@ -60,8 +60,8 @@ export function PatchBody({ patch, split = false, lineNumbers = true, onPick, ..
 
 export function Counts({ added, removed, className = "" }) {
   return <span className={cn("shrink-0 font-mono", className)}>
-    <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>{" "}
-    <span className="text-red-600 dark:text-red-400">−{removed}</span>
+    <span className="text-added">+{added}</span>{" "}
+    <span className="text-removed">−{removed}</span>
   </span>;
 }
 

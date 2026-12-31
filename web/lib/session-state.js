@@ -10,7 +10,7 @@ export const DEAD_MS = 24 * 60 * 60_000;
 export const STATES = ["waiting", "failed", "afk", "working", "idle", "offline"];
 export const STATE_LABELS = { waiting: "Waiting on you", failed: "Failed", afk: "AFK hold", working: "Working", idle: "Idle", offline: "Offline" };
 export const STATE_CHIP = {
-  waiting: "border-primary/50 bg-primary/10 text-primary",
+  waiting: "border-primary bg-primary/10 text-primary",
   failed: "border-destructive/45 bg-transparent text-destructive",
   afk: "border-border bg-secondary text-secondary-foreground",
   working: "border-live/45 bg-live/10 text-foreground dark:text-live",
@@ -22,7 +22,7 @@ export const STATE_DOT = {
   failed: "border-2 border-foreground",
   afk: "bg-foreground",
   working: "bg-live",
-  idle: "bg-foreground",
+  idle: "border border-muted-foreground",
   offline: "bg-muted-foreground/40",
 };
 export const STATE_TEXT = {

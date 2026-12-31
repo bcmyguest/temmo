@@ -18,7 +18,7 @@ const PREVIEW_LINES = 3;
 // Up to this many tool uses in a run show as their own rows; a longer run folds into one.
 const FLAT_TOOLS = 3;
 const SHELL = /^(bash|shell|exec_command|run_terminal_cmd|run_terminal_command|terminal)/i;
-const ROW = "flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm";
+const ROW = "flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-left text-sm hover:bg-accent";
 const TOOL_ICONS = [
   [/spawn_agent$/i, Bot],
   [SHELL, Terminal],
@@ -139,7 +139,7 @@ function ToolCall({ item, live = false, openSession }) {
 function Body({ item, live, openSession }) {
   switch (item.type) {
     case "prompt":
-      return <MessageContent markdown className="bubble ml-auto max-w-[90%] rounded-2xl rounded-tr-md border border-primary/25 bg-primary/10 px-3 py-1.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{readableText(item.input).text}</MessageContent>;
+      return <MessageContent markdown className="bubble ml-auto max-w-[90%] rounded-xl bg-selected px-3.5 py-2 text-sm leading-relaxed text-selected-foreground [overflow-wrap:anywhere]">{readableText(item.input).text}</MessageContent>;
     case "text":
       // No box: the turn spine already marks the agent's own narration.
       return <MessageContent markdown className="bubble max-w-full bg-transparent p-0 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{readableText(item.output).text}</MessageContent>;
@@ -159,7 +159,7 @@ function Body({ item, live, openSession }) {
         : compactionText(item.compaction) || item.input || item.type;
       return <>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="size-3.5"/>{label}</p>
-        {item.output && <MessageContent markdown className="bubble max-w-full rounded-2xl rounded-tl-md border border-dashed bg-muted/30 px-3 py-1.5 text-sm leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">{item.output}</MessageContent>}
+        {item.output && <MessageContent markdown className="bubble max-w-full rounded-xl border border-dashed bg-muted/30 px-3 py-1.5 text-sm leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">{item.output}</MessageContent>}
       </>;
     }
   }
@@ -173,8 +173,8 @@ function SubagentRun({ row, when, now, goRun }) {
   const label = "Subagent · " + subagentLabel(row, now) + (row.description ? " · " + row.description : "");
   return <div className="flex min-w-0 flex-col gap-2" data-run-state={state}>
     <div className="flex min-w-0 items-center gap-1.5">
-      <button type="button" aria-expanded={open} onClick={toggle}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm">
+      <button type="button" data-tap aria-expanded={open} onClick={toggle}
+        className={ROW}>
         {state === "running" ? <LoaderCircle className="size-4 shrink-0 animate-spin text-live"/> : <Bot className="size-4 shrink-0 text-muted-foreground"/>}
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}/>
@@ -269,8 +269,8 @@ export function Working({ rows, now, agents = [] }) {
       {sessions.map(item => <span key={item.key} data-agent={item.agent} title={item.agent} className="inline-flex items-center gap-1 font-mono text-xs text-foreground"><HarnessMark peer={peerOf(item.agent)} className="size-3.5"/>{short(item.agent)}</span>)}
     </p>}
     {runs.length > 0 && <div className="flex min-w-0 flex-col gap-2">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm text-foreground">
+      <button type="button" data-tap aria-expanded={open} onClick={() => setOpen(!open)}
+        className={cn(ROW, "text-foreground")}>
         <LoaderCircle className="size-4 shrink-0 animate-spin text-live motion-reduce:animate-none"/>
         <span className="min-w-0 flex-1 truncate">{runs.length === 1 ? "1 subagent working" : runs.length + " subagents working"}{" · " + [...new Set(runs.map(run => run.kind || "agent"))].join(", ")}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")}/>

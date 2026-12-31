@@ -11,7 +11,7 @@ import { recentProjects } from "@/lib/recent-projects";
 import { CountBadge, type Project } from "./project-row";
 import type { SidebarProps } from "./thread-sidebar";
 
-const ROW = "flex min-h-13 w-full items-center gap-2 rounded-[10px] px-3 py-1 text-left hover:bg-accent focus-visible:-outline-offset-2";
+const ROW = "flex min-h-13 w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-accent focus-visible:-outline-offset-2";
 
 export function ProjectsPage({ data, current, ready, disabled, navigate, openRepo }: Pick<SidebarProps, "data" | "ready" | "disabled" | "navigate" | "openRepo"> & { current?: string }) {
   const [query, setQuery] = useState("");
@@ -28,7 +28,7 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
     <div className="relative mx-3 mb-1 shrink-0">
       <Search aria-hidden className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground"/>
       <Input type="search" aria-label="Find a project" placeholder="Find a project" enterKeyHint="search" autoComplete="off" autoCapitalize="none" spellCheck={false} value={query} onChange={event => setQuery(event.target.value)}
-        className="h-11 w-full rounded-[10px] border border-input bg-background pl-9 pr-3 text-base placeholder:text-muted-foreground"/>
+        className="h-11 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-base placeholder:text-muted-foreground"/>
     </div>
     <p role="status" className="sr-only">{query.trim() ? `${found.length} of ${rows.length} projects` : ""}</p>
     <div data-projects className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 pb-3">
