@@ -43,4 +43,3 @@ export function ContextChip({ context, rows, open, setOpen }) {
     </Sheet>
   </>;
 }
-
