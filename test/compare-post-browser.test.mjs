@@ -24,11 +24,14 @@ async function started(t, context) {
 for (const [name, context] of SIZES) test("the task stands above the cards and only work marks a step at " + name, browserTest, async (t) => {
   const { page, cards, finish, own, overflow, shot, problems } = await started(t, context);
   const task = cards.locator("[data-task-text]");
-  assert.equal(await task.getAttribute("aria-expanded"), "false");
-  const cut = (await task.boundingBox()).height;
-  await task.click();
-  assert.equal(await task.getAttribute("aria-expanded"), "true");
-  assert.ok((await task.boundingBox()).height >= cut);
+  if (context.isMobile) {
+    const toggle = task.getByRole("button");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    const cut = (await task.boundingBox()).height;
+    await task.click({ position: { x: 40, y: 10 } });
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    assert.ok((await task.boundingBox()).height > cut);
+  } else assert.equal(await task.getByText("Show the whole task").count(), 0, "a task that fits offers nothing to open");
   assert.match(await task.innerText(), /Leave the sort order as it is\./);
   assert.equal(await page.getByText("No messages yet.").count(), 0);
   const first = cards.locator('[data-attempt="1"]');

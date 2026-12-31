@@ -60,8 +60,18 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
   await page.addInitScript(theme => localStorage.setItem("theme", theme), context.colorScheme || "dark");
   const problems = [];
   page.on("pageerror", error => problems.push(error.message));
-  return {
+  const world = {
     fixture, page, starts, own, root, problems, cfg,
+    /** Puts attempt n's work where a sandboxed turn's save leaves it: a worktree of its base, and a commit under its saved ref. */
+    work: (n, files) => saveWorkOf({ root, cwd: records.get(n).cwd, label: records.get(n).label, base: starts.find(start => start.attempt.n === n).base, files }),
+    /** Starts these agents on one task and waits until each has a card at work. */
+    begin: async (task, agents = 2) => {
+      await world.compose();
+      await page.getByRole("textbox", { name: "Prompt" }).fill(task);
+      for (let n = 1; n < agents; n++) await page.getByRole("button", { name: "Add another agent" }).click();
+      await page.getByRole("button", { name: `Start ${agents} agents` }).click();
+      await page.locator(`[data-attempt="${agents}"][data-phase="working"]`).waitFor();
+    },
     /** Ends attempt n's turn as the runner records it. */
     finish: (n, outcome = "success", text = "") => own(n, { status: "idle", lastReport: { outcome, text, at: Date.now() } }),
     shot: async name => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name + ".png") }); } },
@@ -72,4 +82,20 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
     },
     overflow: () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
   };
+  return world;
+}
+
+/** Commits files over base in a detached worktree at cwd and points the session's saved ref at the commit, which it returns. */
+export function saveWorkOf({ root, cwd, label, base, files }) {
+  const git = (...args) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" }).trim();
+  execFileSync("git", ["worktree", "add", "-q", "--detach", cwd, base], { cwd: root });
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), text);
+  }
+  git("add", "-A");
+  git("commit", "-q", "-m", "work");
+  const sha = git("rev-parse", "HEAD");
+  git("update-ref", "refs/temmo/saved/" + label, sha);
+  return sha;
 }

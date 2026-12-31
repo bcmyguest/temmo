@@ -1,6 +1,7 @@
-// GET /api/compare?project=&thread= answers a thread's comparison, or null; POST starts one or acts on it.
+// GET /api/compare?project=&thread= answers a thread's comparison, or null, and with part=work what git says each finished attempt changed; POST starts one or acts on it.
 import { allStopped, attemptViews, changeComparison, readComparison } from "../../lib/comparison.ts";
 import type { Comparison, ComparisonView } from "../lib/compare.ts";
+import { workReader } from "./compare-work.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
 import { refuse, startComparison, type CompareProject, type StartDeps } from "./compare-start.ts";
@@ -16,8 +17,12 @@ export type CompareDeps = Omit<StartDeps, "starting"> & {
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+/** The attempts that are compared: those that finished their task. */
+const finishedOf = ({ attempts }: ComparisonView) => attempts.filter((attempt) => attempt.phase === "finished").map((attempt) => attempt.n);
+
 export function createCompareApi(deps: CompareDeps) {
   const starting = new Set<string>();
+  const work = workReader(deps);
 
   // A queued start that left the queue has a session soon, or never: note when it left.
   async function noteQueue(project: CompareProject, comparison: Comparison): Promise<Comparison> {
@@ -48,7 +53,11 @@ export function createCompareApi(deps: CompareDeps) {
         const thread = query.get("thread") ?? "";
         if (!THREAD_ID.test(thread)) refuse(400, "Invalid thread id");
         const stored = readComparison(project.cfg, thread);
-        return json(200, { comparison: stored ? await view(project, stored) : null });
+        const comparison = stored && await view(project, stored);
+        if (query.get("part") !== "work") return json(200, { comparison });
+        if (!comparison?.stopped) refuse(409, "The agents are still working");
+        const read = await work(project, comparison, finishedOf(comparison));
+        return json(200, { work: read.map(({ diff: _diff, ...item }) => item) });
       }
       deps.sameOrigin(request);
       const input: Json = await request.json().catch(() => refuse(400, "The body is not JSON"));

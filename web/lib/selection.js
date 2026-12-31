@@ -9,8 +9,8 @@ const RUN_ID = /^[\w-]{1,128}$/;
 // The message a search result opened (docs/phone-ui.md "Search messages"); the chat shows the stored messages around it.
 const MESSAGE_ID = /^[\w-]{1,64}$/;
 const FOUND_LEVELS = ["project", "session", "thread"];
-// Views each level accepts in the hash: a session's chat alone (activity), or beside its subagents, raw activity, diff or PR panel.
-export const TABS = { project: [], session: ["activity", "subagents", "raw", "diff", "pr", "tasks"], tasks: [], patterns: [] };
+// Views each level accepts in the hash: a session's chat alone (activity), or beside its subagents, raw activity, diff or PR panel; a thread's chat, or its attempts compared.
+export const TABS = { project: [], session: ["activity", "subagents", "raw", "diff", "pr", "tasks"], thread: ["compare", "code", "try"], tasks: [], patterns: [] };
 
 /**
  * The hash (without "#") for a selection; the inverse of parseSelection for the keys it keeps.
@@ -75,7 +75,7 @@ export function parseSelection(hash) {
   const found = MESSAGE_ID.test(params.get("at") || "") ? { at: params.get("at") } : {};
   // The thread level names one thread of a project (docs/threads.md "Thread view"); without a valid id the hash falls through to the project chat.
   if (level === "thread" && THREAD_ID.test(params.get("thread") || "")) {
-    return { project: params.get("project") || "", level: "thread", harness: "", session: "", tab: "chat", run: "", thread: params.get("thread"), ...found };
+    return { project: params.get("project") || "", level: "thread", harness: "", session: "", tab: TABS.thread.includes(params.get("tab")) ? params.get("tab") : "chat", run: "", thread: params.get("thread"), ...found };
   }
   const tab = params.get("tab");
   // An old link to the board (level=project&tab=tasks) opens the Tasks level.

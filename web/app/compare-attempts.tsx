@@ -81,19 +81,20 @@ function TaskText({ text }: { text: string }) {
     observer.observe(node);
     return () => observer.disconnect();
   }, [text, whole]);
-  const shown = <span ref={words} className={cn("block whitespace-pre-wrap wrap-anywhere", !whole && "line-clamp-3")}>{text}</span>;
-  if (!cut) return <div data-task-text className="shrink-0 text-sm">{shown}</div>;
-  return <button type="button" data-task-text aria-expanded={whole} onClick={() => setWhole(!whole)} className="min-h-11 shrink-0 cursor-pointer rounded-md text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    {shown}<span className="mt-1 block text-xs font-medium text-primary">{whole ? "Show less" : "Show the whole task"}</span></button>;
+  return <div data-task-text className="relative shrink-0 text-sm">
+    <span ref={words} className={cn("whitespace-pre-wrap wrap-anywhere", whole ? "block" : "line-clamp-3")}>{text}</span>
+    {cut && <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className={cn("flex min-h-11 cursor-pointer items-center rounded-md text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8", !whole && "after:absolute after:inset-0")}>{whole ? "Show less" : "Show the whole task"}</button>}
+  </div>;
 }
 
-export function CompareAttempts({ comparing, now, open }: { comparing: Comparing; now: number; open: (session: string) => void }) {
+export function CompareAttempts({ comparing, now, open, compare }: { comparing: Comparing; now: number; open: (session: string) => void; compare: () => void }) {
   const { comparison, error, reload } = comparing;
   if (!comparison) return error ? <p role="alert" className="mx-auto mt-2 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 px-3 text-sm text-destructive">Could not load the attempts: {error}
     <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={reload}>Try again</Button></p> : null;
   return <section aria-label="Attempts" className="mx-auto flex max-h-[50dvh] w-full max-w-3xl shrink-0 flex-col gap-2 overflow-y-auto px-3 pt-2 pb-px">
     <TaskText text={comparison.prompt}/>
     <p role="status" className="text-xs font-medium text-muted-foreground">{attemptsLine(comparison)}{error && " · could not refresh: " + error}</p>
+    {comparison.stopped && comparison.attempts.some(attempt => attempt.phase === "finished") && <Button type="button" className="shrink-0 max-sm:min-h-11 sm:self-start" onClick={compare}>Compare</Button>}
     <ul className="grid gap-2 sm:grid-cols-2">
       {comparison.attempts.map(({ session, ...attempt }) => <li key={attempt.n} data-attempt={attempt.n} data-phase={attempt.phase} data-place={attempt.place ?? ""} className="min-w-0 wrap-anywhere">
         <WorkingCard item={cardOf(attempt, comparison.createdAt)} owner={attempt.place ? PLACE[attempt.place] : "No session"} now={now}>
