@@ -159,6 +159,20 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
     await page.close();
   });
 
+  test("the new-session panel lists the sample models of both projects at 390 px", { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base);
+    for (const project of ["harbor-web", "harbor-api"]) {
+      await open(page, `#project=${project}`);
+      await page.getByRole("button", { name: /^New (session|thread)/ }).first().click(WAIT);
+      const panel = page.locator('section[aria-label="New session"]');
+      await panel.getByRole("button", { name: /opus.5.5/i }).click(WAIT);
+      await page.getByRole("option", { name: /gpt-5\.5-codex/ }).first().waitFor(WAIT);
+      assert.equal(await page.getByText("Models are still loading.").count(), 0, `${project} has its models`);
+    }
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
   test("a side sheet starts below the demo banner on a desktop", { timeout: 120_000 }, async () => {
     const page = await watchedPage(browser, demo.base, { width: 1280, height: 900 });
     await open(page, "#project=harbor-web");

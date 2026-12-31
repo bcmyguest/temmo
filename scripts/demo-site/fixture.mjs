@@ -32,7 +32,7 @@ export async function demoFixture(dir) {
   const projectList = Object.entries(roots).map(([project, root]) => ({ root, project, url: fake.url, peers: PEERS }));
   writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify(projectList));
   // Auto-merge is on, so an approved pull request with green checks can land.
-  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ startPlace: "folder", autoMerge: true }));
+  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ startDefault: "claude:opus-5-5", startPlace: "folder", autoMerge: true }));
   const projects = loadProjects(env, { host: "operator" });
   for (const cfg of projects) setFactoryOn(cfg, true);
 

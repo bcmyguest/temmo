@@ -31,7 +31,9 @@ function startProxy(target) {
   const server = http.createServer((req, res) => {
     const sent = [];
     req.on("data", chunk => sent.push(chunk));
-    const upstream = http.request(new URL(req.url, target), { method: req.method, headers: { ...req.headers, host: new URL(target).host, "accept-encoding": "identity" } }, up => {
+    // The server refuses a POST whose origin is not its own.
+    const origin = req.headers.origin ? { origin: new URL(target).origin } : {};
+    const upstream = http.request(new URL(req.url, target), { method: req.method, headers: { ...req.headers, ...origin, host: new URL(target).host, "accept-encoding": "identity" } }, up => {
       res.writeHead(up.statusCode, up.headers);
       const type = String(up.headers["content-type"] || "");
       const stream = type.includes("text/event-stream");
