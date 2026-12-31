@@ -16,10 +16,10 @@ export function menuAnswers(at) {
   const lesson = (cue, text, evidence, days, seen) => ({ cue, lesson: text, evidence, at: at(days * DAY), lastAt: at(DAY), seen });
   const lessons = {
     [PROJECT]: [
-      { harness: "claude", lessons: [lesson("A layout change to a settings page", "Take a picture at 360 px before you ask for review.", "The save bar was hidden behind the tab bar on a small phone.", 6, 3)] },
-      { harness: "codex", lessons: [lesson("New text in more than one language", "Check the longest translation first, usually German.", "Two German messages wrapped onto a third line.", 4, 2)] },
+      { harness: "claude", lessons: [lesson("a layout change to a settings page", "Take a picture at 360 px before you ask for review.", "The save bar was hidden behind the tab bar on a small phone.", 6, 3)] },
+      { harness: "codex", lessons: [lesson("new text in more than one language", "Check the longest translation first, usually German.", "Two German messages wrapped onto a third line.", 4, 2)] },
     ],
-    [API]: [{ harness: "all", lessons: [lesson("A test that compares times", "Compare seconds until the reset, not a date.", "The rate limit test failed when the clock passed a full second.", 3, 2)] }],
+    [API]: [{ harness: "all", lessons: [lesson("a test that compares times", "Compare seconds until the reset, not a date.", "The rate limit test failed when the clock passed a full second.", 3, 2)] }],
   };
   return {
     "/api/schedules": { status: "up", configError: null, schedules: jobs.map(({ name, every, project, command, runs }) => ({ name, everyMs: every * MINUTE, cwd: "/work/" + project, command,
@@ -27,6 +27,7 @@ export function menuAnswers(at) {
     ...Object.fromEntries(jobs.map(job => [`/api/schedules?runs=${job.name}`, runsOf(job)])),
     "/api/lessons": { project: PROJECT, harnesses: lessons[PROJECT] },
     ...Object.fromEntries(Object.entries(lessons).map(([project, harnesses]) => [`/api/lessons?project=${project}`, { project, harnesses }])),
+    "/api/concurrency": { file: "/work/.config/temmo/defaults.json", exists: true, limits: { factoryRuns: 1, teamRuns: null, lanes: 3, starts: {} }, set: [], spawn: { children: 4, depth: 2 }, problems: [], queued: [] },
     "/api/repos": { home: "/work", githubError: null, local: [], github: [
       { repo: "example/harbor-docs", pushedAt: iso(3 * 60), local: null, mission: null },
       { repo: "example/harbor-mobile", pushedAt: iso(2 * DAY), local: null, mission: null },

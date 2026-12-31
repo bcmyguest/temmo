@@ -105,6 +105,8 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
       await page.locator("#demo-banner").waitFor(WAIT);
       await assertSettled(page, hash);
     }
+    await open(page, "#progress");
+    await page.getByText("Checkout: deliveries stop after five tries").first().waitFor(WAIT);
     await open(page, "#level=threads");
     await page.getByText(CONVERSATIONS[0].title).first().waitFor(WAIT);
     for (const peer of HARNESSES) assert.ok(await page.locator(`svg[role="img"][aria-label="${peer}"]`).count() > 0, `the ${peer} logo shows`);
@@ -133,6 +135,18 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
     await page.close();
   });
 
+  test("a reviewed task opens its diff at 390 px", { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base);
+    for (const [project, task, file] of [["harbor-web", "settings-save", "page.css"], ["harbor-api", "invoice-columns", "csv.ts"]]) {
+      await open(page, `#project=${project}&level=tasks&task=${task}`);
+      await page.getByRole("button", { name: "View the diff" }).first().click(WAIT);
+      await page.locator("summary", { hasText: file }).first().waitFor(WAIT);
+      await assertSettled(page, task);
+    }
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
   test("every page the menu opens holds sample data at 390 px", { timeout: 300_000 }, async () => {
     const page = await watchedPage(browser, demo.base);
     const pages = { "Project info": "example/harbor-web", "Open a repo": "example/harbor-docs", "Scheduled jobs": "nightly-tests", "Harness lessons": "360 px", "Concurrency limits": "Factory runs", Settings: "When a usage limit hits" };
@@ -144,6 +158,18 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
       await assertSettled(page, item);
     }
     assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  test("a side sheet starts below the demo banner on a desktop", { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base, { width: 1280, height: 900 });
+    await open(page, "#project=harbor-web");
+    await page.getByRole("button", { name: /^Menu/ }).last().click(WAIT);
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click(WAIT);
+    const heading = page.getByRole("dialog").getByRole("heading", { name: "Settings", exact: true });
+    await heading.waitFor(WAIT);
+    const banner = await page.locator("#demo-banner").boundingBox();
+    assert.ok((await heading.boundingBox()).y >= banner.y + banner.height, "the sheet's title is not under the banner");
     await page.close();
   });
 

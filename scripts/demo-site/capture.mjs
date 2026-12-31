@@ -91,14 +91,14 @@ function startProxy(target) {
 }
 
 /** Reads behind the menu, the settings page and the new-thread pickers, asked for directly. */
-const MENU_READS = ["concurrency", "fallbacks", "limit-action", "host-starts", "previews", "permission-default", "auto-merge",
+const MENU_READS = ["fallbacks", "limit-action", "host-starts", "previews", "permission-default", "auto-merge",
   ...PROJECTS.flatMap(project => [`thread-watch?project=${project}`, ...["branches", "worktrees"].map(kind => `refs?project=${project}&kind=${kind}&q=`)])];
 
 /** Every address a visitor can reach by taps, as hashes; sessions come from the recorded threads. */
 function routes(sessions) {
   const each = (make) => PROJECTS.flatMap(make);
   return [
-    "#home", "#progress", "#inbox", "#level=threads", "#level=projects", "#level=pull-requests",
+    "#home", "#inbox", "#level=threads", "#level=projects", "#level=pull-requests",
     ...each(project => [`#project=${project}`, ...["threads", "pull-requests", "factory", "patterns", "compactions", "session", "tasks"].map(level => `#level=${level}&project=${project}`)]),
     ...CONVERSATIONS.map(({ project, id }) => `#project=${project}&level=thread&thread=${id}`),
     ...sessions.flatMap(({ project, address }) => {
@@ -149,6 +149,7 @@ async function record({ page, visit, press, type }, hash) {
   await visit(hash);
   if (hash.includes("level=pull-requests")) await press(page.locator("summary", { hasText: /^Diff$/ }));
   if (hash.includes("level=factory")) await press(page.getByRole("button", { name: /^Factory settings for/ }));
+  if (hash.includes("&task=")) await press(page.getByRole("button", { name: "View the diff" }));
   // Slash commands are asked for when the composer holds a slash.
   if (!/level=(?!thread&|session&)|tab=/.test(hash)) await type(page.locator("#composer"), "/");
 }
@@ -165,6 +166,10 @@ export async function capture(fixtureUrl, { recordedAt, sessions, tasks, answers
     }
     browser = await chromium.launch({ executablePath });
     const hashes = [...routes(sessions), ...tasks.map(({ project, id }) => `#project=${project}&level=tasks&task=${id}`)];
+    // Alone: the server shares one state between open Home pages, and one without progress posts would empty this list.
+    const first = await openLane(browser, proxy.url, SIZES[0]);
+    await first.visit("#progress");
+    await first.page.close();
     for (const viewport of SIZES) {
       const left = [...hashes];
       await Promise.all(Array.from({ length: LANES }, async () => {

@@ -212,7 +212,7 @@
 
   const mount = () => {
     const style = document.createElement("style");
-    style.textContent = "#demo-banner{position:fixed;top:0;left:0;right:0;z-index:2147483000;height:28px;display:flex;align-items:center;justify-content:center;background:#1e1b4b;color:#e0e7ff;font:600 12px/1 system-ui,sans-serif;letter-spacing:.01em}.h-dvh{height:calc(100dvh - 28px)!important;margin-top:28px!important}.min-h-dvh{min-height:calc(100dvh - 28px)!important;margin-top:28px!important}";
+    style.textContent = "#demo-banner{position:fixed;top:0;left:0;right:0;z-index:2147483000;height:28px;display:flex;align-items:center;justify-content:center;background:#1e1b4b;color:#e0e7ff;font:600 12px/1 system-ui,sans-serif;letter-spacing:.01em}.h-dvh{height:calc(100dvh - 28px)!important;margin-top:28px!important}.min-h-dvh{min-height:calc(100dvh - 28px)!important;margin-top:28px!important}.fixed[data-slot=sheet-content][data-side=left],.fixed[data-slot=sheet-content][data-side=right]{top:28px!important;height:calc(100dvh - 28px)!important}";
     document.head.append(style);
     banner = document.createElement("div");
     banner.id = "demo-banner";
