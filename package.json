@@ -1,7 +1,7 @@
 {
   "name": "@temmo/cli",
   "version": "0.125.0",
-  "description": "Steer Claude Code, Codex, Grok and OpenCode from your phone. Self-hosted, with an optional OpenShell sandbox.",
+  "description": "Ship all night with the safe agent factory. A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests. Self-hosted, with an optional OpenShell sandbox.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

@@ -6,9 +6,8 @@
 
 export const site = {
   name: 'Temmo',
-  tagline: 'Phone chat and live activity for your coding agents.',
-  description:
-    'Phone chat, approvals, and live activity for Claude Code, Codex, Grok, and OpenCode agents over a private, local message bus.',
+  tagline: 'Ship all night with the safe agent factory.',
+  description: 'A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.',
   repoUrl: 'https://github.com/bcmyguest/temmo',
   /** Branch that source links in the docs point at. */
   branch: 'main',

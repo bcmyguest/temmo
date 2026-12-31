@@ -10,6 +10,7 @@ import { hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { site } from "../../site/src/site.config.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -72,7 +73,7 @@ try {
   }
   const html = scrub(recording.html);
   if (!/<head[^>]*>/.test(html)) throw new Error("recorded page has no <head>");
-  const head = `<meta name="robots" content="noindex"><script src="${PREFIX}/demo-data.js"></script><script src="${PREFIX}/shim.js"></script>`;
+  const head = `<meta name="robots" content="noindex"><meta name="description" content="${site.description}"><meta property="og:title" content="${site.name}: ${site.tagline}"><meta property="og:description" content="${site.description}"><script src="${PREFIX}/demo-data.js"></script><script src="${PREFIX}/shim.js"></script>`;
   writeFileSync(join(out, "index.html"), rewrite(html).replace(/<head([^>]*)>/, `<head$1>${head}`));
   const data = { recordedAt: recording.recordedAt, entries: {} };
   for (const [key, entry] of Object.entries(recording.entries)) {

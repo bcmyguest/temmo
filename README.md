@@ -5,7 +5,11 @@
   </picture>
 </h1>
 
-**Steer your coding agents from your phone. Add NVIDIA OpenShell to run them in a sandbox on your machine.**
+**Ship all night with the safe agent factory.**
+
+A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.
+
+The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine.
 
 [![npm](https://img.shields.io/npm/v/@temmo/cli)](https://www.npmjs.com/package/@temmo/cli) [![License](https://img.shields.io/github/license/bcmyguest/temmo)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/bcmyguest/temmo)](https://github.com/bcmyguest/temmo)
 
