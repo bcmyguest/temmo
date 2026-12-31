@@ -4,6 +4,7 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 
 // The notification button's action to the approval decision the card posts; any other action sends nothing.
 const DECISIONS = new Map([["allow", "allow"], ["deny", "deny"]]);
+const ANSWER_MS = 20_000;
 const DONE = { allow: "Allowed", deny: "Denied" };
 
 // Shows or replaces the notification by its tag; a tap on it still opens the thread.
@@ -18,10 +19,13 @@ async function decide(data, action) {
   const decision = DECISIONS.get(action);
   if (!decision || !data.project || !data.tag) return;
   const who = data.session ? " · " + data.session : "";
+  await show(data, "Sending…" + who, "");
+  // A redirect ends at another page's 200, which is no answer; a hung request must still tell the operator.
   let res;
   try {
     res = await fetch("/api/approve", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: data.project, id: data.tag, decision }),
+      redirect: "error", signal: AbortSignal.timeout(ANSWER_MS),
     });
   } catch {
     return show(data, "Not sent" + who, "Open the thread to answer.");
@@ -44,11 +48,12 @@ self.addEventListener("push", event => {
 });
 
 self.addEventListener("notificationclick", event => {
-  event.notification.close();
+  // An answer replaces the notification by its tag: close() lands late in Chrome and would remove the replacement.
   if (event.action) {
     event.waitUntil(decide({ ...event.notification.data, tag: event.notification.tag }, event.action));
     return;
   }
+  event.notification.close();
   let url = new URL(event.notification.data?.url || "/", self.location.origin);
   if (url.origin !== self.location.origin) url = new URL("/", self.location.origin);
   event.waitUntil((async () => {
