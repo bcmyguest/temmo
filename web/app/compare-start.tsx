@@ -51,8 +51,11 @@ export function useCompareStart({ project, lead, startable, noSandbox, allowed }
   };
 }
 
-/** One row per extra agent, the button that adds one, and what the start will use. */
-export function CompareAgents({ compare, disabled, onHost, picker }: { compare: CompareStart; disabled: boolean; onHost: boolean; picker: (choice: Choice, set: (choice: Choice) => void) => ReactNode }) {
+/** One row per extra agent, the button that adds one where that is `offered`, and what the start will use. `end` closes the last row: on a phone, the start buttons. */
+export function CompareAgents({ compare, offered, disabled, onHost, end, picker }: { compare: CompareStart; offered: boolean; disabled: boolean; onHost: boolean; end: ReactNode; picker: (choice: Choice, set: (choice: Choice) => void) => ReactNode }) {
+  if (!offered && !end) return null;
+  const note = compare.on && <p className="min-w-0 px-1.5 py-1 text-xs text-muted-foreground">
+    {compare.count} agents get the same task, each {onHost ? "in its own worktree on this machine" : "in its own sandbox"} and on its own branch. When you compare them, one more agent reviews the results. All use your plan.</p>;
   return <div className="flex flex-col gap-1 px-0.5 pt-1">
     {compare.on && <ul aria-label="Other agents" className="flex flex-col gap-1 border-t pt-1">
       {compare.extras.map((extra, index) => <li key={extra.id} aria-label={"Agent " + (index + 2)} className="flex min-w-0 items-center gap-1">
@@ -60,10 +63,10 @@ export function CompareAgents({ compare, disabled, onHost, picker }: { compare: 
         <Button type="button" variant="ghost" size="icon" aria-label={"Remove agent " + (index + 2)} title="Remove this agent" disabled={disabled} onClick={() => compare.remove(extra.id)} className="ml-auto size-8 shrink-0 max-sm:size-11"><X/></Button>
       </li>)}
     </ul>}
+    {end && note}
     <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-      {compare.count < MAX_ATTEMPTS && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={compare.add} className="min-h-11 px-1.5 text-muted-foreground sm:min-h-8"><Plus/>Add another agent</Button>}
-      {compare.on && <p className="min-w-0 px-1.5 py-1 text-xs text-muted-foreground">
-        {compare.count} agents get the same task, each {onHost ? "in its own worktree on this machine" : "in its own sandbox"} and on its own branch. When you compare them, one more agent reviews the results. All use your plan.</p>}
+      {offered && compare.count < MAX_ATTEMPTS && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={compare.add} className="min-h-11 px-1.5 text-muted-foreground sm:min-h-8"><Plus/>Add another agent</Button>}
+      {end || note}
     </div>
   </div>;
 }
