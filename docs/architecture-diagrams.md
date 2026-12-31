@@ -1,81 +1,19 @@
 # Architecture diagrams
 
-Three pictures: the whole system with its network boundaries, how a message travels between the phone and an agent, and what runs inside the runner. Colour says where a piece comes from.
-
-| Colour | Meaning |
-|---|---|
-| Green | Off-the-shelf software, maintained elsewhere (robust) |
-| Blue | Our code sitting on an off-the-shelf engine or framework |
-| Amber | Home-grown, we own every line |
+Three pictures: the whole system with its network boundaries, how a message travels between the phone and an agent, and what runs inside the runner.
 
 Boxes are network boundaries: the phone is off-host, everything on the host binds loopback only, the bus, runner and UI are systemd user services, Postgres runs in Docker, team runs and builders live in OpenShell sandboxes: Docker containers by default, or [microVMs](vm-sandbox.md).
 
 ## System overview
 
-```mermaid
-flowchart LR
-  classDef shelf fill:#e2efda,stroke:#54784b,color:#20361c
-  classDef hybrid fill:#dde9f5,stroke:#3d6a99,color:#1c3a57
-  classDef own fill:#fce8d5,stroke:#b06f24,color:#5c3a10
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="architecture-dark.png">
+    <img src="architecture-light.png" alt="The parts of Temmo and how they connect. Your phone or browser reaches the web server over Tailscale. The web server uses the message bus and the runner. The runner starts agents in OpenShell sandboxes and pushes to GitHub. The bus and the runner save to Postgres." width="760">
+  </picture>
+</p>
 
-  subgraph PHONE["Phone (off-host, Tailscale tailnet)"]
-    browser["Browser UI<br/>tailscale serve, https :443"]
-    push["Web Push<br/>vendor push service"]
-  end
-
-  subgraph HOST["Host (loopback only)"]
-    ui["UI server<br/>Next.js, 127.0.0.1:8795"]
-    runner["Runner<br/>runner/main.mjs, systemd"]
-    bus["temmo-bus<br/>127.0.0.1:8794, token-only, systemd"]
-    db[("Durable log<br/>runner.db (sqlite engine)")]
-    state[("Task board, teams,<br/>run records, JSON")]
-    hook["Session hooks<br/>temmo-hook.mjs"]
-    mcp["MCP servers<br/>temmo, run_code"]
-    harness["Harness CLIs<br/>claude, codex, cursor, opencode"]
-  end
-
-  subgraph DOCKER["Docker"]
-    pg[("Postgres<br/>127.0.0.1:5432<br/>schema bus, DBOS tables")]
-  end
-
-  subgraph SHELL["OpenShell sandboxes"]
-    team["Team runs and builders<br/>one sandbox per run"]
-  end
-
-  providers["Model provider APIs<br/>outbound HTTPS"]
-
-  browser -- "chat, approvals, starts" --> ui
-  ui -- "poll and stream topics" --> bus
-  ui -- "control socket (unix)" --> runner
-  ui -- "encrypted push" --> push
-  runner -- "checkpoints workflows (sqlite engine)" --> db
-  runner -- "checkpoints workflows (dbos engine)" --> pg
-  runner -- "streams topics, publishes" --> bus
-  runner -- "pushes direct messages" --> harness
-  bus -- "events, threads" --> pg
-  runner -- "reads board and teams" --> state
-  runner -- "spawns and parses" --> harness
-  runner -- "sandbox exec" --> team
-  hook -- "activity out, inbox in" --> bus
-  mcp -- "batched reads and sends" --> bus
-  team -- "publishes with token" --> bus
-  harness -- "model calls" --> providers
-  team -- "model calls" --> providers
-
-  class browser shelf
-  class push shelf
-  class pg shelf
-  class bus own
-  class harness shelf
-  class providers shelf
-  class ui hybrid
-  class db hybrid
-  class runner own
-  class state own
-  class hook own
-  class mcp own
-  class team own
-```
+Dark boxes in the light picture, blue in the dark one, are our code; outlined boxes are made by others. Phoenix tracing and microVM sandboxes are optional and left out. The source is `docs/design/architecture.html`.
 
 Read it from the phone: the only door onto the host is Tailscale to the UI server. The bus binds loopback only; the token in `~/.config/temmo/bus-token` is the trust boundary. The bus stores events in Postgres (`lib/bus-postgres.ts`). The runner is the only thing that spawns agents, and it checkpoints every step in its durable log: DBOS tables in the same Postgres by default, or `runner.db` (SQLite) with `"workflowEngine": "sqlite"`. Sandboxes reach the bus through `host.openshell.internal` routing only.
 
@@ -103,6 +41,14 @@ sequenceDiagram
 A running turn gets messages from its hooks, which poll the bus with a cursor and inject at a safe point. An idle session gets a direct message pushed: the Claude messaging socket, `codex queue`, or the OpenCode prompt API, one durable delivery workflow per message in the runner ([Waking idle sessions](messaging.md#waking-idle-sessions)); Cursor stays hook-only. A reply is just a message on a shared topic, so the waiting tool trusts the token, not the sender name. Permission approvals ride the same path.
 
 ## Runner internals
+
+Colour says where a piece comes from.
+
+| Colour | Meaning |
+|---|---|
+| Green | Off-the-shelf software, maintained elsewhere (robust) |
+| Blue | Our code sitting on an off-the-shelf engine or framework |
+| Amber | Home-grown, we own every line |
 
 ```mermaid
 flowchart TD
