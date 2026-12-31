@@ -1,5 +1,6 @@
 // GET /api/compare?project=&thread= answers a thread's comparison, or null, with part=work what git says each finished attempt changed, with part=checks what the project's checks said, and with part=review what the reviewer answered; POST starts one or acts on it.
-import { allStopped, attemptViews, changeComparison, readComparison } from "../../lib/comparison.ts";
+import { acpAgent } from "../../lib/acp-agents.ts";
+import { allStopped, attemptViews, changeComparison, readComparison, settleNames } from "../../lib/comparison.ts";
 import type { Comparison, ComparisonView } from "../lib/compare.ts";
 import { createChecks, type ChecksDeps } from "./compare-checks.ts";
 import { keepAttempt } from "./compare-keep.ts";
@@ -43,8 +44,11 @@ export function createCompareApi(deps: CompareDeps) {
   }
 
   async function view(project: CompareProject, stored: Comparison): Promise<ComparisonView> {
-    const { v: _v, review: _review, ...comparison } = await noteQueue(project, stored);
-    const attempts = attemptViews(project.cfg, comparison, starting.has(stored.thread), deps.now())
+    const noted = await noteQueue(project, stored);
+    const views = ({ thread, project: name, attempts }: Comparison) => attemptViews(project.cfg, { thread, project: name, attempts }, starting.has(thread), deps.now());
+    const settled = noted.naming && allStopped(views(noted)) ? settleNames(project.cfg, stored.thread, (harness) => acpAgent(harness, deps.env)?.label) : noted;
+    const { v: _v, review: _review, naming: _naming, ...comparison } = settled;
+    const attempts = views(settled)
       .map((attempt) => (attempt.phase === "finished" ? { ...attempt, checking: checks.state(project, stored.thread, attempt.n) } : attempt));
     return { ...comparison, attempts, stopped: allStopped(attempts) };
   }

@@ -30,7 +30,7 @@ function AgentStrip({ thread, agents, now, open, openThread }: StripProps) {
         return <li key={agent.id} className="shrink-0">
           <button type="button" data-thread-agent={agent.id} onClick={() => open(agent.id)}
             aria-label={"Open " + name + (agent.gone ? " (ended)" : " (" + STATE_LABELS[state] + ")")} title={agent.id}
-            className={cn("flex min-h-9 max-md:min-h-11 max-w-56 items-center gap-1.5 rounded-full border px-2.5 text-sm hover:bg-accent", agent.gone && "text-muted-foreground")}>
+            className={cn("flex min-h-9 max-md:min-h-11 items-center gap-1.5 rounded-full border px-2.5 text-sm hover:bg-accent", agent.runName ? "max-w-80" : "max-w-56", agent.gone && "text-muted-foreground")}>
             <Dot state={state} silent/>
             <AgentName address={agent.id} name={name}/>
             {agent.id === thread?.leadSession && <span className="shrink-0 text-xs text-muted-foreground">lead</span>}

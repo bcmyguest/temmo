@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Button } from "@/components/ui/button";
 import type { Agent } from "@/lib/thread-groups";
 import type { BoardTask } from "../../lib/factory-home";
-import type { AttemptPhase, AttemptView, ComparisonView } from "@/lib/compare";
+import { listNames, type AttemptPhase, type AttemptView, type ComparisonView } from "@/lib/compare";
 import { followUpWaits } from "@/lib/follow-ups";
 import { cn } from "@/lib/utils";
 import { KeptLine } from "./compare-keep";
@@ -73,7 +73,7 @@ export function attemptsLine({ attempts, stopped, kept }: Pick<ComparisonView, "
   const done = attempts.filter(attempt => attempt.phase === "finished").length;
   if (!stopped) return `${done} of ${attempts.length} agents finished`;
   const lost = attempts.filter(attempt => attempt.phase !== "finished").map(attempt => attempt.name);
-  return lost.length ? `${done} finished; ${lost.join(" and ")} did not` : `${done} attempts finished`;
+  return lost.length ? `${done} finished; ${listNames(lost)} did not` : `${done} attempts finished`;
 }
 
 /** The task every attempt got, as the operator wrote it: one that does not fit three lines is cut until it is tapped. */
@@ -100,7 +100,7 @@ export function CompareAttempts({ comparing, project, thread, now, open, compare
   const { comparison, error, reload } = comparing;
   if (!comparison) return error ? <p role="alert" className="mx-auto mt-2 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 px-3 text-sm text-destructive">Could not load the attempts: {error}
     <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={reload}>Try again</Button></p> : null;
-  return <section aria-label="Attempts" className="mx-auto flex max-h-[50dvh] w-full max-w-3xl shrink-0 flex-col gap-2 overflow-y-auto px-3 pt-2 pb-px">
+  return <section aria-label="Attempts" className="mx-auto flex max-h-[50dvh] min-h-0 w-full max-w-3xl flex-col gap-2 overflow-y-auto px-3 pt-2 pb-px">
     <TaskText text={comparison.prompt}/>
     <p role="status" className="text-xs font-medium text-muted-foreground">{attemptsLine(comparison)}{error && " · could not refresh: " + error}</p>
     <KeptLine comparing={comparing} project={project} thread={thread}/>
@@ -108,7 +108,7 @@ export function CompareAttempts({ comparing, project, thread, now, open, compare
     <ul className="grid gap-2 sm:grid-cols-2">
       {comparison.attempts.map(({ session, ...attempt }) => <li key={attempt.n} data-attempt={attempt.n} data-phase={attempt.phase} data-place={attempt.place ?? ""} className="min-w-0 wrap-anywhere">
         <WorkingCard item={cardOf(attempt, comparison)} owner={attempt.place ? PLACE[attempt.place] : "No session"} now={now}>
-          {session && <Button type="button" variant="outline" size="sm" className="mt-3 w-full max-sm:min-h-11" onClick={() => open(session)}>Open the chat with {attempt.name}</Button>}
+          {session && <Button type="button" variant="outline" size="sm" className="mt-3 h-auto min-h-7 w-full py-1 whitespace-normal wrap-anywhere max-sm:min-h-11" onClick={() => open(session)}>Open the chat with {attempt.name}</Button>}
         </WorkingCard>
       </li>)}
     </ul>

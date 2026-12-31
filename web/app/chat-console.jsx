@@ -317,7 +317,7 @@ export function Console({ account }) {
   const threadsView = level === "threads", projectsView = level === "projects", settingsView = level === "settings";
   // Home's own overview: the other views of every project share its stream but not its cards.
   const overview = level === "home";
-  const identity = agentName(agent);
+  const identity = agent?.runName || agentName(agent);
   const sessionLabel = !agent?.generatedName ? agent?.name : "";
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.

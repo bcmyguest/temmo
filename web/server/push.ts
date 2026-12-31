@@ -27,7 +27,7 @@ type Json = any;
 /** A browser push subscription reduced to what sending needs. */
 export type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 type VapidKeys = { publicKey: string; privateKey: string };
-type NoticeInput = { project: string; kind: string; id: string; sender: string; harness?: string; tool?: string; text?: string; important?: boolean; decide?: boolean };
+type NoticeInput = { project: string; kind: string; id: string; sender: string; harness?: string; tool?: string; text?: string; important?: boolean; decide?: boolean; /** The compared run that asks: it says more than the address. */ run?: string };
 /** A notification button: the service worker answers the approval with `action`. */
 export type NoticeAction = { action: "allow" | "deny"; title: string };
 /** The notification payload the service worker shows. */
@@ -69,12 +69,13 @@ export function itemUrl(project: string, sender: string = ""): string {
 }
 
 /** The notification payload: who asks and a clipped one-line summary, never file contents. */
-export function notice({ project, kind, id, sender, harness, tool, text, important = false, decide = false }: NoticeInput): Notice {
+export function notice({ project, kind, id, sender, harness, tool, text, important = false, decide = false, run }: NoticeInput): Notice {
+  const who = run || sender;
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime notice kind
   const titles: Record<string, string> = {
-    approval: `Approve ${tool || "tool"} · ${sender}`, choice: `Choose · ${sender}`,
-    terminal: `Waits in the terminal · ${sender}`,
-    question: `${important ? "Important question" : "Question"} · ${sender}`, message: `Message · ${sender}`,
+    approval: `Approve ${tool || "tool"} · ${who}`, choice: `Choose · ${who}`,
+    terminal: `Waits in the terminal · ${who}`,
+    question: `${important ? "Important question" : "Question"} · ${who}`, message: `Message · ${who}`,
   };
   // decide says the whole call is in text (lib/approval-glance.ts); a body cut here is read in the thread.
   const whole = decide && kind === "approval" && flatten(text).length <= BODY_MAX;

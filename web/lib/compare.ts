@@ -18,9 +18,20 @@ export function usageNote(harnesses: string[]): string {
   return harnesses.every((id) => id === "opencode") ? "All use the models you pick." : "OpenCode uses the model you pick; the others use your plan.";
 }
 
+/** A run's name where space is short; no two runs share it. */
+export const shortOf = ({ name, short }: { name: string; short?: string }): string => short ?? name;
+
+export const listNames = (names: string[]): string => names.join(" and ");
+/** Names in a row; a name that holds a comma itself ("Opus 5.6, run 1") calls for semicolons. */
+export const commaList = (names: string[]): string => names.join(names.some((name) => name.includes(",")) ? "; " : ", ");
+
 export type AttemptState = "waiting" | "starting" | "queued" | "started" | "refused";
 export type AttemptRow = {
   n: number; harness: string; model?: string; name: string; branch: string;
+  /** The name for buttons and chips, where the full one is too long for a phone (lib/run-names.ts). */
+  short?: string;
+  /** The model its session said it runs, when the operator picked none or one without a version. */
+  reported?: string;
   state: AttemptState; session?: string; queueId?: string;
   /** When the runner's queue was first seen without this start, while it had no session yet. */
   leftQueueAt?: number;
@@ -33,6 +44,8 @@ export type Comparison = {
   base: string; from: string;
   createdAt: number; attempts: AttemptRow[];
   review?: StoredReview; kept?: Kept;
+  /** True until the first time all have stopped, while a run's model is still to be reported: its name may change then, and never after. */
+  naming?: boolean;
   /** What the operator sent the attempts after the task, oldest first. */
   followUps?: FollowUp[];
 };
@@ -58,7 +71,7 @@ export type AttemptView = AttemptRow & {
 };
 
 /** What GET /api/compare answers for a thread; `stopped` once no attempt can still change its work by itself. */
-export type ComparisonView = Omit<Comparison, "attempts" | "v" | "review"> & { attempts: AttemptView[]; stopped: boolean };
+export type ComparisonView = Omit<Comparison, "attempts" | "v" | "review" | "naming"> & { attempts: AttemptView[]; stopped: boolean };
 
 /** A file of an attempt's change; `folded` left its lines out because there are too many for a page. */
 export type WorkFile = DiffEntry & { folded?: boolean };
