@@ -97,10 +97,10 @@ function LandedRow({ item }: { item: Landed }) {
   </li>;
 }
 
-/** The phone's Factory page for one project; agents and now are the snapshot's sessions and clock, as the Tasks page reads them. */
 type TaskRow = { id: string; status: string; owner?: string; updated?: number };
 type Action = (path: string, payload: Record<string, unknown>, fallback: string) => Promise<void>;
 
+/** The phone's Factory page for one project; agents and now are the snapshot's sessions and clock, as the Tasks page reads them. */
 export function FactoryPage({ project, tasks = [], agents = [], now, action, openTask, load = loadFactory }: {
   project: string; tasks?: (TaskRow & Record<string, unknown>)[]; agents?: Agent[]; now: number; action: Action; openTask: (project: string, id: string) => void; load?: typeof loadFactory;
 }) {
