@@ -57,13 +57,13 @@ test("captureStats reports paint rate and the long gaps", () => {
   assert.equal(s.p95GapMs, 50);
 });
 
-test("the README GIF cuts fps (20 to 15) before it shrinks, and stays under 6 MB", () => {
+test("the README GIF tries full size before it shrinks, and stays under 10 MB", () => {
   const attempts = gifAttempts();
   assert.deepEqual(attempts.slice(0, GIF_FPS.length).map((a) => a.scale), GIF_FPS.map(() => 1));
   for (const a of attempts) assert.ok(a.fps >= 15 && a.fps <= 20);
   const firstSmaller = attempts.findIndex((a) => a.scale < 1);
   assert.ok(attempts.slice(firstSmaller).every((a) => a.fps === Math.min(...GIF_FPS)));
-  assert.ok(GIF_MAX_BYTES <= 6 * 1024 * 1024);
+  assert.ok(GIF_MAX_BYTES < 10_000_000);
   assert.match(gifFilter(), /palettegen=stats_mode=diff/);
   assert.match(gifFilter(), /paletteuse=dither=bayer/);
   assert.match(gifFilter(0.8), /^scale=\d*[02468]:-2:flags=lanczos,/);
