@@ -82,7 +82,7 @@ import { SessionFacts } from "./session-facts";
 import { ThreadAgents } from "./thread-agents";
 import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
-import { ThreadHeaderTools } from "./thread-watch-menu";
+import { ThreadHeaderTools, WatchButton } from "./thread-watch-menu";
 import { AgentName } from "./agent-mark";
 import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
@@ -703,7 +703,7 @@ export function Console({ account }) {
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
         {/* On a phone, only the screen's + stands right of the Away control. */}
         {!phoneChat && awayControl}
-        {(level === "session" || level === "thread") && currentThread && <ThreadHeaderTools level={level} paused={paused} project={project} thread={currentThread} disabled={working} addAgent={() => newSession(project, currentThread.id)}/>}
+        {(level === "session" || level === "thread") && currentThread && <ThreadHeaderTools level={level} paused={paused} thread={currentThread} disabled={working} addAgent={() => newSession(project, currentThread.id)}/>}
         {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1 max-md:order-2 @max-[16rem]:-mr-2 @max-[16rem]:gap-0">
           {agent.modelControl && modelsOf(models, "claude").length > 0 && <select
             aria-label="Claude model" className="h-8 w-28 truncate rounded-md border bg-background px-2 text-sm max-md:hidden @max-[40rem]:hidden"
@@ -879,7 +879,7 @@ export function Console({ account }) {
       </section>}
       {!home && !listing && !patterns && !threadsView && !factoryView && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
-        placeholder={placeholder} routing={routing} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
+        placeholder={placeholder} routing={routing} watch={currentThread && !data.hosted && <WatchButton project={project} thread={currentThread} agents={data.agents || []} now={now}/>} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
           // Project chat never runs commands: a leading / there is ordinary chat.
           if (command && level === "session" && selected.session) return runCommand(body);
