@@ -13,7 +13,7 @@ const PRIORITY_TONE = { P0: "text-destructive", P1: "font-medium text-foreground
 export function TasksStrip({ tasks, openTask, openBoard }: { tasks: Task[]; openTask: (id: string) => void; openBoard: () => void }) {
   const open = sortTasks(tasks.filter(task => task.status !== "done"));
   if (!open.length) return null;
-  return <section aria-label="Tasks not done" className="mx-2 mb-2 flex flex-col gap-0.5 rounded-2xl bg-card p-1.5 shadow-surface">
+  return <section aria-label="Tasks not done" className="mx-2 mb-2 flex flex-col gap-0.5 border-t pt-2">
     <button type="button" onClick={openBoard} className="flex min-h-8 items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-md:min-h-11">
       <ListTodo aria-hidden className="size-3.5"/><span className="flex-1">Tasks</span>
       <span className="tabular-nums" aria-label={open.length + (open.length === 1 ? " task not done" : " tasks not done")}>{open.length} not done</span>

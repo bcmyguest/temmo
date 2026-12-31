@@ -12,14 +12,14 @@ export type OpenThread = (next: { project: string; level: "thread"; thread: stri
 
 const LIVE_SHOWN = 5;
 const ROW = "flex w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-sidebar-accent max-md:min-h-11";
-const CHIP = "flex min-h-9 max-w-56 items-center gap-1.5 rounded-full border border-dashed px-2.5 text-sm hover:bg-accent";
+const CHIP = "flex min-h-9 max-md:min-h-11 max-w-56 items-center gap-1.5 rounded-full border border-dashed px-2.5 text-sm hover:bg-accent";
 
 const spoken = (helper: HelperThread) => "Open helper " + helper.title + " in " + helper.project;
 const go = (open: OpenThread, thread: { project: string; id: string }) => open({ project: thread.project, level: "thread", thread: thread.id });
 
 function HelperRow({ helper, project, current, now, open }: { helper: HelperThread; project: string; current: boolean; now: number; open: OpenThread }) {
   return <li>
-    <button type="button" data-helper={helper.id} aria-label={spoken(helper) + (helper.state ? ", " + helper.state : "")} aria-current={current ? "true" : undefined} onClick={() => go(open, helper)} className={cn(ROW, current && "bg-sidebar-accent text-foreground")}>
+    <button type="button" data-helper={helper.id} aria-label={spoken(helper) + (helper.state ? ", " + helper.state : "")} aria-current={current ? "true" : undefined} onClick={() => go(open, helper)} className={cn(ROW, current && "picked")}>
       {helper.harnesses.slice(0, 1).map(peer => <HarnessMark key={peer} peer={peer} className="size-3.5 shrink-0"/>)}
       <span className="min-w-0 flex-1 truncate" title={helper.title}>{helper.title}</span>
       {helper.project !== project && <span className="max-w-24 shrink-0 truncate" title={helper.project}>{helper.project}</span>}

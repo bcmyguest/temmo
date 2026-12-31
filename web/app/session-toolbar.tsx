@@ -10,7 +10,7 @@ import { EMPTY_PICK, ENV_LABELS, commitOption, createOption, envOptions, markSeg
 const ENV_ICONS: Record<EnvId, LucideIcon> = { folder: Folder, worktree: FolderGit2, existing: FolderTree, openshell: Box };
 const CONTROL = "inline-flex h-11 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm sm:h-8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
 const POPUP = "z-50 rounded-xl bg-popover p-1 text-popover-foreground shadow-raised";
-const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm outline-none sm:min-h-9 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:cursor-default data-disabled:opacity-60";
+const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm outline-none sm:min-h-9 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-selected:picked data-disabled:cursor-default data-disabled:opacity-60";
 const MARK = "bg-transparent font-semibold text-foreground underline underline-offset-2";
 
 type Option = { value: string; label: string; ref?: Ref; row?: Worktree };

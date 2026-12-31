@@ -20,7 +20,7 @@ export function UnreadCount({ count, filter }: { count: number; filter: UnreadFi
   if (!count && !filter.on) return null;
   return <button type="button" data-tap data-unread-count={count} aria-pressed={filter.on} onClick={() => filter.set(!filter.on)}
     title={filter.on ? "Show every thread" : "Show only unread threads"}
-    className={cn("shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent max-md:rounded-lg max-md:px-3 max-md:py-1", filter.on && "bg-secondary")}>
+    className={cn("shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent max-md:rounded-lg max-md:px-3 max-md:py-1", filter.on && "picked border-transparent")}>
     {bellBadge(count)} unread
   </button>;
 }
@@ -28,10 +28,10 @@ export function UnreadCount({ count, filter }: { count: number; filter: UnreadFi
 export function FleetRow({ row, now, open, current = false }: { row: FleetThread; now: number; open: Open; current?: boolean }) {
   return <li>
     <button type="button" data-fleet-thread={row.id} aria-current={current ? "page" : undefined} onClick={() => open(row)}
-      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current=page]:bg-accent">
+      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current]:picked">
       <span className="flex w-full min-w-0 items-center gap-2">
         {row.unread && <span role="img" aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
-        <span className={cn("min-w-0 flex-1 truncate", row.unread && "font-bold")} title={row.title}>{row.title}</span>
+        <span className={cn("min-w-0 flex-1 truncate font-medium", row.unread && "font-bold")} title={row.title}>{row.title}</span>
         {row.at > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{elapsed(now - row.at)}</span>}
       </span>
       <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -39,7 +39,7 @@ export function FleetRow({ row, now, open, current = false }: { row: FleetThread
         <span className="min-w-0 truncate">{row.project}</span>
         {row.state && <span className={cn("shrink-0", !current && row.state === "waiting" && "text-primary", !current && row.state === "working" && "text-live")}>· {STATE[row.state]}</span>}
         {row.helpersFailed && <span data-helpers-failed={row.helpersFailed} className="shrink-0 font-medium text-destructive">· {row.helpersFailed} {row.helpersFailed === 1 ? "helper" : "helpers"} failed</span>}
-        {current && <span className="shrink-0 font-medium text-foreground">· Open now</span>}
+        {current && <span className="shrink-0 font-medium">· Open now</span>}
       </span>
     </button>
   </li>;
@@ -64,7 +64,7 @@ export function FleetThreadList({ fleet, now, open, filter }: { fleet: FleetThre
   const unread = fleet.threads.filter(row => row.unread);
   return <section aria-label="Threads in every project" className="flex flex-col gap-2 max-md:pt-2">
     <div className="flex min-h-7 items-center gap-2 px-2">
-      <h2 className="flex-1 text-xs font-medium text-foreground">Threads</h2>
+      <h2 className="flex-1 text-sm font-bold text-foreground">Threads</h2>
       <UnreadCount count={fleet.unread} filter={filter}/>
     </div>
     {filter.on ? unread.length > 0 ? <ul className="flex flex-col">{unread.map(row => <FleetRow key={row.project + row.id} row={row} now={now} open={open}/>)}</ul>
@@ -80,11 +80,11 @@ export function RecentThreads({ fleet, now, open, filter, search, openAll }: { f
   if (!rows.length && !fleet.unread && !(openAll && fleet.threads.length)) return null;
   return <section aria-label="Recent threads" data-recent-threads>
     <div className="flex items-center gap-2 pb-2">
-      <h2 className="flex-1 text-sm font-medium text-muted-foreground">Recent threads</h2>
+      <h2 className="flex-1 text-lg font-bold">Recent threads</h2>
       {search}
       <UnreadCount count={fleet.unread} filter={filter}/>
     </div>
-    {(rows.length > 0 || openAll) && <ul className="flex flex-col rounded-2xl bg-card p-1 shadow-surface">
+    {(rows.length > 0 || openAll) && <ul className="flex flex-col divide-y border-y [&_button]:rounded-md [&_button]:px-0 [&_button]:py-3">
       {rows.map(row => <FleetRow key={row.project + row.id} row={row} now={now} open={open}/>)}
       {openAll && <li><button type="button" onClick={openAll} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent">
         <span className="flex-1">All threads</span><ChevronRight aria-hidden className="size-4"/>

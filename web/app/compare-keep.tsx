@@ -55,7 +55,7 @@ function Question({ picked, others, busy, error, keep, close }: { picked: Attemp
   const unsaved = others.filter(attempt => attempt.unsaved).map(attempt => attempt.name);
   return <AlertDialog open onOpenChange={open => { if (!open && !busy) close(); }}>
     <AlertDialogContent className={DIALOG}>
-      <AlertDialogTitle className="text-base font-semibold">Keep {picked.name}?</AlertDialogTitle>
+      <AlertDialogTitle className="text-lg font-bold">Keep {picked.name}?</AlertDialogTitle>
       <AlertDialogDescription className="mt-1 text-muted-foreground">{names.length ? `This closes ${list(names)}. ${theirs(names)}` : "No other agent is open."} You can choose only once.</AlertDialogDescription>
       {unsaved.length > 0 && <p className="mt-2 text-destructive">The last edits of {list(unsaved)} were not saved and may be lost.</p>}
       {error && <p role="alert" className="mt-2 text-destructive wrap-anywhere">Not kept: {error}</p>}

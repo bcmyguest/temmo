@@ -11,7 +11,7 @@ import { recentProjects } from "@/lib/recent-projects";
 import { CountBadge, type Project } from "./project-row";
 import type { SidebarProps } from "./thread-sidebar";
 
-const ROW = "flex min-h-13 w-full items-center gap-2 rounded-[10px] px-3 py-1 text-left hover:bg-accent focus-visible:-outline-offset-2";
+const ROW = "flex min-h-13 w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-accent focus-visible:-outline-offset-2";
 
 export function ProjectsPage({ data, current, ready, disabled, navigate, openRepo }: Pick<SidebarProps, "data" | "ready" | "disabled" | "navigate" | "openRepo"> & { current?: string }) {
   const [query, setQuery] = useState("");
@@ -28,20 +28,20 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
     <div className="relative mx-3 mb-1 shrink-0">
       <Search aria-hidden className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground"/>
       <Input type="search" aria-label="Find a project" placeholder="Find a project" enterKeyHint="search" autoComplete="off" autoCapitalize="none" spellCheck={false} value={query} onChange={event => setQuery(event.target.value)}
-        className="h-11 w-full rounded-[10px] border border-input bg-background pl-9 pr-3 text-base placeholder:text-muted-foreground"/>
+        className="h-11 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-base placeholder:text-muted-foreground"/>
     </div>
     <p role="status" className="sr-only">{query.trim() ? `${found.length} of ${rows.length} projects` : ""}</p>
     <div data-projects className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 pb-3">
       {lists.map(([id, label, list]) => (id === "found" || list.length > 0) && <section key={id} aria-label={label} data-project-group={id}>
-        <h2 className="px-3 pb-0.5 pt-2.5 text-xs text-muted-foreground">{label}</h2>
+        <h2 className={cn("px-3", id === "found" ? "pt-2 text-sm text-muted-foreground" : "pb-1 pt-4 text-lg font-bold")}>{label}</h2>
         <ul>{list.map(row => {
           const summary = [projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ");
           const factory = data.factories?.[row.id];
           return <li key={row.id} className="flex min-w-0 items-center gap-1">
             <button type="button" data-project-row={row.id} aria-current={row.id === current ? "true" : undefined} onClick={() => navigate({ project: row.id, level: "threads" })}
-              className={cn(ROW, "min-w-0 flex-1", row.id === current && "bg-accent")}>
+              className={cn(ROW, "min-w-0 flex-1", row.id === current && "picked")}>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[0.875rem] font-medium leading-5 wrap-anywhere">{names.get(row.id)}</span>
+                <span className="text-base font-semibold leading-5 wrap-anywhere">{names.get(row.id)}</span>
                 {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
               </span>
               {row.waiting > 0 && <><CountBadge count={row.waiting}/><span className="sr-only">{row.waiting} waiting on you</span></>}

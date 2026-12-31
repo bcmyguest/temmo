@@ -7,7 +7,7 @@ import { CountBadge, ProjectRow } from "./project-row";
 import { ProjectPages } from "./project-tabs";
 import { LiveLine } from "./live-line";
 
-const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground";
+const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border-y-3 border-transparent bg-clip-padding text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:picked";
 const TEXT_BOX = "textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file], [type=range])";
 
 // More than a browser's own toolbars take, less than any keyboard.
@@ -56,7 +56,7 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
   const here = level === "inbox" ? "Decisions" : level === "settings" ? "Settings" : level === "projects" || project ? "Projects" : "Home";
   const projects = () => navigate({ level: "projects", current: project, ...(chat && { from: "chat" }) });
   if (keyboard) return null;
-  return <div className="flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden">
+  return <div className="dark flex shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden">
     {/* A chat keeps this row's height for its messages; being on top, it moves nothing below it. */}
     {!chat && (project || level === "home" || level === "progress") && <ProjectRow sidebar={sidebar} project={project} more={projects}/>}
     {/* Above the project's menu, so the menu and the bar keep their place with and without it. */}

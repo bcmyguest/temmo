@@ -9,10 +9,10 @@ const LAYOUTS = [
   { width: 390, stops: ["Back, 2 waiting on you", "decision-first: switch project", "New thread in decision-first"] },
 ];
 
-// The focused element's name and whether an outline or a spread box-shadow in the opaque accent colour rings it.
+// The focused element's name and whether an outline or a spread box-shadow in the opaque focus colour rings it.
 function focused() {
   const probe = document.createElement("i");
-  probe.style.color = "var(--primary)";
+  probe.style.color = "var(--ring)";
   document.body.append(probe);
   const accent = getComputedStyle(probe).color;
   probe.remove();

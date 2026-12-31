@@ -65,8 +65,8 @@ export function NoSandboxNotice({ title = "No sandbox for this session", reason,
       <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy} onClick={() => void run()}>Run on this machine, no sandbox</Button>
       <Checkbox checked={remember} onCheckedChange={next => setRemember(next === true)} disabled={disabled || busy}
         className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9">
-        <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-[3px] border border-muted-foreground group-data-[checked]:border-primary group-data-[checked]:bg-primary">
-          <CheckboxIndicator className="text-primary-foreground"><Check className="size-3" strokeWidth={3}/></CheckboxIndicator>
+        <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-[3px] border border-muted-foreground group-data-[checked]:border-selected group-data-[checked]:bg-selected">
+          <CheckboxIndicator className="text-selected-foreground"><Check className="size-3" strokeWidth={3}/></CheckboxIndicator>
         </span>
         Remember on this machine
       </Checkbox>

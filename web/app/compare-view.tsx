@@ -15,7 +15,7 @@ import { CompareTry, triedOf, type AttemptPreview } from "./compare-try";
 import { ask } from "./setting-switch";
 
 const TABS = [["compare", "Compare"], ["code", "Code"], ["try", "Try it"]] as const;
-const TAB = "inline-flex min-h-9 flex-1 items-center justify-center rounded-md px-3 text-sm text-muted-foreground hover:text-foreground data-selected:bg-background data-selected:font-medium data-selected:text-foreground data-selected:shadow-xs max-md:min-h-11";
+const TAB = "inline-flex min-h-9 flex-1 items-center justify-center rounded-md px-3 text-sm text-muted-foreground hover:text-foreground data-selected:picked max-md:min-h-11";
 const PANEL = "flex flex-col gap-3 pt-3";
 
 export type CompareTab = (typeof TABS)[number][0];

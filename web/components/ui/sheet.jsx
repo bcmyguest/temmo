@@ -88,7 +88,7 @@ function SheetTitle({
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "text-base font-medium text-foreground",
+        "text-lg font-bold text-foreground",
         className
       )}
       {...props}

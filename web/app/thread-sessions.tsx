@@ -116,7 +116,7 @@ function SessionItem({ agent, name, selected, now, open, listen, stop, children 
     <div className="flex min-w-0 items-start">
     <button type="button" data-session={agent.id} data-gone={agent.gone ? "true" : undefined} aria-current={current ? "page" : undefined} onClick={() => open(agent.id)}
       title={agent.gone ? "Ended: opens its history" : agent.id}
-      className={cn(ROW, "py-1 max-md:py-2", current ? "bg-sidebar-accent font-medium text-foreground" : "text-muted-foreground", agent.gone && "opacity-70")}>
+      className={cn(ROW, "py-1 max-md:py-2", current ? "picked" : "text-muted-foreground", agent.gone && "opacity-70")}>
       <span className="mt-1.5 flex shrink-0"><Dot state={agent.gone ? "offline" : state} silent={Boolean(agent.gone) || named}/></span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -177,7 +177,7 @@ function RunItem({ run, parent, now, current, onOpen }: { run: Run; parent: Agen
   const model = subagentModel(run, parent);
   return <li>
     <button type="button" data-run={run.run} data-running={running ? "true" : undefined} aria-current={current ? "page" : undefined} onClick={onOpen} title={run.description || run.kind}
-      className={cn(ROW, "items-center py-0.5 text-xs max-md:py-2", current ? "bg-sidebar-accent text-foreground" : "text-muted-foreground")}>
+      className={cn(ROW, "items-center py-0.5 text-xs max-md:py-2", current ? "picked" : "text-muted-foreground")}>
       <Dot state={running ? "working" : run.done ? "offline" : "idle"} silent/>
       <span className="sr-only">{running ? "Working" : run.done ? "Finished" : "Idle"}</span>
       <HarnessMark peer={String(parent.peer || parent.id.split("#")[0])} className="size-3.5"/>

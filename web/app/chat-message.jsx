@@ -80,12 +80,12 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
     className={cn("relative flex max-w-full gap-3", outgoing && "flex-row-reverse", continued && "-mt-3 pl-3.5", found && "-mx-2 rounded-xl bg-accent p-2")}
     onClick={event => { const tag = event.target.closest?.("[data-mention]"); if (tag) open(tag.textContent.replace(/^@/, "").split(/[:/]/)[0]); }}>
     {continued && <SpineRail agent={sender} continued/>}
-    {here || outgoing || card ? null : openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
+    {here || outgoing || card ? null : openable ? <button type="button" data-tap aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
     <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1" : here && !outgoing ? "max-w-full" : "max-w-[85%]", outgoing ? "items-end" : "items-start")}>
       {!headed && <div className="flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        {continued ? null : openable ? <button type="button" aria-label={"Open " + sender} title={sender} onClick={go}
-          className={cn("inline-flex min-h-6 min-w-0 items-center gap-1.5 font-medium underline-offset-2 hover:underline", here ? cn("font-mono font-semibold", harnessTint(peerOf(sender))) : "text-foreground")}>{here ? <HarnessMark peer={peerOf(sender)}/> : card && !(message.kind === "Approval" && !message.approval?.questions) && <Avatar address={sender} className="size-6 text-xs"/>}<span className="truncate">{label}</span></button>
-          : <span className="font-medium text-foreground" title={message.by ? shown + " · " + message.by : shown}>{outgoing ? other || "You" : label}</span>}
+        {continued ? null : openable ? <button type="button" data-tap aria-label={"Open " + sender} title={sender} onClick={go}
+          className={cn("inline-flex min-h-6 min-w-0 items-center gap-1.5 font-medium underline-offset-2 hover:underline", here ? cn("font-mono font-semibold", harnessTint(peerOf(sender))) : "font-bold text-foreground")}>{here ? <HarnessMark peer={peerOf(sender)}/> : card && !(message.kind === "Approval" && !message.approval?.questions) && <Avatar address={sender} className="size-6 text-xs"/>}<span className="truncate">{label}</span></button>
+          : <span className="font-bold text-foreground" title={message.by ? shown + " · " + message.by : shown}>{outgoing ? other || "You" : label}</span>}
         {detail && <span data-agent-detail className="text-xs text-muted-foreground">{"· " + detail}</span>}
         {message.to && message.to !== "all" && message.to !== here && !(here && message.to === operator) && (message.to.includes("#") && message.to !== operator
           ? <button type="button" title={message.to} aria-label={"Open " + message.to} onClick={() => open(message.to)} className="min-h-6 underline-offset-2 hover:underline">→ {short(message.to)}</button>
@@ -104,9 +104,8 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
         : message.kind === "CreatePr" && message.createPr ? <PrCard createPr={message.createPr}/>
         : message.kind === "Question" && message.question ? <QuestionCard question={message.question} body={withMentions(message.body)} taskLinks={taskLinks} answer={message.answer} by={message.answeredBy} skipped={message.skipped} disabled={disabled} onAnswer={body => answer(message.question, body)} skip={skip}/>
         : (message.body || !message.attachment) && <BubbleContext.Provider value={bubble}>
-          <div className={cn("bubble max-w-full rounded-2xl px-3.5 py-2 text-base leading-relaxed [overflow-wrap:anywhere]",
-        outgoing ? "rounded-tr-md border border-primary/25 bg-primary/10 text-foreground" : "rounded-tl-md bg-card shadow-surface text-card-foreground",
-        message.kind === "Question" && "border-primary/50")}><MessagePrimitive.Content components={{ Text: BubbleText }}/></div>
+          <div className={cn("bubble max-w-full rounded-xl px-4 py-2.5 text-base leading-relaxed [overflow-wrap:anywhere]",
+        outgoing ? "bg-secondary text-foreground dark:bg-muted" : message.kind === "Question" ? "border-2 border-primary" : "rounded-none p-0")}><MessagePrimitive.Content components={{ Text: BubbleText }}/></div>
         </BubbleContext.Provider>}
       {message.attachment && <ChatImage attachment={message.attachment}/>}
     </div>
@@ -117,7 +116,7 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
 // A turn that failed for want of a login reads failed, with its error's first line (web/lib/project-feed.js).
 export function CompletionRow({ row, when, open }) {
   return <button type="button" data-type="completion" onClick={() => open(row.agent)} title={row.agent}
-    className="flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent">
+    className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent">
     {row.failed ? <CircleX className="size-4 shrink-0 text-destructive"/> : <CircleCheck className="size-4 shrink-0 text-muted-foreground"/>}
     <span className="min-w-0 flex-1 truncate"><span className="font-mono text-foreground">{short(row.agent)}</span>{row.seat && " · " + row.seat} {row.failed ? "failed" : "finished"}{row.turns > 1 ? " " + row.turns + " turns" : ""}{row.text && " · " + row.text}</span>
     {row.time > 0 && <time className="shrink-0 text-xs" dateTime={new Date(row.time * 1000).toISOString()}>{when(row.time * 1000)}</time>}
@@ -127,7 +126,7 @@ export function CompletionRow({ row, when, open }) {
 // A busy session in the project chat: its current turn's summary; tap opens the session.
 export function LiveRow({ row, open }) {
   return <button type="button" data-type="live" onClick={() => open(row.agent)} title={row.agent}
-    className="flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left text-sm">
+    className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent max-md:min-h-11">
     <LoaderCircle className="size-4 shrink-0 animate-spin text-live"/>
     <span className="min-w-0 flex-1 truncate"><span className="font-mono">{short(row.agent)}</span>{row.seat && " · " + row.seat} · working{row.summary && " on " + row.summary}</span>
   </button>;

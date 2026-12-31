@@ -39,8 +39,8 @@ const REFRESH_MAX_MS = 60 * MINUTE_MS;
 const DEFAULT_CAP = 1;
 const DEFAULT_LANES = 3;
 const STEP = "grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11";
-// Selection shows as a filled, outlined, bolder segment: neutral, so the accent keeps meaning "waiting on you".
-const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:border-foreground/40 data-[checked]:bg-background data-[checked]:font-semibold data-[checked]:text-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
+// The shared selected fill, so the accent keeps meaning "waiting on you".
+const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:picked data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 
 /** A project's factory state as a button that opens the sheet. */
 export function FactoryButton({ project, factory, disabled, open, className }: { project: string; factory: FactoryBrief; disabled?: boolean; open: (project: string) => void; className?: string }) {

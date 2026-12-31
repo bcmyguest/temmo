@@ -6,7 +6,8 @@ const TABS = [["threads", "Threads"], ["tasks", "Tasks"], ["pull-requests", "PRs
 // The phone's pages: the Factory page leads, the sidebar's menu does not show it.
 const PAGES = [["factory", "Factory"], ...TABS];
 const CHATS = ["project", "thread"];
-const PAGE = "flex min-w-0 flex-1 items-center justify-center rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:bg-sidebar-accent aria-[current]:font-semibold aria-[current]:text-foreground";
+// The clear border holds the fill 3px inside the row, so the button itself stays 44px tall.
+const PAGE = "flex min-w-0 flex-1 items-center justify-center rounded-lg text-sm max-md:border-y-3 max-md:border-transparent max-md:bg-clip-padding text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:picked";
 
 type Pages = { project: string; selected: { level: string; session?: string }; tasks: number; navigate: (next: Record<string, unknown>) => void };
 
@@ -28,6 +29,6 @@ export function ProjectPages({ project, selected: { level, session }, tasks, nav
 export function SidebarPages({ project, selected: { level }, navigate }: Omit<Pages, "tasks">) {
   return <nav aria-label={"Pages of " + project} className="flex gap-1 px-2 pb-2">
     {[["project", "Chat"], ...TABS.slice(1)].map(([id, label]) => <button key={id} type="button" aria-label={id === "project" ? "Project chat" : undefined} aria-current={id === level ? "page" : undefined}
-      onClick={() => navigate({ project, level: id })} className={cn(PAGE, "h-9 hover:bg-sidebar-accent")}>{label}</button>)}
+      onClick={() => navigate({ project, level: id })} className={cn(PAGE, "h-9 not-aria-[current]:hover:bg-sidebar-accent")}>{label}</button>)}
   </nav>;
 }

@@ -510,9 +510,8 @@ export function Console({ account }) {
   const openTasks = () => level === "session" && selected.session ? setPanel("tasks") : level === "project" ? setProjectPanel(true) : navigate({ project, level: "tasks" });
   // A phone shows one screen at a time.
   const phoneChat = !wide && isChat({ ...selected, project });
-  // A project's Threads, Tasks and PRs carry its name there, on the sidebar's tone with the thread lists and Projects.
+  // A project's Threads, Tasks and PRs carry its name in the header.
   const phoneTabs = !wide && Boolean(selected.project) && Boolean(projectTab(level));
-  const phoneList = phoneTabs || (!wide && (threadsView || projectsView || settingsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
   const awayProps = { mode: data.mode || undefined, scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
   // The factory's state in the header; the project chat has its status line and the Factory page says it itself.
@@ -584,7 +583,7 @@ export function Console({ account }) {
   const actionNotice = <ActionNotice notice={notice} quiet={quiet} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
   return <SurfaceContext.Provider value={{ surfaces, answerOf: sentTo, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
     <ConnectionLight connection={connection} freshAt={freshAt} now={now} retry={retry}/><UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
-    {wide && <aside aria-label="Projects and threads" className="hidden w-72 shrink-0 bg-sidebar text-sidebar-foreground md:block"><ThreadSidebar {...threadProps}/></aside>}
+    {wide && <aside aria-label="Projects and threads" className="dark hidden w-72 shrink-0 bg-sidebar text-sidebar-foreground md:block"><ThreadSidebar {...threadProps}/></aside>}
     <Sheet open={Boolean(factoryOpen)} onOpenChange={open => !open && setFactoryOpen("")}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
         <div className="px-4 pt-4"><SheetTitle className="break-all">Factory in {factoryOpen}</SheetTitle>
@@ -617,19 +616,19 @@ export function Console({ account }) {
         } catch (err) { setOutcomeError(err.message); }
         finally { setWorking(false); }
       }}/>
-    <main className={cn("flex min-w-0 flex-1 flex-col", phoneList && "bg-sidebar")}>
+    <main className="flex min-w-0 flex-1 flex-col">
       {!data.updatesPaused && <DeployedBanner deployed={data.deployed}/>}
-      <header ref={headerRef} className={cn("@container relative z-10 flex min-h-12 shrink-0 items-center gap-2 bg-background px-3 py-1.5 shadow-surface max-md:min-h-15 max-md:gap-1 max-md:px-2 max-md:shadow-[0_1px_0_var(--border)]", phoneList && "bg-sidebar")}>
-        {isChat({ ...selected, project }) && <Button variant="ghost" size="icon" className={cn("relative -ml-1.5 justify-start md:hidden", allDecisions.length > 0 && "w-11")} title="Back"
+      <header ref={headerRef} className="dark @container relative z-10 flex min-h-16 shrink-0 items-center gap-2 bg-sidebar px-3 py-2 text-foreground max-md:gap-1 max-md:px-2 max-md:py-1">
+        {isChat({ ...selected, project }) && <Button variant="ghost" size="icon" className={cn("relative justify-start focus-visible:ring-inset md:hidden", allDecisions.length > 0 && "w-11")} title="Back"
           aria-label={"Back" + (allDecisions.length ? `, ${allDecisions.length} waiting on you` : "")} onClick={() => history.back()}><ChevronLeft/>
-          {allDecisions.length > 0 && <span aria-hidden className="absolute right-0 top-1/2 min-w-4 -translate-y-1/2 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-medium leading-4 tabular-nums text-primary-foreground">{allDecisions.length}</span>}
+          {allDecisions.length > 0 && <span aria-hidden className="absolute right-0 top-1/2 min-w-4 -translate-y-1/2 rounded-full bg-primary px-1 text-center text-[0.6875rem] font-bold leading-4 tabular-nums text-primary-foreground">{allDecisions.length}</span>}
         </Button>}
         {projectsView && selected.from === "chat" && <Button variant="ghost" size="icon" className="md:hidden" aria-label="Back" title="Back" onClick={() => history.back()}><ChevronLeft/></Button>}
         <div className={cn("min-w-0 flex-1", !phoneChat && !(projectsView && selected.from) && "max-md:pl-1.5")}>
           {level === "session" ? <>
             <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
               {/* The agent names the header; the thread sits under it as the way back to the thread chat (docs/threads.md "Thread view"). */}
-              <h1 className="min-w-0 truncate text-base font-semibold" title={selected.session}>
+              <h1 className="min-w-0 truncate text-xl font-extrabold tracking-tight" title={selected.session}>
                 {selected.session ? <AgentName address={selected.session} name={sessionName}/> : title}
               </h1>
               {switcher}
@@ -641,7 +640,7 @@ export function Console({ account }) {
               openThread={() => navigate({ project, level: "thread", thread: currentThread.id })} parentName={agent?.parent && chatName(data.agents.find(item => item.id === agent.parent))} openParent={() => openAddress(agent.parent)}/>
           </> : level === "thread" ? <>
             <div className="flex min-w-0 items-center gap-1.5">
-              <h1 className="min-w-0 truncate text-base font-semibold">{currentThread?.title || "Thread"}</h1>
+              <h1 className="min-w-0 truncate text-xl font-extrabold tracking-tight">{currentThread?.title || "Thread"}</h1>
               {switcher}
             </div>
             <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
@@ -649,14 +648,14 @@ export function Console({ account }) {
               {currentThread && <ThreadPlace place={currentThread.place} branch={currentThread.branch} className="shrink"/>}
             </p>
           </> : phoneChat ? <>
-            <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
+            <h1 className="truncate text-2xl font-extrabold tracking-tight">{title}</h1>
             <p className="flex min-w-0 text-xs">{projectButton}</p>
           </> : phoneTabs ? <>
             {project.length <= LONG_NAME && <p className="text-xs text-muted-foreground">{projectTab(level)}</p>}
-            <h1 className="line-clamp-2 text-base font-semibold leading-tight wrap-anywhere">{project}</h1>
+            <h1 className={cn("line-clamp-2 font-extrabold leading-tight tracking-tight wrap-anywhere", project.length > 20 ? "text-sm min-[390px]:text-base" : "text-lg min-[390px]:text-xl")}>{project}</h1>
           </> : <>
             {!projectsView && !settingsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
-            <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
+            <h1 className="truncate text-2xl font-extrabold tracking-tight">{title}</h1>
           </>}
         </div>
         {factory && <span className="contents md:@max-[48rem]:hidden"><FactoryButton project={project} factory={factory} disabled={!ready} open={name => navigate({ project: name, level: "factory" })}/></span>}
@@ -698,11 +697,11 @@ export function Console({ account }) {
             </>}/>
         </div>}
         {level === "session" && selected.session && !agent?.session && <span className="order-2 md:@min-[35rem]:hidden"><SessionMenu node={{ id: selected.session }} label={"Session actions for " + selected.session + awayName} mark={awayMark} detailsAction={phoneItems}/></span>}
-        {level === "session" && selected.session && <Button variant={panel ? "secondary" : "ghost"} size="icon" className="max-md:hidden @max-[16rem]:hidden" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
+        {level === "session" && selected.session && <Button variant="ghost" size="icon" className="aria-pressed:picked max-md:hidden @max-[16rem]:hidden" aria-label={panel ? "Close panel" : "Open panel"} aria-pressed={Boolean(panel)}
           title="Diff, PR, activity, tasks and raw" onClick={() => setPanel(panel === "diff" ? "activity" : "diff")}><PanelRight/></Button>}
         {level === "project" && project && <Button variant="ghost" size="icon" className="max-md:hidden @max-[16rem]:hidden" aria-label={"Clear the " + project + " chat"} title="Clear chat"
           disabled={!ready || working} onClick={() => clearChat("")}><Eraser/></Button>}
-        {level === "project" && project && !composing && <Button variant={shownPanel ? "secondary" : "ghost"} size="icon" className="@max-[16rem]:hidden" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
+        {level === "project" && project && !composing && <Button variant="ghost" size="icon" className="aria-pressed:picked @max-[16rem]:hidden" aria-label={shownPanel ? "Close tasks" : "Open tasks"} aria-pressed={Boolean(shownPanel)}
           title="Tasks and the plan" onClick={() => setProjectPanel(!projectPanel)}><ListTodo/></Button>}
         {(level === "project" || level === "thread") && project && <span className="order-2 md:@min-[16rem]:hidden"><SessionMenu node={{}} label={"Chat actions" + awayName} mark={awayMark} detailsAction={<>
           {phoneItems}
@@ -719,7 +718,7 @@ export function Console({ account }) {
       {level === "thread" && !comparingTab && <ThreadAgents comparing={compare.comparing} project={project} compare={() => showTab("compare")} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
         {composing && <div className="mx-auto mt-auto w-full max-w-3xl px-1 pb-2">
-          <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
+          <h2 className="text-lg font-bold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>
         </div>}
         {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={counted.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []} noSandbox={data.noSandbox} sandboxDown={data.sandboxDown} hostStarts={data.hostStarts === true}
@@ -765,7 +764,7 @@ export function Console({ account }) {
       </div>}
       {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} comparing={compare.comparing} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || settingsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
-        <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
+        <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className={cn("mx-auto w-full max-w-3xl py-5", overview ? "gap-8 px-4" : "gap-5 px-3 md:px-4")}>
           {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
@@ -787,7 +786,7 @@ export function Console({ account }) {
             {/* One list: on Home PrFlow is a line with the open count and the PRs that can land now; the PRs page has them all. */}
             {overview && <PrFlow/>}
             {overview && data.projects.filter(item => item.paused).map(item =>
-              <button key={item.id} type="button" className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm"
+              <button key={item.id} type="button" className="flex min-h-11 items-center justify-between gap-2 border-b py-2 text-left text-sm"
                 onClick={() => navigate({ project: item.id, level: "project" })}>
                 <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
               </button>)}
@@ -831,7 +830,7 @@ export function Console({ account }) {
         </div>
       </ChatContainerRoot>)}
       {prsView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"prs " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
-      {factoryView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"factory " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><FactoryPage key={project} project={project} tasks={data.tasks?.tasks} agents={data.agents} now={now} action={action} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })}/></div>}
+      {factoryView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"factory " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-4 py-5"><FactoryPage key={project} project={project} tasks={data.tasks?.tasks} agents={data.agents} now={now} action={action} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })}/></div>}
       {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>

@@ -24,7 +24,7 @@ const INITIAL_COMPONENTS = {
   a: function LinkComponent({ href, children, ...props }) {
     // A button: the chat opens the tagged session (or harness) on tap through event delegation on data-mention.
     if (href === "#mention") return <button type="button" data-mention className="mention rounded-md bg-primary/10 px-1 font-medium text-primary hover:underline dark:bg-primary/15 dark:hover:bg-primary/25 dark:hover:no-underline">{children}</button>
-    if (href?.startsWith("#project=") && href.includes("&level=tasks&task=")) return <a href={href} className="font-medium text-primary underline underline-offset-2">{children}</a>
+    if (href?.startsWith("#project=") && href.includes("&level=tasks&task=")) return <a href={href} className="font-medium underline underline-offset-2">{children}</a>
     return <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2" {...props}>{children}</a>
   },
   code: function CodeComponent({ className, children, ...props }) {
@@ -36,7 +36,7 @@ const INITIAL_COMPONENTS = {
       return (
         <span
           className={cn(
-            "bg-primary-foreground rounded-sm px-1 font-mono text-sm",
+            "bg-muted rounded-sm px-1 font-mono text-sm",
             className
           )}
           {...props}

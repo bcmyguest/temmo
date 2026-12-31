@@ -20,6 +20,8 @@ import { Avatar, Dot, ago } from "./chat-shared";
 const SUBAGENT_DOT = { running: "bg-live", finished: "bg-muted-foreground/40", stale: "bg-muted-foreground" };
 const GROUPS = [["waiting", "Waiting on you"], ["failed", "Failed"], ["working", "Working"], ["afk", "AFK hold"]];
 const METER_TONE = { full: "text-destructive", warn: "font-medium text-foreground" };
+// Only what waits on the operator or works now stands on a card; the rest are divided rows.
+const CARDED = ["waiting", "working"];
 const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
 
 
@@ -41,7 +43,7 @@ function Action({ action }) {
 /** A session's actions menu; Dispose waits until the session is offline and registered. */
 export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, focusAfter, mark, label = "Actions for " + node.id }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className={cn("relative shrink-0", detailsAction ? "size-11" : "size-8")} aria-label={label}><MoreHorizontal className="size-4"/>
+    <DropdownMenuTrigger asChild><Button data-tap variant="ghost" size="icon" className={cn("relative shrink-0", detailsAction ? "size-11" : "size-8")} aria-label={label}><MoreHorizontal className="size-4"/>
       {mark && <span aria-hidden data-away-mark className="md:@min-[16rem]:hidden absolute right-2 top-2.5 size-1.5 rounded-full bg-muted-foreground"/>}</Button></DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="max-md:min-w-56 max-md:[&_[data-slot=dropdown-menu-item]]:min-h-11" onCloseAutoFocus={event => {
       // The closing menu holds focus, so a form its item opened gets it here.
@@ -69,14 +71,14 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
   const label = running.length ? running.length + " subagent" + (running.length === 1 ? "" : "s") : "";
   const meter = contextMeter(node.context || {});
   return <li data-session={node.id} className="flex min-w-0 flex-col gap-2">
-    <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-sm", node.state === "waiting" && "ring-1 ring-primary/55")}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5 text-sm", CARDED.includes(node.state) ? "rounded-xl bg-card px-3 py-3 shadow-surface" : "border-b pb-3 pt-1", node.state === "waiting" && "ring-2 ring-primary")}>
       {compact ? <div className="flex min-w-0 items-center gap-1">
         <button type="button" onClick={() => open(node)} aria-label={"Open " + name + (node.model ? " · " + node.model : "")}
-          className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 rounded-md text-left hover:bg-accent">
+          className="flex min-h-11 min-w-0 flex-1 items-start gap-3 rounded-md text-left hover:bg-accent">
           <Avatar address={node.id} className="mt-0.5 size-8 text-xs"/>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex w-full min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate font-medium" title={name}>{name}</span>
+            <span className="min-w-0 flex-1 truncate text-base font-semibold" title={name}>{name}</span>
             <StateChip state={node.state}/>
           </span>
           <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -85,7 +87,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
             {activity && <span className="shrink-0">· {activity}</span>}
             {meter.text && <span data-context={meter.level} title="Context used" className={cn("shrink-0", METER_TONE[meter.level])}>· context {meter.text}</span>}
           </span>
-          {node.model && <span data-session-model className="w-full truncate font-mono text-xs text-muted-foreground" title={node.id + " · " + node.model}>{name === short(node.id) ? node.model : short(node.id) + " · " + node.model}</span>}
+          {node.model && <span data-session-model className="w-full truncate text-xs text-muted-foreground" title={node.id + " · " + node.model}>{name !== short(node.id) && <span className="font-mono">{short(node.id)} · </span>}{node.model}</span>}
           <CheckoutLine checkout={node.checkout}/>
           <WorkLine work={node.work}/>
           </span>
@@ -102,12 +104,12 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-start gap-2">
-            <span className="line-clamp-2 min-w-0 flex-1 break-words font-medium" title={node.threadTitle || node.name || node.id}>{node.threadTitle || node.name || short(node.id)}</span>
+            <span className="line-clamp-2 min-w-0 flex-1 break-words text-base font-semibold" title={node.threadTitle || node.name || node.id}>{node.threadTitle || node.name || short(node.id)}</span>
             <StateChip state={node.state}/>
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{short(node.id)}</span>
-            {node.model && <span data-session-model title="Model" className="min-w-0 break-all font-mono">· {node.model}</span>}
+            {node.model && <span data-session-model title="Model" className="min-w-0 break-all">· {node.model}</span>}
             {node.owner && <span title="Agent owner">· @{node.owner}</span>}
             {node.harness && <span title="Agent type">· {HARNESS_LABELS[node.harness] || node.harness}</span>}
             {node.team && <span title="Team and role">· {node.team} · {node.role}</span>}
@@ -167,7 +169,7 @@ function SessionCard({ node, now, open, openAddress, openInbox, dispose, raw, di
 export function InactiveSessions({ count, failed = 0, open, onToggle, children }) {
   return <section data-group="offline" aria-label="Inactive sessions">
     <button type="button" aria-expanded={open} onClick={() => onToggle(!open)}
-      className="flex min-h-10 w-full items-center gap-1.5 text-left text-sm font-medium text-muted-foreground">
+      className="flex min-h-11 w-full items-center gap-1.5 text-left text-sm font-medium text-muted-foreground">
       <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")}/>
       {open ? "Hide" : "Show"} {count} inactive{failed > 0 && " · " + failed + " failed"}
     </button>
@@ -188,19 +190,18 @@ export function SessionList({ sessions, now, open, openAddress, openInbox, dispo
   const countNodes = nodes => nodes.reduce((total, node) => total + 1 + countNodes(node.children), 0);
   const failedCount = countNodes(failed);
   const inactiveCount = failedCount + countNodes(idle) + countNodes(offline) + countNodes(dead);
-  return <div className="flex min-w-0 flex-col gap-5">
+  return <div className="flex min-w-0 flex-col gap-8">
     {GROUPS.map(([group, title]) => {
       const list = openGroups.get(group) || [];
       const elsewhere = group === "waiting" ? waitingElsewhere(waiting, addresses(list)) : 0;
       if (!list.length && !elsewhere) return null;
-      if (waitingRow && group === "waiting") return <section key={group} data-group={group} aria-label={title} className="relative flex min-h-13 items-center gap-2 rounded-2xl bg-card px-3.5 shadow-surface">
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATE_DOT[group])}/>
-        <h2 className="flex-1 text-sm font-medium text-primary">{title} · {waiting.length || list.length}</h2>
-        <button type="button" onClick={openInbox} data-waiting-elsewhere={elsewhere} className="flex items-center gap-2 text-sm text-muted-foreground after:absolute after:inset-0 after:rounded-2xl">Open Decisions<ChevronRight aria-hidden className="size-4 text-foreground"/></button>
+      if (waitingRow && group === "waiting") return <section key={group} data-group={group} aria-label={title} className="relative flex min-h-16 items-center gap-2 rounded-xl bg-primary px-4 max-[359px]:px-3 text-primary-foreground">
+        <h2 className="flex-1 whitespace-nowrap text-lg font-bold max-[359px]:text-base">{title} · {waiting.length || list.length}</h2>
+        <button type="button" onClick={openInbox} data-waiting-elsewhere={elsewhere} className="flex items-center gap-1 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl">Open Decisions<ChevronRight aria-hidden className="size-4"/></button>
       </section>;
       const body = <ul className="flex flex-col gap-2">{list.map(card)}</ul>;
       return <section key={group} data-group={group} aria-label={title}>
-        <h2 className={cn("flex items-center gap-2 pb-2 text-sm font-medium", group === "waiting" ? "text-primary" : "text-muted-foreground")}><span aria-hidden className={cn("size-2 rounded-full", STATE_DOT[group])}/>{title} · {group === "waiting" ? waiting.length || list.length : list.length}</h2>{list.length > 0 && body}
+        <h2 className={cn("flex items-center gap-2 pb-3 text-lg font-bold", group === "waiting" && "text-primary")}><span aria-hidden className={cn("size-2 rounded-full", STATE_DOT[group])}/>{title} · {group === "waiting" ? waiting.length || list.length : list.length}</h2>{list.length > 0 && body}
         {elsewhere > 0 && <button type="button" onClick={openInbox} data-waiting-elsewhere={elsewhere}
           className="flex min-h-9 items-center text-xs font-medium text-primary underline-offset-2 hover:underline max-md:min-h-11">{elsewhereLabel(elsewhere, list.length)}</button>}
       </section>;
@@ -245,7 +246,7 @@ export function SubagentList({ rows, session, run, pick, when, now, back, childR
   };
   const children = <ul aria-label="Child sessions" className="flex min-w-0 flex-col gap-2">
     {childRuns.map(child => <li key={child.id}>
-      <button type="button" onClick={() => openChild(child)} className="flex w-full min-w-0 items-start gap-2.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-left text-sm">
+      <button type="button" onClick={() => openChild(child)} className="flex w-full min-w-0 items-start gap-2.5 border-b py-2.5 text-left text-sm hover:bg-accent">
         <CircleDot aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="min-w-0 font-medium">{child.kind} · {short(child.id)} · {childState(child)}</span>
@@ -260,7 +261,7 @@ export function SubagentList({ rows, session, run, pick, when, now, back, childR
   {childRuns.length > 0 && children}
   <ul aria-label="Subagents" className="flex min-w-0 flex-col gap-2">
     {[...runs].reverse().map(row => <li key={row.id}>
-      <button type="button" onClick={() => pick(row.run)} className="flex w-full min-w-0 items-start gap-2.5 rounded-2xl bg-card shadow-surface px-3 py-2.5 text-left text-sm">
+      <button type="button" onClick={() => pick(row.run)} className="flex w-full min-w-0 items-start gap-2.5 border-b py-2.5 text-left text-sm hover:bg-accent">
         {runState(row, now) === "running" ? <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-live"/> : <CircleDot aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">

@@ -41,10 +41,10 @@ export function SettingSwitch({ id: named, title, about, folded, checked, disabl
   const unique = useId(), id = named ?? unique;
   return <section aria-labelledby={id} className={cn("flex flex-col gap-2 text-sm", className)}>
     <div className="flex min-h-11 items-center gap-3">
-      <h3 id={id} className="min-w-0 flex-1 font-medium">{title}</h3>
+      <h3 id={id} className="min-w-0 flex-1 text-base font-semibold">{title}</h3>
       <Switch aria-labelledby={id} aria-describedby={id + "-about"} checked={checked} disabled={disabled} onCheckedChange={onChange}
-        className="relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border border-muted-foreground bg-muted p-0.5 before:absolute before:-inset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[checked]:border-primary data-[checked]:bg-primary">
-        <SwitchThumb className="size-4 rounded-full bg-muted-foreground transition-transform data-[checked]:translate-x-4 data-[checked]:bg-primary-foreground motion-reduce:transition-none"/>
+        className="relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border border-muted-foreground bg-muted p-0.5 before:absolute before:-inset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[checked]:border-selected data-[checked]:bg-selected">
+        <SwitchThumb className="size-4 rounded-full bg-muted-foreground transition-transform data-[checked]:translate-x-4 data-[checked]:bg-selected-foreground motion-reduce:transition-none"/>
       </Switch>
     </div>
     <div id={id + "-about"} className="flex flex-col gap-1 text-xs text-muted-foreground">

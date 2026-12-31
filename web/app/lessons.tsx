@@ -78,7 +78,7 @@ export function LessonsBody({ loaded, openTask, keep = lessons => lessons }: { l
       <p className="mt-1 text-xs text-muted-foreground">Each new session gets the most-reinforced ones in its first prompt.</p>
     </details>
     {library.harnesses.map(({ harness, lessons }) => ({ harness, lessons: keep(lessons) })).filter(({ lessons }) => lessons.length).map(({ harness, lessons }) => <section key={harness} aria-label={harness + " lessons"}>
-      <h3 className="text-xs font-medium text-muted-foreground">{harness} <span className="font-normal">· {lessons.length}</span></h3>
+      <h3 className="text-base font-semibold">{harness} <span className="font-normal">· {lessons.length}</span></h3>
       <ul className="flex flex-col">
         {lessons.map((lesson) => <LessonItem key={lesson.lesson} lesson={lesson} openTask={(task) => openTask(library.project, task)}/>)}
       </ul>

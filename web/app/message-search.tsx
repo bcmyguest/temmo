@@ -87,7 +87,7 @@ export function MessageSearch({ now, navigate, icon = false }: { icon?: boolean;
     <DialogContent initialFocus="#message-search"
       className="flex-col gap-2 bg-popover p-3 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40 data-open:flex data-[presentation=dialog]:mx-auto data-[presentation=dialog]:mt-[10dvh] data-[presentation=dialog]:max-h-[75dvh] data-[presentation=dialog]:w-[min(40rem,calc(100vw-2rem))] data-[presentation=dialog]:rounded-xl data-[presentation=sheet]:h-[85dvh] data-[presentation=sheet]:rounded-t-xl">
       <div className="flex items-center justify-between gap-2 pl-1">
-        <DialogTitle className="text-base font-semibold">Search messages</DialogTitle>
+        <DialogTitle className="text-lg font-bold">Search messages</DialogTitle>
         <DialogClose aria-label="Close search" className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-11"><X aria-hidden className="size-4"/></DialogClose>
       </div>
       <Field className="flex flex-col gap-1">

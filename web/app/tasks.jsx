@@ -18,7 +18,7 @@ const PRIORITY_BADGE = {
   P3: "border-border bg-transparent text-muted-foreground",
 };
 const VIEWS = [["agenda", "Agenda"], ["board", "Board"], ["graph", "Graph"], ["shipped", "Shipped"]];
-const CARD = "flex w-full min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface p-3 text-left text-sm";
+const ROW = "flex w-full min-w-0 flex-col gap-1.5 py-3 text-left text-sm", CARD = ROW + " rounded-2xl bg-card px-3 shadow-surface";
 // The Agenda's groups below Waiting on you: id, name, dot, rows shown before Show more, starts collapsed.
 const AGENDA = [
   ["progress", "Working now", "bg-live", 8],
@@ -99,7 +99,7 @@ export function ReviewTask({ task, review, decide, age, sent }) {
   const send = async (decision, text) => {
     if (await decide(task.id, decision, text, { commit: review.commit, submission: review.submission })) setNote("");
   };
-  return <li className={cn(WAITING_CARD, open && "border-primary/50")}>
+  return <li className={cn(WAITING_CARD, open && "border-primary")}>
     <TaskMetadata task={task} fullId/>
     <p className="font-medium leading-snug wrap-break-word">{task.title}</p>
     {review.criteria && <p className="text-xs text-muted-foreground break-words">Asked for: {review.criteria}</p>}
@@ -117,13 +117,13 @@ export function ReviewTask({ task, review, decide, age, sent }) {
     </p> : review.stale && <p className="text-xs text-muted-foreground">
       The branch moved past this commit, so this packet can no longer be decided. Queue the task for a fresh build.
     </p>}
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 max-md:gap-x-1">
       {open && sent?.done ? sent.result : open && <>
         <Button type="button" size="sm" className={CONTROL} {...sent?.button("accept")} onClick={() => send("accept")}>{sent?.word("accept") ?? "Accept build"}</Button>
         <Button ref={returnButton} type="button" size="sm" variant="outline" className={CONTROL} aria-expanded={returning} {...sent?.button()}
           onClick={() => !sent?.locked && setReturning(!returning)}>Return</Button>
       </>}
-      <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} aria-expanded={diff === true}
+      <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground max-md:px-1.5")} aria-expanded={diff === true}
         onClick={() => setDiff(!diff)}>View the diff</Button>
     </div>
     {open && returning && !sent?.done && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}
@@ -180,7 +180,7 @@ const Card = memo(function Card({ task, age, compose, open, fullId, continuation
       {task.blockers?.length > 0 && <span>waits on {task.blockers.join(", ")}</span>}
     </div>
     {task.question?.answer && <p className="break-words text-xs"><span className="text-muted-foreground">{task.question.text} → </span><span className="font-medium">{task.question.answer.text}</span></p>}
-    {task.last && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
+    {task.last && <p className="flex min-w-0 gap-2 text-xs">
       <span ref={noteLine} className={cn("min-w-0 flex-1 wrap-anywhere", longNote && (wholeNote ? "whitespace-pre-line" : "line-clamp-6"))}>{task.last.text}</span>
       <span className="shrink-0 text-muted-foreground">{age} ago</span>
     </p>}
@@ -225,7 +225,7 @@ function ContinueBuilder({ task, harnesses, launch }) {
     setPending(true);
     try { await launch(task.id, harness); } finally { setPending(false); }
   }}>
-    <select aria-label="Replacement harness" value={harness} disabled={pending} onChange={event => select(event.target.value)}>
+    <select aria-label="Replacement harness" className="min-h-9 rounded-md border bg-background px-2 max-md:min-h-11" value={harness} disabled={pending} onChange={event => select(event.target.value)}>
       {choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
     </select>
     <Button type="submit" size="sm" variant="outline" disabled={pending}>
@@ -245,7 +245,7 @@ function BuilderRecovery({ task, recover }) {
     try { await recover(task.id, nextHarness); }
     finally { setBusy(false); }
   }
-  return <section aria-label="Builder recovery" className="flex flex-col gap-2 rounded-xl border border-primary/50 p-3 text-xs">
+  return <section aria-label="Builder recovery" className="flex flex-col gap-2 rounded-xl border border-primary p-3 text-xs">
     <p className="font-medium">Builder needs recovery</p>
     {!task.last && <p>No progress update recorded</p>}
     <p className="wrap-anywhere">Worktree {worktree}</p>
@@ -253,7 +253,7 @@ function BuilderRecovery({ task, recover }) {
     {backup && <p className="wrap-anywhere">Saved workspace {backup}</p>}
     {task.recovery.sandboxWorkspace && <p>Workspace available to retrieve from the previous sandbox</p>}
     <Button type="button" variant="outline" disabled={busy} onClick={() => launch()}>Restart {harness}</Button>
-    <select aria-label="Replacement builder" className="min-h-9 rounded-md border bg-background px-2"
+    <select aria-label="Replacement builder" className="min-h-9 rounded-md border bg-background px-2 max-md:min-h-11"
       value={replacement} disabled={busy} onChange={event => setReplacement(event.target.value)}>
       <option value="">Choose a replacement</option>
       {choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
@@ -272,7 +272,7 @@ export function TaskQuestionCard({ task, decide, skip, compose, fullId, asked, s
   const q = task.question;
   // A tapped option says what happens to it; the Answer button does for typed text.
   const tapped = q.options?.includes(sent?.value) ? sent.value : "";
-  return <li className={cn(WAITING_CARD, !sent?.done && "border-primary/50")}>
+  return <li className={cn(WAITING_CARD, !sent?.done && "border-primary")}>
     <TaskMetadata task={task} fullId={fullId}/>
     <button type="button" onClick={() => compose(task.id)} className="w-full text-left max-md:min-h-11 font-medium leading-snug wrap-break-word hover:underline">{task.title}</button>
     <p className="wrap-anywhere">{q.text}</p>
@@ -299,10 +299,10 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
     <span aria-hidden className={cn("inline-block size-2 rounded-full", DOT[status])}/>{statusLabel(status)} · {list.length}
   </>;
   return <section aria-label={status} data-task-column={status} className={cn("flex min-w-0 flex-col gap-2",
-    !fullId && "min-h-0 snap-start rounded-xl border bg-muted/30 p-2", target && "ring-2 ring-inset ring-ring")}>
-    <h2 className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+    !fullId && "min-h-0 snap-start p-1", target && "ring-2 ring-inset ring-ring")}>
+    <h2 className="flex shrink-0 items-center gap-2 text-lg font-bold">
       {toggle ? <button type="button" aria-expanded={!collapsed} onClick={toggle}
-        className="flex w-full items-center gap-2 py-1">
+        className="flex w-full items-center gap-2 max-md:min-h-11">
         {heading}<span aria-hidden className="ml-auto">{collapsed ? "+" : "−"}</span>
       </button> : heading}
     </h2>
@@ -328,8 +328,8 @@ function AgendaRow({ task, now, inspect, group, ownerStates }) {
   // Work under way without an owner is worth noticing; a backlog task has none by nature.
   const ownerless = !owner && ["progress", "blocked"].includes(group);
   const reason = noVerdict(task);
-  return <li className={cn(CARD, LAZY)}>
-    <button type="button" onClick={() => inspect(task.id)} className="flex w-full min-w-0 items-center text-left font-medium leading-snug wrap-anywhere hover:underline max-md:min-h-11">{task.title}</button>
+  return <li className={cn(group === "progress" ? CARD : ROW, LAZY)}>
+    <button type="button" onClick={() => inspect(task.id)} className="flex w-full min-w-0 items-center text-left text-base font-semibold leading-snug wrap-anywhere hover:underline max-md:min-h-11">{task.title}</button>
     <TaskMetadata task={task} showId={false}/>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       {group === "backlog" && <span>{statusLabel(task.status)}</span>}
@@ -345,7 +345,7 @@ function AgendaRow({ task, now, inspect, group, ownerStates }) {
     {task.review && <ReviewLine review={task.review}/>}
     {reason && <p className="text-xs text-muted-foreground">{statusLabel(task.status)} · no action for you: {reason}</p>}
     {task.question && !task.question.answer && <p className="text-xs text-muted-foreground wrap-anywhere">Unanswered: {task.question.text}</p>}
-    {task.last && task.status !== "done" && <p className="flex min-w-0 gap-2 border-l-2 pl-2 text-xs">
+    {task.last && task.status !== "done" && <p className="flex min-w-0 gap-2 text-xs">
       <span className="line-clamp-3 min-w-0 flex-1 wrap-anywhere">{task.last.text}</span>
       <span className="shrink-0 text-muted-foreground">{ageOf(task.last.at, now)} ago</span>
     </p>}
@@ -359,13 +359,13 @@ function AgendaGroup({ id, name, dot, first, folded = false, items, count = item
   const heading = <>{dot && <span aria-hidden className={cn("size-2 rounded-full", dot)}/>}{name} · {count}</>;
   const rest = items.length - shown;
   return <section aria-label={name} data-agenda-group={id} className="flex min-w-0 flex-col gap-2">
-    <div className="flex items-center justify-between gap-2"><h2 className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm font-medium", id === "waiting" && count ? "text-primary" : "text-muted-foreground")}>
+    <div className="flex items-center justify-between gap-2"><h2 className="flex min-w-0 flex-1 items-center gap-2 text-lg font-bold">
       {folded ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 py-1 max-md:min-h-11">
         {heading}<span aria-hidden className="ml-auto">{open ? "−" : "+"}</span>
       </button> : heading}
     </h2>{control}</div>
     {!items.length && empty && <p className="text-sm text-muted-foreground">{empty}</p>}
-    {open && items.length > 0 && <ul className={cn("flex min-w-0 flex-col", id === "waiting" ? "gap-4" : "gap-2")}>{items.slice(0, shown).map(row)}</ul>}
+    {open && items.length > 0 && <ul className={cn("flex min-w-0 flex-col", id === "waiting" ? "gap-4" : id === "progress" ? "gap-2" : "divide-y border-y")}>{items.slice(0, shown).map(row)}</ul>}
     {open && rest > 0 && <Button type="button" size="sm" variant="outline" className="self-start max-md:min-h-11"
       onClick={() => setShown(shown + SHOW_MORE)}>{rest > SHOW_MORE ? `Show ${SHOW_MORE} more of ${rest}` : `Show ${rest} more`}</Button>}
   </section>;
@@ -373,9 +373,9 @@ function AgendaGroup({ id, name, dot, first, folded = false, items, count = item
 
 /** The card that stands in for the tasks while they load, when there are none, or when the store cannot be read. */
 function StateCard({ title, error = false, busy = false, children }) {
-  return <div role={error ? "alert" : "status"} className={cn("mx-auto w-full max-w-3xl shrink-0 rounded-2xl bg-card p-4 text-xs text-muted-foreground shadow-surface wrap-anywhere", error && "border border-destructive/50")}>
-    {title && <p className="mb-1 text-sm font-medium text-foreground">{title}</p>}
-    {busy && <LoaderCircle aria-hidden className="mr-2 inline size-3.5 animate-spin text-primary motion-reduce:animate-none"/>}{children}
+  return <div role={error ? "alert" : "status"} className={cn("mx-auto w-full max-w-3xl shrink-0 text-sm text-muted-foreground wrap-anywhere", error && "rounded-2xl border border-destructive/50 bg-card p-4")}>
+    {title && <p className="mb-1 text-base font-semibold text-foreground">{title}</p>}
+    {busy && <LoaderCircle aria-hidden className="mr-2 inline size-3.5 animate-spin motion-reduce:animate-none"/>}{children}
   </div>;
 }
 
@@ -404,9 +404,9 @@ function Agenda({ tasks, invalid, waiting, renderWaiting, answerOf, now, inspect
 /** One accepted build: the task it shipped, the landed commit, and what the review packet said changed. */
 function ShippedRow({ item, now }) {
   const changes = Array.isArray(item.files) && item.files.length ? `${plural(item.files.length, "file")} +${item.insertions || 0}/-${item.deletions || 0}` : "";
-  return <li className={cn(CARD, "gap-1")}>
+  return <li className={ROW}>
     <div className="flex min-w-0 items-center gap-2">
-      <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+      <span className="min-w-0 flex-1 truncate text-base font-semibold">{item.title}</span>
       <span className="shrink-0 text-xs text-muted-foreground">{ageOf(item.at, now)} ago</span>
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -432,7 +432,7 @@ function ShippedList({ board, now, markSeen }) {
       {shipped.length > 0 && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 max-md:h-11" disabled={busy}
         onClick={async () => { setBusy(true); try { await markSeen?.(); } finally { setBusy(false); } }}>Mark seen</Button>}
     </div>
-    {shipped.length ? <ul className="flex flex-col gap-2">{shipped.map(item => <ShippedRow key={item.id} item={item} now={now}/>)}</ul>
+    {shipped.length ? <ul className="flex flex-col divide-y border-y">{shipped.map(item => <ShippedRow key={item.id} item={item} now={now}/>)}</ul>
       : <p className="text-xs text-muted-foreground">Accepted builds show here until you mark them seen.</p>}
   </div>;
 }
@@ -556,8 +556,8 @@ export function TaskBoard({ project, board, ownerDot = () => null, ownerStates =
         ? inAgenda && <Agenda control={viewControl} tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} answerOf={answerOf} now={clock} inspect={inspectTask} ownerStates={ownerStates}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
-          {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}
-            aria-pressed={filter === status} className={cn("h-8 rounded-md", filter === status && "border-foreground/40")} onClick={() => {
+          {FILTERS.map(status => <Button key={status} type="button" size="sm" variant="outline"
+            aria-pressed={filter === status} className="h-8 rounded-md aria-pressed:picked max-md:h-9" onClick={() => {
               views.set(filterKey, status === "all" ? "" : status);
               stopDrag.current?.();
               setFilter(status);

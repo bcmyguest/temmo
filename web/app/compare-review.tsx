@@ -49,10 +49,10 @@ function Verdict({ result, attempts }: { result: ReviewResult; attempts: Attempt
   return <>
     {picked ? <>
       <p className="text-xs text-muted-foreground">Suggested by a reviewer who did not see the names</p>
-      <h2 className="flex items-center gap-1.5 font-semibold"><HarnessMark peer={picked.harness}/>{picked.name}</h2>
+      <h2 className="flex items-center gap-1.5 text-lg font-bold"><HarnessMark peer={picked.harness}/>{picked.name}</h2>
     </> : <>
       <p className="text-xs text-muted-foreground">From a reviewer who did not see the names</p>
-      <h2 className="font-semibold">No clear winner</h2>
+      <h2 className="text-lg font-bold">No clear winner</h2>
     </>}
     <p className="text-sm wrap-anywhere">{result.why} {result.instead}</p>
   </>;
@@ -63,10 +63,10 @@ export function ReviewCard({ review: { view, error, busy, again }, attempts, kep
   const done = view?.state === "done";
   // After the choice a new review would change nothing.
   const retry = !kept && ((done && (!view.result || view.older)) || (!view && error));
-  return <section aria-label="Suggestion" aria-live="polite" data-review={view?.state ?? ""} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3">
+  return <section aria-label="Suggestion" aria-live="polite" data-review={view?.state ?? ""} className="flex flex-col gap-1.5">
     {done && view.result ? <Verdict result={view.result} attempts={attempts}/>
-      : done || error ? <><h2 className="font-semibold">No suggestion</h2>{done && <p className="text-sm text-muted-foreground wrap-anywhere">{view.reason}</p>}</>
-      : <><h2 className="font-semibold">A reviewer is comparing the results</h2><p className="text-sm text-muted-foreground">It runs in its own sandbox and does not see which agent wrote what. This takes a few minutes; the rest of the page is ready.</p></>}
+      : done || error ? <><h2 className="text-lg font-bold">No suggestion</h2>{done && <p className="text-sm text-muted-foreground wrap-anywhere">{view.reason}</p>}</>
+      : <><h2 className="text-lg font-bold">A reviewer is comparing the results</h2><p className="text-sm text-muted-foreground">It runs in its own sandbox and does not see which agent wrote what. This takes a few minutes; the rest of the page is ready.</p></>}
     {done && view.older && <p className="text-sm text-muted-foreground">An agent changed its work after this review.</p>}
     {error && <p role="alert" className="text-sm text-destructive wrap-anywhere">The reviewer could not be reached: {error}</p>}
     {retry && <Button type="button" size="sm" variant="outline" className="self-start max-sm:min-h-11" disabled={busy} onClick={() => void again()}>{busy ? "Asking…" : "Ask the reviewer again"}</Button>}

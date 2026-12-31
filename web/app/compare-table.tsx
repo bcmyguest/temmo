@@ -13,7 +13,7 @@ export type CompareRow = {
 export const count = (n: number, what: string) => `${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`;
 
 export function CompareTable({ compared, rows }: { compared: Item[]; rows: CompareRow[] }) {
-  return <div className="overflow-hidden rounded-xl border bg-card">
+  return <div className="-mx-3 overflow-hidden border-y">
     <table className="w-full table-fixed text-left text-sm">
       <thead className="border-b"><tr>{compared.map(({ attempt }) => <th key={attempt.n} scope="col" data-column={attempt.n} className="px-3 py-2.5 align-top font-semibold wrap-anywhere">
         <span className="flex min-w-0 items-center gap-1.5"><HarnessMark peer={attempt.harness}/><span className="min-w-0">{attempt.name}</span></span></th>)}</tr></thead>

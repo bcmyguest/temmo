@@ -876,12 +876,18 @@ The UI uses [shadcn/ui](https://ui.shadcn.com/docs) components with Tailwind CSS
 
 | Token | Use |
 |---|---|
-| `--primary` | What waits on the operator, and the operator's own actions. A selected tab, filter or menu row uses `secondary` or `accent`. |
+| `--primary` | Amber: what waits on the operator, and a screen's main action. |
+| `--selected` | Indigo: the chosen tab, row, option or switch, through the `picked` utility (`web/app/globals.css`), and your own messages. A menu row under the pointer or the arrow keys uses `accent`. |
+| `--ring` | The focus ring. |
 | `--live` | Work in progress: the Working chip, running tools and subagents, a building task. A finished turn or task is `muted-foreground`. |
 | `--destructive` | Errors, failures and blocked tasks. |
 | `--claude`, `--codex`, `--cursor`, `--opencode`, `--agent` | Which agent, never a state. |
 
 A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary, **failed** destructive, **working** live, **AFK hold** secondary, **idle** muted, **offline** dashed.
+
+**Type.** 30 px for a page's title, 18 px bold for a section heading, 16 px semibold for a card's title, 14 px for a list row and its text. A phone shows a project's name as the title at 18 to 20 px, and at 14 to 16 px when it is longer than 20 characters.
+
+**Lists.** Rows are divided by lines. A card marks only something that waits on the operator or is being worked on, and no card sits inside another.
 
 **Elevation** has three tiers. Flat (border, no fill, no shadow): rows inside a card or a turn, and banners. `shadow-surface`: cards on the page and incoming bubbles. `shadow-raised`: the composer, menus, popovers, sheets and the pull-to-refresh pill.
 
@@ -898,7 +904,7 @@ list, a 44 px tap target on a phone.
 
 From a project page load, Tab reaches **New thread** in 9 stops on a computer (wordmark, project switcher, Decisions, the
 project's three pages, the tasks strip and its one task, New thread) and 3 on a phone (Back, project name, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
-in the accent (`--ring` is `--primary`). When a phone swaps the thread list and the chat, focus moves to the first
+in the focus colour (`--ring`). When a phone swaps the thread list and the chat, focus moves to the first
 control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the project
 switcher's keyboard behaviour.
 

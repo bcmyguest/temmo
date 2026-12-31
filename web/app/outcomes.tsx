@@ -1,6 +1,7 @@
 import { Input } from "@ui-sdk/react/input";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
 type OutcomeRequestProps = {
   project: string;
@@ -70,14 +71,14 @@ export function OutcomeCards({ outcomes, tasks, inspect, controls }: OutcomeCard
         approved: done ? "Open · Acceptance check" : "Open · Tasks in progress",
         closed: "Closed",
       }[entry.state];
-      return <article key={entry.id} className="grid gap-2 rounded-xl bg-card shadow-surface p-3 text-sm [overflow-wrap:anywhere]">
-        <h2 className="font-semibold">{entry.outcome}</h2>
+      return <article key={entry.id} className={cn("grid gap-2 py-3 text-sm [overflow-wrap:anywhere]", entry.state === "proposed" ? "rounded-xl border border-primary bg-card px-3" : "border-y")}>
+        <h2 className="text-base font-semibold">{entry.outcome}</h2>
         <p className="text-muted-foreground">{status}</p>
         <p><strong>Acceptance check</strong> · {entry.check}</p>
         {entry.titles && <ul className="grid gap-1">
           {entry.titles.map((title, index) => {
             const task = linked?.[index];
-            return <li key={title}>{task ? <button type="button" className="min-h-9 text-left underline" onClick={() => inspect(task.id)}>
+            return <li key={title}>{task ? <button type="button" className="min-h-9 text-left underline max-md:min-h-11" onClick={() => inspect(task.id)}>
               {task.title}{task.status === "done" ? " · Done" : ""}
             </button> : title}</li>;
           })}

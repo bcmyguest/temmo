@@ -25,7 +25,7 @@ function shortAddress(address) {
 
 function RunRow({ run, open }) {
   return <li>
-    <button type="button" onClick={() => open(run)} className="flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-left text-xs hover:bg-sidebar-accent">
+    <button type="button" onClick={() => open(run)} className="flex w-full flex-col gap-0.5 rounded-md py-3 text-left text-xs hover:bg-accent">
       <span className="flex justify-between gap-2 font-mono">
         <span className="truncate">{run.pattern}</span>
         <span className={cn("shrink-0", run.status === "failed" ? "text-destructive" : "text-muted-foreground")}>{run.status}</span>
@@ -38,7 +38,7 @@ function RunRow({ run, open }) {
 // A running run as one column of the side-by-side grid: which role holds it, its task, and since when.
 function RunningRun({ run, open }) {
   return <li className="min-w-0">
-    <button type="button" onClick={() => open(run)} className="flex h-full w-full min-w-0 flex-col gap-1 rounded-lg border px-2 py-1.5 text-left text-xs hover:bg-sidebar-accent focus-visible:outline-2">
+    <button type="button" onClick={() => open(run)} className="flex h-full w-full min-w-0 flex-col gap-1 rounded-md border-t py-3 text-left text-xs hover:bg-accent focus-visible:outline-2">
       <span className="flex justify-between gap-2 font-mono">
         <span className="truncate font-medium">@{run.pattern}</span>
         <span className="shrink-0 text-muted-foreground">{run.id}</span>
@@ -56,7 +56,7 @@ function TeamRoster({ pattern, members, editing, go, act, busy, disabled, notice
   const savingDisabled = disabled || Boolean(busy) || !roster.length;
   return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-3 py-4 text-sm">
     <div className="flex items-center gap-2">
-      <h2 className="font-mono text-base font-semibold">@{pattern.name}</h2>
+      <h2 className="font-mono text-lg font-bold">@{pattern.name}</h2>
       <Tag>{pattern.removable ? "project team" : "global team"}</Tag>
     </div>
     {notice && <p role="alert" className="text-xs text-destructive">{notice}</p>}
@@ -77,9 +77,9 @@ function TeamRoster({ pattern, members, editing, go, act, busy, disabled, notice
       </div>
     </form> : <>
       <section className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-muted-foreground">Members</h3>
-        <ul className="flex flex-col gap-1.5">
-          {members.map((member, index) => <li key={index} className="rounded-lg border p-2 font-mono text-xs">{member}</li>)}
+        <h3 className="text-lg font-bold">Members</h3>
+        <ul className="flex flex-col divide-y border-y">
+          {members.map((member, index) => <li key={index} className="py-2.5 font-mono text-xs">{member}</li>)}
         </ul>
       </section>
       {pattern.removable && <div className="flex gap-2">
@@ -97,7 +97,7 @@ function PatternInspect({ pattern, own, go, act, busy, disabled, notice, raw }) 
   const openTeam = name => go({ pattern: name });
   return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-3 py-4 text-sm">
     <div className="flex flex-wrap items-center gap-2">
-      <h2 className="min-w-0 truncate font-mono text-base font-semibold">@{pattern.name}</h2>
+      <h2 className="min-w-0 truncate font-mono text-lg font-bold">@{pattern.name}</h2>
       <Tag>{SCOPE_LABELS[pattern.source] ?? pattern.source}</Tag>
       {pattern.invalid && <Tag tone="border-destructive text-destructive">invalid</Tag>}
     </div>
@@ -106,9 +106,9 @@ function PatternInspect({ pattern, own, go, act, busy, disabled, notice, raw }) 
     {canCopy(pattern.source) && <p className="text-xs text-muted-foreground">Read-only. Copy it to the project to change it.</p>}
 
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Roles</h3>
-      <ul className="flex flex-col gap-1.5">
-        {pattern.roles.map(role => <li key={role.id} className="rounded-lg border p-2 text-xs">
+      <h3 className="text-lg font-bold">Roles</h3>
+      <ul className="flex flex-col divide-y border-y">
+        {pattern.roles.map(role => <li key={role.id} className="py-3 text-xs">
           <div className="flex flex-wrap gap-2 font-mono"><span className="font-semibold">{role.id}</span>
             {role.pattern
               ? <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" onClick={() => openTeam(role.pattern)}>runs @{role.pattern}</button>
@@ -119,16 +119,16 @@ function PatternInspect({ pattern, own, go, act, busy, disabled, notice, raw }) 
     </section>
 
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Graph</h3>
+      <h3 className="text-lg font-bold">Graph</h3>
       <div className="rounded-xl bg-card shadow-surface p-2"><RoleGraph graph={graph} label={`Graph of ${pattern.name}`} openTeam={openTeam}/></div>
       {pattern.handoffs.length ? <HandoffDiagram handoffs={pattern.handoffs}/> : <p className="text-xs text-muted-foreground">No handoffs. A team starts its members directly.</p>}
     </section>
 
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Definition</h3>
+      <h3 className="text-lg font-bold">Definition</h3>
       <div className="flex gap-2">
-        <Button type="button" size="sm" aria-pressed={!raw} variant={raw ? "outline" : "secondary"} onClick={() => go({ pattern: pattern.name })}>Graph</Button>
-        <Button type="button" size="sm" aria-pressed={Boolean(raw)} variant={raw ? "secondary" : "outline"} onClick={() => go({ pattern: pattern.name, raw: "1" })}>Raw</Button>
+        <Button type="button" size="sm" aria-pressed={!raw} variant="outline" className="aria-pressed:picked" onClick={() => go({ pattern: pattern.name })}>Graph</Button>
+        <Button type="button" size="sm" aria-pressed={Boolean(raw)} variant="outline" className="aria-pressed:picked" onClick={() => go({ pattern: pattern.name, raw: "1" })}>Raw</Button>
         {pattern.editable && <Button type="button" size="sm" variant="outline" onClick={() => go({ pattern: pattern.name, edit: "1" })}>Edit</Button>}
         {!pattern.legacy && !pattern.invalid && (pattern.source === "project" || pattern.source === "global") && <Button type="button" size="sm" variant="outline" onClick={() => go({ author: "1", pattern: pattern.name })}>Refine with agent</Button>}
       </div>
@@ -136,8 +136,8 @@ function PatternInspect({ pattern, own, go, act, busy, disabled, notice, raw }) 
     </section>
 
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Runs</h3>
-      {own.length ? <ul className="flex flex-col gap-1.5">{own.map(run => <RunRow key={run.id} run={run} open={item => go({ run: item.id })}/>)}</ul>
+      <h3 className="text-lg font-bold">Runs</h3>
+      {own.length ? <ul className="flex flex-col divide-y border-y">{own.map(run => <RunRow key={run.id} run={run} open={item => go({ run: item.id })}/>)}</ul>
         : <p className="text-xs text-muted-foreground">No runs of this pattern yet.</p>}
     </section>
 
@@ -220,11 +220,11 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
     </div>
     {notice && <p role="alert" className="text-xs text-destructive">{notice}</p>}
     {!patterns.length && <p className="py-8 text-center text-muted-foreground">No patterns or teams yet.</p>}
-    <ul className="flex flex-col gap-1.5">
+    <ul className="flex flex-col divide-y border-y">
       {patterns.map(pattern => <li key={pattern.name}>
-        <button type="button" onClick={() => go({ pattern: pattern.name })} className="flex w-full flex-col gap-1 rounded-xl border px-3 py-2 text-left hover:bg-sidebar-accent">
+        <button type="button" onClick={() => go({ pattern: pattern.name })} className="flex w-full flex-col gap-1 rounded-md py-3 text-left hover:bg-accent">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 truncate font-mono font-medium">@{pattern.name}</span>
+            <span className="min-w-0 truncate font-mono text-base font-semibold">@{pattern.name}</span>
             <Tag>{SCOPE_LABELS[pattern.source] ?? pattern.source}</Tag>
             {pattern.invalid && <Tag tone="border-destructive text-destructive">invalid</Tag>}
           </span>
@@ -234,16 +234,16 @@ export function PatternsPage({ data, project, selected, navigate, call, disabled
       </li>)}
     </ul>
     {calls.edges.length > 0 && <section className="flex flex-col gap-2">
-      <h2 className="text-xs font-medium text-muted-foreground">How teams call each other</h2>
+      <h2 className="text-lg font-bold">How teams call each other</h2>
       <div className="rounded-xl bg-card shadow-surface p-2"><RoleGraph graph={calls} label="Map of which teams call which" openTeam={name => go({ pattern: name })}/></div>
     </section>}
     {running > 1 && <section className="flex flex-col gap-2">
-      <h2 className="text-xs font-medium text-muted-foreground">Running now</h2>
+      <h2 className="text-lg font-bold">Running now</h2>
       <ul aria-label="Runs running side by side" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">{live.map(run => <RunningRun key={run.id} run={run} open={item => go({ run: item.id })}/>)}</ul>
     </section>}
     {runs.length > 0 && <section className="flex flex-col gap-2">
-      <h2 className="text-xs font-medium text-muted-foreground">Recent runs</h2>
-      <ul className="flex flex-col gap-1.5">{runs.map(run => <RunRow key={run.id} run={run} open={item => go({ run: item.id })}/>)}</ul>
+      <h2 className="text-lg font-bold">Recent runs</h2>
+      <ul className="flex flex-col divide-y border-y">{runs.map(run => <RunRow key={run.id} run={run} open={item => go({ run: item.id })}/>)}</ul>
     </section>}
   </div>;
 }
@@ -285,13 +285,13 @@ function RunView({ run, data, stateText, models = {}, go, act, busy, disabled, n
     <div className="rounded-xl bg-card shadow-surface p-2"><RoleGraph graph={toGraph(definition)} active={run.status === "running" ? run.active : ""} used={run} overlay={overlay} label={`Run ${run.id} graph`}/></div>
 
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Roles</h3>
-      <ul className="flex flex-col gap-1.5 text-xs">
+      <h3 className="text-lg font-bold">Roles</h3>
+      <ul className="flex flex-col divide-y border-y text-xs">
         {definition.roles.map(role => {
           const address = run.sessions?.[role.id] ?? "";
           const holders = overlay.live.get(role.id) ?? [];
           const entered = (run.handoffs ?? []).filter(handoff => handoff.to === role.id).length;
-          return <li key={role.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5">
+          return <li key={role.id} className="flex flex-wrap items-center gap-2 py-2.5">
             <span className="font-mono font-semibold">{role.id}</span>
             {holders.length > 0 && <Tag tone="border-live/45 bg-live/10 text-foreground dark:text-live">active</Tag>}
             {(holders.length ? holders : [{ index: 0, address }]).map(holder => <span key={holder.index} className="flex items-center gap-1.5" title={holder.address || undefined}>
@@ -312,7 +312,7 @@ function RunView({ run, data, stateText, models = {}, go, act, busy, disabled, n
     </section>
 
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Handoffs</h3>
+      <h3 className="text-lg font-bold">Handoffs</h3>
       {run.handoffs?.length ? <ol className="flex flex-col gap-2 border-l pl-3 text-xs">
         {run.handoffs.map(handoff => <li key={handoff.seq} className="flex flex-col gap-0.5">
           <span className="font-mono">{handoffLine(handoff)}</span>
@@ -324,14 +324,14 @@ function RunView({ run, data, stateText, models = {}, go, act, busy, disabled, n
     {run.status === "suspended" && run.suspension && <SuspensionCard key={run.suspension.id} suspension={run.suspension}
       disabled={disabled || Boolean(busy)}
       resume={() => act("advance", { advanceRun: run.id, advanceConfirmation: run.suspension.id }, () => go({ run: run.id }))}/>}
-    {run.status === "running" && <section className="flex flex-col gap-2 rounded-xl border p-3">
-      <h3 className="text-xs font-medium">Operator advance</h3>
+    {run.status === "running" && <section className="flex flex-col gap-2">
+      <h3 className="text-lg font-bold">Operator advance</h3>
       <p className="text-xs text-muted-foreground">Takes the active role&apos;s handoff without its session. The handoff is recorded with your login.</p>
       {events.length ? <div className="flex flex-wrap gap-2">
-        <select aria-label="Event" className="rounded border bg-background px-2 py-1 text-xs" value={event} onChange={e => setEvent(e.target.value)}>
+        <select aria-label="Event" className="rounded-md border bg-background px-2 py-1 text-xs max-md:min-h-11" value={event} onChange={e => setEvent(e.target.value)}>
           {events.map(item => <option key={item} value={item}>{item}</option>)}
         </select>
-        <input aria-label="Note" className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs" placeholder="note (optional)" maxLength={1000} value={note} onChange={e => setNote(e.target.value)}/>
+        <input aria-label="Note" className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs max-md:min-h-11" placeholder="note (optional)" maxLength={1000} value={note} onChange={e => setNote(e.target.value)}/>
         <ConfirmButton label="Advance" question={`Advance ${run.active} on "${event}"?`} confirmLabel="Advance" disabled={disabled || Boolean(busy)}
           onConfirm={() => act("advance", { advanceRun: run.id, advanceEvent: event, advanceNote: note }, () => go({ run: run.id }))}/>
       </div> : <p className="text-xs text-muted-foreground">No handoff leaves {run.active}.</p>}

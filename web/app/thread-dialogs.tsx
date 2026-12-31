@@ -23,7 +23,7 @@ export function RenameDialog({ thread, close, act }: { thread: ThreadRow | null;
   };
   return <Dialog open={Boolean(thread)} onOpenChange={open => { if (!open) close(); }}>
     <DialogContent className={DIALOG}>
-      <DialogTitle className="text-base font-semibold">Rename thread</DialogTitle>
+      <DialogTitle className="text-lg font-bold">Rename thread</DialogTitle>
       <DialogDescription className="mt-1 text-muted-foreground">The agent stops renaming it after this.</DialogDescription>
       <form className="mt-3 flex flex-col gap-3" onSubmit={submit}>
         <Field className="flex flex-col gap-1">
@@ -49,7 +49,7 @@ export function ArchiveInactiveDialog({ ids, close, archive }: { ids: string[]; 
     close();
   }}>
     <AlertDialogContent className={DIALOG}>
-      <AlertDialogTitle className="text-base font-semibold">Archive {count} inactive {count === 1 ? "thread" : "threads"}?</AlertDialogTitle>
+      <AlertDialogTitle className="text-lg font-bold">Archive {count} inactive {count === 1 ? "thread" : "threads"}?</AlertDialogTitle>
       <AlertDialogDescription className="mt-1 text-muted-foreground">
         Each has had no update for 24 hours and no session online. They move to the Archived group; Unarchive brings one back. Pinned threads, failed threads and threads with an open question stay.
       </AlertDialogDescription>

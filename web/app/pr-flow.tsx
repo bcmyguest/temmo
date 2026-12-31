@@ -109,9 +109,9 @@ export function PrFlow() {
   }
 
   // Home names the list and links to it; only a PR the operator can land now keeps its card there.
-  const heading = <h2 className="text-sm font-medium text-muted-foreground">
-    <a href="#level=pull-requests" data-home-prs={flow?.prs.length} className="flex min-h-9 items-center gap-1 rounded-md hover:text-foreground max-md:min-h-11">
-      Pull requests{flow && !(flow.lost && flow.error) && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5 max-md:ml-auto max-md:mr-3 max-md:size-4 max-md:text-foreground"/>
+  const heading = <h2 className="text-lg font-bold">
+    <a href="#level=pull-requests" data-home-prs={flow?.prs.length} className="flex min-h-9 items-center gap-1 rounded-md hover:underline max-md:min-h-11">
+      Pull requests{flow && !(flow.lost && flow.error) && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5 max-md:ml-auto max-md:size-4"/>
     </a>
   </h2>;
   if (!flow && home) return <section aria-label="PR flow">{heading}</section>;
@@ -126,10 +126,10 @@ export function PrFlow() {
     {!home && flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
     {/* The PR may have left the list since the click, and its card with it. */}
     {result.failedAt && !shown.some(pr => keyOf(pr) === result.failedAt) && <Problem text={result.text}/>}
-    {shown.length > 0 && <ul className="space-y-3">{shown.map(pr =>
-      <li key={keyOf(pr)} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card px-3 py-2.5 text-sm shadow-surface">
+    {shown.length > 0 && <ul className={home ? "space-y-3" : "divide-y border-b"}>{shown.map(pr =>
+      <li key={keyOf(pr)} className={cn("flex min-w-0 flex-col gap-1.5 text-sm", home ? "rounded-2xl bg-card px-3 py-2.5 shadow-surface" : "py-4")}>
         {flow.repos.length > 1 && <div className="text-xs text-muted-foreground break-all">{pr.repo}</div>}
-        <a href={pr.url} className="flex w-fit max-w-full items-center rounded-sm font-medium underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11"><span className="min-w-0 break-words">#{pr.number} {pr.title}</span></a>
+        <a href={pr.url} className="flex w-fit max-w-full items-center rounded-sm text-base font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11"><span className="min-w-0 break-words">#{pr.number} {pr.title}</span></a>
         <div className="font-mono text-xs text-muted-foreground break-all">{pr.branch}</div>
         <div className="text-xs text-muted-foreground break-words">
           <span>{pr.task ? `Task ${pr.task}` : "No linked task"}</span> · <span>{pr.approved ? "Approved" : "Not approved"}</span> · <span>{CHECK_LABEL[pr.checks as keyof typeof CHECK_LABEL] ?? pr.checks}</span>

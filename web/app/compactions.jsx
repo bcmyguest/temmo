@@ -4,7 +4,7 @@ import { axisPercent, clearText, compactionText, headroom, mapAxis, modelText, t
 import { HARNESS_LABELS } from "@/lib/new-session";
 import { Avatar, ago } from "./chat-shared";
 
-const MARK = { auto: "bg-foreground", manual: "bg-muted-foreground", failed: "bg-destructive", clear: "bg-sky-500", model: "bg-emerald-500" };
+const MARK = { auto: "bg-foreground", manual: "bg-muted-foreground", failed: "bg-destructive", clear: "bg-ring", model: "bg-added" };
 
 // The sentence for one history entry: a compaction, a clear or a model switch.
 const textOf = entry => entry.kind === "clear" ? clearText(entry) : entry.kind === "model" ? modelText(entry) : compactionText(entry);
@@ -27,10 +27,10 @@ export function CompactionMap({ agents, now }) {
     entries: agent.history || [],
   }));
   const axis = mapAxis(rows.map(row => row.entries), now);
-  return <section aria-label="History" className="flex w-full flex-col gap-3">
+  return <section aria-label="History" className="flex w-full flex-col gap-4">
     <p className="text-xs text-muted-foreground">Headroom counts to the auto-compact window set for a Claude session, else to the window of the model. Markers: solid auto, grey manual, red failed, sky clear, green model switch.</p>
     {rows.length === 0 && <p className="py-16 text-center text-sm text-muted-foreground">No agents in this project yet.</p>}
-    {rows.map(({ agent, entries }) => <article key={agent.id} data-compaction-agent={agent.id} className="flex min-w-0 flex-col gap-2.5 rounded-2xl bg-card shadow-surface p-3 text-sm">
+    {rows.map(({ agent, entries }) => <article key={agent.id} data-compaction-agent={agent.id} className="flex min-w-0 flex-col gap-2.5 border-t pt-4 text-sm">
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         <Avatar address={agent.id} className="size-6 text-xs"/>
         <span className="min-w-0 truncate font-mono text-xs">{short(agent.id)}</span>
@@ -42,7 +42,7 @@ export function CompactionMap({ agents, now }) {
         {entries.map(entry => <span key={entry.id} role="listitem" className="contents">
           <span role="img" aria-label={`${ago(entry.at, now)}: ${textOf(entry)}`} title={textOf(entry)}
             style={{ left: `${axisPercent(entry.at, axis.start, axis.end)}%` }}
-            className={`absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card ${markOf(entry)}`}/>
+            className={`absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background ${markOf(entry)}`}/>
         </span>)}
       </div>
       <div className="flex justify-between text-xs text-muted-foreground"><span>{ago(axis.start, now)}</span><span>now</span></div>
