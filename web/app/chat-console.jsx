@@ -11,7 +11,6 @@ import { ScrollButton } from "@/components/ui/scroll-button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { contextMeter, filesRead } from "@/lib/context-view";
 import { agentDetail } from "@/lib/agent-detail";
 import { chatThread, markTurns, subagentThread } from "@/lib/chat-turns";
 import { NewAgentComposer } from "./new-session";
@@ -69,7 +68,9 @@ import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
-import { FactoryControl, FactoryLine } from "./factory-control"; import { FactoryPage } from "./factory-page";
+import { FactoryControl, FactoryLine } from "./factory-control";
+import { FactoryPage } from "./factory-page";
+import { ContextChip } from "./context-chip";
 import { MessageSearch } from "./message-search";
 import { projectTab } from "./project-tabs";
 import { ProjectsPage } from "./projects-page";
@@ -105,45 +106,6 @@ const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const LONG_NAME = 20;
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
-function ContextChip({ context, rows, open, setOpen }) {
-  const meter = contextMeter(context);
-  const loaded = context.files || [];
-  const read = filesRead(rows);
-  const tone = meter.level === "full" ? "border-destructive text-destructive" : meter.level === "warn" ? "text-foreground" : "text-muted-foreground";
-  const warning = meter.level === "full" ? " · full" : meter.level === "warn" ? " · near full" : "";
-  const chip = useRef(null);
-  // The chip can be hidden when the menu opened the sheet, so focus goes back to the menu button then.
-  const refocus = event => {
-    event.preventDefault();
-    (chip.current?.offsetParent ? chip.current : chip.current?.closest("header")?.querySelector("[aria-label^='Session actions']"))?.focus();
-  };
-  // A sheet fits any phone width; a popover anchored to the chip ran off the left edge at 390px.
-  return <>
-    <button ref={chip} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
-      className={cn("flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs", tone)}>
-      Context{meter.text && " " + meter.text}{warning}</button>
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto break-words p-0" onCloseAutoFocus={refocus}>
-        <div className="flex flex-col gap-3 px-4 pb-6 pt-4 text-xs">
-          <SheetTitle className="text-base">Context</SheetTitle>
-          <SheetDescription className="text-xs">{meter.text ? "Tokens in context: " + meter.text : "No usage reported yet."}</SheetDescription>
-          <p className="font-medium">Files in context</p>
-          {loaded.length ? <ul className="flex flex-col gap-1.5">{loaded.map(entry => <li key={entry.path} className="min-w-0 break-all font-mono" title={entry.path}>{entry.path}
-            <span className="block text-muted-foreground">{entry.memory} · {entry.load.replace(/_/g, " ")}</span></li>)}</ul>
-            : <p className="text-muted-foreground">None recorded. Claude reports them through its InstructionsLoaded hook.</p>}
-          {/* Shown only once activity rows have loaded; before that, no reads are known, so the section stays out. */}
-          {rows.length > 0 && <>
-            <p className="font-medium">Files read</p>
-            {read.length ? <ul className="flex flex-col gap-1.5">{read.map(entry => <li key={entry.path} className="min-w-0 break-all font-mono" title={entry.path}>{entry.path}
-              <span className="text-muted-foreground"> · {entry.count}×</span></li>)}</ul>
-              : <p className="text-muted-foreground">No file reads in the loaded activity.</p>}
-          </>}
-        </div>
-      </SheetContent>
-    </Sheet>
-  </>;
-}
-
 export function Console({ account }) {
   const [selected, setSelected] = useState(selection);
   const stick = useRef(null);
@@ -904,7 +866,7 @@ export function Console({ account }) {
           <ScrollButton className="pointer-events-auto shadow-raised" aria-label="Scroll to newest"/>
         </div>
       </ChatContainerRoot>)}
-      {(prsView || factoryView) && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={(factoryView ? "factory " : "prs ") + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{factoryView ? <FactoryPage key={project} project={project} agents={data.agents} now={now}/> : <PrFlow/>}</div>}
+      {(prsView || factoryView) && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={(factoryView ? "factory " : "prs ") + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{factoryView ? <FactoryPage key={project} project={project} tasks={data.tasks?.tasks} agents={data.agents} now={now} action={action} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })}/> : <PrFlow/>}</div>}
       {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>

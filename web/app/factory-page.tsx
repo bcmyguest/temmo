@@ -1,7 +1,7 @@
 "use client";
 // The phone's Factory page: what the factory needs from the operator, what it builds now, what stopped, what is next and what landed.
 // State and limits come from /api/factory-status, sections from /api/factory-home (lib/factory-home.ts); settings reuse FactoryControl.
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Settings2 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -13,11 +13,12 @@ import { ownerStatesOf } from "@/lib/session-state";
 import type { Agent } from "@/lib/thread-groups";
 import { askFactory, FactoryControl, type FactoryStatus } from "./factory-control";
 import { agentLabel } from "./thread-agent-line";
+import { TaskQuestionCard } from "./tasks";
 import type { BoardTask, FactoryHome, Landed, NeedsYou } from "../../lib/factory-home.ts";
 
-type Loaded = { status: FactoryStatus; home: FactoryHome };
-type View = { kind: "loading" } | { kind: "none"; error: string } | { kind: "failed"; error: string } | { kind: "ready"; data: Loaded };
-type Home = { ok: true; home: FactoryHome } | { ok: false; none: boolean; error: string };
+type Loaded = { status: FactoryStatus; home: FactoryHome & { started: boolean } };
+type View = { kind: "loading" } | { kind: "none"; text: string } | { kind: "failed" } | { kind: "ready"; data: Loaded };
+type Home = { ok: true; home: FactoryHome & { started: boolean } } | { ok: false; code: number };
 
 const MINUTE_MS = 60_000;
 const QUIET = "py-16 text-center text-sm text-muted-foreground";
@@ -32,22 +33,25 @@ const plural = (count: number, word: string) => `${count} ${count === 1 ? word :
 const taskHref = (project: string, id: string) => "#" + selectionHash({ level: "tasks", project, task: id });
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-/** The project's factory status and Factory page sections; 403 or 404 for the sections means the project has no factory. */
+// The sentences for the two cases with no factory; the server's own error text is not shown.
+const HOSTED = "The factory is not available on a hosted server.";
+const UNKNOWN = "This project is not set up on this machine.";
+
+/** The project's factory status and Factory page sections; 403 (hosted) and 404 (unknown project) show a plain sentence. */
 export async function loadFactory(project: string, request: typeof fetch = fetch): Promise<View> {
   const [status, home] = await Promise.all([askFactory(project), homeOf(project, request)]);
-  if (!home.ok) return home.none ? { kind: "none", error: home.error } : { kind: "failed", error: home.error };
-  if (!status.ok) return { kind: "failed", error: status.error };
+  if (!home.ok) return home.code === 403 ? { kind: "none", text: HOSTED } : home.code === 404 ? { kind: "none", text: UNKNOWN } : { kind: "failed" };
+  if (!status.ok) return { kind: "failed" };
   return { kind: "ready", data: { status: status.status, home: home.home } };
 }
 
 async function homeOf(project: string, request: typeof fetch): Promise<Home> {
   try {
     const response = await request("/api/factory-home?project=" + encodeURIComponent(project), { cache: "no-store" });
-    const body = await response.json().catch(() => ({}));
-    if (response.ok) return { ok: true, home: body as FactoryHome };
-    return { ok: false, none: response.status === 403 || response.status === 404, error: body.error || "HTTP " + response.status };
+    if (response.ok) return { ok: true, home: await response.json() };
+    return { ok: false, code: response.status };
   } catch {
-    return { ok: false, none: false, error: "the UI server did not answer" };
+    return { ok: false, code: 0 };
   }
 }
 
@@ -67,15 +71,6 @@ function Steps({ step }: { step: "build" | "review" }) {
     {STEPS.map((name, index) => <li key={name} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1 before:block before:h-1 before:rounded-sm before:bg-muted",
       index < current && "before:bg-primary/50", index === current && "font-semibold text-foreground before:bg-live")}>{name}</li>)}
   </ol>;
-}
-
-function NeedCard({ project, item }: { project: string; item: NeedsYou }) {
-  return <article className={cn(CARD, "ring-primary")}>
-    <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{item.question}</p>
-    <p className="mt-1 text-xs text-muted-foreground">Answers: {item.options.join(" · ")}</p>
-    <a href={taskHref(project, item.id)} className={cn(LINK, "mt-2 w-full")}>Answer in Tasks</a>
-  </article>;
 }
 
 function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
@@ -103,24 +98,44 @@ function LandedRow({ item }: { item: Landed }) {
 }
 
 /** The phone's Factory page for one project; agents and now are the snapshot's sessions and clock, as the Tasks page reads them. */
-export function FactoryPage({ project, agents = [], now, load = loadFactory }: { project: string; agents?: Agent[]; now: number; load?: typeof loadFactory }) {
+type TaskRow = { id: string; status: string; owner?: string; updated?: number };
+type Action = (path: string, payload: Record<string, unknown>, fallback: string) => Promise<unknown>;
+
+export function FactoryPage({ project, tasks = [], agents = [], now, action, openTask, load = loadFactory }: {
+  project: string; tasks?: (TaskRow & Record<string, unknown>)[]; agents?: Agent[]; now: number; action: Action; openTask: (project: string, id: string) => void; load?: typeof loadFactory;
+}) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [stale, setStale] = useState(false);
+  const latest = useRef(0);
+  const hasContent = useRef(false);
+  // A newer request, or a project change, makes an older answer stale; the stale answer is dropped.
+  const refresh = useCallback(() => {
+    const mine = ++latest.current;
+    void load(project).then(next => {
+      if (mine !== latest.current) return;
+      if (next.kind === "ready") hasContent.current = true;
+      // A failed refresh keeps the last content on screen and says so.
+      if (next.kind !== "ready" && hasContent.current) { setStale(true); return; }
+      setStale(false);
+      setView(next);
+    });
+  }, [load, project]);
+  // The page follows the project's tasks and sessions: a change to either reloads the factory's sections.
+  const version = useMemo(() => JSON.stringify([tasks.map(task => [task.id, task.status, task.owner, task.updated]), agents.map(agent => [agent.id, agent.model])]), [tasks, agents]);
   useEffect(() => {
     if (!project) return;
-    let alive = true;
-    setView({ kind: "loading" });
-    void load(project).then(next => { if (alive) setView(next); });
-    return () => { alive = false; };
-  }, [load, project, attempt]);
+    refresh();
+    return () => { latest.current++; };
+  }, [refresh, project, attempt, version]);
   if (!project) return <p className={QUIET}>Pick a project to see its factory.</p>;
   if (view.kind === "loading") return <p className={QUIET}>Loading factory…</p>;
-  if (view.kind === "none") return <p className={QUIET}>This project has no factory. {view.error}</p>;
+  if (view.kind === "none") return <p className={QUIET}>{view.text}</p>;
   if (view.kind === "failed") return <div className="space-y-3 py-16 text-center">
-    <p role="alert" className="text-sm text-destructive">Could not load the factory: {view.error}</p>
+    <p role="alert" className="text-sm text-destructive">Could not load the factory. Check the connection and try again.</p>
     <button type="button" onClick={() => setAttempt(n => n + 1)} className={LINK}>Try again</button>
   </div>;
   const { status, home } = view.data;
@@ -133,8 +148,8 @@ export function FactoryPage({ project, agents = [], now, load = loadFactory }: {
     const agent = agents.find(item => item.id === address);
     return agent ? agentLabel(agent.id, agent.model) : address ? agentLabel(address) : "No agent";
   };
-  const headline = off ? "Factory is off" : status.state === "draining" ? "Factory is pausing" : working.length ? `Working on ${plural(working.length, "task")}` : "Factory is on";
-  const subline = off ? `${plural(home.ready, "task")} ${home.ready === 1 ? "is" : "are"} ready to build`
+  const headline = off && !home.started ? "Factory has not been started" : off ? "Factory is off" : status.state === "draining" ? "Factory is pausing" : working.length ? `Working on ${plural(working.length, "task")}` : "Factory is on";
+  const subline = off ? `${plural(home.ready, "task")} ${home.ready === 1 ? "is" : "are"} ready to build${home.started ? "" : ". Start it to build them"}`
     : [`${home.landedToday.length} landed today`, tick].filter(Boolean).join(" · ");
   const change = async (state: "running" | "draining") => {
     setBusy(true);
@@ -147,12 +162,9 @@ export function FactoryPage({ project, agents = [], now, load = loadFactory }: {
   const closeSheet = (open: boolean) => {
     setSheet(open);
     // A change made in the sheet shows on the page once it closes.
-    if (!open) void load(project).then(next => setView(next));
+    if (!open) refresh();
   };
   return <div className="mx-auto w-full max-w-md">
-    <div className="flex justify-end">
-      <button type="button" onClick={() => setSheet(true)} aria-label={`Factory settings for ${project}`} className={cn(LINK, "border-0 px-2")}><Settings2 aria-hidden className="size-4"/>Settings</button>
-    </div>
     <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <h2 className="text-lg font-semibold">{headline}</h2>
@@ -161,10 +173,23 @@ export function FactoryPage({ project, agents = [], now, load = loadFactory }: {
       {running
         ? <button type="button" disabled={busy} onClick={() => change("draining")} className={LINK}>Pause</button>
         : <button type="button" disabled={busy} onClick={() => change("running")} className={cn(LINK, SOLID)}>Start</button>}
+      <button type="button" onClick={() => setSheet(true)} aria-label={`Factory settings for ${project}`} title="Settings" className={cn(LINK, "size-11 shrink-0 px-0")}>
+        <Settings2 aria-hidden className="size-5"/>
+      </button>
     </div>
+    {stale && <p role="status" className="mt-2 text-sm text-muted-foreground">Could not refresh the factory. Showing the last loaded state.</p>}
     {message && <p role="alert" className="mt-2 text-sm text-destructive">{message}</p>}
     {home.needsYou.length > 0 && <Section title="Needs you" count={home.needsYou.length}>
-      <div className="space-y-2">{home.needsYou.map(item => <NeedCard key={item.id} project={project} item={item}/>)}</div>
+      {/* The Decisions page's question card and answer action: the same safeguards and no second answer path. */}
+      <div className="space-y-3">{home.needsYou.map(item => {
+        const task = { id: item.id, title: item.title, question: { text: item.question, options: item.options } };
+        return <div key={item.id}>
+          <ul><TaskQuestionCard task={task} asked={null} fullId={false} compose={(id: string) => openTask(project, id)}
+            decide={(id: string, answer: string) => action("decide", { project, id, answer }, "Answer sent")}
+            skip={(id: string) => action("skip", { project, taskId: id }, "Skipped")}/></ul>
+          <a href={taskHref(project, item.id)} className="mt-1 inline-block text-sm font-medium text-primary hover:underline">See the changes</a>
+        </div>;
+      })}</div>
     </Section>}
     {working.length > 0 && <Section title="Working now" count={working.length}>
       <div className="space-y-2">{working.map(item => <WorkingCard key={item.id} item={item} owner={nameOf(item.owner)} now={now}/>)}</div>
