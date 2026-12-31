@@ -807,7 +807,7 @@ export function Console({ account }) {
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
-            {home && data.since && <SinceCard since={data.since} openSession={openSession} navigate={navigate} action={action}/>}
+            {overview && data.since && <SinceCard since={data.since} openSession={openSession} navigate={navigate} action={action}/>}
             {!inbox && !progressView && <SessionList waitingRow={overview && !wide} sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}

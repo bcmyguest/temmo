@@ -10,14 +10,16 @@ import { peerOf } from "./chat-shared";
 // only; Mark seen posts home-seen, and the next snapshot rows only what came after the new time. Times name the day
 // once the moment is not today (web/lib/since-time.js); a merged PR row with a URL opens the PR in a new tab.
 // The card owns its handlers: a failed row without a thread opens its session, a threaded or task row opens there,
-// and "N more" goes to Recent progress.
+// and "N more" lists the folded rows in place ("Show fewer" folds them again).
 const KINDS = { merged: ["Merged", Check], pr: ["PR ready", GitPullRequest], failed: ["Failed", TriangleAlert] };
 const time = at => sinceTime(at, Date.now());
 const ROW_CLASS = "flex min-h-11 w-full items-center gap-2.5 rounded-md px-1 text-left text-sm hover:bg-accent";
 
 export function SinceCard({ since, openSession, navigate, action }) {
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   if (!since.rows.length) return null;
+  const shown = expanded ? [...since.rows, ...(since.folded || [])] : since.rows;
   async function seen() {
     setBusy(true);
     try { await action("home-seen", {}, "Marked seen"); } finally { setBusy(false); }
@@ -31,7 +33,7 @@ export function SinceCard({ since, openSession, navigate, action }) {
       <Button size="sm" variant="outline" disabled={busy} onClick={seen}>Mark seen</Button>
     </div>
     <ul className="mt-2 divide-y">
-      {since.rows.map(row => {
+      {shown.map(row => {
         const [word, Icon] = KINDS[row.kind] || [row.kind, Check];
         const label = word + " " + row.title + ", " + row.project + ", " + time(row.at);
         const body = <>
@@ -49,9 +51,17 @@ export function SinceCard({ since, openSession, navigate, action }) {
         </li>;
       })}
       {since.more > 0 && <li>
-        <button type="button" onClick={() => navigate({ level: "progress" })} className={cn(ROW_CLASS, "justify-between text-muted-foreground")}>
-          <span>{since.more} more</span><ChevronRight aria-hidden className="size-4 shrink-0"/>
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className={cn(ROW_CLASS, "justify-between text-muted-foreground")}>
+          <span>{expanded ? "Show fewer" : since.more + " more"}</span><ChevronRight aria-hidden className={cn("size-4 shrink-0 transition-transform", expanded && "rotate-90")}/>
         </button>
+        {expanded && since.cut > 0 && <div className="px-1 pt-1 text-xs text-muted-foreground">
+          <p>Showing {shown.length} of {since.rows.length + since.more} rows. {since.cut} oldest not listed:</p>
+          <ul className="mt-1 flex flex-col gap-1">
+            {since.cutKinds?.pr > 0 && <li><button type="button" onClick={() => navigate({ level: "inbox" })} className="min-h-11 text-left underline">{since.cutKinds.pr} ready to review, in Decisions</button></li>}
+            {since.cutKinds?.failed > 0 && <li>{since.cutKinds.failed} failed sessions</li>}
+            {since.cutKinds?.merged > 0 && <li>{since.cutKinds.merged} merged builds</li>}
+          </ul>
+        </div>}
       </li>}
     </ul>
   </section>;
