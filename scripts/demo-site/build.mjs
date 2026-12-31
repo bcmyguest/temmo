@@ -9,6 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -21,6 +22,10 @@ const BEARER = /Bearer [A-Za-z0-9._~+/-]{16,}/;
 
 const out = process.argv[2] && resolve(process.argv[2]);
 if (!out) throw new Error("usage: node scripts/demo-site/build.mjs <out-dir>");
+
+// Resolved before HOME moves: Playwright finds its browser under the real home.
+const chrome = process.env.CHROME_PATH || chromium.executablePath();
+if (!existsSync(chrome)) throw new Error(`no Chromium at ${chrome}: run npx playwright-core install chromium, or set CHROME_PATH`);
 
 // Before any temmo module loads: a scratch HOME and no TEMMO_* setting from the caller's shell (record.mjs does the same).
 const scratch = mkdtempSync(join(tmpdir(), "temmo-demo-build-"));
@@ -43,7 +48,7 @@ try {
   const fixture = await demoFixture(scratch);
   let recording;
   try {
-    recording = await capture(fixture.url, { root: fixture.root, recordedAt: fixture.recordedAt });
+    recording = await capture(fixture.url, { root: fixture.root, recordedAt: fixture.recordedAt, executablePath: chrome });
   } finally {
     await fixture.close();
   }
@@ -103,7 +108,9 @@ function scan(dir, scratch) {
   const user = userInfo().username;
   const host = hostname();
   const banned = [["/home/", "a home path"], ["ts.net", "a tailnet name"], ["/tmp/temmo-demo-build-", "the scratch dir"], [scratch, "the scratch dir"]];
-  if (user.length >= 3) banned.push([user, "the OS user name"]);
+  // GitHub's shared runner account is not a person, and its name is an ordinary word in the app.
+  const shared = process.env.GITHUB_ACTIONS === "true" && user === "runner";
+  if (user.length >= 3 && !shared) banned.push([user, "the OS user name"]);
   if (host.length >= 3) banned.push([host, "the hostname"]);
   for (const file of listFiles(dir).filter(item => TEXT.test(item))) {
     const text = readFileSync(file, "utf8");
