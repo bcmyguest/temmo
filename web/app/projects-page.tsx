@@ -35,9 +35,9 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
         <h2 className="px-3 pb-0.5 pt-2.5 text-xs text-muted-foreground">{label}</h2>
         <ul>{list.map(row => {
           const summary = [projectSummary(row), heldNote(data.factories?.[row.id])].filter(Boolean).join(" · ");
-          return <li key={row.id}>
+          return <li key={row.id} className="flex min-w-0 items-center gap-1">
             <button type="button" data-project-row={row.id} aria-current={row.id === current ? "true" : undefined} onClick={() => navigate({ project: row.id, level: "threads" })}
-              className={cn(ROW, row.id === current && "bg-accent")}>
+              className={cn(ROW, "min-w-0 flex-1", row.id === current && "bg-accent")}>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[0.875rem] font-medium leading-5 wrap-anywhere">{names.get(row.id)}</span>
                 {summary && <span className="text-xs text-muted-foreground">{summary}</span>}

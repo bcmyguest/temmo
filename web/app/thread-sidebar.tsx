@@ -3,8 +3,7 @@
 // Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleAlert, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
-import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
-import { useTheme } from "next-themes";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
@@ -19,7 +18,8 @@ import { PrBadges } from "./pr-badges";
 import { ThreadMenu } from "./thread-menu";
 import { ThreadStates } from "./thread-states";
 export { ITEM, LABEL, MENU } from "./menu-classes";
-import { ArchiveInactiveDialog, RenameDialog } from "./thread-dialogs";
+import { RenameDialog } from "./thread-dialogs";
+import { ProjectMenuItems, useProjectMenu, type MenuState } from "./project-menu";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
 import { Dot, StateText, ago } from "./chat-shared";
@@ -56,9 +56,9 @@ export type SidebarProps = {
   data: Data; selected: Selected; now: number; navigate: Navigate; ready: boolean; disabled: boolean;
   newThread: (project: string) => void; projectAction: (path: string, name: string) => void;
   counts: { tasks: number; waiting: number; patterns: number }; decisions: number;
-  openSchedules: () => void; openLessons?: () => void; openConcurrency?: () => void; openRepo?: () => void; openInfo?: (project: string) => void; openSettings?: () => void; signOut?: () => void; account?: string;
+  openRepo?: () => void; openInfo?: (project: string) => void; signOut?: () => void; account?: string;
   // On a phone the page's header and bottom rows hold everything but the threads.
-  phone?: boolean; openAlerts?: () => void; unreadFilter?: UnreadFilter;
+  phone?: boolean; unreadFilter?: UnreadFilter;
   controls?: ReactNode; openTasks?: () => void; listen?: ListenSession;
   threadAction?: ThreadAction; archiveThreads?: (ids: string[]) => void; stop?: (session: string) => void;
   openFactory?: (project: string) => void;
@@ -66,7 +66,6 @@ export type SidebarProps = {
 // One POST /api/thread op on one thread: rename {title}, pin {pinned}, status {status}.
 export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fields: Record<string, unknown>, done: string) => void;
 
-const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 
 /** The mark and wordmark; together they are the way home. */
 function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate }) {
@@ -77,7 +76,7 @@ function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate 
 }
 
 /** The project picker: the current project's full name, its waiting count, and every project with what is running in it. */
-function ProjectSwitcher({ data, current, navigate }: { data: Data; current: string; navigate: Navigate }) {
+function ProjectSwitcher({ data, current, navigate, menu }: { data: Data; current: string; navigate: Navigate; menu: MenuState }) {
   const waiting = data.attention ?? data.projects.reduce((sum, item) => sum + (item.waiting || 0), 0);
   const rows = projectRows(data.projects, data.projectCounts, data.projectQuiet);
   const name = current || "All projects";
@@ -92,6 +91,7 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
         <span className="flex-1">All projects</span>{!current && <Check aria-hidden className="size-3.5"/>}
       </MenuItem>
       <MenuSeparator className={SEP}/>
+      {current && <ProjectMenuItems menu={menu} project={current}/>}
       {rows.map(row => <MenuItem key={row.id} className={cn(ITEM, "items-start")} onSelect={() => navigate({ project: row.id, level: "project" })}>
         {/* A div, not a span: a reader that takes the row's first span must get the id alone (the Home row's contract,
             tools/smoke-ui.mjs). */}
@@ -200,7 +200,7 @@ function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children 
 
 /** The project the sidebar shows: none on Home, in the inbox, in Recent progress or on the phone's Projects page. */
 export function sidebarProject(data: Data, selected: Selected) {
-  return ["home", "inbox", "progress", "projects"].includes(selected.level) || (["pull-requests", "threads"].includes(selected.level) && !selected.project) ? "" : selected.project || data.project || "";
+  return ["home", "inbox", "progress", "projects", "settings"].includes(selected.level) || (["pull-requests", "threads"].includes(selected.level) && !selected.project) ? "" : selected.project || data.project || "";
 }
 
 /** Opens the Decisions page; marked current while it is open. */
@@ -213,108 +213,18 @@ function DecisionsButton({ count, current, navigate }: { count: number; current:
   </button>;
 }
 
-export type MenuPlacement = { trigger: string; side: "top"; align: "start" | "end"; children?: ReactNode };
-
-/** Finds the control that opened the menu when its own trigger is out of sight. */
-type Opener = () => HTMLElement | null | undefined;
-
-/** The app menu with its Archive inactive confirmation; the sidebar foot and the phone bar each render one. */
-export function SidebarMenu({ placement, opener, ...props }: SidebarProps & { placement?: MenuPlacement; opener?: Opener }) {
-  const current = sidebarProject(props.data, props.selected);
-  const inactive = inactiveThreads(current ? props.data.threads || [] : [], props.data.agents || [], props.now, props.data.tasks?.tasks || []);
-  const [archiving, setArchiving] = useState<string[]>([]);
-  return <>
-    <AppMenu {...props} placement={placement} opener={opener} current={current} inactive={inactive.length}
-      askArchive={props.archiveThreads && current ? () => setArchiving(inactive.map(thread => thread.id)) : undefined}/>
-    <ArchiveInactiveDialog ids={archiving} close={() => setArchiving([])} archive={props.archiveThreads}/>
-  </>;
-}
-
-/** The app menu: project views, decisions, schedules, harness lessons, the project's factory, theme and account. */
-function AppMenu({ data, current, navigate, counts, decisions, openFactory, openSchedules, openLessons, openConcurrency, openSettings, openRepo, openInfo, projectAction, signOut, account, disabled, ready, inactive, askArchive, openAlerts, placement, opener }: SidebarProps & { current: string; inactive: number; askArchive?: () => void; placement?: MenuPlacement; opener?: Opener }) {
-  const { theme, setTheme } = useTheme();
-  const project = data.projects.find(item => item.id === current);
-  const factory = data.factories?.[current];
-  const managed = Boolean(current) && !data.autoProjects?.includes(current);
-  return <Menu presentation="auto">
-    <MenuTrigger aria-label="Menu" {...(opener && { "aria-hidden": true, tabIndex: -1 })} className={placement?.trigger || "flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:min-h-11"}>
-      {placement?.children || <><Settings2 aria-hidden className="size-4"/>Menu</>}
-      {!placement && (decisions > 0 || counts.waiting > 0) && <span className="size-1.5 rounded-full bg-primary" role="img" aria-label="Waiting on you"/>}
-    </MenuTrigger>
-    <MenuContent finalFocus={opener} side={placement?.side || "top"} align={placement?.align || "start"} className={cn(MENU, "max-h-(--available-height) overflow-y-auto")}>
-      <MenuItem className={ITEM} onSelect={() => navigate({ level: "inbox" })}>
-        <span className="flex-1">Decisions</span>{decisions > 0 && <span className="text-xs font-medium text-primary">{decisions}<span className="sr-only"> waiting on you</span></span>}
-      </MenuItem>
-      {[["progress", "Recent progress"], ["pull-requests", "Pull requests"]].map(([level, label]) =>
-        <MenuItem key={level} className={ITEM} onSelect={() => navigate({ project: current, level })}><span className="flex-1">{label}</span></MenuItem>)}
-      {openAlerts && <MenuItem className={ITEM} onSelect={openAlerts}><span className="flex-1">Alerts</span></MenuItem>}
-      {current && <MenuGroup>
-        <MenuGroupLabel className={LABEL}>{current}</MenuGroupLabel>
-        <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "project" })}><span className="flex-1">Project chat</span></MenuItem>
-        <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "tasks" })}>
-          <span className="flex-1">Tasks</span>
-          {counts.waiting > 0 ? <span className="text-xs font-medium text-primary">{counts.waiting} waiting on you</span> : counts.tasks > 0 && <span className="text-xs text-muted-foreground">{counts.tasks}</span>}
-        </MenuItem>
-        <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "patterns" })}>
-          <span className="flex-1">Teams</span>{counts.patterns > 0 && <span className="text-xs text-muted-foreground">{counts.patterns}</span>}
-        </MenuItem>
-        <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "session" })}><span className="flex-1">All sessions</span></MenuItem>
-        <MenuItem className={ITEM} onSelect={() => navigate({ project: current, level: "compactions" })}><span className="flex-1">History</span></MenuItem>
-        {askArchive && <MenuItem className={ITEM} disabled={disabled || inactive === 0} onSelect={askArchive}>
-          <span className="flex-1">Archive inactive…</span><span className="text-xs text-muted-foreground tabular-nums">{inactive}</span>
-        </MenuItem>}
-        {ready && openFactory && factory && <MenuItem className={ITEM} disabled={disabled} onSelect={() => openFactory(current)}>
-          <span className="flex-1">Factory</span><span className="text-xs text-muted-foreground">{stateLabel(factory.state).toLowerCase()}</span>
-        </MenuItem>}
-        {openInfo && <MenuItem className={ITEM} onSelect={() => openInfo(current)}><span className="flex-1">Project info</span></MenuItem>}
-        {managed && <MenuSub>
-          <MenuSubTrigger className={ITEM}><span className="flex-1">Project actions</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
-          <MenuSubContent className={MENU}>
-            <MenuItem className={ITEM} onSelect={() => projectAction("request-outcome", current)}>Request an outcome</MenuItem>
-            <MenuItem className={ITEM} onSelect={() => projectAction("close", current)}>Close project</MenuItem>
-            <MenuItem className={cn(ITEM, "text-destructive")} onSelect={() => projectAction("delete", current)}>Delete project</MenuItem>
-          </MenuSubContent>
-        </MenuSub>}
-      </MenuGroup>}
-      <MenuSeparator className={SEP}/>
-      {openRepo && <MenuItem className={ITEM} onSelect={openRepo}><span className="flex-1">Open a repo</span></MenuItem>}
-      <MenuItem className={ITEM} onSelect={openSchedules}><span className="flex-1">Scheduled jobs</span></MenuItem>
-      {openLessons && <MenuItem className={ITEM} onSelect={openLessons}><span className="flex-1">Harness lessons</span></MenuItem>}
-      {openConcurrency && <MenuItem className={ITEM} onSelect={openConcurrency}><span className="flex-1">Concurrency limits</span></MenuItem>}
-      {openSettings && <MenuItem className={ITEM} onSelect={openSettings}><span className="flex-1">Settings</span></MenuItem>}
-      {(data.closedProjects?.length || 0) > 0 && <MenuSub>
-        <MenuSubTrigger className={ITEM}><span className="flex-1">Closed projects</span><span className="text-xs text-muted-foreground">{data.closedProjects?.length}</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
-        <MenuSubContent className={MENU}>
-          <MenuGroup>
-            <MenuGroupLabel className={LABEL}>Reopen</MenuGroupLabel>
-            {data.closedProjects?.map(name => <MenuItem key={name} className={ITEM} onSelect={() => projectAction("reopen", name)}><span className="break-all">{name}</span></MenuItem>)}
-          </MenuGroup>
-        </MenuSubContent>
-      </MenuSub>}
-      <MenuSub>
-        <MenuSubTrigger className={ITEM}><span className="flex-1">Theme</span><span className="text-xs text-muted-foreground">{theme}</span><ChevronRight aria-hidden className="size-3.5"/></MenuSubTrigger>
-        <MenuSubContent className={MENU}>
-          <MenuRadioGroup value={theme} onValueChange={(next: unknown) => { if (typeof next === "string") setTheme(next); }}>
-            {THEMES.map(([id, label]) => <MenuRadioItem key={id} value={id} className={ITEM}>
-              <span className="flex-1">{label}</span><MenuItemIndicator><Check aria-hidden className="size-3.5"/></MenuItemIndicator>
-            </MenuRadioItem>)}
-          </MenuRadioGroup>
-        </MenuSubContent>
-      </MenuSub>
-      {account && signOut && <>
-        <MenuSeparator className={SEP}/>
-        <MenuGroup>
-          <MenuGroupLabel className={LABEL}>Signed in as {account}</MenuGroupLabel>
-          <MenuItem className={ITEM} onSelect={signOut}>Sign out</MenuItem>
-        </MenuGroup>
-      </>}
-    </MenuContent>
-  </Menu>;
+/** The way to Settings: the desktop footer; the phone's fourth tab is its own button. */
+export function SettingsButton({ navigate, open = false }: { navigate: Navigate; open?: boolean }) {
+  return <button type="button" onClick={() => navigate({ level: "settings" })} aria-current={open ? "page" : undefined}
+    className="flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:text-foreground max-md:min-h-11">
+    <Settings2 aria-hidden className="size-4"/>Settings
+  </button>;
 }
 
 export function ThreadSidebar(props: SidebarProps) {
   const { data, selected, now, navigate, newThread, disabled, controls, phone } = props;
   const current = sidebarProject(data, selected);
+  const menu = useProjectMenu({ data, current, now, disabled, navigate, projectAction: props.projectAction, openInfo: props.openInfo, archiveThreads: props.archiveThreads });
   // Every view of no project lists the projects, All projects > Pull requests included.
   const home = selected.level === "home" || !current;
   const all = home ? [] : data.agents || [];
@@ -340,7 +250,7 @@ export function ThreadSidebar(props: SidebarProps) {
         {/* The deploy banner ("deployed: <branch>") renders into this slot. */}
         <div data-slot="deploy-banner" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground empty:hidden"/>
       </div>
-      <ProjectSwitcher data={data} current={current} navigate={navigate}/>
+      <ProjectSwitcher data={data} current={current} navigate={navigate} menu={menu}/>
       <DecisionsButton count={props.decisions} current={selected.level === "inbox"} navigate={navigate}/>
     </header>}
     {!phone && current && <SidebarPages project={current} selected={selected} navigate={navigate}/>}
@@ -409,10 +319,11 @@ export function ThreadSidebar(props: SidebarProps) {
     </nav>}
     </div>
     {!phone && <footer className="flex items-center gap-1 px-2 py-1.5 shadow-[0_-1px_0_var(--sidebar-border)]">
-      <SidebarMenu {...props}/>
+      <SettingsButton navigate={navigate} open={selected.level === "settings"}/>
       <span className="flex-1"/>
       {controls}
     </footer>}
     <RenameDialog thread={renaming} close={() => setRenaming(null)} act={props.threadAction}/>
+    {menu.dialog}
   </div>;
 }

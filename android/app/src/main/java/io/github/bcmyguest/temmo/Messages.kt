@@ -11,6 +11,8 @@ sealed interface PageMessage {
     data class PushState(val publicKey: String) : PageMessage
     data class PushOn(val publicKey: String) : PageMessage
     data object PushOff : PageMessage
+    /** The page asks the app to show the address form; a changed server is forgotten only once saved. */
+    data object ChangeServer : PageMessage
 }
 
 /** The three values the server needs to send one encrypted push. */
@@ -38,6 +40,7 @@ fun readPageMessage(text: String): PageMessage? {
         "push-state" -> PageMessage.PushState(key)
         "push-on" -> if (key.isEmpty()) null else PageMessage.PushOn(key)
         "push-off" -> PageMessage.PushOff
+        "change-server" -> PageMessage.ChangeServer
         else -> null
     }
 }

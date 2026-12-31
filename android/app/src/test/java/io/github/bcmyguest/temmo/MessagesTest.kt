@@ -26,6 +26,7 @@ class MessagesTest {
         assertEquals(PageMessage.PushState("k"), readPageMessage("""{"type":"push-state","publicKey":"k"}"""))
         assertEquals(PageMessage.PushOn("k"), readPageMessage("""{"type":"push-on","publicKey":"k"}"""))
         assertEquals(PageMessage.PushOff, readPageMessage("""{"type":"push-off"}"""))
+        assertEquals(PageMessage.ChangeServer, readPageMessage("""{"type":"change-server"}"""))
         for (text in listOf("", "{}", """{"type":"other"}""", """{"type":"push-on"}""")) assertNull(text, readPageMessage(text))
     }
 

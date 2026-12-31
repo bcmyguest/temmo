@@ -1,4 +1,5 @@
 import { isTaskId } from "./task-tags.js";
+import { SECTION_IDS } from "./settings-sections.js";
 
 // Location hash → console selection: the level, project, session, view tab and subagent run a URL names.
 export const LEVELS = [["project", "Project"], ["session", "Sessions"], ["tasks", "Tasks"], ["patterns", "Teams"], ["compactions", "History"]];
@@ -20,6 +21,7 @@ export function selectionHash(next = {}) {
   if (next.level === "home" || next.level === "inbox" || next.level === "progress") return next.level;
   if (next.level === "pull-requests") return next.project ? `level=pull-requests&project=${encodeURIComponent(next.project)}` : "level=pull-requests";
   if (next.level === "threads") return next.project ? `level=threads&project=${encodeURIComponent(next.project)}` : "level=threads";
+  if (next.level === "settings") return next.section ? `level=settings&section=${encodeURIComponent(next.section)}` : "level=settings";
   const params = new URLSearchParams();
   if (next.level === "projects") {
     params.set("level", "projects");
@@ -66,6 +68,8 @@ export function parseSelection(hash) {
   if (params.has("prs") || level === "pull-requests") return { project: params.get("project") || "", level: "pull-requests", harness: "", session: "", tab: "chat", run: "" };
   // The phone's Factory page of one project; the sidebar lists no Factory entry.
   if (level === "factory") return { project: params.get("project") || "", level, harness: "", session: "", tab: "chat", run: "" };
+  // The Settings page: its groups list, or one group named by section; an unknown section shows the list.
+  if (level === "settings") return { project: "", level, harness: "", session: "", tab: "chat", run: "", section: SECTION_IDS.includes(params.get("section")) ? params.get("section") : "" };
   // The phone's thread list of one project, or of every project with none named, and its Projects page; current is the project it checks and from=chat gives it a Back arrow.
   if (level === "threads") return { project: params.get("project") || "", level, harness: "", session: "", tab: "chat", run: "" };
   if (level === "projects") {

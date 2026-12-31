@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,8 +15,11 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.unifiedpush.android.connector.UnifiedPush
 
+// What the page reads as window.temmoAppFeatures: the messages this app understands.
+private const val FEATURES_SCRIPT = "window.temmoAppFeatures = ['change-server'];"
+
 /** Answers the page's push requests; only the server's own main page can reach it. */
-class PushBridge(private val activity: ComponentActivity, private val settings: Settings) {
+class PushBridge(private val activity: ComponentActivity, private val settings: Settings, private val changeServer: () -> Unit) {
     private var page: JavaScriptReplyProxy? = null
     private var wantedKey = ""
     private var reported = ""
@@ -33,6 +38,7 @@ class PushBridge(private val activity: ComponentActivity, private val settings: 
                 answer(request)
             }
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(webView, FEATURES_SCRIPT, setOf(server))
     }
 
     fun start() {
@@ -65,6 +71,8 @@ class PushBridge(private val activity: ComponentActivity, private val settings: 
     private fun answer(request: PageMessage) {
         when (request) {
             is PageMessage.PushOn -> turnOn(request.publicKey)
+            // Posted: the page's own listener must not tear down the WebView it is running in.
+            is PageMessage.ChangeServer -> Handler(Looper.getMainLooper()).post(changeServer)
             is PageMessage.PushOff -> { turnOff(); report(null) }
             is PageMessage.PushState -> {
                 val current = settings.publicKey

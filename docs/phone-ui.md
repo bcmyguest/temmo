@@ -114,9 +114,9 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 ## Levels
 
-From 768 px up, the sidebar lists the projects. Its Decisions button, under the project switcher, opens the Decisions page with the waiting count beside it. With a project picked, that project's menu comes next: **Chat** (the project chat), **Tasks** and **PRs**. The thread list below it takes the place of **Threads**.
+From 768 px up, the sidebar lists the projects. Its Decisions button, under the project switcher, opens the Decisions page with the waiting count beside it. With a project picked, that project's menu comes next: **Chat** (the project chat), **Tasks** and **PRs**. The thread list below it takes the place of **Threads**. The sidebar's footer **Settings** button opens the Settings page.
 
-Below 768 px there is no sidebar. A bottom bar sits under every screen, with the same four buttons in the same places: **Home**, **Decisions** (with its count on every screen, Home included, where the Waiting on you line shows the same number), **Projects** and **Menu** (the app menu, which also holds **Alerts**) (`web/app/phone-nav.tsx`).
+Below 768 px there is no sidebar. A bottom bar sits under every screen, with the same four buttons in the same places: **Home**, **Decisions** (with its count on every screen, Home included, where the Waiting on you line shows the same number), **Projects** and **Settings**, which opens the Settings page directly (`web/app/phone-nav.tsx`).
 
 A project's menu stands right above the bar on every screen of that project, chats included: **Factory**, **Threads**, **Tasks** (with the number not done) and **PRs** (`web/app/project-tabs.tsx`). The phone shows all four; the sidebar keeps its own menu without Factory. The items keep their order and place on the phone and in the sidebar; only the mark moves. A chat marks **Threads**, which lists every chat; Teams, All sessions and History mark none. Outside a project there is no project menu.
 
@@ -445,6 +445,20 @@ Context alerts post one context alert to the broadcast topic each time a session
 | Cursor | `preCompact` hook `context_tokens` (sampled only before compaction) |
 | OpenCode 2 | last `session.step.ended` event's `tokens`: `input + cache.read + cache.write`, passed as `context_tokens` |
 
+## Settings
+
+Settings is a page with its own address: `#level=settings`, and `#level=settings&section=<id>` for each group. Back and reload work on both. It replaces the old sheet and the app menu (`web/app/settings-page.tsx`, groups in `web/lib/settings-sections.js`).
+
+- **Phone:** a list of groups, each row 44 px high with its current value where it is short (**Notifications** shows the alert level, **Appearance** the theme, **Closed projects** the count). A row opens its group's page, and the page's Settings link goes back. Focus moves to the page heading.
+- **Desktop:** the group list sits beside the group, and the first group opens by default.
+- **Groups:** Notifications (browser push and phone alerts), Appearance, Agents and models (fallback order, limit action, concurrency limits, start without a sandbox), Pull requests (auto-merge), Previews, Scheduled jobs, Lessons, Closed projects (reopen), and Account (the signed-in user, this server's address, Sign out; in the Android app, Change server).
+- Closed projects shows only when one is closed. Account shows when someone is signed in or the page runs in the Android app.
+- Change server (Android app only) returns to the address form. The app forgets the old server's cookies and push subscription only once a different address is saved. An app that predates the message does not list the button; the page says to long-press the app icon and choose Change server (`PageMessage.ChangeServer` in `android/app/src/main/java/io/github/bcmyguest/temmo/Messages.kt`).
+
+A project's own entries sit in its menu on the Projects page (**This project**, reached from the row's **More**) and at the top of the sidebar's project switcher: Project chat, Teams, All sessions, History, Archive inactive (asks first), Project info, and on a managed project Request an outcome, Close project and Delete project (asks first) (`web/app/project-menu.tsx`, `web/lib/project-menu.js`).
+
+Each project shows its factory state in words, **Factory on**, **Factory off** or **Factory draining**, beside its name on the Home project rows, on the Projects page and in the chat header. Tapping it opens the Factory page. It reads the factory data the page already has; it sends no request of its own.
+
 ## Decisions
 
 **Waiting on you** is one list with one count (`waitingItems` and `attentionCount` in `web/lib/attention.js`, filled per project by `projectWaiting` in `web/server/ui.ts`). It holds open approval and choice cards, unanswered `ask_question` questions, usage-limit cards, suspended pattern runs, run-in-terminal requests, unanswered task questions (`task ask`), and builds in `review` whose packet can still be accepted or returned. A prompt only the agent's terminal can answer is listed without answer buttons and says so; on a hosted server a usage-limit card says to answer it on the agent machine. A task question stays whatever became of its asker, because the answer goes to the task store. When a session crashes or its worktree is gone, its questions, usage-limit cards and sandbox proposals stay and its tool permissions leave, since no process receives them. A packet whose branch has moved leaves the list. The Decisions page (`#inbox`), the bell, Home, the project switcher, the sidebar and bottom-bar counts and the menu show the list for every project; the [Agenda](#task-board), the thread list's **Waiting on you** group and the menu's Tasks row show the current project's part. Every count reads "N waiting on you"; **Decisions** names that page only. A thread-list row or a Home card marks a session, so under the rows a link such as "5 more in Decisions" opens the items no row shows; the heading stays when only reviews wait. An AFK hold has a row but nothing to answer, so alone it shows no number. A review joins the list without a phone notification.
@@ -619,7 +633,7 @@ The session header shows a model picker for runner-owned Claude sessions where i
 
 ## Task board
 
-**Tasks** is one of the project's views in the sidebar's **Menu** (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
+**Tasks** is one of the project's views on its tab row (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
 or the number of tasks not done when nothing waits (the number the sidebar's strip shows), and its board reads the project stream (`view=board`), so the
@@ -842,7 +856,7 @@ A session row shows **N running** when it has running subagents, and the session
 
 The session view's **Working now** line names each agent running now: the session with an open tool call (`harness#label (session)`) and each running subagent (`<kind> subagent in <address>`). The activity data carries no model name, so the line shows no `:model`. Timeline groups and texts show the address of the agent that produced them.
 
-**Menu → Project actions** holds **Request an outcome**, **Close** and **Delete** for the picked project. **Close** hides the project from the sidebar and Home; **Closed projects** lists them with **Reopen**. A closed project is a `"closed": true` flag on its `projects.json` entry. **Delete** asks first and removes the entry only; repo files, worktrees and bus history stay. The UI hides a deleted project until it restarts. Projects found by auto-join have no entry, so they cannot be closed or deleted here.
+The project's actions under **This project** hold **Request an outcome**, **Close** and **Delete** for the picked project. **Close** hides the project from the sidebar and Home; **Closed projects** lists them with **Reopen**. A closed project is a `"closed": true` flag on its `projects.json` entry. **Delete** asks first and removes the entry only; repo files, worktrees and bus history stay. The UI hides a deleted project until it restarts. Projects found by auto-join have no entry, so they cannot be closed or deleted here.
 
 **Scheduled** lists the runner's schedules read-only: name, interval, command, last run, next run; tap a job for its recent runs. With no runner socket it shows **runner offline**.
 
@@ -886,13 +900,7 @@ in the accent (`--ring` is `--primary`). When a phone swaps the thread list and 
 control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the Menu's keyboard
 behaviour.
 
-The **Menu** button at the foot of the sidebar holds everything that is not a thread:
-
-| Group | Items |
-|---|---|
-| Always | **Decisions**, with the count waiting on you; **Recent progress** |
-| The picked project | **Project chat**, **Tasks** (the project's **Waiting on you** count, or the number of tasks not done), **Teams** (the pattern count), **All sessions**, **History**, **Factory** (its state; opens the sheet that sets it, the window and the daily ceiling, see [Factory states](teams.md#factory-states)), **Project info**, **Project actions** |
-| Always | **Scheduled jobs**, **Closed projects**, **Theme**, **Sign out** |
+The sidebar's footer **Settings** button opens the Settings page, and the project's own entries sit in its project switcher (see [Settings](#settings)). The Menu button is gone. Where each old entry went: Decisions stays a tab and a sidebar button, Recent progress stays on Home, Open a repo stays on the Projects page and in the sidebar, and Tasks and Factory stay on the project's tabs.
 
 **Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.
 
@@ -905,7 +913,7 @@ Forward and a reload land on the same view. `projectViewCounts` in `web/lib/sele
 
 `node tools/smoke-ui.mjs --project-nav` runs steps 1 and 3 against a fixture.
 
-1. At a 390 × 844 phone viewport, open a project from **Threads**. Confirm **New thread** measures at least 44 CSS pixels tall. Open **Menu** and pick **Tasks**, **Teams** and **Project chat** in turn. Confirm each opens in the same project and the page never scrolls sideways.
+1. At a 390 × 844 phone viewport, open a project from **Threads**. Confirm **New thread** measures at least 44 CSS pixels tall. Open the project's **More** row on Home or Projects and pick **Teams**, **All sessions** and **Project chat** in turn; the project's **Tasks** stays a tab. Confirm each opens in the same project and the page never scrolls sideways.
 2. Type a draft in Chat and pick a status filter in Tasks. Switch to Teams, then return to Chat and Tasks to confirm both values are restored.
 3. Repeat on desktop with the sidebar visible. Open a task detail or a pattern from its view, reload, then use browser Back and Forward. Confirm the project and view match the URL.
 4. Open Home and a session. Confirm Home still lists projects and the session still offers its timeline and subagent views.
