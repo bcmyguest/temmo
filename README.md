@@ -13,13 +13,13 @@ The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run dir
 
 [![npm](https://img.shields.io/npm/v/@temmo/cli)](https://www.npmjs.com/package/@temmo/cli) [![License](https://img.shields.io/github/license/bcmyguest/temmo)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/bcmyguest/temmo)](https://github.com/bcmyguest/temmo)
 
-Your coding agents keep working while you're away from the keyboard. Temmo runs Claude Code, Codex, Grok, OpenCode and [pi](docs/pi.md) on your own machine, and you steer them from your phone.
+Your coding agents keep working while you're away from the keyboard. Temmo runs Claude Code, Codex, Cursor (shown as Grok), OpenCode and [pi](docs/pi.md) on your own machine, and you steer them from your phone.
 
 ![Temmo demo](docs/demo.gif)
 
 - Watch each tool call as it happens.
 - Answer questions and approve commands from anywhere.
-- Agents run on the subscriptions you already pay for. Messages stay on your machine and your tailnet.
+- Agents run on the subscriptions you already pay for. Messages stay on your machine and your tailnet; prompts and code go to each agent's model provider.
 - Add OpenShell, and sessions you start from the phone run in a [sandbox](#sandbox).
 - Give one task to two or three agents, each in its own sandbox, [compare the results](docs/threads.md#compare-attempts) and keep one.
 
