@@ -19,7 +19,7 @@ const SCALE = 1;
 const SCREEN_W = Math.round(VIEWPORT.width * SCALE);
 const SCREEN_H = Math.round(VIEWPORT.height * SCALE);
 const BEZEL = 8;
-const SIDE = 40;
+const SIDE = 16;
 const BAND = 124;
 // Output canvas and where the phone screen sits on it, in output pixels. Both sides are even, as yuv420p needs.
 export const LAYOUT = {
@@ -35,8 +35,8 @@ export const GIF_SCALES = [1, 0.9, 0.8];
 export const GIF_MAX_BYTES = 6 * 1024 * 1024;
 export const FFMPEG_IMAGE = process.env.DEMO_FFMPEG_IMAGE || "jrottenberg/ffmpeg:7.1-ubuntu2404";
 const EASE_S = 0.8;
-const TITLE_S = 2.0;
-const END_S = 1.8;
+const TITLE_S = 3.5;
+const END_S = 3;
 const FADE_S = 0.35;
 
 export const ease = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
