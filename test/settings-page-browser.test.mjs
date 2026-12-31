@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { settled } from "./helpers/settled.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 120_000 };
 
@@ -14,7 +15,7 @@ async function open(t, { width = 390, mobile = true } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: mobile, isMobile: mobile });
   const page = await context.newPage();
   await page.goto(`${fixture.url}/#level=settings`);
-  await page.locator("[data-settings-heading]").first().waitFor();
+  await page.locator("[data-settings-section]").first().waitFor();
   return { fixture, page };
 }
 
@@ -26,8 +27,11 @@ test("the phone lists the groups, each opening its own address", browserTest, as
   await page.getByRole("button", { name: /^Agents and models/ }).click();
   await page.waitForURL(/section=agents/);
   assert.equal(await page.locator("[data-settings-heading]").innerText(), "Agents and models");
-  // Focus moves to the page heading when a group opens.
-  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "H1");
+  // Focus moves to the group's heading, and back to its row.
+  await page.waitForFunction(() => document.activeElement?.matches("[data-settings-heading]"));
+  await page.goBack();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("data-settings-section") === "agents");
+  assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1, "one page title");
 });
 
 test("back returns to the list, and reload keeps the group", browserTest, async t => {
@@ -74,4 +78,26 @@ test("the agents group loads its settings without an error", browserTest, async 
   await page.getByRole("button", { name: /^Agents and models/ }).click();
   await page.getByText("When a usage limit hits").waitFor();
   assert.equal(await page.getByText("Could not load this setting").count(), 0);
+});
+
+test("Lessons reads the project picked", browserTest, async t => {
+  const { page } = await open(t);
+  await page.locator('[data-settings-section="lessons"]').click();
+  const pick = page.getByRole("combobox", { name: "Project" });
+  await page.getByText("No lessons for decision-first yet.").waitFor();
+  await pick.selectOption("decision-second");
+  await page.getByText("No lessons for decision-second yet.").waitFor();
+});
+
+test("More on a project's Threads page holds what only one project has", browserTest, async t => {
+  const { fixture, page } = await open(t, { width: 360 });
+  await page.goto(`${fixture.url}/#${new URLSearchParams({ project: fixture.project, level: "threads" })}`);
+  const more = page.getByRole("button", { name: "More for " + fixture.project });
+  await more.click();
+  for (const name of ["Project chat", "Teams", "All sessions", "History", "Archive inactive…", "Project info", "Project actions"]) await page.getByRole("menuitem", { name }).waitFor();
+  assert.ok((await more.boundingBox()).height >= 44, "a 44 px target");
+  const teams = page.getByRole("menuitem", { name: "Teams" });
+  await settled(teams);
+  await teams.click();
+  await page.waitForURL(/level=patterns/);
 });

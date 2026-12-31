@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, SquareArrowOutUpRight } from "lucide-react";
+import { SquareArrowOutUpRight } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { commandLabel, jobAgent, jobDetail, runLabel, runLink } from "@/lib/scheduled";
@@ -45,7 +45,7 @@ function RunList({ runs, project, open }) {
   </ul>;
 }
 
-/** The runner's schedules in the sidebar; each is a job, not an agent. A run opens its session timeline. */
+/** The runner's schedules in Settings; each is a job, not an agent. A run opens its session timeline. */
 export function ScheduledJobs({ project = "", openRun }) {
   const [list, setList] = useState(null);
   const [open, setOpen] = useState("");
@@ -64,18 +64,17 @@ export function ScheduledJobs({ project = "", openRun }) {
     setRuns(prev => ({ ...prev, [name]: next.error ? { error: next.error } : next }));
   }
   const job = (list?.schedules || []).find(item => item.name === open);
-  // A run link is the console's own hash: close the sheets and hand it to the console, which parses it like any hash.
+  // A run link is the console's own hash: close the sheet and hand it to the console, which parses it like any hash.
   const openAt = hash => { setOpen(""); openRun?.(hash); };
-  return <section aria-label="Scheduled jobs" className="px-2 pb-2">
-    <h2 className="flex items-center gap-1.5 pb-2 text-xs font-medium text-muted-foreground"><CalendarClock className="size-3.5"/>Scheduled jobs</h2>
-    {!list ? <p className="px-1 text-sm text-muted-foreground">Loading schedules…</p>
-      : list.status !== "up" ? <p className="px-1 text-sm text-muted-foreground">runner offline</p>
+  return <section aria-label="Scheduled jobs" className="px-2 py-2">
+    {!list ? <p className="px-2 text-sm text-muted-foreground">Loading schedules…</p>
+      : list.status !== "up" ? <p className="px-2 text-sm text-muted-foreground">The runner is offline, so its jobs are unknown.</p>
       : <>
-        {list.schedules?.length === 0 && <p className="px-1 text-sm text-muted-foreground">No schedules in schedules.json.</p>}
+        {list.schedules?.length === 0 && <p className="px-2 text-sm text-muted-foreground">No schedules in schedules.json.</p>}
         <ul className="flex flex-col gap-1">
           {(list.schedules || []).map(item => <li key={item.name}>
             <button type="button" aria-haspopup="dialog" aria-label={"Schedule " + item.name} onClick={() => show(item.name)}
-              className={cn("flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent", open === item.name && "bg-sidebar-accent")}>
+              className={cn("flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent", open === item.name && "bg-accent")}>
               <span className="truncate font-medium">{item.name} <span className="font-normal text-muted-foreground">· every {item.everyMs / 60_000} min</span></span>
               {item.command && <span className="truncate font-mono text-xs text-muted-foreground" title={item.command.join(" ")}>{commandLabel(item.command)}</span>}
               <span className="text-xs text-muted-foreground">last {item.last ? item.last.status + " " + when(item.last.scheduledTime) : "never"} · next {when(item.nextRun)}</span>
@@ -83,7 +82,7 @@ export function ScheduledJobs({ project = "", openRun }) {
             </button>
           </li>)}
         </ul>
-        {list.configError?.length > 0 && <p className="px-1 pt-1 text-xs text-destructive">{list.configError.length} schedule entries skipped</p>}
+        {list.configError?.length > 0 && <p className="px-2 pt-1 text-xs text-destructive">{list.configError.length} schedule entries skipped</p>}
       </>}
     <Sheet open={Boolean(job)} onOpenChange={next => { if (!next) setOpen(""); }}>
       <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto">

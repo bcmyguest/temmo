@@ -22,7 +22,7 @@ function LessonItem({ lesson, openTask }: { lesson: Lesson; openTask: (task: str
       </button>}
     </span>
     <details className="text-xs">
-      <summary className="cursor-pointer rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Evidence</summary>
+      <summary className="cursor-pointer max-md:py-3.5 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Evidence</summary>
       <ul className="mt-1 flex flex-col gap-1 pl-3">
         {[lesson.evidence, ...(lesson.also ?? [])].map((line) => <li key={line} className="break-words">{line}</li>)}
       </ul>

@@ -7,7 +7,7 @@ import { ALERT_LEVELS, AlertLevelItems } from "./alert-level";
 import { summaryDetail, toolName } from "@/lib/a2ui";
 import { bellBadge } from "@/lib/thread-unread";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel } from "@/lib/alert-level";
-import { pushText, usePushState } from "./push-state";
+import { PUSH_LOADING, pushText } from "./push-state";
 
 // Decisions the bell lists before pointing at their page.
 const BELL_ITEMS = 5;
@@ -25,9 +25,9 @@ function decisionText(item) {
 }
 
 /** The one bell: pending decisions from every project with their count, then this browser's push and alert controls. */
-// On a phone the trigger is concealed: Menu, the `opener`, opens it and gets focus back.
-export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], unread = 0, now = 0, openInbox, open, onOpenChange, opener }) {
-  const { state, busy, app, enable, disable, test } = usePushState();
+// push is the console's usePushState. On a phone the bell is concealed: Decisions and Settings show what it holds.
+export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions = [], unread = 0, now = 0, openInbox, push = PUSH_LOADING, concealed = false }) {
+  const { state, busy, app, enable, disable, test } = push;
   const { label, hint, Icon } = pushText(state, app.current);
   // The server's level wins; before the first state frame (and after a deploy reload) this browser's last choice shows.
   const shown = shownAlertLevel(level, readRememberedAlertLevel(globalThis.localStorage));
@@ -42,15 +42,14 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
   // Unread threads (docs/threads.md "Unread") count beside the decisions, capped at 99+.
   const unreadText = unread ? unread + (unread === 1 ? " unread thread" : " unread threads") + " · " : "";
   const summary = (count ? count + " waiting on you · " : "") + unreadText + "Notifications: " + label + " · phone alerts " + alerts;
-  const refocus = event => { event.preventDefault(); opener()?.focus(); };
-  return <DropdownMenu open={open} onOpenChange={onOpenChange}>
+  return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled} {...(opener && { "aria-hidden": true, tabIndex: -1 })}
+      <Button variant="ghost" size={count || unread ? "default" : "icon"} aria-label={summary} title={summary} data-state-push={state} data-decisions={count} disabled={levelDisabled} {...(concealed && { "aria-hidden": true, tabIndex: -1 })}
         className={cn((count > 0 || unread > 0) && "gap-1 px-2", count > 0 && "text-primary")}>
         <Icon/>{count > 0 && <span className="text-xs font-semibold tabular-nums">{count}</span>}{unread > 0 && <span data-unread-threads className="flex items-center gap-0.5 text-xs font-semibold tabular-nums" aria-hidden><MessagesSquare aria-hidden className="size-3.5"/>{bellBadge(unread)}</span>}
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]" onCloseAutoFocus={opener && refocus}>
+    <DropdownMenuContent align="end" side="top" className="w-80 max-w-[calc(100vw-1rem)]">
       <DropdownMenuLabel>{count ? "Waiting on you · " + count : "Nothing waits on you"}</DropdownMenuLabel>
       {unread > 0 && <DropdownMenuLabel>{bellBadge(unread) + (unread === 1 ? " unread thread" : " unread threads")}</DropdownMenuLabel>}
       {pending.slice(0, BELL_ITEMS).map(item => <DropdownMenuItem key={item.project + ":" + item.key} onSelect={() => openInbox?.()} className="flex-col items-start gap-0.5">

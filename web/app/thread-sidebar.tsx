@@ -2,7 +2,7 @@
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
 // Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleAlert, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
@@ -91,7 +91,7 @@ function ProjectSwitcher({ data, current, navigate, menu }: { data: Data; curren
         <span className="flex-1">All projects</span>{!current && <Check aria-hidden className="size-3.5"/>}
       </MenuItem>
       <MenuSeparator className={SEP}/>
-      {current && <ProjectMenuItems menu={menu} project={current}/>}
+      {current && <><ProjectMenuItems menu={menu} project={current}/><MenuSeparator className={SEP}/></>}
       {rows.map(row => <MenuItem key={row.id} className={cn(ITEM, "items-start")} onSelect={() => navigate({ project: row.id, level: "project" })}>
         {/* A div, not a span: a reader that takes the row's first span must get the id alone (the Home row's contract,
             tools/smoke-ui.mjs). */}
@@ -105,6 +105,16 @@ function ProjectSwitcher({ data, current, navigate, menu }: { data: Data; curren
         {row.id === current && <Check aria-hidden className="size-3.5 shrink-0"/>}
       </MenuItem>)}
     </MenuContent>
+  </Menu>;
+}
+
+/** The phone's way to the entries the desktop switcher holds; it stands where the stream is this project's own. */
+function PhoneProjectMenu({ menu, project }: { menu: MenuState; project: string }) {
+  return <Menu presentation="auto">
+    <MenuTrigger aria-label={"More for " + project} className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent">
+      <Ellipsis aria-hidden className="size-4"/>More
+    </MenuTrigger>
+    <MenuContent align="end" className={MENU}><ProjectMenuItems menu={menu} project={project}/></MenuContent>
   </Menu>;
 }
 
@@ -263,10 +273,13 @@ export function ThreadSidebar(props: SidebarProps) {
         className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent disabled:opacity-50 max-md:min-h-11">
         <Plus aria-hidden className="size-4 text-muted-foreground"/>New thread
       </button>}
-      {phone && <button type="button" onClick={() => navigate({ project: current, level: "project" })}
-        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent">
-        <MessagesSquare aria-hidden className="size-4 text-muted-foreground"/>Project chat
-      </button>}
+      {phone && <div className="flex gap-1">
+        <button type="button" onClick={() => navigate({ project: current, level: "project" })}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent">
+          <MessagesSquare aria-hidden className="size-4 text-muted-foreground"/>Project chat
+        </button>
+        <PhoneProjectMenu menu={menu} project={current}/>
+      </div>}
     </div>}
     {!data.hosted && !(phone && home) && <div className={cn("px-2 pb-2", current && "-mt-2")}><MessageSearch now={now} navigate={navigate}/></div>}
     <div data-sidebar-list className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">

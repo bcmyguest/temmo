@@ -100,7 +100,7 @@ An offline card last active a day ago or more (or whose nested sessions were) is
 
 Approvals, choices and questions are answered on the card.
 
-**What changed since you last looked.** A **Since \<time\>** card stands above the agent list: merged builds, reviews ready to land and failed sessions since the operator's last **Mark seen**, newest first, at most six rows, then "N more", which opens [Recent progress](#project-views-the-menu). No changes: the card is absent, not empty. A first visit starts at now and shows no card. The rows come from stored data only — accepted builds whose commit is on origin/main, merged pull requests named by the checkout's own origin/main log (the deploy timer's fetch, so still no GitHub call), the review batch's ready reviews, and sessions the registry holds offline with a reason — so Home's stream makes no model call and no GitHub call. Each row is named by its thread or task title, falling back to the `harness#label` address, which stays in the row's menu. Merged and PR-ready rows open the task; a merged row from the log with a github.com remote opens its pull request in a new tab, and a row without one has no link. A failed row opens its thread, else the session, and is dated by when the runner marked it, so a restart does not make it new. The card never rows a waiting session: it only says what Temmo already knows. Times read `14:01` for today, name the day once it is not today (`Mon 14:01`), and show the date beyond six days (`web/lib/since-time.js`). **Mark seen** posts the `home-seen` action, storing the operator's time in `home-seen.json` in the state dir beside the thread read state; only it moves the time, a mark never goes back, and the times stay per operator. Server: `web/server/since.ts`, `web/server/merged-prs.ts` and `lib/home-seen.ts`; browser: `web/app/since-card.jsx` and `web/lib/since-time.js`.
+**What changed since you last looked.** A **Since \<time\>** card stands above the agent list: merged builds, reviews ready to land and failed sessions since the operator's last **Mark seen**, newest first, at most six rows, then "N more", which opens [Recent progress](#project-views). No changes: the card is absent, not empty. A first visit starts at now and shows no card. The rows come from stored data only — accepted builds whose commit is on origin/main, merged pull requests named by the checkout's own origin/main log (the deploy timer's fetch, so still no GitHub call), the review batch's ready reviews, and sessions the registry holds offline with a reason — so Home's stream makes no model call and no GitHub call. Each row is named by its thread or task title, falling back to the `harness#label` address, which stays in the row's menu. Merged and PR-ready rows open the task; a merged row from the log with a github.com remote opens its pull request in a new tab, and a row without one has no link. A failed row opens its thread, else the session, and is dated by when the runner marked it, so a restart does not make it new. The card never rows a waiting session: it only says what Temmo already knows. Times read `14:01` for today, name the day once it is not today (`Mon 14:01`), and show the date beyond six days (`web/lib/since-time.js`). **Mark seen** posts the `home-seen` action, storing the operator's time in `home-seen.json` in the state dir beside the thread read state; only it moves the time, a mark never goes back, and the times stay per operator. Server: `web/server/since.ts`, `web/server/merged-prs.ts` and `lib/home-seen.ts`; browser: `web/app/since-card.jsx` and `web/lib/since-time.js`.
 
 Home reads from the top: **Waiting on you** with its count and a link to Decisions for what no card below shows (on a phone one line that opens Decisions), **Failed**, **Working**, **AFK hold**, **Recent threads** (five, unread first, with the unread count), the idle sessions, then **Pull requests · N open**, one line that opens the PRs tab. A pull request keeps its card on Home only when it can land now: its gate allows the merge, or it is approved with green checks.
 
@@ -143,11 +143,11 @@ The PR's state is the last PR list the server read (`web/server/factory-steps.ts
 
 The task's `now` ([Tasks](tasks.md#now)) is read first (`lib/factory-now.ts`): a verify or merge that runs sets the step and the words, then a failure, then the agent's line. A line shows only while its writer still works on the task; when the server cannot tell, the card says when it was **said**.
 
-At `#level=factory` a desktop browser shows the same page in the main pane; the desktop sidebar lists no Factory entry, so it is reached by URL.
+At `#level=factory` a desktop browser shows the same page in the main pane; the desktop sidebar lists no Factory entry; the factory word in the header and on a project's row opens it.
 
 On a phone, a project's Threads (`#project=<p>&level=threads`), Tasks and PRs pages name the page above the project in their header. Tasks shows its views (Agenda, Board, Graph, Shipped) as one button. Threads start with their sessions closed. Home's **All threads** opens the threads of every project (`#level=threads`), and its unread button opens the same page with only the unread ones. A wide screen that gets one of these addresses opens the project chat or Home.
 
-A phone chat's header holds a back arrow with the count of things waiting on you, a title, the project's name as a button that opens the Projects page (Back returns to the chat), one short subtitle and one **…** menu. In a session's chat the subtitle is the model and where it runs, `Opus 5.6 · this machine` or `sandbox`; a long project name shortens before either does. Tapping it opens **Session details** (`web/app/session-facts.tsx`), at every width: the model's full id, the machine or the sandbox's name, the folder, the branch, the whole task, and links to the thread and the parent. A fact temmo does not know has no row; no harness reports its effort, so it shows only where the model's id holds it. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then **Threads**, **Tasks** and **PRs** in the menu's order, **Decisions** with its count and **Menu**, then the session's own actions, **Context** first.
+A phone chat's header holds a back arrow with the count of things waiting on you, a title, the project's name as a button that opens the Projects page (Back returns to the chat), one short subtitle and one **…** menu. In a session's chat the subtitle is the model and where it runs, `Opus 5.6 · this machine` or `sandbox`; a long project name shortens before either does. Tapping it opens **Session details** (`web/app/session-facts.tsx`), at every width: the model's full id, the machine or the sandbox's name, the folder, the branch, the whole task, and links to the thread and the parent. A fact temmo does not know has no row; no harness reports its effort, so it shows only where the model's id holds it. The menu starts with what the wide header shows as buttons (**New thread**, a button of its own in the project chat; **Add agent to this thread**; **Open panel**), then **Threads**, **Tasks** and **PRs** in the menu's order, **Decisions** with its count and **Settings**, then the session's own actions, **Context** first.
 
 On a wide screen a session's header fits its own column, which the panel narrows. As it narrows, the reason beside **Away** goes first, then the running count, then the model picker, then the state, the thread's place, **Add agent**, **Context** and the word on the **Away** control, which keeps its icon in any state but Off and goes to the menu when Off; in the narrowest column the **Away** icon and the panel button go too, and the menu button carries the muted dot. The title stays, and so does **Stop** while a turn runs. The project chat's header does the same beside its Tasks panel, with **Clear chat** in the menu. A session's **…** menu always has **Away**, **Add agent to this thread**, **Open panel** (or **Close panel**) and **Context**.
 
@@ -330,7 +330,7 @@ With `startPlace` `openshell` (the default), a session is never moved to your pr
 | Team member, replacement at a usage limit, any runner request that names no place | Refused with the reason |
 | `spawn_agent`, `temmo builder start` | Refused, whatever the setting says |
 
-**Settings > Run without a sandbox** (`defaults.json` `hostStarts`) allows every row but the last to run on this machine without asking; turn it off to be asked again. A start that names Folder or Worktree, a `startPlace` of `folder` or `worktree`, and sessions that already run on this machine are never asked.
+**Settings > Agents and models > Run without a sandbox** (`defaults.json` `hostStarts`) allows every row but the last to run on this machine without asking; turn it off to be asked again. A start that names Folder or Worktree, a `startPlace` of `folder` or `worktree`, and sessions that already run on this machine are never asked.
 
 **When OpenShell is installed but its gateway is down**, the app and the runner ask `openshell sandbox list` before a start. A gateway that answers again within 5 seconds, as in a restart, does not count as down. OpenShell stays among the places while it is down; an open page asks again every 5 seconds and returns to OpenShell once the gateway answers. A start that names `place: "openshell"` is refused with the command, even with `noSandbox: true` or `hostStarts` on. The command is `openshell gateway add …` when no gateway is registered, `systemctl --user restart openshell-gateway` when this user has that unit, else `openshell status`.
 
@@ -447,17 +447,17 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Settings
 
-Settings is a page with its own address: `#level=settings`, and `#level=settings&section=<id>` for each group. Back and reload work on both. It replaces the old sheet and the app menu (`web/app/settings-page.tsx`, groups in `web/lib/settings-sections.js`).
+Settings is a page with its own address: `#level=settings`, and `#level=settings&section=<id>` for each group. Back and reload work on both. It replaces the Settings sheet and the app menu that opened it (`web/app/settings-page.tsx`, groups in `web/lib/settings-sections.js`).
 
-- **Phone:** a list of groups, each row 44 px high with its current value where it is short (**Notifications** shows the alert level, **Appearance** the theme, **Closed projects** the count). A row opens its group's page, and the page's Settings link goes back. Focus moves to the page heading.
+- **Phone:** a list of groups, each row 44 px high with its current value where it is short (**Notifications** shows the alert level, **Appearance** the theme, **Closed projects** the count). A row opens its group's page, and the page's Settings link goes back. Focus moves to the group's heading, and on the way back to its row.
 - **Desktop:** the group list sits beside the group, and the first group opens by default.
-- **Groups:** Notifications (browser push and phone alerts), Appearance, Agents and models (fallback order, limit action, concurrency limits, start without a sandbox), Pull requests (auto-merge), Previews, Scheduled jobs, Lessons, Closed projects (reopen), and Account (the signed-in user, this server's address, Sign out; in the Android app, Change server).
+- **Groups:** Notifications (phone alerts, and this device's push with its test), Appearance (theme), Agents and models (fallback order, limit action, concurrency limits, run without a sandbox), Pull requests (auto-merge), Previews, Scheduled jobs, Lessons (one project at a time, picked at the top), Closed projects (reopen), and Account (the signed-in user, this server's address, Sign out; in the Android app, Change server).
 - Closed projects shows only when one is closed. Account shows when someone is signed in or the page runs in the Android app.
 - Change server (Android app only) returns to the address form. The app forgets the old server's cookies and push subscription only once a different address is saved. An app that predates the message does not list the button; the page says to long-press the app icon and choose Change server (`PageMessage.ChangeServer` in `android/app/src/main/java/io/github/bcmyguest/temmo/Messages.kt`).
 
-A project's own entries sit in its menu on the Projects page (**This project**, reached from the row's **More**) and at the top of the sidebar's project switcher: Project chat, Teams, All sessions, History, Archive inactive (asks first), Project info, and on a managed project Request an outcome, Close project and Delete project (asks first) (`web/app/project-menu.tsx`, `web/lib/project-menu.js`).
+A project's own entries sit under **More**, beside **Project chat** on the phone's Threads page, and in the sidebar's project switcher: Project chat, Teams, All sessions, History, Archive inactive (asks first), Project info, and on a managed project Request an outcome, Close project and Delete project (asks first) (`web/app/project-menu.tsx`, `web/lib/project-menu.js`).
 
-Each project shows its factory state in words, **Factory on**, **Factory off** or **Factory draining**, beside its name on the Home project rows, on the Projects page and in the chat header. Tapping it opens the Factory page. It reads the factory data the page already has; it sends no request of its own.
+Each project shows its factory state in words, **Factory on**, **Factory off** or **Factory draining**, on the Home project rows, on the Projects page and in the header of the project's pages; a scheduled factory reads as on. Tapping it opens the Factory page. A phone's chat header has no room for the word: the project chat shows the factory's status line instead, and a thread's or session's chat shows neither. The word reads the factory data the page already has; it sends no request of its own.
 
 ## Decisions
 
@@ -623,7 +623,7 @@ A bar is the latest reading on this host. Two accounts on one harness share it, 
 
 ## History
 
-**History** in a session's menu and the app menu opens `#project=<name>&level=compactions`. It lists every agent in the project: harness (its product name), model, the context against the limit (`tokens of window · N to window`, or `N before it compacts` where a [compaction limit](#compaction-limit) applies), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
+**History** in a session's menu and in the project's entries (**More**, or the project switcher) opens `#project=<name>&level=compactions`. It lists every agent in the project: harness (its product name), model, the context against the limit (`tokens of window · N to window`, or `N before it compacts` where a [compaction limit](#compaction-limit) applies), and its compactions, clears and model switches on one time axis shared by all rows. The axis runs from the oldest entry (or an hour ago) to now. Markers: solid auto, grey manual, red failed, sky clear, green model switch. The three newest entries follow each card with their times.
 
 Headroom is `window - tokens` and shows only when both are known: Codex reports its window, and Claude, Cursor and OpenCode take theirs from the [model window table](#model-windows). No harness reports its auto-compact point; a Claude session with an auto-compact window set counts to that. The history is the activity kept in memory (500 events per project).
 
@@ -633,7 +633,7 @@ The session header shows a model picker for runner-owned Claude sessions where i
 
 ## Task board
 
-**Tasks** is one of the project's views on its tab row (see [Project views](#project-views-the-menu)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
+**Tasks** is one of the project's views on its tab row (see [Project views](#project-views)). It opens `#project=<name>&level=tasks` and shows the project's store as an Agenda, a Board, a Graph or
 the Shipped list ([Task store](tasks.md#ui)). The last view and status filter are kept until the page reloads. An old
 `#project=<name>&level=project&tab=tasks` link still opens it. The link's badge shows the project's **Waiting on you** count,
 or the number of tasks not done when nothing waits (the number the sidebar's strip shows), and its board reads the project stream (`view=board`), so the
@@ -835,12 +835,12 @@ Requests live in `$TEMMO_STATE_DIR/thread-watch.json` (mode 0600) and survive a 
 Enable it in an Android browser (the [Android app](android.md) has its own steps):
 
 1. Open the Tailscale HTTPS URL (`TEMMO_UI_ORIGIN`) in Chrome or Firefox. Push needs HTTPS; a plain `http://` tailnet address does not work.
-2. Tap the bell in the header, then **Turn on**, and allow notifications when the browser asks. The browser asks only after this tap.
-3. Tap the bell again and **Send test**.
+2. Open **Settings**, **Notifications**, then **Turn on**, and allow notifications when the browser asks. The browser asks only after this tap.
+3. Tap **Send test** in the same place. From 768 px up, the bell in the header offers both too.
 
-The bell shows **off**, **on**, **blocked by browser** (re-allow in the site settings), or **unsupported**. On iPhone and iPad, Safari delivers Web Push only to a Home Screen app: share, **Add to Home Screen**, open Temmo from there, then tap the bell. The web manifest (`/manifest.webmanifest`, standalone display) provides this; its only icon is `icon.svg`, so iOS may show a generic Home Screen icon.
+Settings and the bell show **off**, **on**, **blocked by browser** (re-allow in the site settings), or **unsupported**. On iPhone and iPad, Safari delivers Web Push only to a Home Screen app: share, **Add to Home Screen**, open Temmo from there, then turn notifications on. The web manifest (`/manifest.webmanifest`, standalone display) provides this; its only icon is `icon.svg`, so iOS may show a generic Home Screen icon.
 
-State lives under `$TEMMO_STATE_DIR/push/` (default `~/.local/state/temmo/push/`), each file mode 0600: `vapid.json` (the VAPID key pair, generated on first use), `subscriptions.json` (one entry per browser; removed when the push service answers 404 or 410, or when the bell turns off), and `sent.json` (recent item IDs). Delete `vapid.json` to rotate keys; browsers then need to turn notifications on again. The VAPID subject is `TEMMO_UI_ORIGIN`.
+State lives under `$TEMMO_STATE_DIR/push/` (default `~/.local/state/temmo/push/`), each file mode 0600: `vapid.json` (the VAPID key pair, generated on first use), `subscriptions.json` (one entry per browser; removed when the push service answers 404 or 410, or when notifications are turned off), and `sent.json` (recent item IDs). Delete `vapid.json` to rotate keys; browsers then need to turn notifications on again. The VAPID subject is `TEMMO_UI_ORIGIN`.
 
 Privacy: the server encrypts each payload end to end for the subscribed browser (RFC 8291, `aes128gcm`) and sends it through the browser vendor's free push service, Google FCM for Chrome and Mozilla autopush for Firefox. The vendor sees the ciphertext, its size, the delivery time, and the endpoint, not the contents. A payload holds the harness, session address, project, and a summary clipped to 200 characters (tool and command, or the question text), never file contents.
 
@@ -856,15 +856,15 @@ A session row shows **N running** when it has running subagents, and the session
 
 The session view's **Working now** line names each agent running now: the session with an open tool call (`harness#label (session)`) and each running subagent (`<kind> subagent in <address>`). The activity data carries no model name, so the line shows no `:model`. Timeline groups and texts show the address of the agent that produced them.
 
-The project's actions under **This project** hold **Request an outcome**, **Close** and **Delete** for the picked project. **Close** hides the project from the sidebar and Home; **Closed projects** lists them with **Reopen**. A closed project is a `"closed": true` flag on its `projects.json` entry. **Delete** asks first and removes the entry only; repo files, worktrees and bus history stay. The UI hides a deleted project until it restarts. Projects found by auto-join have no entry, so they cannot be closed or deleted here.
+**Project actions**, the last of the project's entries, holds **Request an outcome**, **Close project** and **Delete project**. **Close project** hides the project from the sidebar and Home; **Settings > Closed projects** lists them with **Reopen**. A closed project is a `"closed": true` flag on its `projects.json` entry. **Delete project** asks first and removes the entry only; repo files, worktrees and bus history stay. The UI hides a deleted project until it restarts. Projects found by auto-join have no entry, so they cannot be closed or deleted here.
 
-**Scheduled** lists the runner's schedules read-only: name, interval, command, last run, next run; tap a job for its recent runs. With no runner socket it shows **runner offline**.
+**Settings > Scheduled jobs** lists the runner's schedules read-only: name, interval, command, last run, next run; tap a job for its recent runs. With no runner socket it says the runner is offline.
 
 A reply shows the replied message as a quote above its body (sender and the first 80 characters); tap it to scroll to the original. The composer shows the same quote with a × to cancel. A plain @mention shows no quote.
 
 Notifications carry a link: the `click` field, built from `TEMMO_UI_URL` (`lib/deep-link.ts`). Without that variable no link is sent. An agent's reply opens its session thread; questions, approvals and broadcasts open the project chat.
 
-**Phone alerts** (the bell in the header) chooses which notifications buzz: **All**, **Questions and direct replies**, **Questions only**, or **None**. The level is stored in `alerts.json` in the config directory, so hooks, the runner and the UI read the same setting. It applies only on the host where it was set: the file is local and is not published over the bus, so a level set on one machine does not change alerts from sessions on another. A message the level silences still arrives; its priority is 1 (listed, no sound) and its Web Push is not sent. Questions cover `ask_question`, terminal question mirrors and approvals; direct replies are agent replies to the operator.
+**Phone alerts** (**Settings > Notifications**, and the header's bell from 768 px up) chooses which notifications buzz: **All**, **Questions and direct replies**, **Questions only**, or **None**. The level is stored in `alerts.json` in the config directory, so hooks, the runner and the UI read the same setting. It applies only on the host where it was set: the file is local and is not published over the bus, so a level set on one machine does not change alerts from sessions on another. A message the level silences still arrives; its priority is 1 (listed, no sound) and its Web Push is not sent. Questions cover `ask_question`, terminal question mirrors and approvals; direct replies are agent replies to the operator.
 
 ## Look and feel
 
@@ -887,7 +887,7 @@ A session's state chip (`StateChip` in `web/app/home.jsx`): **waiting** primary,
 
 **Tool rows.** One tool use is one flat row: icon, tool, argument, and +/- counts for an edit. A finished command shows its last output line under it. More than three uses in a row fold into one **Ran N tools** row. Your own message is **You** and its time above a bubble at the right edge; an address shows only for another recipient.
 
-## Project views: the menu
+## Project views
 
 The sidebar (**Projects and threads**, `web/app/thread-sidebar.tsx`) lists projects on Home and a project's threads once
 one is picked. On a computer it sits left of the main column; on a phone it fills the screen, and **Threads** in the
@@ -897,16 +897,16 @@ list, a 44 px tap target on a phone.
 From a project page load, Tab reaches **New thread** in 9 stops on a computer (wordmark, project switcher, Decisions, the
 project's three pages, the tasks strip and its one task, New thread) and 3 on a phone (Back, project name, New thread); Enter or Space opens the prompt with focus in it. Every stop shows a 2 px ring
 in the accent (`--ring` is `--primary`). When a phone swaps the thread list and the chat, focus moves to the first
-control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the Menu's keyboard
-behaviour.
+control of the screen now shown. `test/keyboard-new-chat-browser.test.mjs` checks both widths and the project
+switcher's keyboard behaviour.
 
-The sidebar's footer **Settings** button opens the Settings page, and the project's own entries sit in its project switcher (see [Settings](#settings)). The Menu button is gone. Where each old entry went: Decisions stays a tab and a sidebar button, Recent progress stays on Home, Open a repo stays on the Projects page and in the sidebar, and Tasks and Factory stay on the project's tabs.
+The sidebar's footer **Settings** button opens the Settings page, and the project's own entries sit in its project switcher (see [Settings](#settings)). The Menu button is gone. Where each old entry went: Decisions stays a tab and a sidebar button, Recent progress is a tab on Home, Open a repo is on the Projects page and under Home's project list on a computer, and Tasks, PRs and, on a phone, Factory are the project's pages.
 
 **Project info** shows the project's id, clone path, `origin` remote (without user info, query or fragment; hidden when it holds whitespace or an `@` that cannot be removed safely) and default branch (`origin/HEAD` as the clone records it), and edits its **display name**. The name is a label shown on this sheet only: Home, headers, notifications, topics, paths and commands keep the id. Whoever can use the UI's other operator controls can edit it. It is one line of plain text, at most 60 characters, with control and bidirectional characters removed; an empty name resets to the id. Names live in `<state dir>/project-names.json` (mode 600), keyed by id; a missing or damaged file means every project shows its id. Hosted mode shows the id only and refuses the edit. Server: `web/server/project-info.ts` and `GET`/`POST /api/project-info`; browser: `web/app/project-info.tsx`.
 
 **Recent progress** (`#progress`) lists the newest 50 milestone posts across projects (`send_to_all progress=true`, marked `progress` on the envelope; older `to=all` fyi notes count too), each with its project, a link to its thread or session, and its age. Its home stream adds `progress=1`, so only this view pays for the scan (`progressPosts` in `web/server/ui.ts`).
 
-A dot on the Menu button shows that something waits on you. Each view is its own hash (`level=project|tasks|patterns`), so Back,
+Each view is its own hash (`level=project|tasks|patterns`), so Back,
 Forward and a reload land on the same view. `projectViewCounts` in `web/lib/selection.js` computes the badge counts.
 
 ## Project navigation deploy smoke

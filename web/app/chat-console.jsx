@@ -36,6 +36,7 @@ import { LoginNotice } from "./login-notice";
 import { PreviewLinks } from "./previews";
 import { SurfaceContext, warmSurfaces } from "@/components/a2ui/surface";
 import { NotifyToggle } from "./notify";
+import { usePushState } from "./push-state";
 import { lastActivityOf } from "@/lib/thread-unread";
 import { readFleet } from "@/lib/fleet-threads";
 import { DecisionQueue, WaitingItem } from "./decisions";
@@ -73,9 +74,8 @@ import { ContextChip } from "./context-chip";
 import { MessageSearch } from "./message-search";
 import { projectTab } from "./project-tabs";
 import { ProjectsPage } from "./projects-page";
-import { ThreadSidebar } from "./thread-sidebar";
+import { ThreadSidebar, sidebarProject } from "./thread-sidebar";
 import { SettingsPage } from "./settings-page";
-import { useProjectMenu } from "./project-menu";
 import { PhoneNav } from "./phone-nav";
 import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
@@ -515,16 +515,17 @@ export function Console({ account }) {
   const phoneList = phoneTabs || (!wide && (threadsView || projectsView || settingsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
   const awayProps = { mode: data.mode || undefined, scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
+  // The factory's state in the header; the project chat has its status line and the Factory page says it itself.
+  const factory = !phoneChat && !data.hosted && !["project", "factory"].includes(level) && data.factories?.[sidebarProject(data, selected)];
   const headerRef = useRef(null);
   const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
   const [awayOpen, setAwayOpen] = useState(false);
-  const barRef = useRef(null);
   const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
   const awayState = awayProps.mode ? AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off : "Loading";
   const awayMark = awayProps.mode !== undefined && awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
-  const alertProps = { level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
+  const push = usePushState();
+  const alertProps = { push, level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
     decisions: allDecisions, now, openInbox: () => navigate({ level: "inbox" }) };
-  const projectMenu = useProjectMenu({ data, current: selected.current || project, now, disabled: !ready || working, navigate, projectAction, openInfo: setInfoOpen, archiveThreads: ids => action("thread", { op: "archive", threads: ids }, "Archived " + ids.length) });
   const threadProps = {
     data: { ...counted, threads: shownThreads, fleet: data.fleetThreads && fleet }, phone: !wide, unreadFilter: { on: unreadOnly, set: setUnreadOnly }, selected, now, navigate, ready, disabled: working, counts: viewCounts, decisions: allDecisions.length, openTasks,
     newThread: newSession, projectAction,
@@ -655,10 +656,10 @@ export function Console({ account }) {
             <h1 className="line-clamp-2 text-base font-semibold leading-tight wrap-anywhere">{project}</h1>
           </> : <>
             {!projectsView && !settingsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
-            {project && !home && !prsView && !data.hosted && data.factories?.[project] && <FactoryButton project={project} factory={data.factories[project]} disabled={!ready} open={name => navigate({ project: name, level: "factory" })}/>}
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>
+        {factory && <span className="contents md:@max-[48rem]:hidden"><FactoryButton project={project} factory={factory} disabled={!ready} open={name => navigate({ project: name, level: "factory" })}/></span>}
         {/* A phone hides the sidebar, so New thread repeats here as the header's first stop. With no project picked, its form names the project and picks another. */}
         {project && !selected.project && level !== "session" && level !== "thread" && <Button variant="ghost" size="icon" className="order-2 max-md:size-11 max-md:[&_svg]:size-5 md:hidden" aria-label="New thread" title="New thread"
           disabled={!ready || working} onClick={() => newSession(project)}><Plus/></Button>}
@@ -710,9 +711,9 @@ export function Console({ account }) {
       </header>
       {/* Kept while a chat shows, so Back finds its groups and sessions as they were left. */}
       {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
-      {projectsView && <ProjectsPage data={threadProps.data} current={selected.current || project} menu={projectMenu} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
+      {projectsView && <ProjectsPage data={threadProps.data} current={selected.current || project} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
       {settingsView && <SettingsPage section={selected.section} wide={wide} closed={data.closedProjects || []} account={threadProps.account} signOut={threadProps.signOut}
-        alerts={data.alerts} alertsDisabled={!ready || working} setAlerts={next => action("alerts", { level: next }, "Alerts set")}
+        alerts={alertProps} project={data.project || ""} projects={data.projects.map(item => item.id)}
         navigate={navigate} reopen={name => projectAction("reopen", name)} openTask={(owner, task) => navigate({ level: "tasks", project: owner, task })}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
       {level === "thread" && !comparingTab && <ThreadAgents comparing={compare.comparing} project={project} compare={() => showTab("compare")} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
@@ -874,7 +875,7 @@ export function Console({ account }) {
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
     {phoneChat ? <div className="sr-only"><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
-    {!wide && <div ref={barRef} className="contents"><PhoneNav sidebar={threadProps} chat={phoneChat}/></div>}
-    {/* One bell stays mounted on every phone screen: it answers a tapped notification. */}
+    {!wide && <PhoneNav sidebar={threadProps} chat={phoneChat}/>}
+    {!wide && <div className="sr-only"><NotifyToggle {...alertProps} concealed/></div>}
   </div></SurfaceContext.Provider>;
 }

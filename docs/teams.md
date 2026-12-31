@@ -229,7 +229,7 @@ Scout's reach is limited by the OpenShell policy of the project sandbox (`aic-cl
 
 ### Factory states
 
-Each project's factory is in one of four states (`lib/factory-switch.ts`). Set it from the **Factory** item in the menu, the button on the project's Home row, or the status line on the project's screen.
+Each project's factory is in one of four states (`lib/factory-switch.ts`). Set it on the project's Factory page, which the phone's **Factory** tab and the factory word on the project's row and in the header open, or from the status line in the project chat.
 
 | State | New factory runs | Merge sweep, reconcile | New sessions and threads |
 |---|---|---|---|

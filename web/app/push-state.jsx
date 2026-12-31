@@ -19,6 +19,9 @@ export const HINTS = {
   install: "On iPhone or iPad, add Temmo to the Home Screen and open it from there.",
 };
 
+/** Push before the browser or the app has answered. */
+export const PUSH_LOADING = { state: "loading", busy: false, app: { current: null } };
+
 const apple = () => /iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone;
 
 const sameKey = subscriptionUsesKey;
@@ -28,13 +31,13 @@ function openItem(hash) {
   if (window.matchMedia("(min-width: 768px)").matches) location.hash = hash; else openOnPhone(hash.slice(1));
 }
 
-
 /** The label, hint and icon for a push state: the Android app's wording while its connection is up. */
 export function pushText(state, app) {
   const [browserLabel, Icon] = STATES[state];
   return { label: (app && APP_LABELS[state]) || browserLabel, hint: (app && APP_HINTS[state]) || HINTS[state], Icon };
 }
 
+/** Held once, by the console: it answers a tapped notification and renews the subscription on every screen. */
 export function usePushState() {
   const [state, setState] = useState("loading");
   const [busy, setBusy] = useState(false);
@@ -144,14 +147,14 @@ export function usePushState() {
   return { state, busy, app, enable, disable, test };
 }
 
-/** Turn on, Send test and Turn off, for the Settings page's Notifications group. */
-export function PushSettings() {
-  const { state, busy, app, enable, disable, test } = usePushState();
+/** Turn on, Send test and Turn off, for the Settings page's Notifications group; push is the console's usePushState. */
+export function PushSettings({ push }) {
+  const { state, busy, app, enable, disable, test } = push;
   const { label, hint, Icon } = pushText(state, app.current);
   return <div className="flex flex-col gap-2">
-    <p className="flex items-center gap-2 text-sm"><Icon aria-hidden className="size-4"/>Browser push: {label}</p>
+    <p className="flex items-center gap-2 text-sm"><Icon aria-hidden className="size-4"/>{app.current ? "App push" : "Browser push"}: {label}</p>
     {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2 empty:hidden">
       {state === "off" && <Button variant="outline" className="min-h-11" disabled={busy} onClick={enable}>Turn on</Button>}
       {state === "on" && <>
         <Button variant="outline" className="min-h-11" disabled={busy} onClick={test}>Send test</Button>
