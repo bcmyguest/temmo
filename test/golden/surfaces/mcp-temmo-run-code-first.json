@@ -723,6 +723,10 @@
             "minLength": 1,
             "maxLength": 16000
           },
+          "purpose": {
+            "type": "string",
+            "description": "What this work is for, in a few plain words, e.g. \"Check the login fix\". It names the agent's thread."
+          },
           "session": {
             "type": "string",
             "pattern": "^[a-f0-9]{16}$",
@@ -755,6 +759,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 16000
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What this work is for, in a few plain words, e.g. \"Check the login fix\". It names the agent's thread."
           },
           "worktree": {
             "type": "boolean",
