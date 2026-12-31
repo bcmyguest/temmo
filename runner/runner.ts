@@ -56,6 +56,7 @@ import { describeFinish, finishMemberBranch, landFinishRequest } from "../lib/la
 import { listOwned, listSessions, nextPermission, ownedFile, readOwned, recordSession, sessionRecords, writeOwned } from "../lib/sessions/registry.ts";
 import { extractConstraints, padText, readPad, recordRunnerConstraints, recordRunnerSections } from "../lib/pad.ts";
 import { padFreshness } from "../lib/pad-fresh.ts";
+import { recordTurnLine, sessionBook } from "../lib/task-turn.ts";
 import { createPadActivity, takeLines, trackEvent } from "../lib/pad-activity.ts";
 import { modelFields } from "../lib/session-events.ts";
 import { isBlockingLimit, limitFromRunError } from "../lib/limits.ts";
@@ -465,19 +466,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     enqueuePublish(s, () => marked);
   }
 
-  // Writes the session's buffered tool-call activity into its pad once per turn end (roadmap stage 3, piece 3),
-  // then stamps the worktree HEAD beside the lines so an injection can tell whether the pad went stale since (piece 6).
+  // Once per turn end (roadmap stage 3, pieces 3 and 6): buffered tool calls go to the pad, stamped with HEAD, and to the task.
   function flushPadActivity(s: Json) {
     const activity = s.padActivity;
     if (!activity || s.record.padOff) return;
     const { changes, verification } = takeLines(activity);
     if (!changes.length && !verification.length) return;
+    void recordTurnLine(s.cfg, s.record.address, s.record.run?.startedAt ?? 0, { changes, verification }, env);
     try { recordRunnerSections(s.cfg, s.record.address, { changes, verification }); } catch (error: Json) { log(`${s.record.harness}: pad activity write failed: ${error.message}`); }
     // The stamp rides after the lines: git is async, so it chains, and an injection awaits this chain before reading the pad.
     s.padFlush = (s.padFlush ?? Promise.resolve()).then(async () => {
       const head = await padHead(s.record.cwd);
-      if (!head) return;
-      try { recordRunnerSections(s.cfg, s.record.address, { head, stampedAt: now() }); } catch (error: Json) { log(`${s.record.harness}: pad stamp write failed: ${error.message}`); }
+      if (head) try { recordRunnerSections(s.cfg, s.record.address, { head, stampedAt: now() }); } catch (error: Json) { log(`${s.record.harness}: pad stamp write failed: ${error.message}`); }
     });
   }
 
@@ -994,7 +994,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     try {
       const boxed = s.record.place === "openshell";
       const opened = await pushSessionPr({
-        cwd: s.record.cwd, note, run: landRun, ...(branch ? { branch } : {}),
+        cwd: s.record.cwd, note, run: landRun, book: sessionBook(cfg, address, s.record.patternRun, env), ...(branch ? { branch } : {}),
         ...(boxed ? {
           syncBack: async () => {
             if (!s.live?.syncBack) throw new Error(`${s.record.harness} cannot copy sandbox work to the host`);

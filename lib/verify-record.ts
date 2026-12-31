@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LandRun } from "./land.ts";
+import { type Book, failureOf, trackWork } from "./task-now.ts";
 
 const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", import.meta.url));
 /** The line a record made in the hermetic env carries; a failing record without it predates the env and is re-run once. */
@@ -103,12 +104,19 @@ function markHermetic(body: string): string {
 
 /**
  * Records the verify for the PR at url on the checkout cwd, whose HEAD is the PR head. Failures do not throw: the PR
- * stays open and the record says why it is missing, so the author sees it instead of a refused push.
+ * stays open and the record says why it is missing, so the author sees it instead of a refused push. `book` names the task
+ * that shows the verify while it runs, and its result.
  */
-export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: string; run: LandRun }): Promise<VerifyRecord> {
+export async function writeVerifyRecord({ url, cwd, run, book }: { url: string; cwd: string; run: LandRun; book?: Book }): Promise<VerifyRecord> {
   const head = await run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).catch(() => null);
   const sha = head?.status === 0 ? head.stdout.trim() : "";
   if (!sha) return { ok: false, error: `no HEAD to verify in ${cwd}` };
+  const pr = /\/pull\/(\d+)/.exec(url)?.[1];
+  return trackWork(book, { step: "check", text: pr ? `verifying #${pr}` : "verifying", head: sha }, () => recordAt(sha, url, cwd, run),
+    result => result.ok ? { text: pr ? `verify passed for #${pr}` : "verify passed" } : { text: pr ? `verify of #${pr}` : "verify", failure: failureOf("verify failed", result.error) });
+}
+
+async function recordAt(sha: string, url: string, cwd: string, run: LandRun): Promise<VerifyRecord> {
   // Loaded here, not at import: an app copy without harness-core/ (an older sandbox upload) gets a failed record, not a broken landing module.
   const core = await import("../harness-core/verify.mjs").catch(() => null);
   if (!core) return { ok: false, sha, error: "harness-core is missing from this copy" };
@@ -144,13 +152,13 @@ export async function writeVerifyRecord({ url, cwd, run }: { url: string; cwd: s
 }
 
 /** Records the verify for url at rev in a detached temp worktree of the repo at cwd, removed afterwards. */
-export async function verifyAt(url: string, cwd: string, rev: string, run: LandRun): Promise<VerifyRecord> {
+export async function verifyAt(url: string, cwd: string, rev: string, run: LandRun, book?: Book): Promise<VerifyRecord> {
   const dir = mkdtempSync(join(tmpdir(), "temmo-verify-branch-"));
   const tree = join(dir, "tree");
   try {
     const added = await run("git", ["worktree", "add", "--quiet", "--detach", tree, rev], { cwd, encoding: "utf8" });
     if (added.status !== 0) return { ok: false, error: `could not check out ${rev} to verify: ${lastLine(String(added.stderr ?? "")) || `exit ${added.status}`}` };
-    return await writeVerifyRecord({ url, cwd: tree, run });
+    return await writeVerifyRecord({ url, cwd: tree, run, book });
   } finally {
     await run("git", ["worktree", "remove", "--force", tree], { cwd, encoding: "utf8" }).catch(() => null);
     rmSync(dir, { recursive: true, force: true });

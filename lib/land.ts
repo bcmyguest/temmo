@@ -13,7 +13,8 @@ import { writeJson } from "./store.ts";
 import { writeVerifyRecord } from "./verify-record.ts";
 import { reviewPacket, TITLE_MAX } from "./tasks.ts";
 import type { RunResult } from "./deploy-tree.ts";
-import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
+import { gateMerge, LandRefused, trackMerge, type GateOptions } from "./merge-gate.ts";
+import { type Book, bookFor, type NowStore, WORK_LIMIT_MS } from "./task-now.ts";
 
 export { LandRefused };
 
@@ -41,9 +42,9 @@ export type OpenPr = { number: number; title: string; url: string; branch: strin
 export type DeployResult = { status: "deployed" | "skipped" | "failed" | "unchanged" | "deferred"; reason?: string; line?: string; built?: false; from?: string; to?: string };
 type TaskBackend = {
   add: (fields: { title: string }, now: number) => Promise<{ id: string }>;
-  submitReview: (id: string, packet: Json, now: number) => Promise<Json>;
-};
-type FinishOptions = { landing?: string; proof?: string; title?: string; description?: string; run?: LandRun; cwd?: string; tasks?: TaskBackend; task?: string; by?: string; now?: number };
+  submitReview: (id: string, packet: Json, now: number) => Promise<Json>; list?: () => Json[];
+} & NowStore;
+type FinishOptions = { landing?: string; proof?: string; title?: string; description?: string; run?: LandRun; cwd?: string; tasks?: TaskBackend; task?: string; by?: string; book?: Book; now?: number };
 type DeployOptions = {
   run?: LandRun; hostCheckout?: string; env?: Env; ifMoved?: boolean; nodePath?: string; npm?: string[]; deployed?: string;
   build?: string[]; returning?: boolean; check?: () => Promise<string | null>; fetchRetryMs?: number;
@@ -107,14 +108,12 @@ export function execRun(file: string, argv: string[], options: RunOptions = {}):
   });
 }
 
-// How long one git or gh call may take. A push over a slow link can take minutes, so the cap is generous; the point is
-// that a call which never returns cannot hold the caller's lock forever (runner/runner.ts s.openingPr, which then
-// refuses every later request_pr for that session).
-export const LAND_RUN_TIMEOUT_MS = 10 * 60_000;
+// How long one git or gh call may take: minutes over a slow link, but a call that never returns must not hold the caller's
+// lock forever (runner/runner.ts s.openingPr). A task shows a running verify or merge as long (lib/task-now.ts).
+export const LAND_RUN_TIMEOUT_MS = WORK_LIMIT_MS;
 
 // How long a child that ignores SIGTERM gets before the group is killed outright.
 const LAND_RUN_KILL_GRACE_MS = 5_000;
-// The same ceiling execRun gives a command: git and gh print well under this, and a run that exceeds it is not a report.
 const LAND_RUN_MAX_OUTPUT = 16 * 1024 * 1024;
 
 const describeDeadline = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_000} minutes` : `${Math.round(ms / 1000)} seconds`);
@@ -317,7 +316,7 @@ function prBody({ subjects, proof, description }: { subjects: string[]; proof?: 
 }
 
 /** Finishes branch as a draft PR ("pr"), a review packet ("packet") or a bare push ("branch"); defaults to pr when githubReady, else packet. */
-export async function finishBranch(branch: string, { landing, proof = "", title: chosen, description, run = execRun, cwd = process.cwd(), tasks, task, by = "cli", now = Date.now() }: FinishOptions = {}): Promise<Json> {
+export async function finishBranch(branch: string, { landing, proof = "", title: chosen, description, run = execRun, cwd = process.cwd(), tasks, task, by = "cli", book, now = Date.now() }: FinishOptions = {}): Promise<Json> {
   if (!BRANCH.test(branch) || branch === "main") throw new LandRefused(`refusing to land ${branch}`);
   if (landing !== undefined && !LANDING_POLICIES.includes(landing)) throw new LandRefused(`unknown landing policy ${landing}`);
   const git = async (...argv: string[]): Promise<string> => {
@@ -345,7 +344,7 @@ export async function finishBranch(branch: string, { landing, proof = "", title:
       url = lastLine(await gh(run, cwd, ["pr", "create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body", prBody({ subjects: commits, proof, description })]));
     }
     // Before the merge: the record names the head this checkout pushed, so the gate and recorded-verify see it.
-    const verify = await writeVerifyRecord({ url, cwd, run });
+    const verify = await writeVerifyRecord({ url, cwd, run, book: book ?? bookFor(tasks, { task, owner: by }, by) });
     return { landing: "pr", url, created: !open.length, verify };
   }
   const commit = lastLine(await git("rev-parse", "--verify", `refs/heads/${branch}^{commit}`));
@@ -392,7 +391,7 @@ export function heldAnswer(task: Json, number: number, headSha: string): "waitin
 export type MergeOptions = RunScope & GateOptions;
 
 /** Merges PR number at headSha when every check succeeded and the harness gate allows it; --match-head-commit refuses a head pushed since the operator looked. */
-export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
+export async function mergePr(number: number, headSha: string, { run = execRun, cwd = HOST_CHECKOUT, operatorMerge = false, hold, book }: MergeOptions = {}): Promise<{ merged: true; number: number }> {
   if (!Number.isInteger(number) || number < 1 || !SHA.test(headSha)) throw new LandRefused("Give the PR number and its head commit");
   const pr: Json = JSON.parse(await gh(run, cwd, ["pr", "view", String(number), "--json", "state,headRefOid,statusCheckRollup"]));
   if (pr.state !== "OPEN") throw new LandRefused(`#${number} is ${pr.state.toLowerCase()}`);
@@ -400,7 +399,8 @@ export async function mergePr(number: number, headSha: string, { run = execRun, 
   const checks = checkState(pr.statusCheckRollup);
   if (checks !== "success") throw new LandRefused(`#${number} checks are ${CHECK_WORDS[checks]}`);
   await gateMerge(run, cwd, number, headSha, { operatorMerge, hold });
-  await gh(run, cwd, ["pr", "merge", String(number), "--rebase", "--match-head-commit", headSha]);
+  const merge = await trackMerge(book, number, headSha, () => run("gh", ["pr", "merge", String(number), "--rebase", "--match-head-commit", headSha], { cwd, encoding: "utf8" }));
+  if (merge.status !== 0) throw new Error(`gh pr merge failed: ${lastLine(merge.stderr) || `exit ${merge.status}`}`);
   return { merged: true, number };
 }
 

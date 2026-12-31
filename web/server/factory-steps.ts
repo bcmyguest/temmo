@@ -3,8 +3,10 @@
 import { linkedPrs } from "../../lib/factory-board.ts";
 import type { TaskStep } from "../../lib/factory-home.ts";
 import { failureUnsettled, NAMES_PR, taskStep, type StepPr } from "../../lib/factory-step.ts";
-import { headApproval, prTask, REVIEW_STARTED, reviewersOf, runOfBranch } from "../../lib/merge-sweep.ts";
+import { headApproval, prTask, reviewersOf, runOfBranch } from "../../lib/merge-sweep.ts";
 import { runStatus } from "../../lib/pattern-runs.ts";
+import { readOwned } from "../../lib/sessions/registry.ts";
+import { buildRunOf, reviewRunOf } from "../../lib/task-turn.ts";
 import { wholeNotes } from "../../lib/tasks.ts";
 import { createFactoryMerges, type Merges, type ReadMerged } from "./factory-merges.ts";
 
@@ -50,9 +52,11 @@ function runReader(cfg: Json): RunOf {
 
 const reviewerWorks = (run: Json): boolean => LIVE.includes(run?.status) && (run.live ?? []).some((token: Json) => token?.role === "reviewer");
 
-// The run of the last review the sweep started for a task's PR.
-const reviewRunOf = (task: Json): string | undefined => wholeNotes<Json>(task.progress)
-  .findLast(note => note?.by === SWEEP && REVIEW_STARTED.test(String(note.text)))?.text.match(REVIEW_STARTED)[2];
+// A runner session's record says whether it still runs; another session has none, so nobody can tell.
+const writerOf = (cfg: Json) => (address: string): "here" | "gone" | "unknown" => {
+  const record = readOwned(cfg, address.split("#")[1]);
+  return !record ? "unknown" : record.status === "ended" ? "gone" : "here";
+};
 
 type Linked = StepPr & { number: number; run?: Json };
 // Each task's newest open PR: the one its review names, the sweep's own match, or the one PR only this task's notes name.
@@ -126,11 +130,12 @@ export function createFactorySteps({ sweeping, list: readList, merged }: { sweep
       const refreshing = wanted && refresh(cfg, now);
       const sweeps = sweeping(cfg);
       return { refreshing, steps: new Map(board.map(task => {
-        const pr = linked.get(task.id);
-        const own = task.run ? runOf(task.run) : undefined;
+        const found = linked.get(task.id);
+        const pr = found && { ...found, at: list?.at };
+        const own = runOf(buildRunOf(task) ?? "");
         const review = runOf(reviewRunOf(task) ?? "");
         const reviewers = new Set([...reviewersOf(own, runOf), ...reviewersOf(review, runOf)]);
-        return [task.id, taskStep(task, pr, { sweeping: sweeps, reviewing: [own, review, pr?.run].some(reviewerWorks), reviewers, listed })];
+        return [task.id, taskStep(task, pr, { sweeping: sweeps, reviewing: [own, review, pr?.run].some(reviewerWorks), reviewers, listed, clock: now, writer: writerOf(cfg) })];
       })) };
     },
   };

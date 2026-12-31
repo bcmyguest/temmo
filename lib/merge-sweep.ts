@@ -4,13 +4,13 @@ import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
-import { type GateAnswer, harnessGate, harnessReview, LandRefused, NO_REVIEW_STATUS, type RiskLevel } from "./merge-gate.ts";
+import { type GateAnswer, type GateBook, harnessGate, harnessReview, LandRefused, NO_REVIEW_STATUS, type RiskLevel, trackMerge } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 import { wholeNotes } from "./tasks.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
 type Json = any;
-type Tasks = { list(): Json[]; update(id: string, patch: Json): Promise<Json> };
+type Tasks = { list(): Json[]; update(id: string, patch: Json): Promise<Json> } & GateBook["tasks"];
 /** The pattern run file for a run id, or undefined when there is none. */
 type RunOf = (id: string) => Json | undefined;
 /** Sends text to a session address; the factory tick sends it as a temmo system message. */
@@ -717,7 +717,7 @@ export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, 
         continue;
       }
       if (pr.isDraft) await gh(run, cwd, ["pr", "ready", String(pr.number)]);
-      const merge = await run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headRefOid], { cwd, encoding: "utf8" });
+      const merge = await trackMerge({ tasks, id: task.id, by }, pr.number, pr.headRefOid, () => run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headRefOid], { cwd, encoding: "utf8" }));
       if (merge.status !== 0) {
         // A conflict with main or a moved head refuses this PR only; block its task once per head, which wakes the factory PM.
         const why = String(merge.stderr ?? "").trim().split("\n")[0] || `exit ${merge.status}`;

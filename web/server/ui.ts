@@ -2179,7 +2179,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   const mergeGateAt = (number: number, headSha: string) => {
     const linked = taskReviewedAt(headSha);
     const answered = linked ? heldAnswer(linked.task, number, headSha) : null;
-    return { operatorMerge: answered === "merge", hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
+    return { operatorMerge: answered === "merge", book: linked?.tasks ? { tasks: linked.tasks, id: linked.task.id, by: "land" } : undefined, hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
   };
 
   // A project's checkout and the tasks that can approve its PRs; the host checkout takes every project's reviews.

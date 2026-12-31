@@ -14,6 +14,7 @@ import { withLock } from "./state.ts";
 import { appDir } from "./names.ts";
 import { writeJson } from "./store.ts";
 import { TASK_PRIORITY_DEFAULT, TASK_PRIORITIES, priorityOf, sortTasks } from "./task-order.ts";
+import { type NowChange, applyNow, followStatus, heldOf } from "./task-now.ts";
 import { markStarted } from "./task-started.ts";
 import { type Reservation, type ReserveFields, reservationProblem, releaseGlob, reserveGlob } from "./reservations.ts";
 
@@ -54,7 +55,6 @@ export const TABLE_END = "<!-- tasks:end -->";
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const OWNER_RE = /^([a-z0-9-]{1,24})#([a-f0-9]{16})$/;
 const LINE_BREAK = /[\r\n]/;
-// A status word must end the cell or precede a separator; "building-ish" is no status.
 // A status word, case-insensitive, then the end, a space or punctuation, or a dash set off by spaces; "open-ended" is no status.
 const STATUS_CELL = /^(open|decided|building|review|blocked|done)(?=$|[\s;:,(—]|\s+-(?=\s|$))/i;
 const DOC_PROSE = `# Feature requests
@@ -433,10 +433,7 @@ export function submitReview(doc: TaskDoc, id: string, packet: Json, now: number
   return task;
 }
 
-/**
- * Attaches a packet for a task the same write already moved to `review`. A settlement publishes status and packet in
- * one patch, so the task needs a setter that takes both; the packet is validated exactly as submitReview does.
- */
+// Attaches a packet for a task the same patch moved to `review`, validated exactly as submitReview does.
 function setReview(doc: TaskDoc, id: string, packet: Json, now: number): Task {
   const task = findTask(doc, id);
   if (packet === null) {
@@ -501,7 +498,7 @@ export function answerTask(doc: TaskDoc, id: string, { text, by }: { text: unkno
 /** A task waits on the operator while it has a question with no answer. */
 export const needsDecision = (task: Task): boolean => Boolean(task.question && !task.question.answer);
 
-// Applies a patch of { status, title, detail, run, priority, owner, claim, block, review, progress: {by, text}, ask, answer } to one task.
+// Applies a patch of { status, title, detail, run, priority, owner, claim, block, review, progress: {by, text}, now: {by, text}, ask, answer } to one task.
 function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime patch key
   const setters: Record<string, (value: Json) => Task> = {
@@ -512,6 +509,7 @@ function applyPatch(doc: TaskDoc, id: string, patch: Json, now: number): Task {
     block: (value) => blockTask(doc, id, value, now),
     review: (value) => setReview(doc, id, value, now),
     progress: (value) => addProgress(doc, id, value, now),
+    now: (value) => { applyNow(findTask(doc, id), { kind: "line", ...value }, now); return findTask(doc, id); },
     ask: (value) => askTask(doc, id, value, now),
     answer: (value) => answerTask(doc, id, value, now),
   };
@@ -532,8 +530,10 @@ export function createFileBackend(file: string) {
   const mutate = async <T>(change: (doc: TaskDoc) => T, lockOptions?: LockOptions): Promise<T> => {
     const result = await withLock(file, async () => {
       const doc = readStore(file);
+      const before = heldOf(doc.tasks);
       const value = change(doc);
-      writeStore(file, doc);
+      followStatus(doc.tasks, before);
+      if (value !== false) writeStore(file, doc);
       return value;
     }, lockOptions);
     if (!result.locked) throw busy();
@@ -541,7 +541,7 @@ export function createFileBackend(file: string) {
   };
   return {
     file,
-    /** Calls onChange when the store file changes, polled once a second; returns the function that stops it. */
+    /** Polls the store file each second and calls onChange when it changed; returns the function that stops it. */
     watch(onChange: () => void): () => void {
       watchFile(file, { interval: 1000, persistent: false }, onChange);
       return () => unwatchFile(file, onChange);
@@ -553,12 +553,11 @@ export function createFileBackend(file: string) {
     add: (fields: Parameters<typeof addTask>[1], now: number = Date.now()) => mutate((doc) => addTask(doc, fields, now)),
     update: (id: string, patch: Json, now: number = Date.now(), lockOptions?: LockOptions) => mutate((doc) => applyPatch(doc, id, patch, now), lockOptions),
     addProgress: (id: string, entry: { by: string; text: unknown }, now: number = Date.now()) => mutate((doc) => addProgress(doc, id, entry, now)),
-    /** Records a completed build for review: the task moves to `review` with the packet beside it. */
+    /** Changes what happens on the task now (lib/task-now.ts); an unchanged one writes nothing and answers false. */
+    now: (id: string, change: NowChange, now: number = Date.now()) => mutate((doc) => applyNow(findTask(doc, id), change, now)),
     submitReview: (id: string, packet: Json, now: number = Date.now()) => mutate((doc) => submitReview(doc, id, packet, now)),
-    /**
-     * Accept or return the pending packet. Refuses a stale packet (the commit or submission is not the one on the task,
-     * or the branch has moved), a task that is no longer in review, and a return with no note.
-     */
+    // Accept or return the pending packet. Refuses a stale packet (another commit or submission than the task's, or a branch
+    // that moved), a task that is no longer in review, and a return with no note.
     decideReview: (id: string, decision: Json, now: number = Date.now()) => mutate((doc) => decideReview(doc, id, decision, now)),
     /** Records the operator's check-in; the shipped view then counts builds accepted after it and those not landed then. */
     markSeen: (entry: { by?: string; at?: number; landed?: (commit: string) => boolean }, now: number = Date.now()) =>
@@ -652,9 +651,9 @@ function markersOf(text: string): { start: number; end: number } | null {
 
 /**
  * Converts the Request | Priority | Status table of feature-requests.md into a task document, sorted by priority.
- * A two-cell row (the old table) is still read: title and status, with the default priority.
+ * A two-cell row (the old table) is still read: title and status, with the default priority. `defaulted` holds the titles
+ * of the rows whose status cell had no status word (imported as done).
  */
-/** The task document of a table, and the titles of the rows whose status cell had no status word (imported as done). */
 export function importReport(markdown: string, now: number = Date.now()): ImportReport {
   const doc: TaskDoc = { v: TASKS_VERSION, tasks: [] };
   const defaulted: string[] = [];

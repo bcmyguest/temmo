@@ -61,7 +61,7 @@ export function updateJson<T>(file: string, fn: (current: T | undefined) => T, {
 }
 
 /** The process start time from /proc/<pid>/stat (field 22, clock ticks since boot), or null when unreadable. */
-function procStart(pid: number): number | null {
+export function procStart(pid: number): number | null {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
     const start = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
@@ -71,7 +71,7 @@ function procStart(pid: number): number | null {
   }
 }
 
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

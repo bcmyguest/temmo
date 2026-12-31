@@ -17,8 +17,11 @@ const BOARD = ["building", "review", "blocked"];
 export type NeedsYou = { id: string; title: string; question: string; options: string[] };
 /** A Factory page step, set by lib/factory-step.ts; the types live here because the page's type check follows this file's imports. */
 export type StepName = "build" | "check" | "review" | "land";
-/** The step, and when something failed: why, in words, and when it failed if known. */
-export type TaskStep = { step: StepName; failure?: string; failedAt?: number };
+/**
+ * The step, and when something failed: why, in words, and when it failed if known. `doing` is what happens now and since when:
+ * `live` while Temmo's own code runs it, `aged` when the server cannot tell whether the agent that wrote it still works.
+ */
+export type TaskStep = { step: StepName; failure?: string; failedAt?: number; doing?: string; doingAt?: number; live?: true; aged?: true };
 /** A building, review or blocked task with the fields the Tasks page's agenda grouping reads (web/lib/task-board.js). */
 export type BoardTask = {
   id: string; title: string; status: string; owner: string; ownerRunningJobs: number; review: { decision?: string; stale?: boolean } | null;

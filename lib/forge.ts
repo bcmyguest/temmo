@@ -2,7 +2,7 @@
 // The GitHub provider turns on auto-merge pinned to the approved head (docs/adr/0005-forge-auto-merge.md).
 import { autoDefaults } from "./config.ts";
 import { checkState, type LandRun } from "./land.ts";
-import { gateMerge, LandRefused, type GateOptions } from "./merge-gate.ts";
+import { gateMerge, LandRefused, trackMerge, type GateOptions } from "./merge-gate.ts";
 
 export const FORGE_FLAG = "TEMMO_FORGE_AUTO_MERGE";
 // Only these risk levels may auto-merge; an unknown level is refused, so a missing risk record never merges.
@@ -88,7 +88,7 @@ export function githubForge(run: LandRun, cwd: string, gate: GateOptions = {}): 
     // Merge now. The operator clicked, so no auto-merge waits for checks; the head pin stays, so a PR that moved since it
     // was read is refused by gh rather than merged unseen.
     async mergeNow(pr) {
-      const result = await run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headSha], { cwd, encoding: "utf8" });
+      const result = await trackMerge(gate.book, pr.number, pr.headSha, () => run("gh", ["pr", "merge", String(pr.number), "--rebase", "--match-head-commit", pr.headSha], { cwd, encoding: "utf8" }));
       if (result.status !== 0) throw new Error(`gh pr merge #${pr.number} failed: ${lastLine(result.stderr) || `exit ${result.status}`}`);
       return String(result.stdout).trim();
     },

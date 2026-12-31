@@ -14,6 +14,7 @@ import { guardRun } from "./push-guard.ts";
 import { onHost } from "./run-terminal.ts";
 import { busTaskCall } from "./task-route.ts";
 import { recordOwnerProgress } from "./tasks.ts";
+import type { Book } from "./task-now.ts";
 import { verifyAt, writeVerifyRecord, type VerifyRecord } from "./verify-record.ts";
 export { artifactPhrase, publishProofArtifact } from "./pr-artifact.ts";
 
@@ -209,8 +210,8 @@ export function prStatePhrase(state: PrState): string {
  * hook's files and output (lib/push-guard.ts). With branch, the worktree must be on team/<run id>: that local branch (landBranch copies it from the sandbox clone,
  * else the host repo has it) is pushed as team/<run id>--<slug> and gets its own PR, so each lane of a run lands apart.
  */
-export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBranch, run = landRun }: {
-  cwd: string; note?: string; branch?: string; syncBack?: () => Promise<void>; landBranch?: (name: string, target: string) => Promise<void>; run?: LandRun;
+export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBranch, run = landRun, book }: {
+  cwd: string; note?: string; branch?: string; syncBack?: () => Promise<void>; landBranch?: (name: string, target: string) => Promise<void>; run?: LandRun; book?: Book;
 }): Promise<{ url: string; created: boolean; branch: string; previous?: string; supersedes?: string; verify: VerifyRecord }> {
   const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
   const current = head.status === 0 ? head.stdout.trim() : "";
@@ -238,7 +239,7 @@ export async function pushSessionPr({ cwd, note = "", branch, syncBack, landBran
     if (edited.status !== 0) throw new Error(`gh pr edit failed: ${(edited.stderr || "").trim().split("\n").pop() || `exit ${edited.status}`}`);
   }
   // After the body edit above, which would otherwise drop the record: the record names the head this push made.
-  const verify = pushed === current ? await writeVerifyRecord({ url: opened.url, cwd, run }) : await verifyAt(opened.url, cwd, `refs/heads/${pushed}`, run);
+  const verify = pushed === current ? await writeVerifyRecord({ url: opened.url, cwd, run, book }) : await verifyAt(opened.url, cwd, `refs/heads/${pushed}`, run, book);
   return { ...opened, branch: opened.branch ?? pushed, verify };
 }
 
