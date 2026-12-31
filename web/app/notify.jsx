@@ -11,7 +11,7 @@ import { APP_HINTS, APP_LABELS, appChannel, connectAppPush } from "@/lib/app-pus
 import { summaryDetail, toolName } from "@/lib/a2ui";
 import { bellBadge } from "@/lib/thread-unread";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel, subscriptionUsesKey } from "@/lib/alert-level";
-import { call, ensurePush, keyBytes } from "@/lib/push-enable";
+import { call, ensurePush, keyBytes, setAppConnection, supported } from "@/lib/push-enable";
 
 const STATES = {
   loading: ["checking", Bell], off: ["off", Bell], on: ["on", BellRing],
@@ -26,7 +26,6 @@ const HINTS = {
 // Decisions the bell lists before pointing at their page.
 const BELL_ITEMS = 5;
 
-const supported = () => typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const apple = () => /iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone;
 
 const sameKey = subscriptionUsesKey;
@@ -61,8 +60,9 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
     if (channel) {
       const connection = connectAppPush(channel, { call, onState: setState, onOpen: openItem });
       app.current = connection;
+      setAppConnection(connection);
       connection.load().catch(() => setState(current => current === "loading" ? "off" : current));
-      return () => { app.current = null; connection.close(); };
+      return () => { app.current = null; setAppConnection(null); connection.close(); };
     }
     if (!supported()) { setState(apple() ? "install" : "unsupported"); return; }
     let live = true;

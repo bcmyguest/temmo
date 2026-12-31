@@ -40,7 +40,10 @@ export function useWatched(project: string): Set<string> | undefined {
     subscribers.add(rerender);
     if (!known.has(project)) fetchWatches(project).catch(() => {});
     timer ??= setInterval(refresh, REFRESH_MS);
-    return () => { subscribers.delete(rerender); };
+    return () => {
+      subscribers.delete(rerender);
+      if (!subscribers.size) { clearInterval(timer); timer = undefined; }
+    };
   }, [project]);
   return known.get(project);
 }
@@ -67,7 +70,7 @@ function toggle(project: string, thread: string, on: boolean) {
 /** The thread menu entry: offered while the thread still works, and always while it is watched. */
 export function WatchMenuItem({ project, thread, agents, now }: { project: string; thread: string; agents: Agent[]; now: number }) {
   const on = useWatched(project)?.has(thread) ?? false;
-  if (!on && verdictOf(agents, now)) return null;
+  if (!on && (!agents.length || verdictOf(agents, now))) return null;
   return <MenuItem className={ITEM} onSelect={() => toggle(project, thread, !on)}>{on ? "Stop waiting for this" : "Tell me when this finishes"}</MenuItem>;
 }
 
@@ -80,10 +83,10 @@ export function WatchBell({ project, thread }: { project: string; thread: string
 }
 
 /** The header's right-side tools for a session or thread: the watch bell, then Add agent to the thread. */
-export function ThreadHeaderTools({ level, project, thread, disabled, addAgent }: { level: string; project: string; thread: { id: string; title?: string }; disabled: boolean; addAgent: () => void }) {
+export function ThreadHeaderTools({ level, project, thread, paused, disabled, addAgent }: { level: string; paused: boolean; project: string; thread: { id: string; title?: string }; disabled: boolean; addAgent: () => void }) {
   return <>
-    {level === "thread" && <WatchBell project={project} thread={thread.id}/>}
-    <Button variant="ghost" size="icon" className={cn("max-md:hidden", level === "session" && "@max-[35rem]:hidden")} aria-label={"Add agent to " + (thread.title || "this thread")}
-      title="Add agent to this thread" disabled={disabled} onClick={addAgent}><UserPlus/></Button>
+    <WatchBell project={project} thread={thread.id}/>
+    {!paused && <Button variant="ghost" size="icon" className={cn("max-md:hidden", level === "session" && "@max-[35rem]:hidden")} aria-label={"Add agent to " + (thread.title || "this thread")}
+      title="Add agent to this thread" disabled={disabled} onClick={addAgent}><UserPlus/></Button>}
   </>;
 }

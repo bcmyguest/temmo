@@ -1,4 +1,14 @@
 import { subscriptionUsesKey } from "./alert-level.js";
+import { appChannel } from "./app-push.js";
+
+// The Android app's push connection while the header bell holds one.
+let app = null;
+
+/** Names the app connection ensurePush asks, or null when it closes. */
+export function setAppConnection(connection) { app = connection; }
+
+/** Whether this browser has Web Push here: a secure page with a service worker, PushManager and Notification. */
+export const supported = () => typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 // The browser's push setup: ask for permission, subscribe under the server's key, and send the subscription.
 export function keyBytes(base64url) {
@@ -15,6 +25,12 @@ export async function call(method, path, body) {
 
 // Resolves "granted" once subscribed, or the refusal ("denied" or "default"). Call it from a click, before any other await.
 export async function ensurePush() {
+  if (appChannel()) {
+    if (!app) throw new Error("The app is still connecting. Try again in a moment.");
+    const state = await app.enable();
+    return state === "on" ? "granted" : state === "blocked" ? "denied" : "default";
+  }
+  if (!supported()) throw new Error("This browser cannot get notifications here. On an iPhone, add Temmo to the Home Screen first.");
   const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
   if (permission !== "granted") return permission;
   const [reg, { publicKey }] = await Promise.all([navigator.serviceWorker.ready, call("GET", "key")]);

@@ -703,7 +703,7 @@ export function Console({ account }) {
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
         {/* On a phone, only the screen's + stands right of the Away control. */}
         {!phoneChat && awayControl}
-        {(level === "session" || level === "thread") && currentThread && !paused && <ThreadHeaderTools level={level} project={project} thread={currentThread} disabled={working} addAgent={() => newSession(project, currentThread.id)}/>}
+        {(level === "session" || level === "thread") && currentThread && <ThreadHeaderTools level={level} paused={paused} project={project} thread={currentThread} disabled={working} addAgent={() => newSession(project, currentThread.id)}/>}
         {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1 max-md:order-2 @max-[16rem]:-mr-2 @max-[16rem]:gap-0">
           {agent.modelControl && modelsOf(models, "claude").length > 0 && <select
             aria-label="Claude model" className="h-8 w-28 truncate rounded-md border bg-background px-2 text-sm max-md:hidden @max-[40rem]:hidden"
