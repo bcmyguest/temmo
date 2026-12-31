@@ -14,7 +14,8 @@ import { useCoarsePointer } from "./coarse-pointer";
 import { NoSandboxNotice } from "./no-sandbox";
 import { useSameWork } from "./same-work";
 import { LoginNotice, useMissingLogin } from "./login-notice";
-import { SessionToolbar } from "./session-toolbar";
+import { SessionToolbar, SwitchedNotice } from "./session-toolbar";
+import { ThreadPicker } from "./thread-picker";
 import { initialChoice } from "@/lib/start-default";
 import { conversationKey, drafts } from "@/lib/view-memory";
 
@@ -96,30 +97,6 @@ function PermissionPill({ choice, harness, set }) {
             <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
           </span>
           {mode === choice.current && <Check className="size-3.5 shrink-0 text-foreground"/>}
-        </button>)}
-      </div>
-    </PopoverContent>
-  </Popover>;
-}
-
-/** Where the start goes: a new thread, or one of the project's threads (the agent joins its worktree). */
-function ThreadPill({ threads, thread, set }) {
-  const [open, setOpen] = useState(false);
-  const current = threads.find(item => item.id === thread);
-  const label = current ? current.title || "Untitled" : "New thread";
-  const options = [{ id: "", title: "New thread" }, ...threads];
-  return <Popover open={open} onOpenChange={setOpen}>
-    <Pill open={open} label={"Thread: " + label} className="min-w-0 shrink">
-      <span className="min-w-0 max-w-48 truncate font-medium text-foreground sm:max-w-72">{label}</span>
-    </Pill>
-    <PopoverContent className="max-h-80 w-72 overflow-y-auto">
-      <MenuLabel>Start in</MenuLabel>
-      <div role="listbox" aria-label="Thread">
-        {options.map(option => <button type="button" role="option" aria-selected={option.id === thread} key={option.id || "new"}
-          onClick={() => { set(option.id); setOpen(false); }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
-          <span className={cn("min-w-0 flex-1 truncate", !option.id && "font-medium")}>{option.id ? option.title || "Untitled" : "New thread"}</span>
-          {option.id === thread && <Check className="size-3.5 shrink-0 text-foreground"/>}
         </button>)}
       </div>
     </PopoverContent>
@@ -235,7 +212,7 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * The new-agent dialogue, shaped like Cursor's composer: the prompt first, then one pill row (mode, model, place) with
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
-export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, sandboxDown = null, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], tasks = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
+export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, sandboxDown = null, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], tasks = [], now = 0, thread = "", setThread = () => {}, switchProject, draft = "" }) {
   // The project's recent picks, newest first; the console remounts the composer on a project switch.
   const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
   const first = useMemo(() => [...recent, ...(startDefault ? [startDefault] : [])], [recent, startDefault]);
@@ -258,7 +235,15 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   useEffect(() => { if (!unsandboxed) { setAccepted(""); setHostPick(""); } }, [unsandboxed]);
   const env = envChoice((stopped && hostPick) || chosenEnv, envOptions(usable));
   const blocked = Boolean(unsandboxed) && !hostStarts && accepted !== unsandboxed;
-  const [pick, setPick] = useState(EMPTY_PICK);
+  // A pick belongs to the place it was made for, so another place starts without one.
+  const [held, setHeld] = useState({ env: "", pick: EMPTY_PICK });
+  const pick = held.env === env ? held.pick : EMPTY_PICK;
+  const setPick = next => setHeld({ env, pick: next });
+  // Whether a picked base moved this start off the local folder; the notice says so and offers it back.
+  const [moved, setMoved] = useState(false);
+  const setPlace = next => { setMoved(false); setHeld({ env: next, pick: EMPTY_PICK }); if (stopped) return setHostPick(next); envPicked.current = true; setEnv(next); };
+  // The shared folder never changes branch, so another base there means a new worktree; OpenShell keeps its place and takes the base.
+  const startFrom = next => { setPlace("worktree"); setHeld({ env: "worktree", pick: next }); setMoved(true); };
   const [current, setCurrent] = useState("");
   const place = env === "existing" ? "worktree" : env;
   const [result, setResult] = useState(null);
@@ -298,7 +283,6 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   useEffect(() => { setPermissionPick(""); }, [choice.harness]);
   // A place can vanish when the project's snapshot changes (a sandbox stopped, a worktree no longer possible).
   useEffect(() => { setEnv(current => envChoice(envPicked.current ? current : "", envOptions(places), startPlace)); }, [places.join(","), startPlace]);
-  useEffect(() => { setPick(EMPTY_PICK); }, [env]);
 
   // A start in a thread runs in that thread's worktree, so place and code mode drop out (web/server/ui.ts start).
   const inThread = Boolean(thread) && threads.some(item => item.id === thread);
@@ -364,7 +348,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           <span className="shrink-0">Start in</span>
           <ProjectPill projects={projects} project={project} busy={busy} switchTo={moveTo}/>
           <span className="shrink-0">→</span>
-          <ThreadPill threads={threads} thread={inThread ? thread : ""} set={setThread}/>
+          <ThreadPicker project={project} threads={threads} agents={agents} tasks={tasks} now={now} thread={inThread ? thread : ""} set={setThread}/>
         </h2>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="Close new session" disabled={posting} onClick={close}><X/></Button>
       </div>
@@ -388,8 +372,9 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     {startable.length > 0 && same.line}
     {startable.length > 0 && login && <LoginNotice login={login} next="then start the session."/>}
     {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
-    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { if (stopped) return setHostPick(next); envPicked.current = true; setEnv(next); }}
-      pick={pick} setPick={setPick} setCurrent={setCurrent} disabled={busy}/>}
+    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={setPlace}
+      pick={pick} setPick={setPick} startFrom={startFrom} setCurrent={setCurrent} disabled={busy}/>}
+    {!inThread && !blocked && env === "worktree" && moved && <SwitchedNotice base={pick.base} current={current} undo={() => setPlace("folder")}/>}
     {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
       Runs on this machine, no sandbox: {unsandboxed}.{stopped && <> {stopped.lead}: <code className="font-mono break-words">{stopped.command}</code></>}</p>}
     {added && <p role="status" data-new-session-status="added" className="flex min-w-0 items-center gap-1 px-2 pt-1.5 text-xs text-muted-foreground">

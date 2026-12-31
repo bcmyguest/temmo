@@ -41,7 +41,7 @@ export function TaskGraph({ tasks, open = () => {} }) {
         {showDone ? "Collapse done" : "Show done"}
       </Button>}
     </div>
-    <div ref={canvas} role="region" aria-label="Graph canvas" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-gutter:stable]">
+    <div ref={canvas} role="region" aria-label="Graph canvas" tabIndex={0} className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
       {graph.nodes.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No tasks to graph.</p>
         : <svg role="img" aria-label="Task dependency graph" width={laid.width} height={laid.height} viewBox={`0 0 ${laid.width} ${laid.height}`} className="mx-auto block">
           <defs>

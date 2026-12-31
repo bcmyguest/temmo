@@ -38,10 +38,10 @@ export function envChoice(current: string, options: { id: EnvId }[], preferred =
 /** The start body's place fields. */
 export type StartWhere = { place: "folder" | "worktree" | "openshell"; base?: string; branch?: string; worktreePath?: string };
 
-/** The start body's place fields: only a new worktree carries a base and branch, only an existing one a path. */
+/** The start body's place fields: a new worktree and OpenShell carry a base and branch, only an existing one a path. */
 export function envPayload(env: EnvId, pick: Pick): StartWhere {
-  if (env === "worktree") {
-    return { place: "worktree", ...(pick.base ? { base: pick.base } : {}), ...(pick.branch ? { branch: pick.branch } : {}) };
+  if (env === "worktree" || env === "openshell") {
+    return { place: env, ...(pick.base ? { base: pick.base } : {}), ...(pick.branch ? { branch: pick.branch } : {}) };
   }
   if (env === "existing") return pick.worktreePath ? { place: "worktree", worktreePath: pick.worktreePath } : { place: "worktree" };
   return { place: env };
@@ -83,7 +83,6 @@ export function commitOption(query: string, refs: Ref[]): { sha: string } | null
 export function triggerLabel(env: EnvId, pick: Pick, current: string): string {
   const head = current || "HEAD";
   if (env === "folder") return head;
-  if (env === "openshell") return `from ${head}`;
   if (env === "existing") return pick.worktreePath.split("/").filter(Boolean).pop() || "Choose a worktree";
   const base = pick.base || head;
   return pick.branch ? `${pick.branch} from ${base}` : `from ${base}`;

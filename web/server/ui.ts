@@ -119,6 +119,7 @@ import { MAX_REQUEST_BYTES, runnerSocket } from "../../runner/control.ts";
 import { CLAUDE_CLI_MODES, OPENSHELL_PERMISSION, PERMISSION_MODES, PERMISSION_TABLE, permissionSettings, runnerModeOfClaude } from "../../runner/contract.ts";
 import { PERMISSION_DEFAULT_KEY, PERMISSION_ORDER, permissionDefaults, startPermission } from "../../lib/permission-default.ts";
 import { factoryProjects, nextFactoryTick, readScheduleRuns, readSchedules } from "./schedules.ts";
+import { pickRefusal } from "./start-pick.ts";
 import { rankLessons, readProjectLessons } from "../../lib/lessons.ts";
 import { ConcurrencyWriteError, concurrencyView, fallbacksView, mergeConcurrency, writeAutoMerge, writeHostStarts, writeConcurrency, writeFallbacks, writePreviews } from "../../lib/concurrency.ts";
 import { quotedReply, splitQuotedReply, usableReplyId } from "../lib/reply-quote.js";
@@ -2907,11 +2908,11 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         const down = !unnamed && where === "openshell" ? await checkGateway() : null;
         if (down) reject(409, gatewayRefusal(down));
         const pick = pickOf({ base, branch, worktreePath });
-        if (Object.keys(pick).length && where !== "worktree") reject(400, "base, branch and worktreePath need place worktree");
-        if (Object.keys(pick).length) {
+        const hasPick = Object.keys(pick).length > 0;
+        if (hasPick) {
           const root = taskRoot(project);
           if (!root) reject(409, "The project checkout is unavailable");
-          const picked = await pickedWorktree(root, pick, env);
+          const picked = pickRefusal(pick, { where, inThread: Boolean(inThread), mode: startMode }) ?? await pickedWorktree(root, pick, env);
           if (picked.error) reject(400, picked.error);
         }
         const checked = checkPrompt(prompt);
@@ -2961,11 +2962,10 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         if (now() - lastStartAt < START_GAP_MS) reject(429, "Wait 10 seconds between starts");
         lastStartAt = now();
         const threadTree = inThread?.worktree && inThread.worktree !== taskRoot(project) ? inThread.worktree : "";
-        // Without a configured shared sandbox, OpenShell starts are runner-owned: one sandbox per project, commits landed on close.
-        // The shared sandbox cannot mount a thread's worktree, so a start in a thread is runner-owned too.
-        if (launch === startSession && where === "openshell" && (!openshellRunner(env) || threadTree)) {
+        // OpenShell starts are runner-owned (commits land on close), but a configured shared sandbox takes a start that needs no worktree of its own.
+        if (launch === startSession && where === "openshell" && (!openshellRunner(env) || threadTree || hasPick)) {
           const result = await runner({ socket: runnerSocket(env), timeoutMs: 300_000 })
-            .start({ project: name, harness, prompt: checked.text, place: "openshell", ...(threadTree ? { worktreePath: threadTree } : {}), system: false, ...(chosen !== undefined ? { model: chosen } : {}) })
+            .start({ project: name, harness, prompt: checked.text, place: "openshell", ...(threadTree ? { worktreePath: threadTree } : pick), system: false, ...(chosen !== undefined ? { model: chosen } : {}) })
             .catch(() => reject(503, "The session runner is unavailable"));
           // At a harness or model limit the runner queues the start; the session, and its thread claim, come when it opens.
           if (result.status === 202) return json(202, result.body);
