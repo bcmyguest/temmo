@@ -21,6 +21,8 @@ type View = { kind: "loading" } | { kind: "none"; text: string } | { kind: "fail
 type Home = { ok: true; home: FactoryHome & { started: boolean } } | { ok: false; code: number };
 
 const MINUTE_MS = 60_000;
+// How soon the open page reads again while the server reads a newer PR list.
+const REFRESHING_MS = 3_000;
 const QUIET = "py-16 text-center text-sm text-muted-foreground";
 const CARD = "rounded-xl bg-card p-3 text-card-foreground ring-1 ring-foreground/10";
 const LINK = "inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-accent focus-visible:outline-2 disabled:opacity-50";
@@ -118,6 +120,7 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
   const [message, setMessage] = useState("");
   const [sheet, setSheet] = useState(false);
   const [stale, setStale] = useState(false);
+  const [settled, setSettled] = useState({ refreshing: false });
   const latest = useRef(0);
   const hasContent = useRef(false);
   // A newer request, or a project change, makes an older answer stale; the stale answer is dropped.
@@ -125,6 +128,7 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     const mine = ++latest.current;
     void load(project).then(next => {
       if (mine !== latest.current) return;
+      setSettled({ refreshing: next.kind === "ready" && next.data.home.refreshing === true });
       if (next.kind === "ready") hasContent.current = true;
       // A failed refresh keeps the last content on screen and says so.
       if (next.kind !== "ready" && hasContent.current) { setStale(true); return; }
@@ -139,6 +143,15 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     refresh();
     return () => { latest.current++; };
   }, [refresh, project, attempt, version]);
+  // A visible page reads again each minute, sooner while a newer PR list is on its way; a hidden one waits until it shows.
+  useEffect(() => {
+    if (!project) return;
+    let due = false;
+    const read = () => { if (due && document.visibilityState !== "hidden") { due = false; refresh(); } };
+    const timer = setTimeout(() => { due = true; read(); }, settled.refreshing ? REFRESHING_MS : MINUTE_MS);
+    document.addEventListener("visibilitychange", read);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
+  }, [refresh, project, settled]);
   if (!project) return <p className={QUIET}>Pick a project to see its factory.</p>;
   if (view.kind === "loading") return <p className={QUIET}>Loading factory…</p>;
   if (view.kind === "none") return <p className={QUIET}>{view.text}</p>;

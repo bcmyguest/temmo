@@ -22,7 +22,7 @@ const REFUSED = /^merge refused #\d+ at ([0-9a-f]{40}): (.*?)(?:; rebase onto ma
 // A sweep note after which an earlier approval no longer moves the PR to a merge.
 const REOPENED = /^(?:bounced|merge refused|dropped approval|review requested|review started|review result|findings told) /;
 const APPROVED = /\bapproved [0-9a-f]{40}\b/;
-const NAMES_PR = /\/pull\/\d+|#\d+/;
+export const NAMES_PR = /\/pull\/\d+|#\d+/;
 const CHECKS_SHOWN = 2;
 const WHY_MAX = 120;
 

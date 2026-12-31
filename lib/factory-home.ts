@@ -25,7 +25,9 @@ export type BoardTask = {
   updated: number; last: { at: number } | null; activity: string; at: number;
 } & Partial<TaskStep>;
 export type Landed = { id: string; title: string; at: number };
+/** `refreshing`: a PR list is on its way, so the steps may change within seconds. */
 export type FactoryHome = {
+  refreshing?: boolean;
   needsYou: NeedsYou[]; board: BoardTask[]; ready: number; upNext: { id: string; title: string }[];
   landedToday: Landed[]; landedWeek: number;
 };

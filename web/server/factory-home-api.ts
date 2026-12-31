@@ -12,7 +12,7 @@ export type FactoryHomeDeps = {
   now(): number;
   // Whether the operator has ever set the project's factory switch (lib/factory-switch.ts).
   started?(cfg: Json): boolean;
-  steps?: Pick<FactorySteps, "stepsOf">;
+  steps?: Pick<FactorySteps, "read">;
 };
 
 function failed(status: number, error: string) {
@@ -20,7 +20,7 @@ function failed(status: number, error: string) {
 }
 
 /** The Factory page's data for the project the URL names; 403 hosted, 404 for an unknown project. */
-export function factoryHomeApi(request: Request, { caller, projects, hosted, now, started = cfg => factorySwitch(cfg) !== undefined, steps = createFactorySteps({ sweeping: () => false }) }: FactoryHomeDeps): Response {
+export function factoryHomeApi(request: Request, { caller, projects, hosted, now, started = cfg => factorySwitch(cfg) !== undefined, steps = createFactorySteps({ sweeping: () => false, list: async () => ({}) }) }: FactoryHomeDeps): Response {
   try {
     caller(request);
     if (hosted) return failed(403, "The factory is unavailable in hosted mode");
@@ -29,8 +29,8 @@ export function factoryHomeApi(request: Request, { caller, projects, hosted, now
     const tasks = project.tasks ? project.tasks.list() : [];
     const at = now();
     const sections = factoryHome({ tasks, now: at });
-    const stepOf = steps.stepsOf(project.cfg, tasks, at);
-    return Response.json({ ...sections, board: sections.board.map(item => ({ ...item, ...stepOf.get(item.id) })), started: started(project.cfg) }, { headers: { "Cache-Control": "no-store" } });
+    const { steps: stepOf, refreshing } = steps.read(project.cfg, tasks, at);
+    return Response.json({ ...sections, board: sections.board.map(item => ({ ...item, ...stepOf.get(item.id) })), started: started(project.cfg), ...(refreshing ? { refreshing } : {}) }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: Json) {
     return failed(err.status || 400, err.message);
   }

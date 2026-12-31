@@ -31,7 +31,7 @@ const MANY = home([task("w1", "Allow or deny from a notification", 2, { step: "b
   stopped("f1", "Setup checks for the sandbox", 90, { step: "check", failure: "checks failed: test, lint", failedAt: NOW - 90 * MIN }),
   ...Array.from({ length: 45 }, (_, at) => stopped(`s${at}`, `Stopped task ${at}`, 60 * (50 - at), { step: "build", ...(at % 2 ? {} : { status: "blocked" }) }))]);
 
-async function open(t, payload, scheme = "light", height = 844) {
+async function open(t, payload, scheme = "light", height = 844, prepare = async () => {}) {
   const fixture = await phoneFixture({ factory: true });
   t.after(() => fixture.close());
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
@@ -41,6 +41,7 @@ async function open(t, payload, scheme = "light", height = 844) {
   await page.addInitScript(theme => localStorage.setItem("theme", theme), scheme);
   await page.route("**/api/factory-status?**", route => route.fulfill({ json: { factory: STATUS } }));
   await page.route("**/api/factory-home?**", route => route.fulfill({ json: payload }));
+  await prepare(page);
   await page.goto(`${fixture.url}/#project=${encodeURIComponent(fixture.project)}&level=factory`);
   await page.getByRole("region", { name: "Working now" }).waitFor();
   return { page, fixture };
@@ -92,6 +93,39 @@ test("45 stopped tasks show three rows below Landed today; a fresh failure shows
   assert.ok((await rows.nth(0).getByRole("link").boundingBox()).height >= 44, "a row is a full tap target");
   assert.ok(await page.getByRole("region", { name: "Failed in the last day" }).getByText("checks failed: test, lint").count());
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
+test("the open page moves a card's step by itself once the server's refresh lands", browserTest, async t => {
+  const at = (step, over) => ({ ...home([task("w", "Jump between your own prompts", 5, { step })]), ...over });
+  const { page } = await open(t, at("build", { refreshing: true }));
+  const current = card(page, "Jump between your own prompts").locator("[aria-current=step]");
+  await current.getByText("Build").waitFor();
+  await page.route("**/api/factory-home?**", route => route.fulfill({ json: at("check") }));
+  await current.getByText("Check").waitFor();
+});
+
+test("a visible page reads again each minute, and a hidden one waits until it shows", browserTest, async t => {
+  let reads = 0;
+  const { page } = await open(t, STEPS, "light", 844, async page => {
+    await page.clock.install();
+    page.on("request", request => { if (request.url().includes("/api/factory-home?")) reads++; });
+  });
+  const show = state => page.evaluate(value => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+  const nextRead = () => page.waitForResponse("**/api/factory-home?**");
+  const minute = nextRead();
+  await page.clock.fastForward(61_000);
+  await minute;
+  await show("hidden");
+  await page.clock.fastForward(1000);
+  const before = reads;
+  await page.clock.fastForward(300_000);
+  assert.equal(reads, before, "a hidden page reads nothing");
+  const back = nextRead();
+  await show("visible");
+  await back;
 });
 
 for (const scheme of ["light", "dark"]) test(`the steps and the stopped rows draw in the ${scheme} theme`, { ...browserTest, skip: browserTest.skip || !shots }, async t => {

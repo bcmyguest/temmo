@@ -1,8 +1,8 @@
 // The signals behind each Factory page step (lib/factory-step.ts), from what the server already holds: the last PR list
-// GET /api/pr-flow read, the pattern run files and the factory's state. Nothing here calls GitHub or starts a process.
+// read, the pattern run files and the factory's state. A read answers at once; an old PR list is read again behind it.
 import { linkedPrs } from "../../lib/factory-board.ts";
 import type { TaskStep } from "../../lib/factory-home.ts";
-import { taskStep, type StepPr } from "../../lib/factory-step.ts";
+import { NAMES_PR, taskStep, type StepPr } from "../../lib/factory-step.ts";
 import { headApproval, prTask, REVIEW_STARTED, reviewersOf, runOfBranch } from "../../lib/merge-sweep.ts";
 import { runStatus } from "../../lib/pattern-runs.ts";
 import { wholeNotes } from "../../lib/tasks.ts";
@@ -10,16 +10,23 @@ import { wholeNotes } from "../../lib/tasks.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- PR rows, run files and task records are JSON
 type Json = any;
 type RunOf = (id: string) => Json | undefined;
-/** Remembers the PR lists the PRs page read and gives each task of a project its step. */
+/** Remembers the PR lists the server read and gives each task of a project its step. */
 export type FactorySteps = {
   /** Keeps a PR list read at `at` and returns it unchanged. */
   remember<T>(flow: T, at: number): T;
-  stepsOf(cfg: Json, tasks: Json[], now: number): Map<string, TaskStep>;
+  /** The step of each open task, now, and whether a newer PR list is on its way. Only an open Factory page calls this. */
+  read(cfg: Json, tasks: Json[], now: number): { steps: Map<string, TaskStep>; refreshing: boolean };
 };
 
-// A check run finishes within minutes, so an older list could name a step the PR has left.
+// A check run finishes within minutes, so a page never opens on an older list: it could name a step the PR has left.
 export const PR_LIST_FRESH_MS = 5 * 60_000;
+export const REFRESH_MS = 60_000;
+export const BACKOFF_MS = 5 * 60_000;
+const FAILURES_BEFORE_BACKOFF = 2;
+// The open page reads every 60 s (web/app/factory-page.tsx); a longer gap means it was closed or hidden.
+const VIEWING_GAP_MS = 150_000;
 const SWEEP = "merge-sweep";
+const REFRESHED = ["building", "review"];
 const ON_BOARD = ["building", "review", "blocked"];
 const LIVE = ["running", "suspended"];
 
@@ -60,29 +67,65 @@ function linkPrs(rows: Json[], tasks: Json[], runOf: RunOf): Map<string, Linked>
   return out;
 }
 
-/** `sweeping` says whether a project's factory tick, and so its merge sweep, runs. */
-export function createFactorySteps({ sweeping }: { sweeping: (cfg: Json) => boolean }): FactorySteps {
+const namesPr = (task: Json): boolean => wholeNotes<Json>(task.progress).some(note => NAMES_PR.test(String(note?.text ?? "")));
+
+type Refresh = { at: number; running: boolean; failures: number };
+/** `sweeping` says whether a project's factory tick, and so its merge sweep, runs; `list` reads its PRs as the PRs page does. */
+export function createFactorySteps({ sweeping, list: readList }: { sweeping: (cfg: Json) => boolean; list: (cfg: Json) => Promise<Json> }): FactorySteps {
   const lists = new Map<string, { at: number; prs: Json[] }>();
-  return {
-    // A repository whose list failed keeps its last good one, which ages out.
+  const refreshes = new Map<string, Refresh>();
+  const views = new Map<string, { opened: number; last: number }>();
+
+  // When the page now reading was opened.
+  function openedAt(project: string, now: number): number {
+    const view = views.get(project);
+    const opened = view && now - view.last < VIEWING_GAP_MS ? view.opened : now;
+    views.set(project, { opened, last: now });
+    return opened;
+  }
+
+  // One refresh per project at a time and per REFRESH_MS, or per BACKOFF_MS once it keeps failing. Returns whether one runs.
+  function refresh(cfg: Json, now: number): boolean {
+    const last = refreshes.get(cfg.project);
+    if (last?.running) return true;
+    const failures = last?.failures ?? 0;
+    const wait = failures >= FAILURES_BEFORE_BACKOFF ? BACKOFF_MS : REFRESH_MS;
+    if (now - Math.max(last?.at ?? -Infinity, lists.get(cfg.project)?.at ?? -Infinity) < wait) return false;
+    const mine: Refresh = { at: now, running: true, failures };
+    refreshes.set(cfg.project, mine);
+    void readList(cfg).then(flow => {
+      steps.remember(flow, now);
+      mine.failures = flow?.repos?.some((repo: Json) => repo.project === cfg.project && !repo.error) ? 0 : failures + 1;
+    }, () => { mine.failures = failures + 1; }).finally(() => { mine.running = false; });
+    return true;
+  }
+
+  const steps: FactorySteps = {
+    // A repository whose list failed keeps its last good one; an older read never replaces a newer one.
     remember(flow, at) {
       const { repos = [], prs = [] }: Json = flow ?? {};
-      for (const repo of repos) if (repo.project && !repo.error) lists.set(repo.project, { at, prs: prs.filter((pr: Json) => pr.project === repo.project) });
+      for (const repo of repos) if (repo.project && !repo.error && !((lists.get(repo.project)?.at ?? 0) > at)) lists.set(repo.project, { at, prs: prs.filter((pr: Json) => pr.project === repo.project) });
       return flow;
     },
-    stepsOf(cfg, tasks, now) {
+    read(cfg, tasks, now) {
       const list = lists.get(cfg.project);
       const board = tasks.filter(task => ON_BOARD.includes(task.status));
       const runOf = runReader(cfg);
-      const linked = list && now - list.at < PR_LIST_FRESH_MS ? linkPrs(list.prs, board, runOf) : new Map<string, Linked>();
+      const known = list ? linkPrs(list.prs, board, runOf) : new Map<string, Linked>();
+      const wanted = board.some(task => REFRESHED.includes(task.status) && (known.has(task.id) || namesPr(task)));
+      const opened = openedAt(cfg.project, now);
+      // A list that was fresh when the page opened stays in use while refreshes run, so a failing GitHub moves no step.
+      const linked = list && (wanted ? opened : now) - list.at < PR_LIST_FRESH_MS ? known : new Map<string, Linked>();
+      const refreshing = wanted && refresh(cfg, now);
       const sweeps = sweeping(cfg);
-      return new Map(board.map(task => {
+      return { refreshing, steps: new Map(board.map(task => {
         const pr = linked.get(task.id);
         const own = task.run ? runOf(task.run) : undefined;
         const review = runOf(reviewRunOf(task) ?? "");
         const reviewers = new Set([...reviewersOf(own, runOf), ...reviewersOf(review, runOf)]);
         return [task.id, taskStep(task, pr, { sweeping: sweeps, reviewing: [own, review, pr?.run].some(reviewerWorks), reviewers })];
-      }));
+      })) };
     },
   };
+  return steps;
 }

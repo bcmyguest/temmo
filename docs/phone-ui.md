@@ -128,7 +128,7 @@ A card's bar marks the step the task is at (`lib/factory-step.ts`); the furthest
 | **Review** | Status review, a live reviewer in the task's run, or green checks. |
 | **Land** | An approved PR while the factory's tick runs the merge sweep, an open merge question or its **Merge** answer, or a refused merge. |
 
-The PR's state is the last list `GET /api/pr-flow` read, which the server keeps for 5 minutes (`web/server/factory-steps.ts`); the Factory page itself never calls GitHub. Without a fresh list, the task's status, the sweep's notes and the run files decide. A verify in progress and a merge in progress are not recorded, so neither shows.
+The PR's state is the last PR list the server read (`web/server/factory-steps.ts`). `GET /api/factory-home` answers from it at once. When it is 60 seconds old and a building or review task has a linked PR, the same request starts one read of the project's PRs behind the answer and says `refreshing`: at most one a minute per project, and one every 5 minutes after two failures in a row. The visible page reads again every minute, and every 3 seconds while `refreshing`. A failed read keeps the last list while the page stays open; a page never opens on a list older than 5 minutes. Without a list, the task's status, the sweep's notes and the run files decide. A verify in progress and a merge in progress are not recorded, so neither shows.
 
 At `#level=factory` a desktop browser shows the same page in the main pane; the desktop sidebar lists no Factory entry, so it is reached by URL.
 

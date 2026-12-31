@@ -27,8 +27,11 @@ export type PrRepo = { project: string; repo?: string; base?: string; error?: st
 export const DIFF_FOLD_LINES = 400;
 const SHA = /^[0-9a-f]{40}$/;
 
+// gh here only reads; one that hangs must not hold back a project's next PR list (web/server/factory-steps.ts).
+const GH_READ_TIMEOUT_MS = 60_000;
+
 async function gh(run: LandRun, cwd: string, argv: string[]): Promise<string> {
-  const result = await run("gh", argv, { cwd, encoding: "utf8" });
+  const result = await run("gh", argv, { cwd, encoding: "utf8", timeout: GH_READ_TIMEOUT_MS });
   if (result.status !== 0) {
     const last = String(result.stderr ?? "").trim().split("\n").pop() ?? "";
     throw new Error(`gh ${argv.slice(0, 2).join(" ")} failed: ${last || `exit ${result.status}`}`);
