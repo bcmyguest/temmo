@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { applySandboxDriver } from "./sandbox-driver.ts";
 
 // The wire names (topics, event names, labels, metadata key) have no node dependency: the browser bundle reads them.
 export * from "./wire-names.ts";
@@ -97,6 +98,8 @@ const XDG: Record<XdgKind, { var: string; rel: string[] }> = {
 
 // Every process folds the old env names in as soon as it loads this module; config.ts and each entry script import it.
 applyEnvAliases(process.env);
+// The sandbox driver too, so every openshell call of the process goes to the same gateway.
+applySandboxDriver(process.env, path.join(appDir("config"), "defaults.json"));
 
 /** The XDG base for a kind: $XDG_<KIND>_HOME, else its default under HOME. */
 export function xdgBase(kind: XdgKind, env: NodeJS.ProcessEnv = process.env): string {

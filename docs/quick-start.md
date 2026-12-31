@@ -68,6 +68,8 @@ Each agent uses the login it has on this machine; see [what each harness needs](
 
 Agents started by agents, and [builders](builders.md), run only in OpenShell.
 
+A sandbox is a Docker container by default. On Linux with `/dev/kvm` you can run each one as an OpenShell microVM with its own kernel instead. That needs a separate driver download and a second gateway, which setup does not install: [VM sandboxes](vm-sandbox.md).
+
 ## Your own ntfy server
 
 The bus speaks the ntfy wire subset, so an operator-run ntfy server still carries messages. [Threads](threads.md) need the bus: ntfy has no `/threads` routes, so the UI shows no thread list. Write

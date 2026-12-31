@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs openshell against Temmo's VM gateway (docs/vm-sandbox.md), or refuses; it never reaches another gateway.
+refuse() { echo "Error: VM sandbox: $1" >&2; exit 1; }
+
+[ "${TEMMO_SANDBOX_DRIVER:-vm}" = vm ] || refuse "sandboxDriver in defaults.json is \"$TEMMO_SANDBOX_DRIVER\"; use \"docker\" or \"vm\""
+command -v openshell >/dev/null 2>&1 || refuse "openshell is not on PATH"
+
+# These override the gateway name, so a leftover one would send the call to another gateway.
+unset OPENSHELL_GATEWAY_ENDPOINT OPENSHELL_GATEWAY_INSECURE
+export OPENSHELL_GATEWAY=temmo-vm
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/openshell-vm"
+
+case "$1 $2" in
+  "sandbox list" | "sandbox create" | "sandbox start" | "sandbox resume")
+    kvm="${TEMMO_KVM_DEVICE:-/dev/kvm}"
+    [ -e "$kvm" ] || refuse "$kvm is missing, so this machine cannot run a VM"
+    [ -r "$kvm" ] && [ -w "$kvm" ] || refuse "this user cannot open $kvm"
+    ;;
+esac
+if [ "$1 $2" = "sandbox create" ]; then
+  info=$(openshell gateway info 2>&1) || { echo "$info" >&2; exit 1; }
+  echo "$info" | grep -q "Driver name: openshell-driver-vm" || refuse "the gateway temmo-vm does not use the VM driver"
+fi
+exec openshell "$@"

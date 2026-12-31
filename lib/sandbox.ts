@@ -9,7 +9,9 @@ import { autoDefaults, listProjects } from "./config.ts";
 import { guardBeforeRun } from "./disk-guard.ts";
 import { LABEL_PREFIX, labelValue } from "./names.ts";
 import { runTool, type Env, type Run } from "./run-tool.ts";
+import { vmSandboxes } from "./sandbox-driver.ts";
 import { sandboxFromArgs } from "./sandbox-image.ts";
+import { awaitVm, flushSandbox } from "./sandbox-vm.ts";
 
 export { runTool, type Env, type Run, type RunOptions } from "./run-tool.ts";
 // errorPrefix: "openshell " for builders and ensureSandbox, "" for sandbox-run; stdoutFallback: the error may read stdout.
@@ -47,6 +49,10 @@ export const UPLOAD_TIMEOUT_MS = 900_000;
 // openshell refuses uploads with "sandbox is not ready" while a sandbox comes up after a gateway restart (2026-12-04).
 const NOT_READY = /sandbox is not ready/i;
 const FAILED_PHASE = /error|fail/i;
+// A gateway that was killed still owns its sandboxes for a few seconds; the next one refuses to start them (measured 2026-12-31).
+const OTHER_OWNER = /owned by gateway replica/i;
+const OWNER_WAIT_MS = 30_000;
+const OWNER_POLL_MS = 1_000;
 const NOT_READY_WAIT_MS = 180_000;
 const NOT_READY_POLL_MS = 2_000;
 // run_code's shared sandbox and its per-call read sandboxes (lib/code-run.ts) sit outside the cap.
@@ -129,9 +135,17 @@ export function failedSandboxNote(name: string, why: string): string {
  * Stopped. The stop's own failure is not final: the start decides.
  */
 async function restartFailedSandbox(openshell: string, name: string, env?: Env): Promise<void> {
-  await runTool(openshell, ["sandbox", "stop", name], { env });
-  const started = await runTool(openshell, ["sandbox", "start", name], { env });
-  if (started.code === 0) return;
+  // openshell 0.1.9 stops a VM without a clean shutdown, which emptied files written just before (measured 2026-12-31).
+  if (env) await flushSandbox({ openshell, env, name });
+  const deadline = Date.now() + OWNER_WAIT_MS;
+  let started: Run;
+  for (;;) {
+    await runTool(openshell, ["sandbox", "stop", name], { env });
+    started = await runTool(openshell, ["sandbox", "start", name], { env });
+    if (started.code === 0) return;
+    if (!OTHER_OWNER.test(oneLine(started.stderr)) || Date.now() >= deadline) break;
+    await delay(OWNER_POLL_MS);
+  }
   const detail = oneLine(started.stderr) || `exit ${started.code}`;
   throw new Error(failedSandboxNote(name, ` and could not be restarted (${detail})`));
 }
@@ -262,6 +276,7 @@ export async function ensureSandbox({ openshell, env, name: wanted, legacyName, 
     const step = stateCommand(name, sandboxPhase(found));
     if (failed) await restartFailedSandbox(openshell, name, env);
     else if (step) await must(openshell, ["sandbox", ...step], { env, what: `sandbox ${step[0]}` });
+    if (vmSandboxes(env)) await awaitVm({ openshell, env, name, restart: () => restartFailedSandbox(openshell, name, env) });
     // Create applies --policy once. A sandbox kept from an older run gets the policy this process wrote.
     if (policy) await setSandboxPolicy({ openshell, env, name, policy });
     return name;

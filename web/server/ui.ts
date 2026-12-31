@@ -101,6 +101,7 @@ import { threadFields } from "./thread-fields.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { hasLogin, loginFailure, loginNeed } from "../../lib/agent-login.ts";
 import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
+import { openshellCommand } from "../../lib/sandbox-driver.ts";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
@@ -631,7 +632,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   let pushCost = 0;
   let lastStartAt = 0;
   let closed = false;
-  const gateway: Gateway = givenGateway ?? createGateway({ env: childEnv(env) });
+  const gateway: Gateway = givenGateway ?? createGateway({ env: childEnv(env), bin: openshellCommand(env) });
   let usageRefresh = false;
   let landing: Landing = { running: false, receipts: [] };
   // Reviews whose PR this server opened; they stay in review, so without this the button would offer them again.

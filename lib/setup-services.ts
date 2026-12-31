@@ -11,7 +11,8 @@ import { type ServiceRole, installedServices, unitsDir } from "./names.ts";
 import { OPENSHELL_INSTALL, OPENSHELL_NEEDS } from "./openshell-install.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { parseSandboxList } from "./sandbox.ts";
-import { GATEWAY_UNIT, gatewayFix } from "./sandbox-gateway.ts";
+import { GATEWAY_UNIT, gatewayFix, vmGatewayDown } from "./sandbox-gateway.ts";
+import { VM_GATEWAY_UNIT, VM_LAUNCHER, vmSandboxes } from "./sandbox-driver.ts";
 
 type Env = NodeJS.ProcessEnv;
 export interface RunResult { code: number; stdout: string; stderr: string }
@@ -205,14 +206,20 @@ export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
   const { env, run, which } = ctx;
   const mine = { ...env, PATH: servicePath(env) };
   const theirs = runner.works ? runnerEnvironment(ctx) : null;
-  const bin = theirs?.TEMMO_OPENSHELL_BIN || which("openshell", mine);
+  const vm = vmSandboxes(env);
+  const installed = which("openshell", mine);
+  const bin = vm ? installed && VM_LAUNCHER : theirs?.TEMMO_OPENSHELL_BIN || installed;
   if (!bin) return { works: false, note: `${noSandbox(env)}. OpenShell is not installed`, fix: OPENSHELL_INSTALL };
   const list = run(bin, ["sandbox", "list", "-o", "json"], { env: theirs ?? mine, timeout: OPENSHELL_TIMEOUT_MS });
   let problem = "";
   if (list.code !== 0) problem = (list.stderr || list.stdout).replace(/^\W*(Error:)?\W*/i, "").split("\n")[0].trim() || "no answer";
   else try { parseSandboxList(list.stdout); } catch (error) { problem = (error as Error).message; }
   if (problem) {
-    const hasUnit = Boolean(which("systemctl", env)) && run("systemctl", ["--user", "cat", GATEWAY_UNIT]).code === 0;
+    const hasUnit = Boolean(which("systemctl", env)) && run("systemctl", ["--user", "cat", vm ? VM_GATEWAY_UNIT : GATEWAY_UNIT]).code === 0;
+    if (vm) {
+      const { reason, lead: vmLead, command } = vmGatewayDown(problem, hasUnit);
+      return { works: false, note: `not set up. ${reason}: ${problem}`, fix: command, lead: vmLead };
+    }
     const { lead, command: fix } = gatewayFix(problem, hasUnit);
     return { works: false, note: `${noSandbox(env)}. OpenShell is installed, but its gateway does not answer: ${problem}`, fix, lead };
   }

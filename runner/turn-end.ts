@@ -9,6 +9,8 @@ import { savedNote, saveWork } from "../lib/saved-work.ts";
 import { LandingDeferred, track } from "../lib/landing-queue.ts";
 import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
 import { sessionSandbox } from "../lib/session-box.ts";
+import { builderSandbox } from "../lib/builder/state.ts";
+import { flushSandbox } from "../lib/sandbox-vm.ts";
 import { REPORT_TEXT_MAX, spawnReport } from "../lib/spawn.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- session records, handles and run results are JSON
@@ -146,6 +148,15 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf,
     return done;
   }
 
+  /** Flushes a VM sandbox's files when a turn ends, however it ended; a failure is logged and never fails the turn. */
+  async function flushTurn(s: Json) {
+    const r = s.record;
+    if (r.place !== "openshell") return;
+    const name = r.builder ? builderSandbox(r.builder) : sandboxOf(r);
+    const failed = await flushSandbox({ openshell: env.TEMMO_OPENSHELL_BIN || "openshell", env, name });
+    if (failed) log(`${r.address}: could not flush the files of VM sandbox ${name}: ${failed}`);
+  }
+
   /** Saves a finished turn's work and puts what was saved in the run's result, for the report. */
   async function saveTurn(s: Json, finished: Json) {
     const r = s.record;
@@ -157,5 +168,5 @@ export function createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf,
     if (r.spawn) finished.saved = savedNote({ address: r.address, root: rootOf(r.project), sandbox: sandboxOf(r), saved: r.saved, failure: r.saveFailed });
   }
 
-  return { reportToParent, mergeChild, landsTurn, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn, sandboxOf };
+  return { reportToParent, mergeChild, landsTurn, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn, flushTurn, sandboxOf };
 }

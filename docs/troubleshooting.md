@@ -34,7 +34,7 @@ systemctl --user restart temmo-bus temmo-runner temmo-ui
 | `postgres` | Postgres accepts a connection. Fix this one first: the bus and the runner need it. |
 | `bus`, `runner`, `ui` | The part answers its health probe. |
 | `temmo-bus`, `temmo-ui`, `temmo-runner` | The systemd user unit is active; a part that answers without it says "started by hand" (warn when a unit is installed but not running). |
-| `sandbox` | OpenShell is ready, through the same check `temmo setup` runs; warn only, since sessions then run on this machine. |
+| `sandbox` | OpenShell is ready, through the same check `temmo setup` runs; warn only, since sessions then run on this machine. With [VM sandboxes](vm-sandbox.md) on, it checks `/dev/kvm` and the VM gateway instead of the Docker one. |
 | `git`, `gh`, `agents` | git is required (fail without it); a signed-in `gh` and at least one agent CLI on PATH are optional (warn). |
 | `version` | The running copy matches the app `temmo setup` installed. |
 

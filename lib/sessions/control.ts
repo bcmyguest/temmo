@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { sessionLabel } from "../config.ts";
 import { isOwnEnvKey } from "../names.ts";
+import { openshellCommand } from "../sandbox-driver.ts";
 import { REQUIRE_RUN_CODE_ENV } from "../code-mode.ts";
 import { codexCompact, codexLiveCompact, CLIENT, connect } from "../codex-compact.ts";
 import { sendMessage } from "../messaging.ts";
@@ -61,7 +62,7 @@ export function runnerFromEnv(env: NodeJS.ProcessEnv = process.env) {
 /** The argv as given on the host, or wrapped in `openshell sandbox exec` for the openshell runner. */
 export function placeCommand([file, args]: Command, cwd: string, runner: { kind: string; sandbox?: string }): Command {
   if (runner.kind !== "openshell") return [file, args];
-  return ["openshell", ["sandbox", "exec", "--name", runner.sandbox as string, "--workdir", cwd, "--no-tty", "--no-login-shell", "--", file, ...args]];
+  return [openshellCommand(), ["sandbox", "exec", "--name", runner.sandbox as string, "--workdir", cwd, "--no-tty", "--no-login-shell", "--", file, ...args]];
 }
 
 function invoke(file: string, args: string[], options: SpawnOptions): Promise<number | null> {
