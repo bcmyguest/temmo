@@ -4,7 +4,7 @@
 
 A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.
 
-The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine.
+The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine. Each sandbox is a Docker container, or a [microVM](vm-sandbox.md) if you turn that on.
 
 Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Grok, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
 
@@ -27,6 +27,7 @@ The peer hooks and MCP server need only Node 24+ (builtin `fetch`). The operator
 | [Approvals and questions](approvals.md) | Permission prompts and questions answered from the phone |
 | [Run in terminal](run-in-terminal.md) | An agent proposes a script; the operator reads it and clicks Run on the phone (off by default) |
 | [Dev server previews](previews.md) | An agent proposes a port it serves; the operator opens it on the phone over the tailnet (off by default) |
+| [VM sandboxes](vm-sandbox.md) | Run each sandbox as a microVM with its own kernel, on a second OpenShell gateway (off by default) |
 | [Sandbox change proposals](sandbox-proposals.md) | An agent proposes egress hosts and copied tools; the operator approves on the phone or in the terminal, and the shared config re-applies to every live sandbox |
 | [Messaging](messaging.md) | CLI and MCP tools, Stop continuation, receipts |
 | [Threads](threads.md) | The operator's conversation, worktree and sessions as one durable object on the Postgres bus |

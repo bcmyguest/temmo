@@ -74,6 +74,13 @@ export const PAGES = [
     description: 'Optional GitHub OAuth sign-in for the UI, with a login allowlist.',
   },
   {
+    slug: 'vm-sandbox',
+    source: 'docs/vm-sandbox.md',
+    group: 'Guides',
+    title: 'VM sandboxes',
+    description: 'Run each sandbox as an OpenShell microVM with its own kernel, on Linux with /dev/kvm. Off by default.',
+  },
+  {
     slug: 'configuration',
     source: 'docs/configuration.md',
     group: 'Reference',

@@ -118,10 +118,23 @@ Per Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks), a ho
 ### Limits
 
 - [`setup`](quick-start.md) installs no sandbox. Until you [add OpenShell](quick-start.md#add-a-sandbox), every agent runs as your user, limited only by its own permission settings.
-- The deny guards are not a security boundary against a session that wants out: a crash, a slow disk or a cut-off payload lets the call through. The boundary is the OpenShell sandbox.
+- The deny guards are not a security boundary against a session that wants out: a crash, a slow disk or a cut-off payload lets the call through. The boundary is the OpenShell sandbox ([what it isolates](#what-a-sandbox-isolates)).
 - The host agent guard is a denylist of each harness's known approval-off flags plus any `--dangerously-*` flag. A new approval-off flag under another name passes until it is added to `UNSAFE_FLAGS`.
 - A managed session whose `TEMMO_MANAGED` is unset and whose owned record cannot be read is treated as an operator session, so its subagent and shell-start calls go ahead.
 - The SessionStart ticket check is a backstop for shell starts that the command check misses. On a host with no `/proc` (macOS, Windows), the ticket file alone decides.
+
+## What a sandbox isolates
+
+By default an OpenShell sandbox is a Docker container. [VM sandboxes](vm-sandbox.md) are opt-in, on Linux with `/dev/kvm`.
+
+| | Docker container (default) | MicroVM |
+|---|---|---|
+| Kernel | Shared with this machine: a kernel bug an agent can reach may let it out | Its own. An agent must break out of the virtual machine as well, whose process runs as your user |
+| Files | No folder of this machine is mounted; Temmo copies the worktree in and the commits out | The same |
+| Network | Only the hosts in the sandbox's policy, for the programs it names | The same policy; checked with allowed and refused hosts in a real VM |
+| Login | The harness's own login is copied in, and the agent can read it | The same |
+
+A separate kernel does not protect what Temmo puts in the sandbox. In both kinds an agent can misuse its own login and any host its policy allows. The table describes the design and what was checked; nobody has tried to break out of either kind for this project.
 
 ## The UI
 

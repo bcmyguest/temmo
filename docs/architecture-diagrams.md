@@ -8,7 +8,7 @@ Three pictures: the whole system with its network boundaries, how a message trav
 | Blue | Our code sitting on an off-the-shelf engine or framework |
 | Amber | Home-grown, we own every line |
 
-Boxes are network boundaries: the phone is off-host, everything on the host binds loopback only, the bus, runner and UI are systemd user services, Postgres runs in Docker, team runs and builders live in OpenShell sandboxes.
+Boxes are network boundaries: the phone is off-host, everything on the host binds loopback only, the bus, runner and UI are systemd user services, Postgres runs in Docker, team runs and builders live in OpenShell sandboxes: Docker containers by default, or [microVMs](vm-sandbox.md).
 
 ## System overview
 
@@ -154,7 +154,7 @@ The durable core is the interesting amber-blue boundary. `lib/workflows.ts` offe
 | DBOS Transact | Off-the-shelf workflow SDK (`@dbos-inc/dbos-sdk`, pinned 5.7.0) | Runner workflows with `"workflowEngine": "dbos"` |
 | SQLite | Off-the-shelf engine (`node:sqlite`, WAL) | The sqlite workflow engine's `runner.db`; schema and recovery logic are ours |
 | Next.js, React, ui-sdk | Off-the-shelf framework | Pages, server routes, and phone behaviour are ours |
-| Tailscale, systemd, Docker, OpenShell | Off-the-shelf plumbing | Tailscale is the only inbound path; systemd owns process lifetimes |
+| Tailscale, systemd, Docker, OpenShell | Off-the-shelf plumbing | Tailscale is the only inbound path; systemd owns process lifetimes; OpenShell sandboxes use its Docker driver, or its VM driver when you turn it on |
 | Harness CLIs | Third-party (claude, codex, cursor-agent, opencode) | Adapters normalize their output; we never patch them |
 | Model provider APIs | Third-party | The only outbound traffic |
 | Durable core (`lib/durable.ts`, `lib/workflows.ts`) | Home-grown | DBOS-shaped: workflows, checkpointed steps, exactly-once messages; `lib/workflows.ts` switches engines |

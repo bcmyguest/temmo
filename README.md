@@ -49,6 +49,8 @@ Setup installs Temmo for each agent it finds, then prints what works, what does 
 
 With OpenShell, the sessions you start from the phone in a git repo run in a sandbox unless you pick another place. Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access. Agents you start in a terminal run as you either way. With no sandbox, Temmo asks before it runs a session you start from the phone. [More about the sandbox](docs/quick-start.md#add-a-sandbox).
 
+A sandbox is a Docker container by default, which shares your machine's kernel. On Linux with `/dev/kvm` you can opt in to OpenShell microVMs, where each sandbox has its own kernel: [VM sandboxes](docs/vm-sandbox.md).
+
 [What setup installs](docs/quick-start.md#what-setup-does) · [Flags](docs/quick-start.md) · [Phone access](docs/quick-start.md#phone-access)
 
 ## What a session looks like
