@@ -34,6 +34,17 @@ function serve(dir) {
   return new Promise(resolve => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
+test("a browser that cannot launch fails the build and exits", { skip, timeout: 180_000 }, async (t) => {
+  const out = join(tempDir(t, "temmo-demo-launch-"), "demo");
+  const started = Date.now();
+  await assert.rejects(run(process.execPath, [join(ROOT, "scripts/demo-site/build.mjs"), out], { cwd: ROOT, timeout: 150_000, env: { ...process.env, CHROME_PATH: "/bin/false" } }), error => {
+    assert.notEqual(error.code, 0);
+    assert.notEqual(error.killed, true, "the build hung until the test killed it");
+    return true;
+  });
+  assert.ok(Date.now() - started < 120_000, "the failure exits within two minutes");
+});
+
 test("the demo shows threads, a chat and the waiting approval, and sends nothing", { skip, timeout: 900_000 }, async (t) => {
   const out = join(tempDir(t, "temmo-demo-site-"), "demo");
   await run(process.execPath, [join(ROOT, "scripts/demo-site/build.mjs"), out], { cwd: ROOT, timeout: 800_000, env: process.env });

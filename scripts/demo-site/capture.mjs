@@ -77,10 +77,11 @@ function startProxy(target) {
 }
 
 /** Opens the workspace and visits the three screens a visitor sees; returns the recording. */
-export async function capture(fixtureUrl, { root, recordedAt }) {
+export async function capture(fixtureUrl, { root, recordedAt, executablePath }) {
   const proxy = await startProxy(fixtureUrl);
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+  let browser;
   try {
+    browser = await chromium.launch({ executablePath });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await page.goto(proxy.url + "/#home", { waitUntil: "load" });
     await page.getByText("Settings page polish").first().waitFor({ timeout: 60_000 });
@@ -100,9 +101,10 @@ export async function capture(fixtureUrl, { root, recordedAt }) {
     await page.getByText("Backlog").first().waitFor({ timeout: 60_000 });
     await page.waitForTimeout(1500);
   } finally {
-    await browser.close();
+    // Closed on failure too: an open proxy server keeps the build process alive.
+    await browser?.close();
+    await proxy.close();
   }
   const { entries, page, statics } = proxy;
-  await proxy.close();
   return { recordedAt, root, html: page.html, entries, statics };
 }
