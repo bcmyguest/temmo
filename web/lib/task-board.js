@@ -1,5 +1,6 @@
 // Task board view model: status columns, the status filter and the clock its ages read.
 import { sortTasks } from "../../lib/task-order.ts";
+import { isLiveState, STATE_LABELS } from "./session-state.js";
 
 export { ageOf } from "./age.js";
 export const COLUMNS = ["open", "decided", "building", "review", "blocked", "done"];
@@ -47,23 +48,32 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 export { plural };
 
 /** Whether a task's owner session is live (session-state.js) or its factory run has jobs running. */
-function ownerLive(task, liveOwners) {
-  return task.ownerRunningJobs > 0 || Boolean(task.owner && liveOwners.has(task.owner));
+function ownerLive(task, ownerStates) {
+  return task.ownerRunningJobs > 0 || isLiveState(ownerStates[task.owner]);
 }
 
 /**
  * The Agenda group of a task that is not itself waiting on the operator. A packet whose branch moved needs a fresh build, so it is blocked.
  * Building and review tasks split by whether an agent works them now.
  */
-export function agendaGroup(task, liveOwners) {
+export function agendaGroup(task, ownerStates) {
   if (task.status === "done") return "done";
   if (task.status === "blocked" || (task.review && !task.review.decision && task.review.stale)) return "blocked";
   if (!["building", "review"].includes(task.status)) return "backlog";
-  return ownerLive(task, liveOwners) ? "progress" : "stopped";
+  return ownerLive(task, ownerStates) ? "progress" : "stopped";
 }
 
-/** How long since a task's last update, in whole hours then days: "7 days". */
+/** How long since a task's last update: "under an hour", then whole hours, then whole days ("7 days"). */
 export function staleFor(task, now) {
   const hours = Math.floor(Math.max(0, now - Math.max(task.updated || 0, task.last?.at || 0)) / 3_600_000);
+  if (hours < 1) return "under an hour";
   return hours < 24 ? plural(hours, "hour") : plural(Math.floor(hours / 24), "day");
+}
+
+/** What a stopped task says about its agent: none, or the owner's state ("Agent idle"; not listed reads offline). */
+export function stoppedNote(task, ownerStates, now) {
+  const age = staleFor(task, now);
+  if (!task.owner) return `No agent · ${age}`;
+  const state = ownerStates[task.owner];
+  return `Agent ${state ? STATE_LABELS[state].toLowerCase() : "offline"} · ${age}`;
 }

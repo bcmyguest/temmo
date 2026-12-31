@@ -591,11 +591,11 @@ store's own file watch keeps it current.
 
 **Agenda**, the default, answers "what waits on me?" first. **Waiting on you** draws the project's part of the
 [one waiting list](#decisions), oldest first, with each item's answer controls: approvals, questions, and builds to
-review with their diff. Below it, **Working now** (building or review whose owner session or factory run is live) and **Stopped** (the other building or review tasks, with a muted dot and "No agent · 7d") hold the in-flight tasks; **Blocked** (blocked tasks, and reviews whose branch
+review with their diff. Below it, **Working now** (building or review whose owner session or factory run is live) and **Stopped** (the other building or review tasks, with a muted dot, the owner's state and the age: "No agent · 7 days", "Agent idle · 2 hours", "Agent offline · under an hour"; an owner the snapshot does not list reads offline) hold the in-flight tasks; **Blocked** (blocked tasks, and reviews whose branch
 moved, which need a fresh build), **Backlog** (open and Ready) and **Done** (latest first) hold the other tasks; Backlog and
 Done start folded. A task answered under Waiting on you is not listed again. Each heading shows the full count. A group shows
 its first rows (5 waiting, 8 working now, 8 stopped, 5 blocked, 10 backlog, 10 done) and **Show more** adds 20 at a time.
-A row names its status only in Backlog, where the group holds two, and names its owner only under Working now. A task in review with nothing to judge says why: the build was already accepted or returned, or its branch moved. A card leaves out the raw task id; the detail view keeps it. While the store loads, when it is empty and when it cannot be read, one card says so. An
+A row names its status only in Backlog, where the group holds two, and names its owner only under Working now; Stopped gives the owner's state instead. A task in review with nothing to judge says why: the build was already accepted or returned, or its branch moved. A card leaves out the raw task id; the detail view keeps it. While the store loads, when it is empty and when it cannot be read, one card says so. An
 unreadable store keeps the last good tasks on the page, marked as such, until the file is fixed. Until then the page says that task questions and builds cannot be answered,
 disables their controls on a task's own page, and calls an empty **Waiting on you** group unknown.
 
