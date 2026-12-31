@@ -67,7 +67,11 @@ The stored status holds only what the operator sets: `active`, `snoozed`, `settl
 |---|---|
 | any `waiting` | `waiting` (waiting on the operator) |
 | else any `working` | `working` |
+| else, nothing happened for a day | `settled`, when the stored status is `active` |
+| else no listed session online | `settled`, when the stored status is `active` |
 | else | the stored status |
+
+The runner keeps a finished session online so its next message can wake it, so an online session alone does not make a thread active. The day runs from the newest of the thread's `updated_at`, the operator's last post in it and its sessions' last activity.
 
 ### Closing
 
@@ -218,7 +222,7 @@ Under a thread's sessions come its [helpers](#helpers) that no link above alread
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
 
-The sidebar's Menu holds Archive inactive…: it archives every thread not already archived whose `updated_at` is older than 24 h and whose sessions are all offline, ended or gone (`inactiveThreads` in `web/lib/thread-groups.ts`). It skips pinned threads, threads with a failed session and threads with an open question. A confirm shows the count first.
+The sidebar's Menu holds Archive inactive…: it archives every thread not already archived whose `updated_at` is older than 24 h and whose sessions are all offline, ended, gone, or idle in the runner for as long (`inactiveThreads` in `web/lib/thread-groups.ts`). It skips pinned threads, threads with a failed session and threads with an open question. A confirm shows the count first.
 
 ### Unread
 
@@ -233,7 +237,7 @@ Each snapshot carries `fleetThreads`, one row per thread of every open project (
 The runner closes quiet threads on a schedule of its own (`quietThreads` in `lib/quiet-threads.ts`). A thread goes when all of these hold for the whole period:
 
 - its `updated_at`, its sessions' newest records and its channel's newest post are older;
-- every session is offline, ended or gone, and none owes or awaits an answer to a question;
+- every session is offline, ended, gone, or idle in the runner for the whole period, and none owes or awaits an answer to a question;
 - no session failed, or a person opened the thread after it failed;
 - no helper of it, in any project, is short of the same rule. A project that cannot be read holds nothing.
 

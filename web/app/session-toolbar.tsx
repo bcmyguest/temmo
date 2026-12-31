@@ -5,7 +5,7 @@ import { useAsyncOptions } from "@ui-sdk/react/async-options";
 import { Combobox, ComboboxContent, ComboboxCreate, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxStatus, ComboboxTrigger } from "@ui-sdk/react/combobox";
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { cn } from "@/lib/utils";
-import { EMPTY_PICK, commitOption, createOption, envOptions, markSegments, prNumber, shortSha, triggerLabel, worktreeMarks, type EnvId, type Pick, type Pr, type Ref, type Worktree } from "@/lib/branch-picker";
+import { EMPTY_PICK, ENV_LABELS, commitOption, createOption, envOptions, markSegments, prNumber, shortSha, triggerLabel, worktreeMarks, type EnvId, type Pick, type Pr, type Ref, type Worktree } from "@/lib/branch-picker";
 
 const ENV_ICONS: Record<EnvId, LucideIcon> = { folder: Folder, worktree: FolderGit2, existing: FolderTree, openshell: Box };
 const CONTROL = "inline-flex h-11 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm sm:h-8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
@@ -17,18 +17,19 @@ type Option = { value: string; label: string; ref?: Ref; row?: Worktree };
 type Listing = { current: string; truncated: boolean; gh: boolean; pr: Pr | null; branches: Ref[] };
 type BranchesBody = { current: string; branches: Ref[]; truncated: boolean; gh: boolean; pr: Pr | null };
 type WorktreesBody = { worktrees: Worktree[]; truncated: boolean };
-type ToolbarProps = { project: string; places: string[]; env: EnvId; setEnv: (env: EnvId) => void; pick: Pick; setPick: (pick: Pick) => void; setCurrent: (current: string) => void; disabled?: boolean };
+type ToolbarProps = { project: string; places: string[]; env: EnvId; setEnv: (env: EnvId) => void; pick: Pick; setPick: (pick: Pick) => void; startFrom: (pick: Pick) => void; setCurrent: (current: string) => void; disabled?: boolean };
 
 const EMPTY_LISTING: Listing = { current: "", truncated: false, gh: false, pr: null, branches: [] };
 
 /** Where a new session starts: the environment select, then the branch or worktree it starts from. */
-export function SessionToolbar({ project, places, env, setEnv, pick, setPick, setCurrent, disabled }: ToolbarProps) {
+export function SessionToolbar({ project, places, env, setEnv, pick, setPick, startFrom, setCurrent, disabled }: ToolbarProps) {
   const [current, setLocalCurrent] = useState("");
   const remember = (next: string) => { setLocalCurrent(next); setCurrent(next); };
   return <div role="group" aria-label="Where the session starts" className="flex min-w-0 items-center gap-1.5 px-1 pt-1.5">
     <EnvSelect places={places} env={env} setEnv={setEnv} disabled={disabled}/>
-    {env === "worktree" || env === "existing"
-      ? <BranchPicker key={env} project={project} env={env} pick={pick} setPick={setPick} current={current} setCurrent={remember} disabled={disabled}/>
+    {places.includes("worktree")
+      ? <BranchPicker key={env === "existing" ? "worktrees" : "branches"} project={project} env={env} pick={pick}
+        setPick={env !== "folder" ? setPick : next => { if (next.branch || next.base !== current) startFrom(next); }} current={current} setCurrent={remember} disabled={disabled}/>
       : <CurrentBranch project={project} env={env} current={current} setCurrent={remember}/>}
   </div>;
 }
@@ -60,7 +61,15 @@ function EnvSelect({ places, env, setEnv, disabled }: { places: string[]; env: E
   </Select>;
 }
 
-// Folder and OpenShell start from the checked-out branch; there is nothing to pick, so it is plain text.
+/** Says that a picked base moved the start to a new worktree, and what that changes, with the way back. */
+export function SwitchedNotice({ base, current, undo }: { base: string; current: string; undo: () => void }) {
+  return <p role="status" data-new-session-status="switched" className="flex min-w-0 flex-wrap items-center gap-x-1 px-2 pt-1.5 text-xs text-muted-foreground">
+    <span className="min-w-0 wrap-anywhere">Switched to New worktree, from {base || current || "HEAD"}. The local folder stays on {current || "its branch"}.</span>
+    <button type="button" onClick={undo} className="min-h-11 rounded-md px-2 font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8">Back to {ENV_LABELS.folder}</button>
+  </p>;
+}
+
+// Outside a git repo there is no other branch to start from, so the branch is plain text.
 function CurrentBranch({ project, env, current, setCurrent }: { project: string; env: EnvId; current: string; setCurrent: (current: string) => void }) {
   useEffect(() => {
     const controller = new AbortController();
@@ -76,7 +85,7 @@ function CurrentBranch({ project, env, current, setCurrent }: { project: string;
   </span>;
 }
 
-function BranchPicker({ project, env, pick, setPick, current, setCurrent, disabled }: { project: string; env: "worktree" | "existing"; pick: Pick; setPick: (pick: Pick) => void; current: string; setCurrent: (current: string) => void; disabled?: boolean }) {
+function BranchPicker({ project, env, pick, setPick, current, setCurrent, disabled }: { project: string; env: EnvId; pick: Pick; setPick: (pick: Pick) => void; current: string; setCurrent: (current: string) => void; disabled?: boolean }) {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
   const [listing, setListing] = useState<Listing>(EMPTY_LISTING);
@@ -110,7 +119,7 @@ function BranchPicker({ project, env, pick, setPick, current, setCurrent, disabl
   }
 
   return <Combobox<string> items={options.items} status={options.status} filter={false} disabled={disabled}
-    value={(worktrees ? pick.worktreePath : pick.base) || null} onValueChange={choose}
+    value={(worktrees ? pick.worktreePath : pick.base || (env === "worktree" ? "" : current)) || null} onValueChange={choose}
     query={query} onQueryChange={text => { setQuery(text); options.setQuery(text); }}
     onOpenChange={open => { if (open) { setQuery(""); options.setQuery(""); } }}
     onOpenChangeComplete={open => { if (!open) button?.focus(); }}>
