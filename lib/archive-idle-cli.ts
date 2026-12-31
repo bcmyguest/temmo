@@ -5,6 +5,7 @@
  * sweep of the project archived.
  */
 import { SWEEP_GATE_MS, archiveIdleDays, archiveIdleSweepEnabled, readSweepState } from "./archive-idle.ts";
+import { readClosingSince } from "./closing-since.ts";
 import { sweepProject, type SweepDeps } from "./archive-idle-sweep.ts";
 import { undoIdleSweep, type UndoDeps } from "./archive-idle-undo.ts";
 
@@ -48,7 +49,7 @@ export async function archiveIdleCli(words: string[], { env = process.env, cfg, 
       out.write(`archive-idle: ${cfg.project} was swept today; the next sweep is due within a day\n`);
       return 0;
     }
-    const result = await sweepProject(cfg, { env, deps: { ...deps, dryRun } });
+    const result = await sweepProject(cfg, { env, deps: { since: readClosingSince(env), ...deps, dryRun } });
     if (!result) {
       out.write(`archive-idle: nothing to sweep in ${cfg.project}\n`);
       return 0;

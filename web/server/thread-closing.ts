@@ -3,19 +3,21 @@ import type { ThreadClient } from "./threads.ts";
 import { landRun } from "../../lib/land.ts";
 import { parseWorktreeList } from "../../lib/sessions/git-refs.ts";
 import { closedByItself } from "../../lib/thread-closing.ts";
+import { holdOf, type Hold } from "../../lib/closing-hold.ts";
 import { projectFleet } from "../lib/fleet-threads.ts";
 import { isHelper, linkHelpers } from "../lib/helper-threads.ts";
 import type { Agent, Thread } from "../lib/thread-groups.ts";
 
 export type FoundPr = { number: number; url: string; state: string; isDraft?: boolean; headRefName: string; baseRefName: string; isCrossRepository?: boolean; mergedAt?: string | null };
-/** One project as the pass reads it; branches holds the branch each worktree is on, folders where each session works, liveRuns the pattern runs not finished. */
+/** One project as the pass reads it; branches holds the branch each worktree is on, folders where each session works, liveRuns the pattern runs not finished, mergedAt when each pull request merged by number. */
 export type ClosingProject = {
   project: string; root: string; threads: Thread[]; agents: Agent[]; items: Parameters<typeof projectFleet>[3];
-  branches: Map<string, string>; folders: Map<string, string>; liveRuns: Set<string>; client: Pick<ThreadClient, "update" | "attachPr">; refresh: () => Promise<void>;
+  branches: Map<string, string>; folders: Map<string, string>; liveRuns: Set<string>; watched: Set<string>; mergedAt?: Map<number, number>; client: Pick<ThreadClient, "update" | "attachPr">; refresh: () => Promise<void>;
 };
 type TreeLister = (root: string) => Promise<Map<string, string>>;
 type PrLister = (root: string) => Promise<FoundPr[]>;
-export type ClosingPlan = { close: Thread[]; reopen: Thread[] };
+export type ClosingPlan = { close: Thread[]; reopen: Thread[]; held: { thread: Thread; hold: Hold }[] };
+type Found = { thread: Thread; pr: FoundPr; state: PrState };
 type PrState = "draft" | "open" | "merged" | "closed";
 
 const PASS_MS = 5 * 60_000;
@@ -24,13 +26,14 @@ export const REST_MS = 10 * 60_000;
 // A project whose pull requests cannot be read (no GitHub remote, no sign-in) is asked again this much later.
 const RETRY_MS = 60 * 60_000;
 const GH_TIMEOUT_MS = 60_000;
-const PR_ARGS = ["pr", "list", "--state", "all", "--search", "sort:updated-desc", "--limit", "100", "--json", "number,url,state,isDraft,headRefName,baseRefName,isCrossRepository,mergedAt"];
+const PR_LIMIT = 100;
+const PR_ARGS = ["pr", "list", "--state", "all", "--search", "sort:updated-desc", "--json", "number,url,state,isDraft,headRefName,baseRefName,isCrossRepository,mergedAt"];
 const SHARED_BRANCHES = new Set(["", "main", "master", "HEAD"]);
 const LIVE = ["waiting", "working", "afk"];
 
 /** The project's most recently updated pull requests. */
-async function listPrs(root: string): Promise<FoundPr[]> {
-  const result = await landRun("gh", PR_ARGS, { cwd: root }, GH_TIMEOUT_MS);
+export async function listPrs(root: string, limit: number = PR_LIMIT): Promise<FoundPr[]> {
+  const result = await landRun("gh", [...PR_ARGS, "--limit", String(limit)], { cwd: root }, GH_TIMEOUT_MS);
   if (result.status !== 0) throw new Error(String(result.stderr ?? "").trim().split("\n").at(-1) || "gh pr list failed");
   return JSON.parse(String(result.stdout));
 }
@@ -42,7 +45,7 @@ export async function listTrees(root: string): Promise<Map<string, string>> {
 }
 
 const open = (thread: Thread) => thread.status !== "archived";
-const closable = (thread: Thread) => open(thread) && !thread.pinned && thread.status !== "snoozed";
+const closable = (thread: Thread) => open(thread) && thread.status !== "snoozed";
 const stateOf = (pr: FoundPr): PrState => (pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : pr.isDraft ? "draft" : "open");
 
 /** The branches that are this thread's alone: its own, and the ones its worktree and its sessions' worktrees are on. */
@@ -70,14 +73,32 @@ export function prsOf(thread: Thread, project: ClosingProject, found: FoundPr[])
 /** True when every pull request of the thread is finished and at least one merged. */
 const merged = (thread: Thread) => Boolean(thread.prs?.some(pr => pr.state === "merged") && thread.prs.every(pr => pr.state === "merged" || pr.state === "closed"));
 
-/** What one pass changes: the threads to close as merged, helpers included, and the closed ones to bring back. */
-export function closingPlan(projects: ClosingProject[], now: number): ClosingPlan {
+/** The pull requests found for a project's open threads that their rows do not show in this state yet. */
+export function newlyFound(item: ClosingProject, found: FoundPr[]): Found[] {
+  return item.threads.filter(open).flatMap(thread => prsOf(thread, item, found).map(pr => ({ thread, pr, state: stateOf(pr) })))
+    .filter(({ thread, pr, state }) => !thread.prs?.some(known => known.number === pr.number && known.state === state));
+}
+
+/** When each merged pull request merged, by number. */
+export const mergeTimes = (found: FoundPr[]): [number, number][] => found.flatMap(pr => (pr.mergedAt ? [[pr.number, Date.parse(pr.mergedAt)] as [number, number]] : []));
+
+/**
+ * What one pass changes: the threads to close as merged, helpers included, and the closed ones to bring back; held are the
+ * merged ones that wait for the operator. With since, a thread whose last merge is older, or has no known time, stays.
+ */
+export function closingPlan(projects: ClosingProject[], now: number, since = 0): ClosingPlan {
   const rows = new Map(projects.map(item => [item.project, projectFleet(item.project, item.threads, item.agents, item.items, now)]));
   const linked = linkHelpers(projects.map(item => ({ project: item.project, threads: item.threads, rows: rows.get(item.project) || [] })));
   const rowOf = new Map([...rows.values()].flat().map(row => [row.id, row]));
   const agentOf = new Map(projects.flatMap(item => item.agents.map((agent): [string, Agent] => [agent.id, agent])));
   const liveRuns = new Set(projects.flatMap(item => [...item.liveRuns]));
   const all = [...linked.threads.values()].flat();
+  const homeOf = new Map(projects.flatMap(item => item.threads.map((thread): [string, ClosingProject] => [thread.id, item])));
+  const mergedSince = (thread: Thread) => !since || Boolean(thread.prs?.some(pr => pr.state === "merged" && (homeOf.get(thread.id)?.mergedAt?.get(Number(pr.number)) || 0) >= since));
+  const waits = (thread: Thread) => rowOf.get(thread.id)?.state === "waiting";
+  // A helper's row never shows its own runs as unread, so only a post in it counts.
+  const holding = (thread: Thread, waiting: boolean) => holdOf(thread, { watched: homeOf.get(thread.id)?.watched ?? new Set(), waiting,
+    agents: isHelper(thread) ? [] : (thread.sessions || []).flatMap(id => agentOf.get(id) ?? []) });
   const helpersOf = (thread: Thread) => all.filter(helper => isHelper(helper) && helper.parent?.id === thread.id);
   const resting = (thread: Thread): boolean => {
     const row = rowOf.get(thread.id);
@@ -86,21 +107,26 @@ export function closingPlan(projects: ClosingProject[], now: number): ClosingPla
     return (thread.sessions || []).every(id => now - (Number(agentOf.get(id)?.lastActivityAt) || 0) >= REST_MS);
   };
   const close = new Set<Thread>();
+  const held: ClosingPlan["held"] = [];
   for (const thread of all) {
-    if (!closable(thread) || thread.closedReason === "reopened" || !merged(thread)) continue;
+    if (!closable(thread) || thread.closedReason === "reopened" || !merged(thread) || !mergedSince(thread)) continue;
     const helpers = helpersOf(thread);
+    const hold = holding(thread, [thread, ...helpers].some(waits));
+    if (hold) { held.push({ thread, hold }); continue; }
     if (![thread, ...helpers].every(resting)) continue;
-    for (const done of [thread, ...helpers.filter(closable)]) close.add(done);
+    for (const done of [thread, ...helpers.filter(helper => closable(helper) && !holding(helper, waits(helper)))]) close.add(done);
   }
   const reopen = all.filter(thread => closedByItself(thread) && helpersOf(thread).some(helper => LIVE.includes(rowOf.get(helper.id)?.state || "")));
-  return { close: [...close], reopen };
+  return { close: [...close], reopen, held: held.filter(item => !close.has(item.thread)) };
 }
 
 /** The pass over every project, on a timer while `enabled`; one project's failure leaves the others alone. */
-export function createThreadClosing({ enabled, projects, prs = listPrs, trees = listTrees, now = Date.now, log = console.error }: {
-  enabled: () => boolean; projects: () => ClosingProject[]; prs?: PrLister; trees?: TreeLister; now?: () => number; log?: (line: string) => void;
+export function createThreadClosing({ enabled, since, projects, prs = listPrs, trees = listTrees, now = Date.now, log = console.error }: {
+  enabled: () => boolean; since: () => number; projects: () => ClosingProject[]; prs?: PrLister; trees?: TreeLister; now?: () => number; log?: (line: string) => void;
 }) {
   const retryAt = new Map<string, number>();
+  // Kept between passes: a merge stays datable after newer pull requests push it off the list.
+  const merges = new Map<string, Map<number, number>>();
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | null = null;
 
@@ -112,15 +138,13 @@ export function createThreadClosing({ enabled, projects, prs = listPrs, trees = 
     if (!wanted.length) return item;
     try {
       const found = await prs(item.root);
+      const mergedAt = new Map([...(merges.get(item.project) ?? []), ...mergeTimes(found)]);
+      merges.set(item.project, mergedAt);
       const updated = new Map<string, Thread>();
-      for (const thread of wanted) {
-        for (const pr of prsOf(thread, item, found)) {
-          const state = stateOf(pr);
-          if (thread.prs?.some(known => known.number === pr.number && known.state === state)) continue;
-          updated.set(thread.id, await item.client.attachPr(thread.id, { number: pr.number, url: pr.url, head: pr.headRefName, base: pr.baseRefName, state, found: true }));
-        }
+      for (const { thread, pr, state } of newlyFound(item, found)) {
+        updated.set(thread.id, await item.client.attachPr(thread.id, { number: pr.number, url: pr.url, head: pr.headRefName, base: pr.baseRefName, state, found: true }));
       }
-      return { ...item, threads: item.threads.map(thread => {
+      return { ...item, mergedAt, threads: item.threads.map(thread => {
         const fresh = updated.get(thread.id);
         return fresh ? { ...thread, prs: fresh.prs, closedReason: fresh.closedReason } : thread;
       }) };
@@ -132,9 +156,10 @@ export function createThreadClosing({ enabled, projects, prs = listPrs, trees = 
   }
 
   async function run(): Promise<void> {
+    const from = since();
     const read: ClosingProject[] = [];
     for (const item of projects()) read.push(await record(item));
-    const { close, reopen } = closingPlan(read, now());
+    const { close, reopen } = closingPlan(read, now(), from);
     const clientOf = new Map(read.flatMap(item => item.threads.map(thread => [thread.id, item.client] as const)));
     for (const thread of close) await clientOf.get(thread.id)?.update(thread.id, { status: "archived", closedReason: "merged" });
     for (const thread of reopen) await clientOf.get(thread.id)?.update(thread.id, { status: "active" });
@@ -149,6 +174,8 @@ export function createThreadClosing({ enabled, projects, prs = listPrs, trees = 
   }
 
   function start(): void {
+    // Recorded at the start, so a merge before the first pass counts as after it.
+    try { since(); } catch (error) { log(`temmo-ui: ${(error as Error).message}`); }
     timer ??= setInterval(pass, PASS_MS);
     timer.unref?.();
   }

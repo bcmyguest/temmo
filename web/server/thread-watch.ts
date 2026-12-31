@@ -39,6 +39,9 @@ export function readWatches(file: string): WatchStore {
   }
 }
 
+/** The threads of a project somebody asked to be told about. */
+export const watchedIn = (file: string, project: string): Set<string> => new Set(Object.keys(readWatches(file)[project] || {}));
+
 function saveWatches(file: string, store: WatchStore): void {
   writeState(file, store);
 }

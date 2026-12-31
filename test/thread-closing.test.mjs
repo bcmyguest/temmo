@@ -7,10 +7,10 @@ const NOW = 1_800_000_000_000;
 const ROOT = "/repo/demo";
 const TREE = ROOT + "/.claude/worktrees/login";
 const MERGED = [{ number: 7, state: "merged" }];
-const thread = (id, more = {}) => ({ id, title: id, status: "active", createdAt: NOW - 1e7, updatedAt: NOW - 1e7, worktree: TREE, branch: "fix/login", sessions: ["claude#1"], prs: [], ...more });
+const thread = (id, more = {}) => ({ id, title: id, status: "active", createdAt: NOW - 1e7, updatedAt: NOW - 1e7, seenAt: NOW, worktree: TREE, branch: "fix/login", sessions: ["claude#1"], prs: [], ...more });
 const agent = (id, more = {}) => ({ id, online: true, lastActivityAt: NOW - REST_MS, ...more });
 const pr = (number, headRefName, more = {}) => ({ number, url: `https://example.invalid/pull/${number}`, state: "OPEN", headRefName, baseRefName: "main", mergedAt: null, ...more });
-const project = (threads, more = {}) => ({ project: "demo", root: ROOT, threads, agents: [agent("claude#1")], items: [], branches: new Map(), folders: new Map(), liveRuns: new Set(), client: {}, refresh: async () => {}, ...more });
+const project = (threads, more = {}) => ({ project: "demo", root: ROOT, threads, agents: [agent("claude#1")], items: [], branches: new Map(), folders: new Map(), liveRuns: new Set(), watched: new Set(), client: {}, refresh: async () => {}, ...more });
 const numbers = (one, found, more) => prsOf(one, project([one], more), found).map(item => item.number);
 const closes = (one, more) => closingPlan([project([one], more)], NOW).close.length === 1;
 
@@ -50,8 +50,8 @@ test("a pin, a snooze, a reopening, work, a question, an unseen failure and a li
   assert.equal(closes(done(), { agents: [agent("claude#1", { lastActivityAt: NOW - 1000 })] }), false);
   assert.equal(closes(done(), { agents: [agent("claude#1", { runnerStatus: "running", turnStartAt: NOW - 1e6, lastActivityAt: NOW - 1000 })] }), false);
   assert.equal(closes(done(), { items: [{ kind: "Question", from: "claude#1" }] }), false);
-  const crash = { agents: [agent("claude#1", { online: false, offlineReason: "exited with code 1", offlineAt: NOW - 5e6 })] };
-  assert.equal(closes(done(), crash), false);
+  const crash = { agents: [agent("claude#1", { online: false, offlineReason: "exited with code 1", offlineAt: NOW - 5e6, lastActivityAt: NOW - 7e6 })] };
+  assert.equal(closes(done({ seenAt: NOW - 6e6 }), crash), false);
   assert.equal(closes(done({ seenAt: NOW - 4e6 }), crash), true);
   assert.equal(closes(done({ patternRun: "run-1" }), { liveRuns: new Set(["run-1"]) }), false);
   assert.equal(closes(done({ patternRun: "run-1" })), true);
@@ -91,7 +91,7 @@ function passing(options = {}) {
     update: async (id, fields) => { calls.push(["update", id, fields]); return one; },
   };
   let at = NOW;
-  const closing = createThreadClosing({ enabled: () => true, trees: async () => new Map(), projects: () => [project([one], { client })], now: () => at, log: line => lines.push(line),
+  const closing = createThreadClosing({ enabled: () => true, since: () => 1, trees: async () => new Map(), projects: () => [project([one], { client })], now: () => at, log: line => lines.push(line),
     prs: async () => [pr(7, "fix/login", { state: "MERGED", mergedAt: new Date(NOW).toISOString() })], ...options });
   return { closing, calls, lines, later: ms => { at += ms; } };
 }

@@ -12,10 +12,10 @@ import { tempDir } from "./helpers/tmp.mjs";
 
 const PASS_MS = 5 * 60_000;
 const ID = "th_0000000000000001";
-const FOUND = { number: 7, url: "https://example.invalid/pull/7", state: "MERGED", isDraft: false, headRefName: "fix/login", baseRefName: "main", isCrossRepository: false, mergedAt: new Date().toISOString() };
+const FOUND = { number: 7, url: "https://example.invalid/pull/7", state: "MERGED", isDraft: false, headRefName: "fix/login", baseRefName: "main", isCrossRepository: false, mergedAt: null };
 
 /** A UI server over one merged thread; `pass` runs its closing timer once. */
-async function server(t, defaults) {
+async function server(t, defaults, mergedAt = Date.now() + 60_000) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const root = tempDir(t, "temmo-closing-root-"), xdg = tempDir(t, "temmo-closing-xdg-"), bin = tempDir(t, "temmo-closing-bin-");
@@ -26,7 +26,7 @@ async function server(t, defaults) {
   mkdirSync(join(xdg, "temmo"), { recursive: true });
   writeFileSync(join(xdg, "temmo", "projects.json"), JSON.stringify([{ project: "demo", root }]));
   writeFileSync(join(xdg, "temmo", "defaults.json"), JSON.stringify(defaults));
-  writeFileSync(join(bin, "gh"), `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify([FOUND]))});\n`);
+  writeFileSync(join(bin, "gh"), `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify([{ ...FOUND, mergedAt: new Date(mergedAt).toISOString() }]))});\n`);
   chmodSync(join(bin, "gh"), 0o755);
   const path = process.env.PATH;
   process.env.PATH = bin + delimiter + path;
@@ -60,5 +60,12 @@ test("a thread whose pull request merged is archived as merged", async (t) => {
 test("nothing closes while the sweep setting is off", async (t) => {
   const ui = await server(t, {});
   await ui.pass();
+  assert.deepEqual(ui.updates, []);
+});
+
+test("a merge from before the server first started stays open", async (t) => {
+  const ui = await server(t, { archiveIdleSweep: true }, Date.now() - 60_000);
+  await ui.pass();
+  assert.equal(ui.thread.prs[0].state, "merged");
   assert.deepEqual(ui.updates, []);
 });

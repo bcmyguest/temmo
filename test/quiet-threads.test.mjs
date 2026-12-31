@@ -63,7 +63,7 @@ test("the sweep closes a quiet thread with its reason, and leaves one with a hel
   const client = { list: async project => threads[project], get: async () => null, update: async (id, fields) => { updates.push([id, fields]); return { updatedAt: NOW }; } };
   const out = await runIdleSweep({ env, now: () => NOW, projects: ["demo", "other"].map(project => ({ project, peers: [] })), deps: {
     client: () => client, sessions: cfg => cfg.project === "other" ? [{ id: "b", online: true }] : [], tasks: () => [], send: async () => {},
-    lastPost: async (_cfg, id) => id === "posted" ? NOW - DAY_MS : 0,
+    newest: async (_cfg, id) => ({ at: id === "posted" ? NOW - DAY_MS : 0, own: true }),
   } });
   assert.equal(out.ran, true);
   assert.deepEqual(updates, [["quiet", { status: "archived", closedReason: "quiet" }]]);

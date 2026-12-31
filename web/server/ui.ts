@@ -88,6 +88,8 @@ import { createMergedPrs } from "./merged-prs.ts";
 import { createPostArchive } from "./thread-post-archive.ts";
 import { createThreadClosing, type ClosingProject } from "./thread-closing.ts";
 import { archiveIdleSweepEnabled } from "../../lib/archive-idle.ts";
+import { closingSince } from "../../lib/closing-since.ts";
+import { watchFile, watchedIn } from "./thread-watch.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -666,7 +668,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   const mergedPrs = createMergedPrs({ broadcast });
   const postArchive = createPostArchive(() => projects.values());
   // The same switch as the daily quiet sweep.
-  const threadClosing = createThreadClosing({ enabled: () => archiveIdleSweepEnabled(env), projects: closingProjects });
+  const threadClosing = createThreadClosing({ enabled: () => archiveIdleSweepEnabled(env), since: () => closingSince(env), projects: closingProjects });
   const updatesHold = hosted ? null : deployHold(env);
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
@@ -1832,7 +1834,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const seen = newestSeen(seenFile(item.cfg.stateDir, item.cfg.project));
       return { project: item.cfg.project, root: taskRoot(item), threads: item.threads.list().map((thread: Json) => ({ ...thread, seenAt: seen.get(thread.id) ?? null })),
         agents: sessionCards(item, list, mode, questions), items: projectWaiting(item, runs, list, questions).items, client: item.threads.client, refresh: item.threads.refresh,
-        branches: new Map(), folders: new Map(listSessions(item.cfg).map((session: Json) => [session.id, String(session.cwd || "")])),
+        watched: watchedIn(watchFile(stateDir(env)), item.cfg.project), branches: new Map(), folders: new Map(listSessions(item.cfg).map((session: Json) => [session.id, String(session.cwd || "")])),
         liveRuns: new Set(runs.filter((run: Json) => ["running", "suspended"].includes(run.status)).map((run: Json) => String(run.id))) };
     });
   }
