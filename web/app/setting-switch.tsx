@@ -35,8 +35,8 @@ export function useSetting<T>(url: string) {
   return { settings, error, busy, load, save };
 }
 
-/** A titled switch (id names its title; one shown twice on a page needs none) with what it does under it, any notes, and why the last load or save failed. */
-export function SettingSwitch({ id: named, title, about, checked, disabled, error, onChange, className, children }: { id?: string; title: string; about: string; checked: boolean; disabled: boolean; error: string; onChange: (on: boolean) => void; className?: string; children?: ReactNode }) {
+/** A titled switch (id names its title; one shown twice on a page needs none) with what it does under it, any notes, and why the last load or save failed. folded puts what it does behind a disclosure with that summary. */
+export function SettingSwitch({ id: named, title, about, folded, checked, disabled, error, onChange, className, children }: { id?: string; title: string; about: string; folded?: string; checked: boolean; disabled: boolean; error: string; onChange: (on: boolean) => void; className?: string; children?: ReactNode }) {
   const unique = useId(), id = named ?? unique;
   return <section aria-labelledby={id} className={cn("flex flex-col gap-2 text-sm", className)}>
     <div className="flex min-h-11 items-center gap-3">
@@ -46,7 +46,10 @@ export function SettingSwitch({ id: named, title, about, checked, disabled, erro
         <SwitchThumb className="size-4 rounded-full bg-muted-foreground transition-transform data-[checked]:translate-x-4 data-[checked]:bg-primary-foreground motion-reduce:transition-none"/>
       </Switch>
     </div>
-    <div id={id + "-about"} className="flex flex-col gap-1 text-xs text-muted-foreground"><p>{about}</p>{children}</div>
+    <div id={id + "-about"} className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {folded ? <details><summary className="flex min-h-11 cursor-pointer list-none items-center text-sm text-foreground [&::-webkit-details-marker]:hidden">{folded}</summary><p>{about}</p></details> : <p>{about}</p>}
+      {children}
+    </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </section>;
 }

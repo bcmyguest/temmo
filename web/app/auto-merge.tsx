@@ -17,7 +17,7 @@ export function AutoMergeSetting({ className }: { className?: string }) {
   const change = async (autoMerge: boolean) => {
     if (await save({ autoMerge })) window.dispatchEvent(new Event(AUTO_MERGE_CHANGED));
   };
-  return <SettingSwitch title="Auto-merge" className={className} checked={settings?.autoMerge ?? false} disabled={!settings || settings.fixed || busy} error={error} onChange={on => void change(on)}
+  return <SettingSwitch title="Auto-merge" className={className} folded="What auto-merge does" checked={settings?.autoMerge ?? false} disabled={!settings || settings.fixed || busy} error={error} onChange={on => void change(on)}
     about="Lets Approve and land hand a PR to GitHub to merge. The PR must be approved, reviewed as low or medium risk, and green. While on, it replaces Merge now. PRs that agents merge, and auto-deploy, are separate.">
     {settings?.fixed && <p>TEMMO_FORGE_AUTO_MERGE sets this on the server, so the switch cannot change it.</p>}
   </SettingSwitch>;
