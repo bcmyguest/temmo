@@ -14,6 +14,7 @@ const dependencies = {
   "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
   "@/lib/view-memory": { views: new Map() },
   "@/lib/task-board": {
+    ...await import("../web/lib/task-board.js"),
     ageOf: () => "just now", boardClock: () => 1, columnsOf: list => [["review", list]], countsOf: () => ({}),
     COLUMNS: ["open", "decided", "building", "review", "blocked", "done"], FILTERS: ["all"], statusLabel: (s) => s,
   },

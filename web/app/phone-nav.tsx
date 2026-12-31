@@ -66,8 +66,7 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
     <nav aria-label="Sections" className="flex gap-1 px-1 shadow-[0_-1px_0_var(--sidebar-border)]">
       <Tab label="Home" current={here === "Home"} onClick={() => navigate({ level: "home" })} icon={<House aria-hidden className="size-5"/>}/>
       <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting on you` : undefined} current={here === "Decisions"} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>
-        {/* Home says the count in its own Waiting on you line. */}
-        {decisions > 0 && level !== "home" && <CountBadge count={decisions} className="absolute -right-3 -top-1.5"/>}
+        {decisions > 0 && <CountBadge count={decisions} className="absolute -right-3 -top-1.5"/>}
       </Tab>
       <Tab label="Projects" current={here === "Projects"} onClick={projects} icon={<Folders aria-hidden className="size-5"/>}/>
       <SidebarMenu {...sidebar} placement={{ trigger: MENU_TAB, side: "top", align: "end", children: <><Settings2 aria-hidden className="size-5"/><span>Menu</span></> }}/>

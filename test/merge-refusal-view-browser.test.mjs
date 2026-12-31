@@ -57,7 +57,7 @@ test("a refusal on the last card is on screen, and auto-merge on leaves no butto
     await page.reload();
     await last.getByRole("button", { name: "Approve and land" }).waitFor();
     assert.equal(await list.getByRole("button", { name: "Merge now" }).count(), 0, "auto-merge decides, so no direct merge is offered");
-    await list.getByRole("listitem").first().getByText("Cannot merge: the PR head is not approved").waitFor();
+    await list.getByRole("listitem").first().getByText("Not ready: not approved yet").waitFor();
     const wayOut = "merge it on GitHub or turn auto-merge off";
     for (const [title, count] of [["Fix the queue", 0], ["Tighten the scan", 0], ["Name the lanes", 1], ["Trim the log", 1], ["Sort the inbox", 0]]) {
       assert.equal(await list.getByRole("listitem").filter({ hasText: title }).getByText(wayOut).count(), count, `${title}: the way out shows only when auto-merge alone refuses an approved, green PR`);

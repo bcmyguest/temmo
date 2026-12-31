@@ -133,7 +133,7 @@ test("a thread whose only agent is held names the hold on its own row", () => {
 test("a project row accounts for every session that waits on nobody", () => {
   const agents = [online("a", { runnerStatus: "running" }), online("b"), online("c", { afkHold: true }), crashed("d"), online("e", { online: false }), online("f", { online: false })];
   const [row] = projectRows([{ id: "demo" }], { demo: sessionCounts(agents, NOW) }, { demo: quietCounts(agents, NOW) });
-  assert.equal(projectSummary(row), "1 running · 1 idle · 1 on hold · 1 failed · 2 offline");
+  assert.equal(projectSummary(row), "1 running · 1 failed · 1 idle · 1 on hold");
 });
 
 test("Archive inactive skips failed threads, pinned threads and threads with an open question", () => {

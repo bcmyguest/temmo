@@ -37,7 +37,7 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
       const page = await open(browser, url, width, colorScheme);
       const shot = name => page.screenshot({ path: join(shots, `${name}-${width}-${colorScheme}.png`), animations: "disabled" });
       await shot("tasks-agenda");
-      await page.getByRole("heading", { name: /^In progress · \d+/ }).scrollIntoViewIfNeeded();
+      await page.getByRole("heading", { name: /^(Working now|Stopped) · \d+/ }).first().scrollIntoViewIfNeeded();
       await shot("tasks-progress");
       for (const name of ["Board", "Graph", "Shipped"]) {
         if (width === 360) await page.getByRole("button", { name: /^View: / }).click();
@@ -145,7 +145,7 @@ test("the Tasks page keeps one column, one switch and the last good tasks", brow
   assert.equal(await waiting.getByText("Nothing waits on you.").count(), 0);
   for (const tab of [asked, built]) await tab.getByRole("alert").filter({ hasText: "Task store is invalid" }).waitFor(WAIT);
   for (const control of controls) assert.ok(await control.isDisabled(), "an unreadable store takes no answer");
-  assert.ok(await page.getByRole("heading", { name: /^In progress · \d+/ }).isVisible(), "the last good tasks stay on the page");
+  assert.ok(await page.getByRole("heading", { name: /^(Working now|Stopped) · \d+/ }).first().isVisible(), "the last good tasks stay on the page");
   if (shots) await page.screenshot({ path: join(shots, "tasks-invalid-360-light.png"), animations: "disabled" });
   writeFileSync(store, good);
   await alert.waitFor({ state: "detached", ...WAIT });

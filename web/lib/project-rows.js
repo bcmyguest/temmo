@@ -2,6 +2,8 @@
 // The counts come from the snapshot's projectCounts and projectQuiet and each project's waiting count (web/server/ui.ts).
 
 const ROW_RECENT = 4;
+// The hash a generated project id ends with: a dash and 12 hex digits.
+const GENERATED = /-([0-9a-f]{12})$/;
 
 /**
  * One row per project, in the server's order: id, whether new work is paused, how many sessions are running a live
@@ -22,20 +24,39 @@ export function projectRows(projects = [], projectCounts = {}, projectQuiet = {}
   });
 }
 
+/** A project's name for people: its folder name from the server, else its id without the generated hash. */
+export function projectName(id, folder = "") {
+  return folder || id.replace(GENERATED, "");
+}
+
 /**
- * What a project row says about its agents, in one short line: "3 running", "1 running · 2 idle · 3 offline", "2 idle",
- * or "" when the project has no session at all. Running wins the space, because that is what the operator opens the
- * switcher to find.
+ * Each row's name on the page. Two rows that would read the same get the first six digits of their generated hash
+ * after the name, or the whole id when the id has no hash.
+ */
+export function projectNames(rows, folders = {}) {
+  const names = new Map(rows.map(row => [row.id, projectName(row.id, folders[row.id])]));
+  const counts = new Map();
+  for (const name of names.values()) counts.set(name, (counts.get(name) || 0) + 1);
+  for (const row of rows) {
+    const name = names.get(row.id);
+    if (counts.get(name) > 1) names.set(row.id, name + " · " + (GENERATED.exec(row.id)?.[1].slice(0, 6) || row.id));
+  }
+  return names;
+}
+
+/**
+ * What a project row says about its agents, in one short line: "3 running", "1 running · 1 failed · 2 idle", or "" when
+ * the project has no session at all. A project whose sessions are all offline says "Nothing running".
  */
 export function projectSummary(row) {
   if (!row) return "";
   const parts = [];
   if (row.running > 0) parts.push(row.running + " running");
-  if (row.inactive > 0) parts.push(row.inactive + " idle");
   const { afk = 0, failed = 0, offline = 0 } = row.quiet || {};
-  if (afk > 0) parts.push(afk + " on hold");
   if (failed > 0) parts.push(failed + " failed");
-  if (offline > 0) parts.push(offline + " offline");
+  if (row.inactive > 0) parts.push(row.inactive + " idle");
+  if (afk > 0) parts.push(afk + " on hold");
+  if (!parts.length && offline > 0) return "Nothing running";
   return parts.join(" · ");
 }
 

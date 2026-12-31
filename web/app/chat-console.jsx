@@ -28,7 +28,8 @@ import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { compactBlocked } from "@/lib/harness-caps";
-import { canInterrupt, canStop, moveBlocked, sessionState, stalledTurns } from "@/lib/session-state";
+import { canInterrupt, canStop, moveBlocked, ownerStatesOf, sessionState, stalledTurns } from "@/lib/session-state";
+import { useStable } from "@/lib/stable-value";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
@@ -530,11 +531,10 @@ export function Console({ account }) {
   // What the Decisions page and the Agenda give each waiting item.
   const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
-  const agentStates = useMemo(() => new Map((data.agents || []).filter(item => !item.gone).map(item => [item.id, sessionState(item, now)])), [data.agents, now]);
-  const ownerDot = useCallback(address => <Dot state={agentStates.get(address) || "offline"}/>, [agentStates]);
-  // The board's props, shared by the Tasks level and the panel's Tasks tab.
-  const boardProps = {
-    project, board: ready ? data.tasks : null, ownerDot, now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+  const ownerStates = useStable(ownerStatesOf(data.agents, now));
+  const ownerDot = useCallback(address => <Dot state={ownerStates[address] || "offline"}/>, [ownerStates]);
+  const boardProps = { // Shared by the Tasks level and the panel's Tasks tab.
+    project, board: ready ? data.tasks : null, ownerDot, ownerStates, now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },
@@ -556,7 +556,7 @@ export function Console({ account }) {
   const phoneTabs = !wide && Boolean(selected.project) && Boolean(projectTab(level));
   const phoneList = phoneTabs || (!wide && (threadsView || projectsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
-  const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
+  const awayProps = { mode: data.mode || undefined, scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
   const headerRef = useRef(null);
   const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
   const [awayOpen, setAwayOpen] = useState(false), [alertsOpen, setAlertsOpen] = useState(false);
@@ -566,8 +566,8 @@ export function Console({ account }) {
   const alertsOpener = useRef(barMenu);
   const alertsBy = opener => { alertsOpener.current = opener; requestAnimationFrame(() => setAlertsOpen(true)); };
   const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
-  const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
-  const awayMark = awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
+  const awayState = awayProps.mode ? AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off : "Loading";
+  const awayMark = awayProps.mode !== undefined && awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
   const alertProps = { level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
     decisions: allDecisions, now, openInbox: () => navigate({ level: "inbox" }) };
   const threadProps = {
@@ -834,7 +834,7 @@ export function Console({ account }) {
         {!composing && <PreviewLinks previews={data.previews} now={now}/>}
       </div>
       {patterns && <div ref={keepScroll} data-keep-scroll={["teams", project, selected.pattern, selected.run, selected.edit].filter(Boolean).join(" ")} className="min-h-0 flex-1 overflow-y-auto">
-        {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={agentStates.get(address) || "offline"}/>}/>
+        {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={ownerStates[address] || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
       {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>

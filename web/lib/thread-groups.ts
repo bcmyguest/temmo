@@ -18,7 +18,7 @@ export type Thread = {
   seenAt?: number | null; lastPostAt?: number | null; ownPostAt?: number | null;
 };
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string; unread?: boolean };
-export type OperatorTask = { owner?: string; status?: string; question?: { by?: string; answer?: unknown } | null };
+export type OperatorTask = { id?: string; title?: string; owner?: string; status?: string; question?: { by?: string; answer?: unknown } | null };
 // A pattern run as the snapshot lists it (the last 20 runs); team and factory runs are pattern runs too.
 export type PatternRun = { id: string; pattern?: string; status?: string; task?: string };
 // One run under Automation: its name and state, whether a member waits on the operator, and its threads and members.
@@ -37,6 +37,16 @@ export const SETTLED_OPEN = 5;
 export const INACTIVE_MS = 24 * 3_600_000;
 const NAME_WORDS = 5;
 const NAME_CHARS = 40;
+
+// A factory thread's title starts "Task <task id>", the id being the first word.
+const TASK_THREAD = /^Task (\S+)/;
+
+/** The title a thread shows: a "Task <id>…" title names the task's own title when the task list holds that id, else the stored title. */
+export function taskThreadTitle(title: string | undefined, tasks: OperatorTask[] = []): string | undefined {
+  const id = TASK_THREAD.exec(title || "")?.[1]?.replace(/[….:]+$/, "");
+  const task = id && tasks.find(item => item.id === id);
+  return task && task.title?.trim() ? task.title.trim() : title;
+}
 
 /** True when a task holds a question the operator still has to answer. */
 function asksOperator(task: OperatorTask): boolean {
@@ -60,7 +70,7 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
     const harnesses = [...new Set((thread.sessions || []).map(id => byId.get(id)?.peer || id.split("#")[0]).filter(Boolean))];
     // A crashed run is Failed with its reason, never Waiting on you.
     const failed = sessions.find(agent => isCrashed(agent))?.offlineReason as string | undefined;
-    const row = { ...thread, shown, agents: sessions, harnesses, unread: isUnread(thread, sessions), ...(failed ? { failed } : {}) };
+    const row = { ...thread, title: taskThreadTitle(thread.title, tasks), shown, agents: sessions, harnesses, unread: isUnread(thread, sessions), ...(failed ? { failed } : {}) };
     const group: GroupId = shown === "waiting" || shown === "archived" || shown === "snoozed" ? shown : thread.pinned ? "pinned"
       : (GROUPS.some(([id]) => id === shown) ? shown : "active") as GroupId;
     groups[group].push(row);

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ChevronRight, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,15 @@ const hashHome = () => parseSelection(location.hash.replace(/^#/, "")).level !==
 /** The project the address names, or "" on Home and on a PRs page that names none. */
 const hashProject = () => parseSelection(location.hash.replace(/^#/, "")).project;
 
+/** A server refusal in words a person reads; other reasons read as the server words them. */
+const PLAIN = new Map([
+  ["the PR head is not approved", "not approved yet"],
+  ["checks failure", "checks are failing"],
+  ["checks pending", "checks are pending"],
+  ["checks none", "no checks"],
+]);
+const plain = (reason: string) => PLAIN.get(reason) ?? reason;
+
 /** What an empty list covers: the repository and branch asked, never a project that could not be listed. */
 export function emptyText(repos: Repo[]) {
   const listed = repos.filter(repo => !repo.error);
@@ -48,7 +57,6 @@ export function PrFlow() {
   const home = useSyncExternalStore(onHashChange, hashHome, () => false);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [busy, setBusy] = useState(false);
-  const sharedId = useId();
   const [result, setResult] = useState<{ text: string; failedAt?: string }>({ text: "" });
   const load = useCallback(async (): Promise<Flow> => {
     try {
@@ -101,7 +109,6 @@ export function PrFlow() {
   if (!flow && home) return <section aria-label="PR flow">{heading}</section>;
   if (!flow) return <section aria-label="PR flow" className={SECTION}><p role="status" className={cn(QUIET, "py-16")}>Loading PRs…</p></section>;
   const shown = home ? flow.prs.filter(pr => pr.gate.merge || (pr.approved && pr.checks === "success")) : flow.prs;
-  const shared = sharedReasons(shown);
   const numbers = flow.prs.map(pr => pr.number);
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className={SECTION}>
@@ -110,7 +117,6 @@ export function PrFlow() {
     {!home && flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
     {/* The PR may have left the list since the click, and its card with it. */}
     {result.failedAt && !shown.some(pr => keyOf(pr) === result.failedAt) && <Problem text={result.text}/>}
-    {shared.length > 0 && <p id={sharedId} className="text-xs text-muted-foreground break-words">Cannot auto-merge: {shared.join("; ")}</p>}
     {shown.length > 0 && <ul className="space-y-3">{shown.map(pr =>
       <li key={keyOf(pr)} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-card px-3 py-2.5 text-sm shadow-surface">
         {flow.repos.length > 1 && <div className="text-xs text-muted-foreground break-all">{pr.repo}</div>}
@@ -121,7 +127,7 @@ export function PrFlow() {
         </div>
         <div className="text-xs"><Counts added={pr.additions} removed={pr.deletions}/></div>
         <Diff pr={pr} base={flow.repos.find(repo => repo.project === pr.project)?.base}/>
-        <Actions pr={pr} shared={shared} sharedId={sharedId} busy={busy} autoMerge={flow.enabled} land={direct => void approveAndLand(pr, direct)}/>
+        <Actions pr={pr} busy={busy} autoMerge={flow.enabled} land={direct => void approveAndLand(pr, direct)}/>
         {result.failedAt === keyOf(pr) && <div ref={intoView} className="scroll-my-3"><Problem text={result.text}/></div>}
       </li>)}</ul>}
     {!home && flow.collisions && <PrCollisionMatrix numbers={numbers} matrix={flow.collisions} />}
@@ -137,29 +143,22 @@ const keyOf = (pr: PrRow) => pr.repo + "#" + pr.number;
 const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
 
 const refusalsOf = (pr: PrRow): Refusals => pr.refusals ?? { auto: pr.gate.reason ? [pr.gate.reason] : [], direct: [] };
-/** What stops only auto-merge, not a direct merge. */
-const autoOnlyOf = (pr: PrRow) => refusalsOf(pr).auto.filter(reason => !refusalsOf(pr).direct.includes(reason));
-/** The auto-merge reasons every listed PR has, said once above the list. */
-const sharedReasons = (prs: PrRow[]) => prs.length < 2 ? [] : autoOnlyOf(prs[0]).filter(reason => prs.every(pr => autoOnlyOf(pr).includes(reason)));
 
-/** The PR's two buttons, each live only when the server would act on it, and every reason it would not. */
-function Actions({ pr, shared, sharedId, busy, autoMerge, land }: { pr: PrRow; shared: string[]; sharedId: string; busy: boolean; autoMerge: boolean; land: (direct: boolean) => void }) {
-  const own = useId();
-  const reasons = shared.length ? own + " " + sharedId : own;
-  const { direct } = refusalsOf(pr);
-  const autoOnly = autoOnlyOf(pr).filter(reason => !shared.includes(reason));
-  return <>
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" className="min-h-11" disabled={!pr.gate.merge || busy} aria-describedby={reasons} onClick={() => land(false)}>Approve and land</Button>
-      {/* The server takes a direct merge only while auto-merge is off (lib/pr-flow.ts). */}
-      {!autoMerge && <Button type="button" variant="secondary" className="min-h-11" disabled={direct.length > 0 || busy} aria-describedby={reasons} onClick={() => land(true)}>Merge now</Button>}
-    </div>
-    <div id={own} className="text-xs break-words">
-      {direct.length > 0 && <p>Cannot merge: {direct.join("; ")}</p>}
-      {autoOnly.length > 0 && <p className="text-muted-foreground">Cannot auto-merge: {autoOnly.join("; ")}</p>}
-      {autoMerge && !pr.gate.merge && pr.approved && pr.checks === "success" && <p className="text-muted-foreground">To land it anyway, merge it on GitHub or turn auto-merge off.</p>}
-    </div>
-  </>;
+/** The buttons the server would act on, and one line with every reason it would not when neither is live. */
+function Actions({ pr, busy, autoMerge, land }: { pr: PrRow; busy: boolean; autoMerge: boolean; land: (direct: boolean) => void }) {
+  const { auto, direct } = refusalsOf(pr);
+  // A direct merge exists only while auto-merge is off (lib/pr-flow.ts); with it on, the gate decides.
+  const approve = autoMerge && pr.gate.merge, merge = !autoMerge && direct.length === 0;
+  // An approved PR with green checks that auto-merge refuses only for its risk.
+  const landAnyway = autoMerge && !pr.gate.merge && pr.approved && pr.checks === "success";
+  if (!approve && !merge) return <div className="text-xs break-words">
+    <p>Not ready: {(autoMerge ? auto : direct).map(plain).join(", ")}</p>
+    {landAnyway && <p className="text-muted-foreground">To land it anyway, merge it on GitHub or turn auto-merge off.</p>}
+  </div>;
+  return <div className="flex flex-wrap gap-2">
+    {approve && <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => land(false)}>Approve and land</Button>}
+    {merge && <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => land(true)}>Merge now</Button>}
+  </div>;
 }
 
 /** The read-only diff of one PR, loaded when opened. A file over the server's fold limit arrives without its lines. */

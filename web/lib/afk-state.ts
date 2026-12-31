@@ -17,8 +17,9 @@ export const AWAY_CHOICES = [
 export const IDLE_CHOICES = [5, 10, 20, 30, 60];
 const DEFAULT_AWAY: AwayChoice = { mode: "on", idle: 10 };
 
-/** "Present", "Away", "Away, quiet" or "Away, auto risky"; "AFK off" when nothing says where the operator is. */
-export function afkLabel(mode: string, scope?: string, afk?: Afk): string {
+/** "Present", "Away", "Away, quiet" or "Away, auto risky"; "AFK off" when nothing says where the operator is, "AFK…" until the mode is known. */
+export function afkLabel(mode: string | undefined, scope?: string, afk?: Afk): string {
+  if (!mode) return "AFK…";
   if (mode === "off") return !afk || afk.why === "no-signal" ? "AFK off" : "Present";
   if (mode === "on") return "Away";
   return "Away, " + (mode === "auto" ? "auto " + (scope ?? "risky") : mode);

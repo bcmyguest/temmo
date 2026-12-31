@@ -94,6 +94,16 @@ export function isLive(s, now) {
   return LIVE.has(sessionState(s, now));
 }
 
+/** Each listed agent's sessionState by address, for the task board; gone agents are left out. */
+export function ownerStatesOf(agents = [], now) {
+  return Object.fromEntries(agents.filter(item => !item.gone).map(item => [item.id, sessionState(item, now)]));
+}
+
+/** True for the states that count as working now. */
+export function isLiveState(state) {
+  return LIVE.has(state);
+}
+
 /** True when All sessions keeps this group open. Idle and offline stay in the collapsed inactive section. */
 export function isOpenGroup(group) {
   return LIVE.has(group);

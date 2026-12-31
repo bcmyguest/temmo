@@ -43,14 +43,15 @@ test("Merge now is live only on the PR the server would merge, and a failure rea
     const list = page.getByRole("region", { name: "PR flow" });
     const card = title => list.getByRole("listitem").filter({ hasText: title });
     const early = card("Tighten the scan").getByRole("button", { name: "Merge now" });
-    await early.waitFor();
+    const notReady = card("Tighten the scan").getByText(/^Not ready: /);
+    await notReady.waitFor();
     await shot("prs");
-    assert.equal(await early.isDisabled(), true);
-    await card("Tighten the scan").getByText("Cannot merge: the PR head is not approved; checks pending").waitFor();
-    assert.equal(await card("Fix the queue").getByText("Cannot merge:").count(), 0);
-    assert.equal(await list.getByText(/auto-merge is off \(separate from auto-deploy\)/).count(), 1, "a reason every PR shares is said once");
+    assert.equal(await early.count(), 0);
+    await card("Tighten the scan").getByText("Not ready: not approved yet, checks are pending").waitFor();
+    assert.equal(await card("Fix the queue").getByText(/^Not ready: /).count(), 0);
+    assert.equal(await list.getByText(/auto-merge is off \(separate from auto-deploy\)/).count(), 0, "no card names auto-merge as the reason");
     const top = async locator => (await locator.boundingBox()).y;
-    assert.ok(await top(early) < await top(list.getByRole("table")), "the list comes before the conflict table");
+    assert.ok(await top(notReady) < await top(list.getByRole("table")), "the list comes before the conflict table");
     if (phone) assert.ok((await card("Fix the queue").getByRole("link").first().boundingBox()).height >= 44, "a 44 px title link");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
 
@@ -72,7 +73,7 @@ test("Merge now is live only on the PR the server would merge, and a failure rea
     await shot("prs-error");
     answer = flow;
     await list.getByRole("button", { name: "Retry" }).click();
-    await early.waitFor();
+    await notReady.waitFor();
     await context.close();
   }
 });

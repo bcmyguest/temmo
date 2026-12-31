@@ -152,7 +152,7 @@ The UI server's sync posts a known lead again when `nextTitle` says its thread's
 
 The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Waiting on you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Waiting on you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
 
-Each thread row and the thread header show where the thread runs (`threadPlace`): `main` for the project root, else the worktree folder name, then the branch.
+A thread row's title is the task's own title when the thread starts "Task <id>" and the task list holds that id (`taskThreadTitle` in `web/lib/thread-groups.ts`). Under it the row names the lead agent by harness or model and its state, such as "Claude · Working" (`web/app/thread-agent-line.tsx`). The row's `…` menu starts with the raw session address, which replaces the old place line.
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
 
