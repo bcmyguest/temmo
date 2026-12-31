@@ -560,7 +560,7 @@ export async function syncBackWork(a: {
 
 /**
  * Lands the session's work, drops its claim, and deletes its copy from the sandbox once the host has all of it and no other claim
- * owns it; with the last claim it runs stopBox and deletes the sandbox, unless keepAfterClose says it must stay. A copy whose landing
+ * owns it; with the last claim it runs stopBox and deletes the sandbox, unless the session goes on or keepAfterClose says it must stay. A copy whose landing
  * failed stays, and so does one whose session goes on (keepWork: a pad restart or an operator restart closes the handle, not the session).
  * A copy's folder name stays reserved in the ledger while its delete runs, so a session opening it waits (waitForWorkFree).
  * Once the runner is stopping it throws LandingDeferred before the landing, with the claim, the copy and the sandbox untouched.
@@ -602,6 +602,8 @@ async function releaseClaimNow(a: ReleaseArgs): Promise<boolean> {
     }
     return ok;
   }
+  // The session goes on in its next handle, which needs the conversation in this sandbox's home.
+  if (a.keepWork) return ok;
   if (a.stopBox) await a.stopBox();
   // This may delete the session's copy while the sandbox stays, so an open of that folder waits.
   const kept = await a.ledger.reserving(a.name, work, () => keepAfterClose({ ...a, exec, label, sandbox: a.name, own, landed: ok, mayRemove: () => !a.keepWork && !a.ledger.workdirs(a.name).has(work) }));

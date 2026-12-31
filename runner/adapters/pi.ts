@@ -15,6 +15,7 @@ import { checkPi } from "../../lib/pi.ts";
 import { sandboxMethods } from "./cli-sandbox.ts";
 import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
 import { createPiSandbox, PI_EXTENSION_IN, piSandboxEnv } from "./pi-sandbox.ts";
+import { limitStdin } from "../../lib/exec-stdin.ts";
 import { APPROVAL_REQUESTED, APPROVAL_RESOLVED, PERMISSION_TABLE } from "../contract.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
@@ -84,7 +85,7 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
     const child = spawn(command, args, {
       cwd: options.cwd, env: box ? (options.env ?? env) : { ...options.env, TEMMO_OWNED: "pi", [APPROVALS_ENV]: "1" }, stdio: ["pipe", "pipe", "pipe"], shell: false,
     });
-    const s: Json = { box, child, ctx, ask, allowed: new Set(), sessionId: "", sessionFile: "", threadId: "", run: null, requests: new Map(), approvals: new Map(), messages: 0, exited: false, stderr: "" };
+    const s: Json = { box, child, stdin: box ? limitStdin(child) : undefined, ctx, ask, allowed: new Set(), sessionId: "", sessionFile: "", threadId: "", run: null, requests: new Map(), approvals: new Map(), messages: 0, exited: false, stderr: "" };
     sessions.add(s);
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => { s.stderr = (s.stderr + chunk).slice(-2000); });
@@ -245,6 +246,7 @@ export function createPiAdapter({ env = process.env, stateDir = "", bin, sandbox
   function handleFor(s: Json) {
     return {
       nativeId: s.sessionId,
+      stdin: s.stdin,
       async send(input: UserInput) {
         if (s.run) throw new Error("a run is already running");
         const run = { runId: randomUUID(), text: input.text, started: false, cancelled: false };

@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { findExecutable } from "./sessions/scope.ts";
 import { autoDefaults } from "./config.ts";
+import { answerWriter } from "./exec-stdin.ts";
 import { REQUIRE_RUN_CODE_ENV } from "./code-mode.ts";
 import { sharedLibs } from "./builder.ts";
 import type * as SandboxModule from "./sandbox.ts";
@@ -369,7 +370,8 @@ export function runProgram({ argv, code, callTool, env, timeoutMs = TIMEOUT_DEFA
     const timer = setTimeout(() => finish({ ok: false, error: `the program timed out after ${timeoutMs} ms` }), timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
-    const write = (message: Json) => { if (!settled) child.stdin?.write(`${JSON.stringify(message)}\n`); };
+    const send = answerWriter(child);
+    const write = (message: Json) => { if (!settled) send(message); };
     const answer = async (message: Json) => {
       const { call: id, tool } = message;
       if (!tools.includes(tool)) return write({ id, error: `ai.${tool} is not available in ${readOnly ? RUN_READ_CODE : RUN_CODE}; allowed: ${tools.join(", ")}` });
@@ -390,10 +392,8 @@ export function runProgram({ argv, code, callTool, env, timeoutMs = TIMEOUT_DEFA
       const text = typeof message?.log === "string" ? message.log : line;
       if (logChars <= OUTPUT_MAX_CHARS) { logs.push(text); logChars += text.length + 1; }
     };
-    const stdin = child.stdin as NonNullable<ChildProcess["stdin"]>;
     const stdout = child.stdout as NonNullable<ChildProcess["stdout"]>;
     const stderrStream = child.stderr as NonNullable<ChildProcess["stderr"]>;
-    stdin.on("error", () => {});
     stdout.setEncoding("utf8");
     stderrStream.setEncoding("utf8");
     stdout.on("data", (chunk: string) => {

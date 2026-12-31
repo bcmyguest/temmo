@@ -60,7 +60,8 @@ The CLI read commands follow the same rule: `peers`, `history`, `agents`, `sessi
   `lib/tool-api.ts`.
 - Each `ai.*` call runs on the host through `lib/tool-api.ts`, after a check of its arguments against the tool's
   schema. `session` is always the caller's.
-- Limits: `timeout_ms` 1000-120000 (default 30000), 200 `ai.*` calls, 4 MB of program output, 256 MB of heap.
+- Limits: `timeout_ms` 1000-120000 (default 30000), 200 `ai.*` calls, 4 MB of program output, 256 MB of heap, and 4 MiB
+  of answers in all: a call whose answer no longer fits fails with "the answer is too large", and the program goes on.
 
 ### Where the program runs
 

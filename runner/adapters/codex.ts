@@ -16,6 +16,7 @@ import { PATTERN_ROLE_ENV } from "../../lib/tool-sets.ts";
 import { glanceable } from "../../lib/approval-glance.ts";
 import { ACCOUNT_USAGE, APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
 import { codexPlanUsage, codexUsage } from "../../lib/account-usage.ts";
+import { limitStdin } from "../../lib/exec-stdin.ts";
 import { tokensFromCodex } from "../../lib/turn-usage.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
@@ -63,7 +64,7 @@ function startServer(pool: Json, env: Json) {
   const { file, args } = pool.command;
   const child = spawn(file, args, { env: { ...env, TEMMO_OWNED: "codex" }, stdio: ["pipe", "pipe", "ignore"], shell: false });
   child.stdin.on("error", () => {});
-  const server: Json = { child, pool, nextId: 0, pending: new Map(), sessions: new Map(), exited: false };
+  const server: Json = { child, stdin: pool.exec ? limitStdin(child) : undefined, pool, nextId: 0, pending: new Map(), sessions: new Map(), exited: false };
   server.write = (message: Json) => child.stdin.write(`${JSON.stringify(message)}\n`);
   server.request = (method: Json, params: Json) => new Promise((resolve, reject) => {
     const id = ++server.nextId;
@@ -340,6 +341,7 @@ function onServerRequest(server: Json, message: Json) {
 function makeHandle(session: Json) {
   return {
     nativeId: session.nativeId,
+    get stdin() { return session.server?.stdin; },
     async send(input: UserInput) {
       if (session.turnId) throw new Error("the codex turn is still running");
       if (session.compactWait) throw new Error("a codex compaction is still running");
@@ -483,6 +485,7 @@ function boxedHandle(handle: Json, box: CliBox, log: (line: string) => void, add
   let closed = false;
   return {
     ...handle,
+    get stdin() { return handle.stdin; },
     send: withSelfNote(handle, address ?? `codex#${sessionLabel(handle.nativeId)}`),
     syncBack: (opts?: SyncBackOpts) => box.syncBack(log, opts),
     fetchOrigin: (ref: string) => box.fetchOrigin(ref),
@@ -517,9 +520,22 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
   const launched = new Set<Json>();
   function launcherPool(file: string, args: string[]) {
     for (const each of launched) if (each.server?.exited) launched.delete(each);
-    const made: Json = { command: { file, args }, requestMs };
+    const made: Json = { command: { file, args }, requestMs, exec: true };
     launched.add(made);
     return made;
+  }
+  // The pool and session a recorded thread goes on in; verb names the caller in its refusal.
+  function reopened(record: Json, ctx: SessionContext, sessionEnv: Json, staged: Json, verb: "resume" | "restart") {
+    if (record.place === "openshell" && !staged?.argv?.[0]) throw new Error(`Codex OpenShell threads require a prepared launcher to ${verb}`);
+    const { settings, error } = permissionSettings("codex", record.permissionMode, record.place);
+    if (error) throw new Error(error);
+    const [file, ...args] = staged?.argv ?? [];
+    const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPoolFor(sessionEnv) : pool;
+    const session = newSession({
+      pool: sessionPool, ctx, env: sessionEnv, cwd: staged?.workdir ?? record.cwd, place: record.place,
+      mode: record.permissionMode, model: record.model, settings: staged ? openshellPermission(settings) : settings, codeMode: record.codeMode,
+    });
+    return { file, sessionPool, session };
   }
   // Stages the project's sandbox for one session and returns its box and the app-server argv there.
   async function openBox(project: string, cwd: string, vars: Json, managed: boolean, ctx: SessionContext, resumeId: string | null) {
@@ -563,15 +579,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
       }
     },
     async resume(record: Json, ctx: SessionContext, resumeEnv: Json, staged: Json) {
-      if (record.place === "openshell" && !staged?.argv?.[0]) throw new Error("Codex OpenShell threads require a prepared launcher to resume");
-      const { settings, error } = permissionSettings("codex", record.permissionMode, record.place);
-      if (error) throw new Error(error);
-      const [file, ...args] = staged?.argv ?? [];
-      const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPoolFor(resumeEnv) : pool;
-      const session = newSession({
-        pool: sessionPool, ctx, env: resumeEnv, cwd: staged?.workdir ?? record.cwd, place: record.place,
-        mode: record.permissionMode, model: record.model, settings: staged ? openshellPermission(settings) : settings, codeMode: record.codeMode,
-      });
+      const { file, sessionPool, session } = reopened(record, ctx, resumeEnv, staged, "resume");
       session.nativeId = record.nativeId;
       session.address = record.address;
       try {
@@ -584,15 +592,7 @@ export default function codexAdapter({ env = process.env, command = DEFAULT_COMM
     },
     // A threshold restart's fresh conversation (roadmap stage 3, piece 5): a new thread, so the old one is not resumed.
     async restart(record: Json, ctx: SessionContext, restartEnv: Json, staged: Json) {
-      if (record.place === "openshell" && !staged?.argv?.[0]) throw new Error("Codex OpenShell threads require a prepared launcher to restart");
-      const { settings, error } = permissionSettings("codex", record.permissionMode, record.place);
-      if (error) throw new Error(error);
-      const [file, ...args] = staged?.argv ?? [];
-      const sessionPool = file ? launcherPool(file, launcherArgs(args, record.managed)) : record.managed ? managedPoolFor(restartEnv) : pool;
-      const session = newSession({
-        pool: sessionPool, ctx, env: restartEnv, cwd: staged?.workdir ?? record.cwd, place: record.place,
-        mode: record.permissionMode, model: record.model, settings: staged ? openshellPermission(settings) : settings, codeMode: record.codeMode,
-      });
+      const { file, sessionPool, session } = reopened(record, ctx, restartEnv, staged, "restart");
       session.address = record.address;
       try {
         const server = await currentServer(sessionPool, restartEnv);

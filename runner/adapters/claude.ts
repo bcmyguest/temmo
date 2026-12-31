@@ -20,6 +20,7 @@ import { HOME_IN } from "../../lib/sandbox.ts";
 import { CLAUDE_LEAN_SETTINGS, CLAUDE_SESSION_TOOL_DENY } from "../../lib/builder/policy.ts";
 import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, sandboxMethods, withSelfNote, type CliBox, type CliSandbox } from "./cli-sandbox.ts";
 import { glanceable } from "../../lib/approval-glance.ts";
+import type { StdinMeter } from "../../lib/exec-stdin.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
 
@@ -386,10 +387,11 @@ export function boxedLean() {
 }
 
 /** The handle with a close that waits for the sandboxed CLI, lands the work and releases the sandbox, and a syncBack for land finish. */
-function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, log: (line: string) => void, address: string) {
+function boxedHandle(handle: Json, box: CliBox, stopped: () => Promise<void>, log: (line: string) => void, address: string, stdin: () => StdinMeter | undefined) {
   let closed = false;
   return {
     ...handle,
+    get stdin() { return stdin(); },
     // A sandboxed CLI may hold another credential, so the host's probe reads the account instead.
     accountUsage: undefined,
     send: withSelfNote(handle, address),
@@ -435,17 +437,17 @@ export function createClaudeAdapter({ query = sdkQuery, handshakeMs = HANDSHAKE_
   async function openBox(project: string, cwd: string, vars: Json, ctx: SessionContext, resumeId: string | null) {
     if (!sandbox) throw new Error("claude has no OpenShell sandbox in this runner");
     const box = await sandbox.open({ project, cwd, home: vars?.HOME, log: ctx.log, ...(resumeId ? { id: resumeId, resume: true } : {}) });
-    const { spawner, stopped } = claudeSpawner({ openshell: sandbox.openshell, env: vars ?? process.env, sandbox: box.name, workdir: box.workdir, log: ctx.log });
+    const { spawner, stopped, stdin } = claudeSpawner({ openshell: sandbox.openshell, env: vars ?? process.env, sandbox: box.name, workdir: box.workdir, log: ctx.log });
     // strictMcpConfig: only these servers load, so no plugin or project config with an unset CLAUDE_PLUGIN_ROOT starts.
     const mcp = { mcpServers: boxedMcpServers(project), strictMcpConfig: true };
-    return { box, stopped, lean: boxedLean(), launch: { spawnClaudeCodeProcess: spawner, pathToClaudeCodeExecutable: CLAUDE_IN, mcpServersDelivery: "initialize", ...mcp } };
+    return { box, stopped, stdin, lean: boxedLean(), launch: { spawnClaudeCodeProcess: spawner, pathToClaudeCodeExecutable: CLAUDE_IN, mcpServersDelivery: "initialize", ...mcp } };
   }
 
   // address: the owned record's, which a restart keeps while the native id changes; the self note must name it.
   async function started(session: Json, label: string, boxed: Json, ctx: SessionContext, address: string) {
     if (!boxed) return attach(session, label, handshakeMs);
     try {
-      return boxedHandle(await attach(session, label, handshakeMs), boxed.box, boxed.stopped, ctx.log, address);
+      return boxedHandle(await attach(session, label, handshakeMs), boxed.box, boxed.stopped, ctx.log, address, boxed.stdin);
     } catch (error) {
       await boxed.stopped();
       await boxed.box.close(ctx.log);

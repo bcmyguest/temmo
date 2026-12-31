@@ -18,6 +18,7 @@ import {
   sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadSecret, uploadTree,
 } from "../../lib/sandbox.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
+import { limitStdin } from "../../lib/exec-stdin.ts";
 import { boxName, boxOf, boxOwner } from "../../lib/session-box.ts";
 import { sandboxBus, sandboxDefaults } from "../../lib/builder/policy.ts";
 import { sandboxBusMcpServer, uploadAppTree } from "../../lib/sandbox-app.ts";
@@ -310,7 +311,7 @@ export default function cursorAdapter(config = {}) {
       // Grant keys (lib/acp/permission.ts grantKey) the operator allowed for the rest of this session; the runner answers those itself.
       // Seeded from the owned record: the adapter is rebuilt for every turn, so an in-memory-only set asked the operator
       // again on each reply (measured 2026-12-20: temmo-reply_to_operator prompted on every turn of one session).
-      grants: new Set(Array.isArray(spec.grants) ? spec.grants : []), loading: false, configOptions: null, modelState: null, init: null, place: spec.place, mcpConfigured: spec.mcpServers,
+      grants: new Set(Array.isArray(spec.grants) ? spec.grants : []), loading: false, configOptions: null, modelState: null, init: null, place: spec.place, mcpConfigured: spec.mcpServers, address: spec.address,
     };
     try {
       if (spec.place === "openshell") {
@@ -349,12 +350,14 @@ export default function cursorAdapter(config = {}) {
       onRequest: (message) => handleRequest(session, conn, message),
       onNotify: (method, params) => handleNotify(session, method, params),
     });
+    if (session.sandbox) session.stdin = limitStdin(conn.child);
     connections.add(conn);
     ctx.signal.addEventListener("abort", () => conn.kill(), { once: true });
     // A CLI that dies on its own (crash, sandbox delete) gives up its claim and shows offline, or later messages are lost.
     void conn.closed.then(() => {
       connections.delete(conn);
-      if (session.sandbox) closeSandbox(session).catch(() => {});
+      // A client that used up its stdin goes on in a new handle, which needs this sandbox.
+      if (session.sandbox && !session.stdin?.full) closeSandbox(session).catch(() => {});
       // A refused start or resume sets closed first: that is its own error, not an exit.
       if (!session.closed) ctx.exited?.(conn.dead?.message ?? "cursor-agent acp exited");
     });
@@ -457,6 +460,7 @@ export default function cursorAdapter(config = {}) {
   function makeHandle({ conn, session }) {
     return {
       get nativeId() { return session.sessionId; },
+      stdin: session.stdin,
       async send(input) { return startRun(session, conn, input); },
       async interrupt() { interruptRun(session, conn); },
       async respond(interruptId, decision) { respond(session, interruptId, decision); },
@@ -481,6 +485,12 @@ export default function cursorAdapter(config = {}) {
         conn.kill();
         // On a stop, shutdown() waits for this client: it needs a moment to stop its remote command.
         if (!suspended) connections.delete(conn);
+        // The session goes on: its claim waits under its address, as after a runner restart, and the resume takes it over.
+        if (opts?.keepWork && session.sandbox && !suspended) {
+          const { sessionId, sandbox, cwd, env, ctx, project, owned } = session;
+          restored.set(session.address ?? threadOf(session), { sessionId, sandbox, cwd, env, ctx, project, owned, approvals: new Map(), closed: false });
+          session.sandbox = null;
+        }
         await closeSandbox(session, opts?.tell);
         return session.landed;
       },
