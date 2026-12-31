@@ -52,7 +52,7 @@ import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
-import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
+import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, glanceable, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, childEnv, hostOnlyAgent, claudePermissionFor, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -344,7 +344,7 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
     id: e.id, harness: cleanText(e.harness, 10) || "other", tool: cleanText(e.tool, ACTIVITY_NAME_MAX) || "tool",
     summary: cleanText(e.summary, 300) || "", expiresAt: Number.isSafeInteger(e.expiresAt) ? e.expiresAt : 0,
     ...(questions ? { questions } : {}), ...(e.kind === "approval-view" ? { terminal: true, ...(e.waits === true ? { waits: true } : {}) } : {}), ...(e.owned === true ? { owned: true } : {}),
-    ...(typeof e.switchTo === "string" && CLAUDE_SWITCH_MODES.has(e.switchTo) ? { switchTo: e.switchTo } : {}),
+    ...(typeof e.switchTo === "string" && CLAUDE_SWITCH_MODES.has(e.switchTo) ? { switchTo: e.switchTo } : {}), ...(e.kind === "approval" && e.glance === true && !e.switchTo && !e.signedFor && glanceable(e.tool, { command: e.summary }) ? { glance: true } : {}),
     ...(e.signedFor ? { signed: e.signedFor } : {}),
   };
   return { id, time, kind: "Approval", sender, from: sender, body: approval.summary, approval };
@@ -760,7 +760,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           const { id, harness, tool, summary, questions, expiresAt, terminal } = item.approval;
           if (terminal || ends.has(id) || replies.has(id) || (expiresAt && expiresAt < Date.now())) continue;
           send(id, questions ? { kind: "choice", sender: item.sender, harness, text: questions[0].question, important: true }
-            : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true, decide: true });
+            : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true, decide: item.approval.glance === true });
         } else if (item?.kind === "CreatePr" && !ends.has(item.createPr.id)) {
           send(item.createPr.id, { kind: "approval", sender: item.sender, harness: item.createPr.harness, tool: "create_pr", text: item.createPr.note || "Open a pull request", important: true });
         } else if (item?.kind === "Question" && !replies.has(item.question) && !ends.has(item.question)) {

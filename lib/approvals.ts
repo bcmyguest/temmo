@@ -15,7 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { broadcastTopic } from "./config.ts";
-import { cleanQuestions, fitApprovalEnvelope, text, type CleanQuestion } from "./approval-card.ts";
+import { cleanQuestions, fitApprovalEnvelope, glanceable, text, type CleanQuestion } from "./approval-card.ts";
 import { publish, sendMessage, streamEvents, type Cfg } from "./messaging.ts";
 import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
@@ -30,7 +30,7 @@ import { statePath, withLock, writeState } from "./state.ts";
 import { nextPermission, readOwned } from "./sessions/registry.ts";
 import { summarize } from "../web/lib/activity-rows.js";
 
-export { cleanQuestions, parseChoice };
+export { cleanQuestions, glanceable, parseChoice };
 
 export const APPROVAL_ID = /^[a-f0-9]{12}$/;
 // "skipped": the operator dismissed the card from the UI; the hook returns no decision, as on afk-off.
@@ -66,7 +66,7 @@ type Mode = ReturnType<typeof storedMode>;
 type ModeRead = (cfg: Cfg) => Mode | null | Promise<Mode | null>;
 type Send = typeof publish;
 type Stream = typeof streamEvents;
-export type ApprovalRequest = { tool: string; summary: string; input: Json; questions?: CleanQuestion[] };
+export type ApprovalRequest = { tool: string; summary: string; input: Json; glance?: boolean; questions?: CleanQuestion[] };
 // scope "session" allows the same tool kind for the rest of an owned session; "once" (or none) allows this call.
 // switchTo: the Claude mode an allow also switches the session to.
 // message: the deny reason the agent reads, when it is not the operator's.
@@ -107,7 +107,7 @@ function inputSummary(input: Json): string {
 /** The request a hook input asks the operator for: {tool, summary, input, questions?}, or null. */
 export function approvalRequest(host: string | undefined, key: string | undefined, msg: Json): ApprovalRequest | null {
   if (host === "cursor") {
-    if (key === "beforeshellexecution" && typeof msg.command === "string") return { tool: "Shell", summary: inputSummary({ command: msg.command }), input: msg };
+    if (key === "beforeshellexecution" && typeof msg.command === "string") return { tool: "Shell", summary: inputSummary({ command: msg.command }), input: msg, glance: glanceable("Shell", { command: msg.command }) };
     if (key === "beforemcpexecution") return { tool: text(msg.tool_name, TOOL_MAX) || "MCP", summary: inputSummary(msg.tool_input), input: msg };
     return null;
   }
@@ -118,7 +118,7 @@ export function approvalRequest(host: string | undefined, key: string | undefine
     const questions = cleanQuestions(msg.tool_input?.questions);
     return questions ? { tool, summary: text(questions[0].question, SUMMARY_MAX), input: msg.tool_input, questions } : null;
   }
-  return { tool, summary: inputSummary(msg.tool_input), input: msg.tool_input };
+  return { tool, summary: inputSummary(msg.tool_input), input: msg.tool_input, glance: glanceable(tool, msg.tool_input) };
 }
 
 /** The approval envelope within the wire message cap (MESSAGE_MAX_BYTES); null if it cannot fit. */
@@ -127,7 +127,7 @@ export function approvalMessage(cfg: Cfg, host: string, req: Omit<ApprovalReques
   const kind = view ? "approval-view" : "approval";
   const base = {
     ...(view ? { mode: "terminal" } : {}), ...(waits ? { waits } : {}), from: cfg.peer, ...(cfg.session ? { session: cfg.session } : {}),
-    harness: host, id, tool: req.tool, summary: req.summary, expiresAt, ts, ...(owned ? { owned: true } : {}), ...(switchTo ? { switchTo } : {}),
+    harness: host, id, tool: req.tool, summary: req.summary, expiresAt, ts, ...(owned ? { owned: true } : {}), ...(switchTo ? { switchTo } : {}), ...(req.glance && !view && !switchTo ? { glance: true } : {}),
   };
   return fitApprovalEnvelope(kind, base, req.questions, cfg.wire);
 }

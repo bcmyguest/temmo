@@ -18,8 +18,8 @@ import { tokensFromClaude } from "../../lib/turn-usage.ts";
 import { busMcpServer, codeMcpServer } from "../../lib/sandbox-app.ts";
 import { HOME_IN } from "../../lib/sandbox.ts";
 import { CLAUDE_LEAN_SETTINGS, CLAUDE_SESSION_TOOL_DENY } from "../../lib/builder/policy.ts";
-import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, sandboxMethods, withSelfNote } from "./cli-sandbox.ts";
-import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
+import { CLAUDE_IN, claudeSpawner, createClaudeSandbox, sandboxMethods, withSelfNote, type CliBox, type CliSandbox } from "./cli-sandbox.ts";
+import { glanceable } from "../../lib/approval-glance.ts";
 
 import type { CloseOptions, Decision, SessionContext, UserInput } from "../types.d.ts";
 
@@ -148,7 +148,7 @@ function startSession({ query, ctx, nativeId, address, cwd, model, permission, e
       type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
       value: {
         interruptId, reason: question ? "question" : "tool_approval", toolCallId: toolUseID, toolCallName: toolName,
-        summary: summarize(toolName, input), ...(question ? { questions: input.questions ?? [] } : {}),
+        summary: summarize(toolName, input), ...(glanceable(toolName, input) ? { glance: true } : {}), ...(question ? { questions: input.questions ?? [] } : {}),
       },
     });
     return new Promise((resolve) => {

@@ -668,7 +668,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const questions = request.reason === "question" ? cleanQuestions(request.questions) ?? [{ question: card.summary }] : undefined;
         const declined = await autoDecline(s.cfg, mode, { tool: card.tool, summary: card.summary, questions }).catch(() => "");
         if (declined) return autoDeny(s, id, declined);
-        await publishApproval(s.cfg, r.harness, { ...card, questions: request.questions }, approvalMs).catch((error: Json) => log(`approval publish failed: ${error.message}`));
+        await publishApproval(s.cfg, r.harness, { ...card, questions: request.questions, glance: request.glance }, approvalMs).catch((error: Json) => log(`approval publish failed: ${error.message}`));
       });
       return;
     }

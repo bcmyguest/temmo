@@ -5,6 +5,9 @@
 import { encodeEnvelope } from "./agui.ts";
 import { MESSAGE_MAX_BYTES } from "./config.ts";
 import { stripControl } from "./format.ts";
+
+export { glanceable } from "./approval-glance.ts";
+
 // oxlint-disable-next-line typescript/no-explicit-any -- harness question JSON; each field is checked before use
 type Json = any;
 
