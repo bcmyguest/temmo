@@ -620,7 +620,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         save(s);
         break;
       case EventType.TEXT_MESSAGE_CHUNK:
-        if ((r.patternRun || r.spawn) && e.role === "assistant") {
+        if ((r.patternRun || r.spawn || r.attempt) && e.role === "assistant") {
           const previous = s.lastReply?.id === e.messageId ? s.lastReply.text : "";
           s.lastReply = { id: e.messageId, text: (previous + (e.delta ?? "")).slice(-4096) };
         }

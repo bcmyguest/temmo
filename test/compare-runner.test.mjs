@@ -87,3 +87,12 @@ test("a message from one attempt never reaches the other", async (t) => {
   await until(() => sends().some((text) => text.includes("OTHER-TEXT")), "the unrelated message");
   assert.ok(!sends().some((text) => text.includes("RIVAL-TEXT")));
 });
+
+test("the reviewer's own words end up on its record, where its answer is read", async (t) => {
+  const { ctx, runner, attempt } = await world(t);
+  const { session } = await attempt(0, "claude", { prompt: "compare them" });
+  await until(() => runner.get(session).status === "idle" && listOwned(ctx.cfg)[0].lastReport, "the end of its turn");
+  const { outcome, text } = listOwned(ctx.cfg)[0].lastReport;
+  assert.equal(outcome, "success");
+  assert.match(text, /^echo: compare them/);
+});
