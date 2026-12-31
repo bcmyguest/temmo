@@ -17,11 +17,23 @@ export type CollisionMatrix = {
   /** Numbers in a safe first-to-last merge order, or null when no sequence lands every conflicting PR. */
   mergeOrder: number[] | null;
   stale?: boolean;
+  /** Set while git still works this matrix out; the pairs are not known yet. */
+  checking?: boolean;
 };
 
 const CACHE_MS = 5 * 60_000;
+// The page asks every few seconds while it is open, so a comparison nobody asked about for this long has no reader left.
+const UNREAD_MS = 60_000;
 const MAX_PERMUTE = 8;
+const PAIRS_KEPT = 5_000;
 const SHA = /^[0-9a-f]{40}$/;
+
+// Whether two commits conflict never changes, so a new head only checks its own pairs.
+const knownPairs = new Map<string, boolean>();
+type Held = { key: string; at: number; wanted: string; askedAt: number; value?: CollisionMatrix; running?: Promise<void> };
+const heldMatrices = new Map<string, Held>();
+// Every comparison of this process takes its turn here, so git runs one merge at a time however many projects are listed.
+let turns: Promise<void> = Promise.resolve();
 
 let cache: { key: string; at: number; value: CollisionMatrix } | undefined;
 
@@ -70,11 +82,15 @@ export async function pairGitConflict(scope: Scope, _base: string, one: string, 
   if (!SHA.test(one) || !SHA.test(two)) return null;
   const run = scope.run ?? execRun;
   const cwd = scope.cwd ?? HOST_CHECKOUT;
+  const key = `${cwd}|${one}|${two}`;
+  const known = knownPairs.get(key);
+  if (known !== undefined) return known;
   const result = await run("git", ["-C", cwd, "merge-tree", one, two]);
-  const text = mergeTreeText(result);
-  if (mergeTreeConflicts(text)) return true;
-  if (result.status !== 0) return null;
-  return false;
+  const conflict = mergeTreeConflicts(mergeTreeText(result));
+  if (!conflict && result.status !== 0) return null;
+  if (knownPairs.size >= PAIRS_KEPT) knownPairs.clear();
+  knownPairs.set(key, conflict);
+  return conflict;
 }
 
 async function mergeOnto(scope: Scope, base: string, head: string): Promise<{ ok: boolean; tip: string }> {
@@ -111,16 +127,6 @@ export async function mergeSequenceOk(scope: Scope, main: string, order: number[
   return true;
 }
 
-function permutations<T>(items: T[]): T[][] {
-  if (items.length <= 1) return [items];
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += 1) {
-    const rest = [...items.slice(0, i), ...items.slice(i + 1)];
-    for (const tail of permutations(rest)) out.push([items[i], ...tail]);
-  }
-  return out;
-}
-
 function everyPairGitChecked(pairs: PairCell[]) {
   return pairs.every(pair => pair.gitConflict !== undefined);
 }
@@ -135,7 +141,7 @@ export function pickMergeOrder(numbers: number[], conflicts: PairCell[]) {
   return null;
 }
 
-/** Runs pickMergeOrder, then brute-forces permutations when git conflicts exist (small N). */
+/** Runs pickMergeOrder, then searches the orders when git conflicts exist (small N), lowest number first. */
 export async function resolveMergeOrder(scope: Scope, main: string, prs: PrCollisionInput[], conflicts: PairCell[]) {
   const numbers = prs.map(pr => pr.number);
   if (!everyPairGitChecked(conflicts)) return null;
@@ -143,11 +149,22 @@ export async function resolveMergeOrder(scope: Scope, main: string, prs: PrColli
   if (quick) return quick;
   if (numbers.length > MAX_PERMUTE) return null;
   const heads = new Map(prs.map(pr => [pr.number, pr.headSha]));
-  const tries = permutations(numbers).sort((a, b) => a[0] - b[0] || a.length - b.length);
-  for (const order of tries) {
-    if (await mergeSequenceOk(scope, main, order, heads)) return order;
-  }
-  return null;
+  // The PRs already merged decide what can follow, whatever their order, so a set that led nowhere is tried once.
+  const dead = new Set<string>();
+  const search = async (tip: string, merged: number[]): Promise<number[] | null> => {
+    if (merged.length === numbers.length) return merged;
+    for (const number of numbers) {
+      if (merged.includes(number)) continue;
+      const next = [...merged, number], set = next.toSorted((a, b) => a - b).join();
+      if (dead.has(set)) continue;
+      const step = await mergeOnto(scope, tip, heads.get(number) as string);
+      const order = step.ok ? await search(step.tip, next) : null;
+      if (order) return order;
+      if (step.ok) dead.add(set);
+    }
+    return null;
+  };
+  return search(main, []);
 }
 
 async function prepareRepo(scope: Scope, prs: PrCollisionInput[]) {
@@ -155,7 +172,10 @@ async function prepareRepo(scope: Scope, prs: PrCollisionInput[]) {
   const cwd = scope.cwd ?? HOST_CHECKOUT;
   const mainFetch = await run("git", ["-C", cwd, "fetch", "--quiet", "--no-write-fetch-head", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
   if (mainFetch.status !== 0) return null;
-  for (const pr of prs) {
+  const pulls = prs.map(pr => `+refs/pull/${pr.number}/head:refs/remotes/pr/${pr.number}`);
+  const all = await run("git", ["-C", cwd, "fetch", "--quiet", "--no-write-fetch-head", "origin", ...pulls]);
+  // One missing ref fails the whole fetch, so each PR is then asked for alone.
+  if (all.status !== 0) for (const pr of prs) {
     const pull = await run("git", ["-C", cwd, "fetch", "--quiet", "--no-write-fetch-head", "origin", `+refs/pull/${pr.number}/head:refs/remotes/pr/${pr.number}`]);
     if (pull.status !== 0 && SHA.test(pr.headSha)) {
       await run("git", ["-C", cwd, "fetch", "--quiet", "origin", pr.headSha]);
@@ -215,7 +235,38 @@ export async function collisionMatrixCached(scope: Scope, prs: PrCollisionInput[
   return value;
 }
 
-/** Resets the in-memory cache (tests). */
+/**
+ * The matrix git last worked out for these heads, without waiting: a missing or old one is worked out behind the answer.
+ * That work is shared by everyone who asks, and stops when the heads moved on or nobody asks any more.
+ */
+export async function collisionMatrixNow(scope: Scope, prs: PrCollisionInput[]): Promise<CollisionMatrix> {
+  const cwd = scope.cwd ?? HOST_CHECKOUT, run = scope.run ?? execRun, clock = scope.now ?? Date.now;
+  const mainNow = () => git(run, cwd, ["rev-parse", "origin/main"]).catch(() => "");
+  const key = cacheKey(await mainNow(), prs);
+  const held: Held = heldMatrices.get(cwd) ?? { key: "", at: 0, wanted: "", askedAt: 0 };
+  heldMatrices.set(cwd, held);
+  Object.assign(held, { wanted: key, askedAt: clock() });
+  const same = held.key === key && held.value;
+  if (same && clock() - held.at < CACHE_MS) return same;
+  let stopped = false;
+  const read = { cwd, run: ((...args) => {
+    stopped ||= held.wanted !== key || clock() - held.askedAt > UNREAD_MS;
+    if (stopped) throw new Error("nobody waits for this comparison");
+    return run(...args);
+  }) as LandRun };
+  const compare = async () => {
+    // The same main and heads merge the same way, so an old matrix needs only the fetch that shows neither moved.
+    const value = same && cacheKey(await prepareRepo(read, prs) ?? "", prs) === key ? same : await computeCollisionMatrix(read, prs);
+    // The work fetched main, so the matrix belongs to the main it found.
+    if (!stopped) Object.assign(held, { key: cacheKey(await mainNow(), prs), at: clock(), value });
+  };
+  held.running ??= turns = turns.then(compare).catch(() => {}).finally(() => { held.running = undefined; });
+  return same ? { ...same, stale: true } : { pairs: [], mergeOrder: null, checking: true };
+}
+
+/** Resets the in-memory caches (tests). */
 export function resetCollisionCache() {
   cache = undefined;
+  knownPairs.clear();
+  heldMatrices.clear();
 }

@@ -1,0 +1,38 @@
+// The pull request page shows its last list first.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { phoneFixture } from "../tools/smoke-ui.mjs";
+
+const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 120_000 };
+
+async function open(t, hash, width, options = {}) {
+  const fixture = await phoneFixture(options);
+  t.after(() => fixture.close());
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+  return { page, go: () => page.goto(`${fixture.url}/#${hash(fixture)}`) };
+}
+
+for (const width of [360, 390, 1280]) test(`pull requests show the last list, dated, until GitHub answers at ${width}px`, browserTest, async t => {
+  const { page, go } = await open(t, () => "level=pull-requests", width);
+  const row = (number, title) => ({ number, title, url: "https://example.test/" + number, branch: "team/" + number, headSha: String(number).padStart(40, "0"), additions: 1, deletions: 0, task: null, approved: false,
+    checks: "none", gate: { merge: false, reason: "not approved" }, refusals: { auto: ["not approved"], direct: ["not approved"] }, project: "one", repo: "o/one" });
+  const list = (...prs) => ({ prs, repos: [{ project: "one", repo: "o/one", base: "main" }], enabled: false });
+  const github = Promise.withResolvers();
+  await page.route("**/api/pr-held?**", route => route.fulfill({ json: { ...list(row(7, "Held title")), asOf: Date.now() - 60_000 } }));
+  await page.route("**/api/pr-flow?**", async route => { await github.promise; await route.fulfill({ json: list(row(7, "Fresh title"), row(8, "New one")) }); });
+  await go();
+  await page.getByText("Held title").first().waitFor();
+  const note = page.getByText(/^Asking GitHub again\. This list is from /);
+  await note.waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.TEMMO_SHOT_DIR) for (const theme of ["light", "dark"]) {
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.screenshot({ path: `${process.env.TEMMO_SHOT_DIR}/prs-held-${width}-${theme}.png`, animations: "disabled" });
+  }
+  github.resolve();
+  await page.getByText("New one").first().waitFor();
+  assert.equal(await note.count(), 0);
+});

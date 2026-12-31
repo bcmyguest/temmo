@@ -2186,16 +2186,16 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   };
 
   // GET /api/pr-flow: open PRs with their linked task, approval, CI and the forge gate, and whether the flag is on.
-  // project=<p> lists that project's repository, all=1 every repository this account can merge into, neither the host checkout's.
+  // project=<p> lists that project's repository, all=1 every repository this account can merge into, neither the host checkout's. /api/pr-held answers the last list read.
   async function prFlowApi(request: Request) {
     try {
       caller(request);
       if (hosted) reject(403, "Landing is unavailable in hosted mode");
-      const query = new URL(request.url).searchParams;
-      const named = query.get("project");
-      const asked = Date.now();
+      const { pathname, searchParams: query } = new URL(request.url);
+      const named = query.get("project"), asked = Date.now(), held = pathname.endsWith("/pr-held");
       const chosen = named ? [projectFor(named)] : query.get("all") === "1" ? [...projects.values()] : null;
-      const flow = factorySteps.remember(chosen ? await prFlow.projects(chosen.map(prProject), env, !named) : await prFlow.flow(allTasks(), env), asked);
+      const read = chosen ? await (held ? prFlow.projects(chosen.map(prProject), env, !named, true) : prFlow.projects(chosen.map(prProject), env, !named)) : held ? { prs: [], repos: [] } : await prFlow.flow(allTasks(), env);
+      const flow = held ? read : factorySteps.remember(read, asked);
       return json(200, { ...flow, enabled: forgeEnabled(env) });
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });

@@ -19,9 +19,10 @@ export type PrRow = {
   task: string | null; approved: boolean; checks: string; gate: Gate; refusals?: Refusals; project: string; repo: string;
 };
 type Repo = { project: string; repo?: string; base?: string; error?: string };
-type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix; /** No answer came: a list already shown stays, and the page asks again. */ lost?: boolean };
+type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix; /** When GitHub gave this list, on one shown while it is asked again. */ asOf?: number; /** No answer came: a list already shown stays, and the page asks again. */ lost?: boolean };
 
 const LOST_RETRY_MS = 3_000;
+const MATRIX_RETRY_MS = 3_000;
 const keepList = (next: Flow) => (held: Flow | null) => next.lost && held && !held.error ? { ...held, lost: true } : next;
 const SECTION = "mx-auto w-full max-w-3xl space-y-3";
 const QUIET = "text-center text-sm text-muted-foreground";
@@ -60,23 +61,40 @@ export function PrFlow() {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; failedAt?: string }>({ text: "" });
+  const query = project ? "project=" + encodeURIComponent(project) : "all=1";
   const load = useCallback(async (): Promise<Flow> => {
     const none = { prs: [], repos: [], enabled: false };
     try {
-      const response = await fetch("/api/pr-flow?" + (project ? new URLSearchParams({ project }) : "all=1"));
+      const response = await fetch("/api/pr-flow?" + query);
       // An answer that is not JSON comes from a proxy whose server is away, which is no connection either.
       const body = await response.json();
       return (response.ok ? body : { ...none, error: body.error || "Could not list PRs" });
     } catch { return { ...none, error: "No connection", lost: true }; }
-  }, [project]);
+  }, [query]);
+  // The list the server last read, at once and without asking GitHub; null when it holds none.
+  const loadHeld = useCallback(async (): Promise<Flow | null> => {
+    const body = await fetch("/api/pr-held?" + query).then(response => response.ok ? response.json() : null).catch(() => null);
+    return body?.asOf ? body : null;
+  }, [query]);
   // A slow answer for the project just left must not replace the one on screen.
   useEffect(() => {
     let current = true;
     setFlow(null);
     setResult({ text: "" });
-    void load().then(next => { if (current) setFlow(next); });
+    void loadHeld().then(last => { if (current && last) setFlow(now => now ?? last); });
+    void load().then(next => { if (current) setFlow(keepList(next)); });
     return () => { current = false; };
-  }, [load]);
+  }, [load, loadHeld]);
+  // git compares the PRs behind the list, so the table is asked for until it is there.
+  const unchecked = Boolean(flow && !flow.asOf && (flow.collisions?.checking || flow.collisions?.stale));
+  useEffect(() => {
+    if (!unchecked || home) return;
+    let current = true;
+    const timer = setInterval(() => void loadHeld().then(last => {
+      if (current && last) setFlow(now => now && now.prs.every((pr, i) => pr.headSha === last.prs[i]?.headSha) ? { ...now, collisions: last.collisions } : now);
+    }), MATRIX_RETRY_MS);
+    return () => { current = false; clearInterval(timer); };
+  }, [unchecked, home, loadHeld]);
 
   const reload = useCallback(async () => {
     const next = await load();
@@ -121,6 +139,7 @@ export function PrFlow() {
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className={SECTION}>
     {home ? heading : <AutoMergeSetting className="border-b pb-3"/>}
+    {flow.asOf && <p role="status" className={QUIET}>Asking GitHub again. This list is from {new Date(flow.asOf).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</p>}
     {!home && flow.lost && flow.error && <p role="status" className={cn(QUIET, "py-16")}>No connection yet. Trying again…</p>}
     {!home && flow.error && !flow.lost && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
     {!home && flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
