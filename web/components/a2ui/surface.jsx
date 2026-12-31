@@ -1,5 +1,5 @@
 "use client";
-import { Component, Suspense, createContext, lazy, useContext } from "react";
+import { Component, Suspense, createContext, lazy, useContext, useLayoutEffect, useRef } from "react";
 import { exceedsCap } from "@/lib/a2ui-size";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +30,9 @@ const THEME = {
   "--a2ui-button-font-weight": "500", "--a2ui-button-border-radius": "var(--radius-md)",
 };
 // Surfaces by id from the AG-UI stream, and the submit that posts a surface action (null when signed out).
-export const SurfaceContext = createContext({ surfaces: {}, submit: null, disabled: false });
+export const SurfaceContext = createContext({ surfaces: {}, submit: null, disabled: false, answerOf: undefined });
+// The operator's answer to the surface's request (web/app/answer-line.tsx), which its controls draw.
+export const SentContext = createContext(undefined);
 
 // A render error in a surface shows the legacy card instead of breaking the chat.
 class SurfaceBoundary extends Component {
@@ -56,20 +58,25 @@ class SurfaceBoundary extends Component {
  * open lights the border while it waits for an answer; className adds to the card's.
  */
 export function Surface({ id, fallback, head = null, kind = "", open = false, className = "" }) {
-  const { surfaces, submit, disabled } = useContext(SurfaceContext);
+  const { surfaces, submit, disabled, answerOf } = useContext(SurfaceContext);
   const operations = surfaces[id];
+  const sent = open ? answerOf?.(id.slice(id.indexOf("-") + 1)) : undefined;
+  const card = useRef(null), answered = sent?.locked;
+  // The answered card keeps its height, so nothing below it moves when the buttons leave.
+  useLayoutEffect(() => { if (card.current && answered !== undefined) card.current.style.minHeight = answered ? card.current.offsetHeight + "px" : ""; }, [answered]);
   if (!operations || !submit) return fallback;
   // Over the cap the surface never reaches the renderer, so its validation never sees it; the fallback card answers instead.
   if (exceedsCap(operations)) return fallback;
   // inert blocks taps and keys while the chat is busy or not connected, as the legacy card's disabled does.
   return <SurfaceBoundary fallback={fallback}>
-    <section data-surface={id} inert={disabled || undefined} aria-disabled={disabled || undefined}
-      className={cn(CARD, "flex flex-col gap-2.5", open && "border-primary/50", disabled && "opacity-60", className)} style={THEME}>
+    <section ref={card} data-surface={id} inert={disabled || undefined} aria-disabled={disabled || undefined}
+      className={cn(CARD, "flex flex-col gap-2.5", open && !sent?.done && "border-primary/50", disabled && "opacity-60", className)} style={THEME}>
       {(head || kind) && <header className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
         {head && <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">{head}</div>}
         {kind && <span className="shrink-0 font-medium">{kind}</span>}
       </header>}
-      <Suspense fallback={<p role="status" className="min-h-11 text-muted-foreground">Loading…</p>}><Rendered id={id} operations={operations} submit={submit}/></Suspense>
+      <Suspense fallback={<p role="status" className="min-h-11 text-muted-foreground">Loading…</p>}><SentContext.Provider value={sent}><Rendered id={id} operations={operations} submit={submit}/></SentContext.Provider></Suspense>
+      {sent?.choice === "skip" && sent.result}{sent?.problem}
     </section>
   </SurfaceBoundary>;
 }

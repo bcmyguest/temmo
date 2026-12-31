@@ -486,10 +486,10 @@ export function askTask(doc: TaskDoc, id: string, question: Json, now: number = 
   return task;
 }
 
-/** Records the operator's answer to a task's open question, plus a progress line, so the next agent run reads it. */
-export function answerTask(doc: TaskDoc, id: string, { text, by }: { text: unknown; by: string }, now: number = Date.now()): Task {
+/** Records the operator's answer to a task's open question, plus a progress line, so the next agent run reads it; asked is the question's time, so a late answer never lands on a newer one. */
+export function answerTask(doc: TaskDoc, id: string, { text, by, asked }: { text: unknown; by: string; asked?: number }, now: number = Date.now()): Task {
   const task = findTask(doc, id);
-  if (!task.question) throw taskError(id, "has no question to answer");
+  if (!task.question || (asked !== undefined && (task.question.at !== asked || task.question.answer))) throw taskError(id, "has no question to answer");
   const answer = String(text ?? "").trim();
   task.question.answer = { text: answer, by, at: now };
   return addProgress(doc, id, { by, text: `Decision: ${answer}` }, now);

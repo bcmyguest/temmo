@@ -197,3 +197,7 @@
 /* Shiki dual themes: light colours inline, dark ones from --shiki-dark under next-themes' .dark class; the container keeps its background. */
 .shiki { background-color: transparent !important; }
 .dark .shiki, .dark .shiki span { color: var(--shiki-dark) !important; }
+
+/* A button of an answered request: no second tap, and it keeps its focus. The pressed one stays readable. */
+[data-held] { pointer-events: none; }
+[data-held]:not([aria-busy]) { opacity: 0.5; }

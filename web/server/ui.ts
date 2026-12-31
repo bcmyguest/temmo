@@ -1708,7 +1708,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
    * terminal card is dismissed the same way. A task question is
    * cleared with a progress line. A runner-owned approval has no terminal prompt to fall back on, so it cannot be skipped.
    */
-  async function skipDecision(project: Json, { id, taskId }: { id?: Json; taskId?: Json }, by: string | undefined) {
+  async function skipDecision(project: Json, { id, taskId, asked }: { id?: Json; taskId?: Json; asked?: Json }, by: string | undefined) {
     const who = by ? `operator:${by}` : "operator";
     if (taskId !== undefined) {
       if (hosted) reject(403, "Skip task questions on the agent machine");
@@ -1720,7 +1720,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         if (err instanceof TaskNotFoundError) return result;
         reject(404, err.message);
       }
-      if (!task.question || task.question.answer) reject(409, "This task has no open question");
+      if (!task.question || task.question.answer || (asked !== undefined && task.question.at !== asked)) reject(409, "This task has no open question");
       try { await project.tasks.update(taskId, { ask: null, progress: { by: who, text: SKIPPED_PROGRESS } }); }
       catch (err: Json) {
         if (err instanceof TaskNotFoundError) return result;
@@ -2543,7 +2543,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       if (action === "search") return await searchMessages(await payload(request), request.signal);
       if (action === "around") return await messagesAround(await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
-      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, noSandbox, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, commit, submission, note: reviewNote, taskId } = input;
+      const { project: name, paused, target, body, queueAction, question, mode, scope: afkScope, level: alertLevel, id, status: taskStatus, decision, answers, harness, prompt, place, worktree, openshell, base, branch, worktreePath, noSandbox, urgent, sendAnyway, model, startMode, codeMode, permission, permissionMode, team: teamName, members, editTeam, delete: deleteTeamName, replyTo, quote, command, pattern: patternSpec, deletePattern: deletePatternName, copyPattern: copyPatternName, replace: replacePatternName, checkDot, teamDot, teamNew, startPattern, task: patternTask, advanceRun: advanceRunId, switchRun: switchRunId, switchAddress, switchTo, advanceEvent, advanceNote, advanceConfirmation, authorRequest, authorDot, authorScope, authorCurrent, authorTurns, authorHarness, authorModel: authorModelName, authorReplace, forwardedProps, answer: decisionText, asked, commit, submission, note: reviewNote, taskId } = input;
       // Approve and land: the forge provider merges only an approved, green, low-risk head while auto-merge is on (forgeEnabled).
       if (action === "pr-land") {
         const number = input.number;
@@ -2707,7 +2707,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       }
       if (["start", "continue-builder", "recover-builder"].includes(action) && isProjectPaused(cfg)) reject(409, PROJECT_PAUSED);
       if (action === "approve") return json(201, await answerApproval(project, id, { decision, answers }, by, resendKey));
-      if (action === "skip") return json(201, await skipDecision(project, { id, taskId }, by));
+      if (action === "skip") return json(201, await skipDecision(project, { id, taskId, asked }, by));
 
       // A builder continues on the task's worktree with no place or mode asked of the operator; an ACP agent starts only where both are shown.
       if (["continue-builder", "recover-builder"].includes(action) && acpAgent(harness, env)) reject(400, `${acpAgent(harness, env)?.label} cannot continue a builder; pick a built-in harness`);
@@ -2764,7 +2764,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         const text = typeof decisionText === "string" ? decisionText.trim() : "";
         if (typeof id !== "string" || !text) reject(400, "Give the task id and an answer");
         try {
-          await project.tasks.update(id, { answer: { text, by: by ? `operator:${by}` : "operator" } });
+          await project.tasks.update(id, { answer: { text, by: by ? `operator:${by}` : "operator", asked } });
         } catch (err: Json) { reject(400, err.message); }
         return json(201, { status: "Decided", detail: id });
       }
