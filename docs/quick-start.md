@@ -62,7 +62,7 @@ To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy 
 | OpenShell, but its gateway does not answer | Asks as with no OpenShell, and shows the command that fixes it. Once the gateway answers, starts run in the sandbox again |
 | `--no-runner` | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
 
-The [install command](#quick-start) is NVIDIA's installer, pinned to 0.1.9, the release Temmo is tested with.
+The install command at the top of this page is NVIDIA's installer, pinned to 0.1.9, the release Temmo is tested with.
 
 Each agent uses the login it has on this machine; see [what each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox). Agents you start in a terminal still run as you, outside the sandbox.
 
