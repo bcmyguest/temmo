@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { fromChat, phoneFixture } from "../tools/smoke-ui.mjs";
+import { openProjectMenu } from "./helpers/project-menu.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 
@@ -72,8 +73,8 @@ test("on a phone the header opens tasks and the session panel as a bottom sheet"
 });
 
 test("the compaction map is called History in the menu and the view", browserTest, async (t) => {
-  const { page } = await open(t, 1440, "level=project");
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const { fixture, page } = await open(t, 1440, "level=project");
+  await openProjectMenu(page, fixture.project);
   await page.getByRole("menuitem", { name: "History" }).click();
   await page.waitForFunction(() => location.hash.includes("level=compactions"));
   await page.getByRole("region", { name: "History" }).or(page.locator('[aria-label="History"]')).first().waitFor();

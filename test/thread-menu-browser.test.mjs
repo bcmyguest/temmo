@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { phoneFixture } from "../tools/smoke-ui.mjs";
+import { openProjectMenu } from "./helpers/project-menu.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 60_000 };
 // Screenshots go where the operator asked when set, else nowhere.
@@ -60,7 +61,7 @@ test("a thread row's menu renames, pins and archives it, and Archive inactive as
   await page.getByRole("menuitem", { name: "Archive" }).click();
   assert.deepEqual(await posted("status"), { project: fixture.project, op: "status", thread: redesign.id, status: "archived" });
 
-  await sidebar.getByRole("button", { name: "Menu", exact: true }).click();
+  await openProjectMenu(page, fixture.project);
   await page.getByRole("menuitem", { name: /^Archive inactive/ }).click();
   const confirm = page.getByRole("alertdialog");
   await confirm.waitFor();

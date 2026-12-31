@@ -81,7 +81,7 @@ test("the demo shows threads, a chat and the waiting approval, and sends nothing
     const label = `${size.width}x${size.height}`;
     const banner = await sized.locator("#demo-banner").boundingBox();
     const title = await sized.getByText("Home", { exact: true }).first().boundingBox();
-    const menu = await sized.getByText("Menu", { exact: true }).first().boundingBox();
+    const menu = await sized.getByText("Settings", { exact: true }).first().boundingBox();
     assert.ok(title && banner && title.y >= banner.y + banner.height, `the header title sits below the banner at ${label}`);
     assert.ok(menu && menu.y + menu.height <= size.height, `the tab bar or menu stays on screen at ${label}`);
     await sized.close();

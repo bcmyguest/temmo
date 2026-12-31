@@ -45,10 +45,12 @@ test("the operator turns previews on, opens a proposed port from its thread and 
   };
   const [{ page: phone }] = pages;
 
+  const chats = new Map();
   for (const { page, width } of pages) {
-    if (width === 360) await fromChat(page, "Menu");
-    else await page.locator('button[aria-label="Menu"]:visible').click(wait);
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).click(wait);
+    chats.set(page, page.url());
+    if (width === 360) await fromChat(page, "Settings");
+    else await page.getByRole("button", { name: "Settings", exact: true }).filter({ visible: true }).click(wait);
+    await page.locator('[data-settings-section="previews"]').click(wait);
     await page.getByRole("switch", { name: "Dev server previews" }).scrollIntoViewIfNeeded(wait);
   }
   const toggle = phone.getByRole("switch", { name: "Dev server previews" });
@@ -58,7 +60,7 @@ test("the operator turns previews on, opens a proposed port from its thread and 
   await phone.waitForFunction(() => document.querySelector("[role=switch][aria-labelledby=previews-title]")?.getAttribute("aria-checked") === "true", null, wait);
   assert.equal(JSON.parse(readFileSync(join(fixture.configHome, "temmo", "defaults.json"), "utf8")).previews, true);
   await shoot("settings");
-  for (const { page } of pages) await page.keyboard.press("Escape");
+  for (const { page } of pages) await page.goto(chats.get(page));
 
   const id = "0f1e2d3c4b5a";
   fixture.inject(broadcastTopic(fixture.project), JSON.stringify({ v: 1, kind: "approval", from: "claude", session: label, harness: "claude", id, tool: "open_preview",

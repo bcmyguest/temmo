@@ -40,10 +40,7 @@ test("a library lists each lesson with its cue, reach, evidence and the task pro
   assert.match(html, /Seen in 1 session</);
 });
 
-test("the console opens the sheet from the app menu", () => {
-  const console = readFileSync(new URL("../web/app/chat-console.jsx", import.meta.url), "utf8");
-  const sidebar = readFileSync(new URL("../web/app/thread-sidebar.tsx", import.meta.url), "utf8");
-  assert.match(console, /openLessons: \(\) => setLessonsOpen\(true\)/);
-  assert.match(console, /<HarnessLessons project=/);
-  assert.match(sidebar, /onSelect=\{openLessons\}>.*Harness lessons/);
+test("the Settings page shows the lessons", () => {
+  const page = readFileSync(new URL("../web/app/settings-page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<HarnessLessons project=/);
 });

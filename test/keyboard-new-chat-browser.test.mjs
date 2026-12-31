@@ -59,7 +59,7 @@ for (const { width, stops } of LAYOUTS) {
   });
 }
 
-test("the sidebar Menu is a menu button: arrow keys move through items and Escape returns focus", {
+test("the project switcher is a menu button: arrow keys move through items and Escape returns focus", {
   skip: process.env.TEMMO_BROWSER_TEST !== "1",
   timeout: 30_000,
 }, async (t) => {
@@ -69,7 +69,7 @@ test("the sidebar Menu is a menu button: arrow keys move through items and Escap
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
   await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");
-  const trigger = page.getByRole("button", { name: "Menu", exact: true });
+  const trigger = page.getByRole("complementary", { name: "Projects and threads" }).getByRole("button", { name: /^decision-first,/ });
   await trigger.focus();
   assert.equal(await trigger.getAttribute("aria-haspopup"), "menu");
   assert.equal(await trigger.getAttribute("aria-expanded"), "false");
@@ -84,7 +84,7 @@ test("the sidebar Menu is a menu button: arrow keys move through items and Escap
   await assert.doesNotReject(() => until(async () => (await page.evaluate(focused)).ring), "the highlighted item shows a focus ring");
   await page.keyboard.press("Escape");
   await page.getByRole("menu").waitFor({ state: "hidden" });
-  assert.equal(await trigger.evaluate(el => el === document.activeElement), true, "Escape returns focus to Menu");
+  assert.equal(await trigger.evaluate(el => el === document.activeElement), true, "Escape returns focus to the switcher");
   assert.equal(await trigger.getAttribute("aria-expanded"), "false");
 });
 
