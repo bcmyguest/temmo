@@ -46,6 +46,7 @@ export function createHostedUi({ auth, projects, stateDir, origin, createUi }: H
     : error(401, "Sign in with GitHub");
 
   return {
+    hosted: true,
     auth: auth.route,
     events: (request: Request) => call(request, "events"),
     handle: (request: Request, action: Json) => call(request, "handle", action),

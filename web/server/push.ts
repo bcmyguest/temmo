@@ -20,23 +20,28 @@ const SEND_TIMEOUT_MS = 15_000;
 const TITLE_MAX = 80;
 const BODY_MAX = 200;
 const GONE = [404, 410];
+const DECISION_ACTIONS: NoticeAction[] = [{ action: "allow", title: "Allow once" }, { action: "deny", title: "Deny" }];
 
 // oxlint-disable-next-line typescript/no-explicit-any -- state files and browser subscriptions are JSON
 type Json = any;
 /** A browser push subscription reduced to what sending needs. */
 export type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 type VapidKeys = { publicKey: string; privateKey: string };
-type NoticeInput = { project: string; kind: string; id: string; sender: string; harness?: string; tool?: string; text?: string; important?: boolean };
+type NoticeInput = { project: string; kind: string; id: string; sender: string; harness?: string; tool?: string; text?: string; important?: boolean; decide?: boolean };
+/** A notification button: the service worker answers the approval with `action`. */
+export type NoticeAction = { action: "allow" | "deny"; title: string };
 /** The notification payload the service worker shows. */
 export type Notice = {
   title: string; body: string; tag: string; important: boolean; kind: string; project: string; session: string; harness: string; url: string;
+  actions: NoticeAction[];
 };
 /** Delivery counts of one send. */
 export type SendCounts = { sent: number; gone: number; failed: number };
 type Delivery = "sent" | "gone" | "failed";
 
+const flatten = (text: unknown): string => String(text ?? "").replace(/\s+/g, " ").trim();
 const clip = (text: unknown, max: number): string => {
-  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const flat = flatten(text);
   return flat.length > max ? flat.slice(0, max - 1) + "…" : flat;
 };
 
@@ -64,16 +69,27 @@ export function itemUrl(project: string, sender: string = ""): string {
 }
 
 /** The notification payload: who asks and a clipped one-line summary, never file contents. */
-export function notice({ project, kind, id, sender, harness, tool, text, important = false }: NoticeInput): Notice {
+export function notice({ project, kind, id, sender, harness, tool, text, important = false, decide = false }: NoticeInput): Notice {
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by a runtime notice kind
   const titles: Record<string, string> = {
     approval: `Approve ${tool || "tool"} · ${sender}`, choice: `Choose · ${sender}`,
     terminal: `Waits in the terminal · ${sender}`,
     question: `${important ? "Important question" : "Question"} · ${sender}`, message: `Message · ${sender}`,
   };
+  // decide says the whole call is in text (lib/approval-glance.ts); a body cut here is read in the thread.
+  const whole = decide && kind === "approval" && flatten(text).length <= BODY_MAX;
   return {
     title: clip(titles[kind], TITLE_MAX), body: clip(text, BODY_MAX), tag: id, important: important === true,
     kind, project, session: sender, harness: harness || String(sender).split("#")[0], url: itemUrl(project, sender),
+    actions: whole ? DECISION_ACTIONS : [],
+  };
+}
+
+/** The notification for a thread that reached a settled state: its title and the word saying how it ended. */
+export function threadNotice({ project, thread, title, word }: { project: string; thread: string; title: string; word: string }): Notice {
+  return {
+    title: clip(`${title || "Thread"} · ${word}`, TITLE_MAX), body: "", tag: "watch-" + thread, important: false, kind: "thread", project,
+    session: "", harness: "", url: "/#" + selectionHash({ project, level: "thread", thread }), actions: [],
   };
 }
 
@@ -155,5 +171,12 @@ export function createPush({ dir, subject, fetch: send = globalThis.fetch, now =
     return sendAll(message);
   }
 
-  return { publicKey: () => keys().publicKey, subscribe, unsubscribe, subscriptions: list, send: sendAll, notify };
+  /** When notify sent a key within the day, or 0. */
+  function sentAt(key: string): number {
+    const at = now();
+    const t = Object.entries<number>(readJson(files.sent, {})).find(([id]) => id === key)?.[1] ?? 0;
+    return Number.isFinite(t) && at - t < SENT_TTL_MS ? t : 0;
+  }
+
+  return { publicKey: () => keys().publicKey, subscribe, unsubscribe, subscriptions: list, send: sendAll, notify, sentAt };
 }

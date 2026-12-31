@@ -52,6 +52,19 @@ export function verifySession(secret: Buffer, value: unknown, now: number = Date
   return { login: session.login, name: typeof session.name === "string" ? session.name : "", exp: session.exp };
 }
 
+// Requests this process made for itself; a request from the network is never the same object.
+const own = new WeakSet<Request>();
+
+/** A request the server makes to its own routes, which carries no browser sign-in. */
+export function ownRequest(url: string, init?: RequestInit): Request {
+  const request = new Request(url, init);
+  own.add(request);
+  return request;
+}
+
+/** Whether ownRequest made this very request. */
+export const isOwnRequest = (request: Request): boolean => own.has(request);
+
 /** The value of one cookie in a Cookie header, or "". */
 export function readCookie(request: Request, name: string): string {
   for (const part of (request.headers.get("cookie") || "").split(";")) {

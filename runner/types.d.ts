@@ -28,7 +28,7 @@ type RunnerCustomEvent = CustomEvent & (
   | { name: "temmo.notice" | "temmo.error"; value: string }
   | { name: "temmo.approval-requested"; value: {
       interruptId: string; reason: "tool_approval" | "question"; toolCallId?: string;
-      toolCallName: string; summary: string; questions?: unknown[];
+      toolCallName: string; summary: string; questions?: unknown[]; glance?: boolean;
     } }
   | { name: "temmo.approval-resolved"; value: {
       interruptId: string; status: "resolved" | "cancelled"; reason: "allowed" | "denied" | "answered" | "cancelled";

@@ -11,9 +11,9 @@ import { CLIENT } from "../../lib/codex-compact.ts";
 import { codexThreadConfig } from "../../lib/code-mode.ts";
 import { CODEX_NO_SUBAGENT_ARGS } from "../../lib/subagent-guard.ts";
 import { childExits } from "./child-exit.ts";
-import { codexSandboxEnv, createCodexSandbox, sandboxMethods, withSelfNote } from "./cli-sandbox.ts";
+import { codexSandboxEnv, createCodexSandbox, sandboxMethods, withSelfNote, type CliBox, type CliSandbox } from "./cli-sandbox.ts";
 import { PATTERN_ROLE_ENV } from "../../lib/tool-sets.ts";
-import type { CliBox, CliSandbox } from "./cli-sandbox.ts";
+import { glanceable } from "../../lib/approval-glance.ts";
 import { ACCOUNT_USAGE, APPROVAL_REQUESTED, APPROVAL_RESOLVED, ERROR, NOTICE, PERMISSION_MODES, TURN_USAGE, permissionSettings } from "../contract.ts";
 import { codexPlanUsage, codexUsage } from "../../lib/account-usage.ts";
 import { tokensFromCodex } from "../../lib/turn-usage.ts";
@@ -333,7 +333,7 @@ function onServerRequest(server: Json, message: Json) {
   session.approvals.set(interruptId, { rpcId: message.id, kind: message.method, permissions: params.permissions });
   session.ctx.emit({
     type: EventType.CUSTOM, name: APPROVAL_REQUESTED,
-    value: { interruptId, reason: "tool_approval", toolCallId: params.itemId, toolCallName: tool, summary: text(params.command) || text(params.reason) },
+    value: { interruptId, reason: "tool_approval", toolCallId: params.itemId, toolCallName: tool, summary: text(params.command) || text(params.reason), ...(glanceable(tool, { command: params.command }) && !params.additionalPermissions && !params.networkApprovalContext ? { glance: true } : {}) },
   });
 }
 

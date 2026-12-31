@@ -22,7 +22,7 @@ type Json = any;
 type Cfg = Parameters<typeof publish>[0];
 type Harness = Parameters<typeof publishActivity>[1];
 /** An approval card from a harness interrupt. */
-export type ApprovalCard = { id: string; tool: unknown; summary: unknown; questions?: unknown };
+export type ApprovalCard = { id: string; tool: unknown; summary: unknown; questions?: unknown; glance?: boolean };
 
 const withAgent = (row: Json, e: Json): Json => (e.subagentRunId ? { ...row, agent: { id: e.subagentRunId, type: ourMetadata(e.metadata)?.subagentType || "" } } : row);
 
@@ -76,9 +76,9 @@ export function activityFor(e: Json, { system }: { system?: boolean } = {}): Jso
 export const sessionEndedRow = (reason?: string): Json => ({ type: "stop", input: ["session ended", reason].filter(Boolean).join(" · ") });
 
 /** The approval envelope of an owned session (lib/approvals.ts shape plus owned:true), or null when it cannot fit. */
-export function ownedApprovalMessage(cfg: Cfg, harness: Harness, { id, tool, summary, questions }: ApprovalCard, { now = Date.now(), ttlMs = DEFAULT_APPROVAL_MS }: { now?: number; ttlMs?: number } = {}) {
+export function ownedApprovalMessage(cfg: Cfg, harness: Harness, { id, tool, summary, questions, glance }: ApprovalCard, { now = Date.now(), ttlMs = DEFAULT_APPROVAL_MS }: { now?: number; ttlMs?: number } = {}) {
   const clean = questions === undefined ? undefined : cleanQuestions(questions);
-  const req = { tool: String(tool).slice(0, 128), summary: String(summary).slice(0, 300), ...(clean ? { questions: clean } : {}) };
+  const req = { tool: String(tool).slice(0, 128), summary: String(summary).slice(0, 300), ...(glance === true ? { glance } : {}), ...(clean ? { questions: clean } : {}) };
   return approvalMessage(cfg, harness, req, { id, expiresAt: now + ttlMs, ts: new Date(now).toISOString(), owned: true });
 }
 

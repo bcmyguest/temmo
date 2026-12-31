@@ -11,6 +11,7 @@ import { APP_HINTS, APP_LABELS, appChannel, connectAppPush } from "@/lib/app-pus
 import { summaryDetail, toolName } from "@/lib/a2ui";
 import { bellBadge } from "@/lib/thread-unread";
 import { isAlertLevel, readRememberedAlertLevel, rememberAlertLevel, shownAlertLevel, subscriptionUsesKey } from "@/lib/alert-level";
+import { call, ensurePush, keyBytes, setAppConnection, supported } from "@/lib/push-enable";
 
 const STATES = {
   loading: ["checking", Bell], off: ["off", Bell], on: ["on", BellRing],
@@ -25,22 +26,9 @@ const HINTS = {
 // Decisions the bell lists before pointing at their page.
 const BELL_ITEMS = 5;
 
-const supported = () => typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const apple = () => /iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone;
 
-function keyBytes(base64url) {
-  const raw = atob(base64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(base64url.length / 4) * 4, "="));
-  return Uint8Array.from(raw, c => c.charCodeAt(0));
-}
-
 const sameKey = subscriptionUsesKey;
-
-async function call(method, path, body) {
-  const res = await fetch("/api/push/" + path, body ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { method });
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(result.error || "Request failed");
-  return result;
-}
 
 // A tapped notification shows its item's thread in the open page.
 function openItem(hash) {
@@ -72,8 +60,9 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
     if (channel) {
       const connection = connectAppPush(channel, { call, onState: setState, onOpen: openItem });
       app.current = connection;
+      setAppConnection(connection);
       connection.load().catch(() => setState(current => current === "loading" ? "off" : current));
-      return () => { app.current = null; connection.close(); };
+      return () => { app.current = null; setAppConnection(null); connection.close(); };
     }
     if (!supported()) { setState(apple() ? "install" : "unsupported"); return; }
     let live = true;
@@ -121,17 +110,10 @@ export function NotifyToggle({ level, levelDisabled = false, setLevel, decisions
 
   async function enable() {
     if (app.current) return viaApp("enable", "Notifications on", "Notifications failed");
-    // Firefox shows the prompt only from a user gesture, so requestPermission runs before any other await.
-    const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-    if (permission !== "granted") { setState(permission === "denied" ? "blocked" : "off"); return; }
     setBusy(true);
     try {
-      const [reg, { publicKey }] = await Promise.all([navigator.serviceWorker.ready, call("GET", "key")]);
-      const key = keyBytes(publicKey);
-      let sub = await reg.pushManager.getSubscription();
-      if (sub && !sameKey(sub, key)) { await sub.unsubscribe(); sub = null; }
-      sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      await call("POST", "subscribe", { subscription: sub.toJSON() });
+      const permission = await ensurePush();
+      if (permission !== "granted") { setState(permission === "denied" ? "blocked" : "off"); return; }
       setState("on");
       toast.success("Notifications on");
     } catch (err) {

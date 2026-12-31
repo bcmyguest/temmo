@@ -52,7 +52,7 @@ import { slashCommand } from "../../lib/slash.ts";
 import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
-import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
+import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, glanceable, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
 import { acpAgent, acpAgents } from "../../lib/acp-agents.ts";
 import { START_HARNESSES, availableHarnesses, availablePlaces, childEnv, hostOnlyAgent, claudePermissionFor, noSandboxReason, noSandboxRefusal, openshellHarnesses, openshellRunner, projectRoot, checkPrompt, startSession } from "../../lib/sessions/launch.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -97,7 +97,7 @@ import { hasLogin, loginFailure, loginNeed } from "../../lib/agent-login.ts";
 import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
-import { createAuth, type Auth } from "./auth.ts";
+import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { createSearch } from "./search.ts";
 import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
@@ -344,7 +344,7 @@ function approvalEntry({ id, time }: { id: string; time: number }, e: Json): Jso
     id: e.id, harness: cleanText(e.harness, 10) || "other", tool: cleanText(e.tool, ACTIVITY_NAME_MAX) || "tool",
     summary: cleanText(e.summary, 300) || "", expiresAt: Number.isSafeInteger(e.expiresAt) ? e.expiresAt : 0,
     ...(questions ? { questions } : {}), ...(e.kind === "approval-view" ? { terminal: true, ...(e.waits === true ? { waits: true } : {}) } : {}), ...(e.owned === true ? { owned: true } : {}),
-    ...(typeof e.switchTo === "string" && CLAUDE_SWITCH_MODES.has(e.switchTo) ? { switchTo: e.switchTo } : {}),
+    ...(typeof e.switchTo === "string" && CLAUDE_SWITCH_MODES.has(e.switchTo) ? { switchTo: e.switchTo } : {}), ...(e.kind === "approval" && e.glance === true && !e.switchTo && !e.signedFor && glanceable(e.tool, { command: e.summary }) ? { glance: true } : {}),
     ...(e.signedFor ? { signed: e.signedFor } : {}),
   };
   return { id, time, kind: "Approval", sender, from: sender, body: approval.summary, approval };
@@ -760,7 +760,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           const { id, harness, tool, summary, questions, expiresAt, terminal } = item.approval;
           if (terminal || ends.has(id) || replies.has(id) || (expiresAt && expiresAt < Date.now())) continue;
           send(id, questions ? { kind: "choice", sender: item.sender, harness, text: questions[0].question, important: true }
-            : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true });
+            : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true, decide: item.approval.glance === true });
         } else if (item?.kind === "CreatePr" && !ends.has(item.createPr.id)) {
           send(item.createPr.id, { kind: "approval", sender: item.sender, harness: item.createPr.harness, tool: "create_pr", text: item.createPr.note || "Open a pull request", important: true });
         } else if (item?.kind === "Question" && !replies.has(item.question) && !ends.has(item.question)) {
@@ -2213,7 +2213,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
 
   // The signed-in GitHub user, or a 401 while sign-in is on; null while it is off.
   function caller(request: Request) {
-    if (!auth) return null;
+    if (!auth || isOwnRequest(request)) return null;
     return auth.user(request) || reject(401, "Sign in with GitHub");
   }
 
@@ -3620,7 +3620,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   workTimer.unref?.();
 
   return {
-    auth: authApi,
+    env, notifier, auth: authApi,
     events,
     schedules,
     lessons,
