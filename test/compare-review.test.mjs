@@ -45,6 +45,8 @@ test("letters become attempts, and any answer that is not as asked is refused", 
     pick: 1, why: "Smaller.", instead: "Choose Codex if speed matters more.",
   });
   assert.equal(read({ ...ANSWER, pick: "none" }).pick, null);
+  // The page shows names, so a letter in a cell has to become one.
+  assert.equal(read({ ...ANSWER, differences: [{ what: "Speed", A: "Slower than {B}", B: "Fast" }] }).rows[0].cells[1].text, "Slower than Claude");
   for (const [bad, reason] of [
     ["I like B", /not JSON/], [{ ...ANSWER, pick: "C" }, /picks none/], [{ ...ANSWER, pick: undefined }, /picks none/], [{ ...ANSWER, differences: [] }, /0 differences/],
     [{ ...ANSWER, differences: Array.from({ length: 6 }, () => ROW) }, /6 differences/], [{ ...ANSWER, differences: [ROW, ROW] }, /twice/], [{ ...ANSWER, differences: [null] }, /name is missing/],

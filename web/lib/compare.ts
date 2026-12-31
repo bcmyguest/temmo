@@ -5,6 +5,13 @@ export const MAX_ATTEMPTS = 3;
 /** The attempt number of the session that reviews a comparison. */
 export const REVIEWER = 0;
 
+/** The agent "Add another agent" offers: one not picked yet, as two different agents are the usual comparison, else the first again with its model. */
+export function nextAgent(picked: { harness: string; model?: string }[], startable: string[]): { harness: string; model: string } {
+  const [lead] = picked;
+  const other = startable.find((id) => !picked.some((item) => item.harness === id));
+  return other ? { harness: other, model: "" } : { harness: lead.harness, model: lead.model ?? "" };
+}
+
 export type AttemptState = "waiting" | "starting" | "queued" | "started" | "refused";
 export type AttemptRow = {
   n: number; harness: string; model?: string; name: string; branch: string;

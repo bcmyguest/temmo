@@ -18,7 +18,7 @@ async function comparing(t, context, { agents = 2, ...options } = {}) {
 for (const [name, context] of SIZES) test("the suggested one is primary, and keeping it closes the other at " + name, browserTest, async (t) => {
   const world = await comparing(t, context);
   const { page } = world;
-  const claude = page.getByRole("button", { name: "Keep Claude" });
+  const claude = page.getByRole("button", { name: "Keep Claude", exact: true });
   const codex = page.getByRole("button", { name: "Keep Codex" });
   const look = button => button.evaluate(node => getComputedStyle(node).backgroundColor);
   await codex.waitFor();

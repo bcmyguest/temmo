@@ -36,7 +36,7 @@ export function reviewPrompt(letters: string[]): string {
     `- "differences": 1 to ${MAX_ROWS} rows. "what" is at most ${LABEL_MAX} characters, each cell at most ${CELL_MAX}.`,
     `- "pick": ${letters.map((letter) => `"${letter}"`).join(", ")}, or "none" when there is no clear winner.`,
     `- "why": one sentence for the pick, or why there is no clear winner. "instead": one sentence on when to choose another one. At most ${TEXT_MAX} characters each.`,
-    `- In "why" and "instead" write a change as ${letters.map((letter) => `{${letter}}`).join(" or ")}. Plain text only, no Markdown.`,
+    `- Each cell says what that change itself does, never "same as" another. Wherever you name a change, in any text, write ${letters.map((letter) => `{${letter}}`).join(" or ")}: the reader sees names, not letters. Plain text only, no Markdown.`,
   ].join("\n\n");
 }
 
@@ -52,12 +52,12 @@ function line(value: unknown, max: number, what: string): string {
   return text;
 }
 
-function sentence(value: unknown, what: string, order: number[], nameOf: (n: number) => string): string {
-  const text = line(value, TEXT_MAX, what).replace(/\{([A-Z])\}/g, (_token, letter: string) => {
+/** A line in which `{A}` becomes the name of that attempt. */
+function named(value: unknown, max: number, what: string, order: number[], nameOf: (n: number) => string): string {
+  return line(value, max, what).replace(/\{([A-Z])\}/g, (_token, letter: string) => {
     const n = order[LETTERS.indexOf(letter)];
     return n === undefined ? invalid(`${what} names a change that does not exist`) : nameOf(n);
   });
-  return text;
 }
 
 /** The review an answer holds, with attempts for letters; throws the reason when any part of it is not as asked. */
@@ -70,10 +70,10 @@ export function parseReview(answer: string, order: number[], nameOf: (n: number)
   const letters = LETTERS.slice(0, order.length);
   const rows = differences.map((row: { [key: string]: unknown } | null) => ({
     label: line(row?.what, LABEL_MAX, "a difference's name"),
-    cells: letters.map((letter, index) => ({ n: order[index], text: line(row?.[letter], CELL_MAX, `a difference's text for ${letter}`) })).sort((a, b) => a.n - b.n),
+    cells: letters.map((letter, index) => ({ n: order[index], text: named(row?.[letter], CELL_MAX, `a difference's text for ${letter}`, order, nameOf) })).sort((a, b) => a.n - b.n),
   }));
   if (new Set(rows.map((row) => row.label)).size !== rows.length) invalid("it names a difference twice");
   const picked = letters.indexOf(String(read.pick));
   if (picked < 0 && read.pick !== "none") invalid("it picks none of the changes");
-  return { rows, pick: picked < 0 ? null : order[picked], why: sentence(read.why, "its reason", order, nameOf), instead: sentence(read.instead, "its other choice", order, nameOf) };
+  return { rows, pick: picked < 0 ? null : order[picked], why: named(read.why, TEXT_MAX, "its reason", order, nameOf), instead: named(read.instead, TEXT_MAX, "its other choice", order, nameOf) };
 }

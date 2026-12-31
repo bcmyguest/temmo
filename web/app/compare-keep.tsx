@@ -84,7 +84,7 @@ export function KeepBar({ comparing, project, thread, suggested, open }: Props) 
   const picked = finished.find(attempt => attempt.n === asked);
   return <footer className={BAR}>
     <div className="mx-auto flex w-full max-w-5xl gap-2">
-      {finished.map(attempt => <Button key={attempt.n} type="button" variant={attempt.n === suggested ? "default" : "outline"} data-keep={attempt.n} className="min-h-11 min-w-0 flex-1 px-2 whitespace-normal" onClick={() => { clear(); setAsked(attempt.n); }}>
+      {finished.map(attempt => <Button key={attempt.n} type="button" variant={attempt.n === suggested ? "default" : "outline"} data-keep={attempt.n} aria-label={"Keep " + attempt.name} className="min-h-11 min-w-0 flex-1 px-2 whitespace-normal" onClick={() => { clear(); setAsked(attempt.n); }}>
         <HarnessMark peer={attempt.harness} className={finished.length > 2 ? "max-sm:hidden" : attempt.n === suggested ? "text-current" : undefined}/>Keep {attempt.name}</Button>)}
     </div>
     {picked && <Question picked={picked} others={attempts.filter(attempt => attempt !== picked && attempt.open)} busy={busy === picked.n} error={error} close={() => setAsked(0)} keep={() => void keep(picked.n).then(ok => { if (ok) setAsked(0); })}/>}

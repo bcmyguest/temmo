@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { comparisonFile, readComparison, sweepComparisons, writeComparison } from "../lib/comparison.ts";
 import { loadConfig } from "../lib/config.ts";
 import { writeOwned } from "../lib/sessions/registry.ts";
+import { nextAgent } from "../web/lib/compare.ts";
 import { createUi } from "../web/server/ui.ts";
 import { peerEnv } from "./helpers/env.mjs";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
@@ -208,4 +209,10 @@ test("records go with their thread, or 30 days after it was archived", async (t)
   sweepComparisons(cfg, [{ id: ids[0], status: "active", updatedAt: 0 }, { id: ids[1], status: "archived", updatedAt: 90 * day }, { id: ids[2], status: "archived", updatedAt: 10 * day }], 100 * day);
   assert.deepEqual(ids.map((id) => existsSync(comparisonFile(cfg, id))), [true, true, false, false]);
   assert.throws(() => comparisonFile(cfg, "../../etc"), /Invalid thread/);
+});
+
+test("an added agent is another one when there is one, else the first with the model picked for it", () => {
+  assert.deepEqual(nextAgent([{ harness: "claude", model: "haiku" }], ["claude", "codex"]), { harness: "codex", model: "" });
+  assert.deepEqual(nextAgent([{ harness: "claude", model: "haiku" }], ["claude"]), { harness: "claude", model: "haiku" });
+  assert.deepEqual(nextAgent([{ harness: "claude" }], ["claude"]), { harness: "claude", model: "" });
 });

@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MAX_ATTEMPTS } from "@/lib/compare";
+import { MAX_ATTEMPTS, nextAgent } from "@/lib/compare";
 import { LoginNotice, useMissingLogin } from "./login-notice";
 
 export type Choice = { harness: string; model?: string };
@@ -37,12 +37,8 @@ export function useCompareStart({ project, lead, startable, noSandbox, allowed }
   const agents = [lead, ...extras].map(({ harness, model }) => ({ harness, ...(model ? { model } : {}) }));
   return {
     on, extras: on ? extras : [], count: on ? agents.length : 1, reason: on ? missing || refused : "",
-    // Another harness by default: two different agents are the usual comparison.
-    add: () => setExtras(now => {
-      const used = [lead, ...now].map(item => item.harness);
-      const harness = startable.find(id => !used.includes(id)) || lead.harness;
-      return now.length + 1 >= MAX_ATTEMPTS ? now : [...now, { id: Math.max(0, ...now.map(item => item.id)) + 1, harness, model: "" }];
-    }),
+    add: () => setExtras(now => (now.length + 1 >= MAX_ATTEMPTS ? now
+      : [...now, { id: Math.max(0, ...now.map(item => item.id)) + 1, ...nextAgent([lead, ...now], startable) }])),
     change: (id, choice) => setExtras(now => now.map(item => (item.id === id ? { id, ...choice } : item))),
     remove: id => { setRefused(""); setExtras(now => now.filter(item => item.id !== id)); },
     start: async (prompt, base, hostYes) => {
