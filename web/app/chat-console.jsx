@@ -751,8 +751,7 @@ export function Console({ account }) {
       {!wide && (threadsView || phoneTabs || phoneChat) && <aside aria-label="Projects and threads" className={cn("min-h-0 flex-1 text-sidebar-foreground", !threadsView && "hidden")}><ThreadSidebar {...threadProps}/></aside>}
       {projectsView && <ProjectsPage data={threadProps.data} current={selected.current} ready={ready} disabled={working} navigate={navigate} openRepo={threadProps.openRepo}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
-      {level === "thread" && <ThreadAgents thread={currentThread} agents={data.agents || []} now={now} openThread={navigate}
-        open={session => openSession({ harness: session.split("#")[0], session })}/>}
+      {level === "thread" && <ThreadAgents project={project} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
       <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
         {composing && <div className="mx-auto mt-auto w-full max-w-3xl px-1 pb-2">
           <h2 className="text-xl font-semibold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>

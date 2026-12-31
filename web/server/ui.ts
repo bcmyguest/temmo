@@ -7,6 +7,7 @@ import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/pro
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
+import { createCompareApi } from "./compare-api.ts";
 import { factoryHomeApi } from "./factory-home-api.ts";
 import { createFactorySteps } from "./factory-steps.ts";
 import { factoryStatusApi } from "./factory-status-api.ts";
@@ -3602,10 +3603,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
 
   return {
     env, notifier, auth: authApi,
-    events,
-    schedules,
-    lessons,
-    concurrency,
+    events, schedules, lessons, concurrency,
+    compare: createCompareApi({ env, now, runner, hosted, caller, projectFor, rootOf: taskRoot, startable, startPlaces, checkGateway, sameOrigin: request => assertSameOrigin(request, allowedOrigin),
+      models: ({ cfg }) => models(cfg.stateDir, env, { peers: cfg.peers }), takeGap: () => now() - lastStartAt >= START_GAP_MS && Boolean(lastStartAt = now()) }),
     factoryStatus: (request: Request) => factoryStatusApi(request, { caller, projects, hosted, sheetStatus }),
     factoryHome: (request: Request) => factoryHomeApi(request, { caller, projects, hosted, now: Date.now, steps: factorySteps }),
     permissionDefault: permissionDefaultApi,

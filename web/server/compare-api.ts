@@ -1,0 +1,63 @@
+// GET /api/compare?project=&thread= answers a thread's comparison, or null; POST starts one or acts on it.
+import { allStopped, attemptViews, changeComparison, readComparison } from "../../lib/comparison.ts";
+import type { Comparison, ComparisonView } from "../lib/compare.ts";
+import { runnerSocket } from "../../lib/runner-request.ts";
+import { THREAD_ID } from "../../lib/threads.ts";
+import { refuse, startComparison, type CompareProject, type StartDeps } from "./compare-start.ts";
+
+// oxlint-disable-next-line typescript/no-explicit-any -- the request body and the queue are JSON
+type Json = any;
+export type CompareDeps = Omit<StartDeps, "starting"> & {
+  hosted: boolean;
+  sameOrigin: (request: Request) => void;
+  caller: (request: Request) => void;
+  projectFor: (name: unknown) => CompareProject;
+};
+
+const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+export function createCompareApi(deps: CompareDeps) {
+  const starting = new Set<string>();
+
+  // A queued start that left the queue has a session soon, or never: note when it left.
+  async function noteQueue(project: CompareProject, comparison: Comparison): Promise<Comparison> {
+    const waiting = comparison.attempts.filter((row) => row.state === "queued" && !row.leftQueueAt);
+    if (!waiting.length) return comparison;
+    const reply: Json = await deps.runner({ socket: runnerSocket(deps.env) }).queuedStarts().catch(() => null);
+    if (reply?.status !== 200 || !Array.isArray(reply.body?.starts)) return comparison;
+    const ids = new Set(reply.body.starts.map((item: Json) => item.id));
+    if (waiting.every((row) => ids.has(row.queueId))) return comparison;
+    return changeComparison(project.cfg, comparison.thread, (saved) => {
+      for (const row of saved.attempts) if (row.state === "queued" && !row.leftQueueAt && !ids.has(row.queueId)) row.leftQueueAt = deps.now();
+    });
+  }
+
+  async function view(project: CompareProject, stored: Comparison): Promise<ComparisonView> {
+    const { v: _v, ...comparison } = await noteQueue(project, stored);
+    const attempts = attemptViews(project.cfg, comparison, starting.has(stored.thread), deps.now());
+    return { ...comparison, attempts, stopped: allStopped(attempts) };
+  }
+
+  return async function compare(request: Request): Promise<Response> {
+    try {
+      deps.caller(request);
+      if (deps.hosted) refuse(403, "Comparing agents is unavailable in hosted mode");
+      if (request.method === "GET") {
+        const query = new URL(request.url).searchParams;
+        const project = deps.projectFor(query.get("project"));
+        const thread = query.get("thread") ?? "";
+        if (!THREAD_ID.test(thread)) refuse(400, "Invalid thread id");
+        const stored = readComparison(project.cfg, thread);
+        return json(200, { comparison: stored ? await view(project, stored) : null });
+      }
+      deps.sameOrigin(request);
+      const input: Json = await request.json().catch(() => refuse(400, "The body is not JSON"));
+      const project = deps.projectFor(input?.project);
+      if (input?.op === "start") return json(201, { comparison: await view(project, await startComparison(project, input, { ...deps, starting })) });
+      return refuse(400, "Unknown compare op");
+    } catch (error) {
+      const failed = error as Error & { status?: number; fields?: Record<string, unknown> };
+      return json(failed.status || 500, { error: failed.message, ...failed.fields });
+    }
+  };
+}

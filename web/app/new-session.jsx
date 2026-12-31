@@ -15,9 +15,11 @@ import { NoSandboxNotice } from "./no-sandbox";
 import { useSameWork } from "./same-work";
 import { LoginNotice, useMissingLogin } from "./login-notice";
 import { SessionToolbar, SwitchedNotice } from "./session-toolbar";
+import { CompareAgents, CompareLogins, useCompareStart } from "./compare-start";
 import { ThreadPicker } from "./thread-picker";
 import { initialChoice } from "@/lib/start-default";
 import { conversationKey, drafts } from "@/lib/view-memory";
+import { selectionHash } from "@/lib/selection";
 
 export const PROMPT_PLACEHOLDER = "Plan, search, build anything";
 const MODE_HINTS = { agent: "Build and edit", ask: "Answers, read-only", plan: "Plans, read-only" };
@@ -225,7 +227,10 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const envPicked = useRef(false);
   // Why this harness has no sandbox here; the start waits for the person's yes unless Settings remembers it.
   const [accepted, setAccepted] = useState("");
-  const unsandboxed = noSandbox[choice.harness] || "";
+  // A start in a thread runs in that thread's worktree, so place and code mode drop out (web/server/ui.ts start).
+  const inThread = Boolean(thread) && threads.some(item => item.id === thread);
+  const compare = useCompareStart({ project, lead: choice, startable, noSandbox, allowed: !inThread && offered.includes("worktree") });
+  const unsandboxed = compare.reason || noSandbox[choice.harness] || "";
   // A stopped sandbox: the start takes a host place, and the OpenShell choice returns once the sandbox answers.
   const stopped = sandboxDown && unsandboxed === sandboxDown.reason ? sandboxDown : null;
   const usable = stopped ? places.filter(id => id !== "openshell") : places;
@@ -233,11 +238,12 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const [hostPick, setHostPick] = useState("");
   // A yes answers one outage: it goes when the sandbox comes back.
   useEffect(() => { if (!unsandboxed) { setAccepted(""); setHostPick(""); } }, [unsandboxed]);
-  const env = envChoice((stopped && hostPick) || chosenEnv, envOptions(usable));
   const blocked = Boolean(unsandboxed) && !hostStarts && accepted !== unsandboxed;
+  // Attempts run in a sandbox each; only the yes that lets a session run without one moves them to worktrees, all at once.
+  const env = compare.on ? ((unsandboxed && !blocked) || (hostStarts && !offered.includes("openshell")) ? "worktree" : "openshell") : envChoice((stopped && hostPick) || chosenEnv, envOptions(usable));
   // A pick belongs to the place it was made for, so another place starts without one.
   const [held, setHeld] = useState({ env: "", pick: EMPTY_PICK });
-  const pick = held.env === env ? held.pick : EMPTY_PICK;
+  const pick = held.env === env || compare.on ? held.pick : EMPTY_PICK;
   const setPick = next => setHeld({ env, pick: next });
   // Whether a picked base moved this start off the local folder; the notice says so and offers it back.
   const [moved, setMoved] = useState(false);
@@ -284,8 +290,6 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   // A place can vanish when the project's snapshot changes (a sandbox stopped, a worktree no longer possible).
   useEffect(() => { setEnv(current => envChoice(envPicked.current ? current : "", envOptions(places), startPlace)); }, [places.join(","), startPlace]);
 
-  // A start in a thread runs in that thread's worktree, so place and code mode drop out (web/server/ui.ts start).
-  const inThread = Boolean(thread) && threads.some(item => item.id === thread);
   const canSend = !busy && !blocked && Boolean(text.trim()) && Boolean(choice.harness) && (inThread || env !== "existing" || Boolean(pick.worktreePath));
   const codeOn = !inThread && codeModeField(choice.harness, codeMode, mode, place).codeMode === true;
   const permission = permissionChoice(permissionDefaults, choice.harness, { mode, place: inThread && place !== "openshell" ? "folder" : place, codeMode: codeOn, pick: permissionPick });
@@ -316,6 +320,11 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     setResult(null);
     setAdded(null);
     try {
+      if (compare.on) {
+        const next = await compare.start(prompt, pick.base || current || "HEAD", unsandboxed !== "" && accepted === unsandboxed);
+        if (next?.status === "started") { setDraft(""); close(); location.hash = selectionHash({ project, level: "thread", thread: next.thread }); } else setResult(next);
+        return;
+      }
       // A new worktree always names its base, so the toolbar's "from main" is what git uses.
       const where = envPayload(env, env === "worktree" ? { ...pick, base: pick.base || current || "HEAD" } : pick);
       const payload = { harness: choice.harness, prompt, startMode: mode, ...(inThread ? { thread } : where), ...(unsandboxed && accepted === unsandboxed ? { noSandbox: true } : {}), ...(choice.model ? { model: choice.model } : {}), ...(inThread ? {} : codeModeField(choice.harness, codeMode, mode, place)), ...(permission?.send || {}) };
@@ -358,28 +367,32 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
             placeholder={PROMPT_PLACEHOLDER} disabled={busy} rows={3} autoFocus
             className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-base shadow-none field-sizing-content focus-visible:ring-0 md:text-base dark:bg-transparent"/>
           <div className="flex items-center gap-1 px-0.5 pt-1 max-sm:flex-wrap">
-            <ModePill mode={mode} harness={choice.harness} set={setMode}/>
+            {!compare.on && <ModePill mode={mode} harness={choice.harness} set={setMode}/>}
             <ModelPill choice={choice} startable={startable} models={models} first={first} set={choose}/>
-            {!inThread && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
-            <PermissionPill choice={permission} harness={choice.harness} set={setPermissionPick}/>
-            <Button type="button" variant="ghost" size="icon" aria-label="Start and add another" title="Start and add another (Ctrl or ⌘ + Enter)" disabled={!canSend}
-              onClick={() => submit({ another: true })} className="ml-auto size-8 shrink-0 rounded-md"><ListPlus/></Button>
-            <Button type="button" size="icon" aria-label="Start session" disabled={!canSend} onClick={() => submit()}
-              className="size-8 shrink-0 rounded-md"><ArrowUp/></Button>
+            {!inThread && !compare.on && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
+            {!compare.on && <PermissionPill choice={permission} harness={choice.harness} set={setPermissionPick}/>}
+            {!compare.on && <Button type="button" variant="ghost" size="icon" aria-label="Start and add another" title="Start and add another (Ctrl or ⌘ + Enter)" disabled={!canSend}
+              onClick={() => submit({ another: true })} className="ml-auto size-8 shrink-0 rounded-md"><ListPlus/></Button>}
+            <Button type="button" size="icon" aria-label={compare.on ? `Start ${compare.count} agents` : "Start session"} disabled={!canSend} onClick={() => submit()}
+              className={cn("size-8 shrink-0 rounded-md", compare.on && "ml-auto")}><ArrowUp/></Button>
           </div>
+          {!inThread && offered.includes("worktree") && <CompareAgents compare={compare} disabled={busy} onHost={env === "worktree"}
+            picker={(item, set) => <ModelPill choice={item} startable={startable} models={models} first={first} set={set}/>}/>}
         </>}
     </div>
     {startable.length > 0 && same.line}
     {startable.length > 0 && login && <LoginNotice login={login} next="then start the session."/>}
-    {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
-    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={setPlace}
+    <CompareLogins project={project} compare={compare} lead={choice.harness} again={result}/>
+    {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice title={compare.on ? "No sandbox for these agents" : undefined} reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
+    {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={compare.on ? [env] : usable} bases={compare.on} env={env} setEnv={setPlace}
       pick={pick} setPick={setPick} startFrom={startFrom} setCurrent={setCurrent} disabled={busy}/>}
-    {!inThread && !blocked && env === "worktree" && moved && <SwitchedNotice base={pick.base} current={current} undo={() => setPlace("folder")}/>}
+    {!inThread && !blocked && !compare.on && env === "worktree" && moved && <SwitchedNotice base={pick.base} current={current} undo={() => setPlace("folder")}/>}
     {startable.length > 0 && unsandboxed && !blocked && <p role="status" data-new-session-status="host-only" className="px-2 pt-1.5 text-xs text-muted-foreground">
       Runs on this machine, no sandbox: {unsandboxed}.{stopped && <> {stopped.lead}: <code className="font-mono break-words">{stopped.command}</code></>}</p>}
     {added && <p role="status" data-new-session-status="added" className="flex min-w-0 items-center gap-1 px-2 pt-1.5 text-xs text-muted-foreground">
       <span className="min-w-0 truncate">Started “{added.prompt}”{added.warning ? " · " + added.warning : ""}</span>
       {addedReady && <Button type="button" variant="link" size="xs" className="min-h-11 shrink-0 md:min-h-0" onClick={() => { close(); open(added.session); }}>Open</Button>}</p>}
+    {posting && compare.on && <p role="status" data-new-session-status="starting" className="px-2 pt-1.5 text-xs text-muted-foreground">Starting {compare.count} agents…</p>}
     {failure && <p role="status" data-new-session-status="failed" className="px-2 pt-1.5 text-xs text-destructive">{failure}</p>}
     {result?.status === "started" && <p role="status" data-new-session-status="started" className="px-2 pt-1.5 text-xs text-muted-foreground">
       {[result.detail, result.permissionMode && "permission " + result.permissionMode, result.warning].filter(Boolean).join(" · ")}{result.session && !joined ? " · waiting for " + result.session.split("#")[1] + " to report" : ""}</p>}

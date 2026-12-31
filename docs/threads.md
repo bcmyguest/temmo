@@ -170,6 +170,16 @@ The owned record holds the last good save in `saved` (`ref`, `sha`, `base`, `com
 
 A model connection that drops ends the turn with an error, and the child waits for its next message: the runner retries no failed turn.
 
+## Compare attempts
+
+One task can go to two or three agents at once (**Add another agent** on the new thread screen). Each agent is an *attempt*: the same prompt, the same resolved commit, its own OpenShell sandbox and its own branch `compare/<thread>-<n>`, all in one new thread. `POST /api/compare` with `op: "start"` (`web/server/compare-start.ts`) resolves the base to one full commit, checks the sandbox once for all attempts, makes the thread, answers, and then starts the attempts one after the other. A refused start leaves the others running and its card says why.
+
+- **Sandbox.** Without a usable sandbox the start is refused with the reason, and the screen shows the usual no-sandbox choice once for all agents. A card's place comes from the session's own record (`place`), never from the request.
+- **No talk between attempts.** The runner drops a message from one attempt to another (`rivals` in `lib/attempts.ts`), and attempts do not listen to the thread's channel. An attempt that reads the bus itself through the MCP `inbox` or `wait` tool is not filtered.
+- **Storage.** One JSON file per comparison, `<state>/<project>/comparisons/<thread id>.json` (`lib/comparison.ts`): the prompt, the commit, and each attempt's agent, branch and start state. What a session does now is read from its record and never stored.
+- **Restart.** The file is read again. An attempt that the restart cut before its session existed shows "Temmo restarted…"; if its session's record appears later, the card follows it.
+- **Clean-up.** The file goes when its thread is gone, or 30 days after the thread was archived; each new comparison sweeps. Branches and saved work are never removed with it.
+
 ## Naming
 
 The agent names its thread. `sync` titles a thread from its lead session (`leadSession`, else its first session; `sessionTitle` and `nextTitle` in `lib/threads.ts`):

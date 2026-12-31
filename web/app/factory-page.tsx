@@ -85,7 +85,7 @@ function Steps({ item }: { item: BoardTask }) {
 // A line whose writer may be gone says when it was said, never that it holds now.
 const ageText = (item: BoardTask, now: number) => item.aged && item.doing ? "said " + ago(item.doingAt, now) : "updated " + ago(Math.max(item.doingAt ?? 0, item.at), now);
 
-function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
+export function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
     <p className="mt-0.5 text-sm text-muted-foreground">{[owner, failureText(item, now) || item.doing || item.activity || "no progress yet", ageText(item, now)].join(" · ")}</p>

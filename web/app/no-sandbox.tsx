@@ -35,7 +35,7 @@ function Command({ text }: { text: string }) {
 }
 
 /** Shown in the composer in place of a silent host start: why there is no sandbox, and the choice to go on without one. */
-export function NoSandboxNotice({ reason, fix, disabled, accept }: { reason: string; fix?: Fix | null; disabled?: boolean; accept: () => void }) {
+export function NoSandboxNotice({ title = "No sandbox for this session", reason, fix, disabled, accept }: { title?: string; reason: string; fix?: Fix | null; disabled?: boolean; accept: () => void }) {
   const id = useId();
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,7 +51,7 @@ export function NoSandboxNotice({ reason, fix, disabled, accept }: { reason: str
     accept();
   }
   return <section aria-labelledby={id} data-new-session-status="no-sandbox" className="mt-2 flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
-    <h3 id={id} className="font-medium">No sandbox for this session</h3>
+    <h3 id={id} className="font-medium">{title}</h3>
     {reason === OPENSHELL_MISSING && <>
       <p>Recommended: install OpenShell on the computer that runs Temmo. {OPENSHELL_NEEDS} Then run setup again to finish.</p>
       <Command text={OPENSHELL_INSTALL}/>

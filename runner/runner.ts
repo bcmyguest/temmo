@@ -74,7 +74,7 @@ import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spaw
 import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
 import { loginClause, loginFailure, loginNeed } from "../lib/agent-login.ts";
 import { sandboxCapRefusal } from "../lib/sandbox.ts";
-import { sessionSandbox } from "../lib/session-box.ts";
+import { sessionSandbox } from "../lib/session-box.ts"; import { attemptPick, rivals } from "../lib/attempts.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
@@ -1132,7 +1132,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const { project, harness, place, permissionMode, model, codeMode, taskId, patternRun, patternRole, builder, continuation, managed, parent, spawn, padOff, padRestart, pick } = input;
     managedByWorkflow.set(wf.id, managed === true);
     // Fields a managed or spawned session adds to its owned record; none for an operator start.
-    const family = { ...(managed ? { managed: true } : {}), ...(parent ? { parent } : {}), ...(spawn ? { spawn } : {}), ...(padOff ? { padOff: true } : {}), ...(padRestart === false ? { padRestart: false } : {}), ...(input.purpose ? { purpose: input.purpose } : {}) };
+    const family = { ...(managed ? { managed: true } : {}), ...(parent ? { parent } : {}), ...(spawn ? { spawn } : {}), ...(padOff ? { padOff: true } : {}), ...(padRestart === false ? { padRestart: false } : {}), ...(input.purpose ? { purpose: input.purpose } : {}), ...(pick?.attempt ? { attempt: pick.attempt } : {}) };
     checkOpenShellLaunch(harness, place, builder);
     const adapter = adapterOf(harness);
     const holder: Json = { s: null, live: null };
@@ -1831,7 +1831,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
    * frees; queued is that queue entry's id when it does.
    */
   async function start(request: Json = {}, patternRun?: Json, continuation?: Json, queued?: string) {
-    let { project, harness, prompt, model, place: named, permissionMode, claudePermission, codeMode, taskId, builder: builderId, system = true, managed: managedInput, parent, spawn, pad, padRestart, base: pickBase, branch: pickBranch, worktreePath, mergeInto, ownBranch: ownBranchInput, patternRole, continue: continueFrom }: Json = request;
+    let { project, harness, prompt, model, place: named, permissionMode, claudePermission, codeMode, taskId, builder: builderId, system = true, managed: managedInput, parent, spawn, pad, padRestart, base: pickBase, branch: pickBranch, worktreePath, mergeInto, ownBranch: ownBranchInput, patternRole, continue: continueFrom, attempt }: Json = request;
     if (!configs.has(project)) fail(400, "Unknown project");
     const spawned = spawn === true;
     const depth = spawned ? spawnDepth(configs.get(project), parent) : 0;
@@ -1864,7 +1864,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (ownBranch && mergeInto !== undefined) fail(400, "a child on its own branch has no merge target");
     if (mergeInto !== undefined && (!branchChild || typeof mergeInto !== "string" || !BRANCH_NAME.test(mergeInto))) fail(400, "mergeInto needs a spawned worktree or OpenShell child and a branch name");
     // An OpenShell session runs in a worktree too, so it may name one (a tag posted in a thread names the thread's).
-    const pick = continued ? continued.pick : await startPick(project, branchChild || place === "openshell" ? "worktree" : place, { base: pickBase, branch: pickBranch, worktreePath });
+    const pick = continued ? continued.pick : attemptPick(attempt, place, await startPick(project, branchChild || place === "openshell" ? "worktree" : place, { base: pickBase, branch: pickBranch, worktreePath }));
     // OpenShell is the boundary: every harness there runs with approvals off, whatever mode the caller named.
     // An unnamed Claude start takes the configured claudePermissionMode when it names a runner mode.
     // A non-Claude start maps claudePermission through runnerModeOfClaude when the adapter supports the mode.
@@ -1924,8 +1924,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       return { status: "ready" };
     }
     // Spawns skip the gap; the per-parent child cap bounds their rate. A queued start passed the gap when it was queued.
-    if (!patternRun && !builder && !spawned && !queued && !takeover && startGap.left() > 0) fail(429, "Wait 10 seconds between starts");
-    if (!patternRun && !builder && !spawned && !queued && !takeover) startGap.take();
+    if (!patternRun && !builder && !spawned && !queued && !takeover && startGap.left(pick.attempt?.of) > 0) fail(429, "Wait 10 seconds between starts");
+    if (!patternRun && !builder && !spawned && !queued && !takeover) startGap.take("", pick.attempt?.of);
     const workflowId = queued ? queuedSessionId(queued) : `session-${randomUUID()}`;
     // From the handoff to opening.set nothing awaits: the queue's reservation and the parent's queued child become this
     // start's opening entry and spawning entry in one step (spec/tla/SpawnCap.tla Dequeue).
@@ -3078,7 +3078,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   // Queues one inbox item as the session's next input; skips other projects and the session's own messages.
   async function deliver(cfg: Json, s: Json, message: Json, urgent: Json, from: Json, sender: Json, isDirect = false) {
     if (s.record.project !== cfg.project) return;
-    if (from === s.record.harness && (!sender || sender === s.record.label)) return;
+    if (from === s.record.harness && (!sender || sender === s.record.label) || rivals(s.record, sessions.get(`${from}#${sender}`)?.record)) return;
     const heir = isDirect && s.record.replacedBy ? moves.successorOf(s.record.address) : null;
     if (heir) return deliver(cfg, heir, message, urgent, from, sender, isDirect);
     // The successor ended before this runner booted: wake it, never the session it replaced.

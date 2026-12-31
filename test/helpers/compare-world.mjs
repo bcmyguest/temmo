@@ -1,0 +1,75 @@
+// A browser on a UI whose runner starts comparison attempts by writing the session records a real one would; `finish` ends their turns.
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { chromium } from "playwright-core";
+import { writeOwned } from "../../lib/sessions/registry.ts";
+import { phoneFixture } from "../../tools/smoke-ui.mjs";
+import { gatewayCli } from "./gateway-cli.mjs";
+import { tempDir } from "./tmp.mjs";
+
+const PHONE = { isMobile: true, hasTouch: true };
+const SHOTS = process.env.TEMMO_SHOTS_DIR;
+
+export const SIZES = [
+  ["360-dark", { viewport: { width: 360, height: 780 }, colorScheme: "dark", ...PHONE }],
+  ["390-light", { viewport: { width: 390, height: 844 }, colorScheme: "light", ...PHONE }],
+  ["1280-dark", { viewport: { width: 1280, height: 860 }, colorScheme: "dark" }],
+  ["1280-light", { viewport: { width: 1280, height: 860 }, colorScheme: "light" }],
+];
+export const DARK_PHONE = { viewport: { width: 390, height: 844 }, colorScheme: "dark", ...PHONE };
+
+/** `answer(input)` may refuse a start with `{status, body}`; `sandbox: false` leaves OpenShell off the machine. */
+export async function compareWorld(t, context, { answer = () => null, sandbox = true, onStart = () => ({}), extra = {} } = {}) {
+  const bin = tempDir(t, "temmo-compare-bin-");
+  for (const name of ["claude", "codex"]) { writeFileSync(join(bin, name), "#!/bin/sh\necho '{\"loggedIn\":true}'\n"); chmodSync(join(bin, name), 0o755); }
+  if (sandbox) gatewayCli(bin);
+  const starts = [];
+  let fixture;
+  const cfg = () => ({ stateDir: fixture.stateDir, project: fixture.project });
+  const records = new Map();
+  const own = (n, fields) => { records.set(n, { ...records.get(n), ...fields, updatedAt: Date.now() }); writeOwned(cfg(), records.get(n)); };
+  const real = {
+    health: async () => ({ status: 200, body: {} }),
+    queuedStarts: async () => ({ status: 200, body: { starts: [] } }),
+    start: async input => {
+      starts.push(input);
+      const refused = answer(input);
+      if (refused) return refused;
+      const { n } = input.attempt;
+      const label = `${n}`.repeat(16);
+      const address = `${input.harness}#${label}`;
+      own(n, { v: 1, address, peer: input.harness, harness: input.harness, label, session: label, project: fixture.project, attempt: input.attempt, place: input.place, status: "running", approvals: [], cwd: join(fixture.stateDir, "wt-" + n), ...onStart(input) });
+      fixture.threads[0].sessions.push(address);
+      return { status: 201, body: { session: address } };
+    },
+  };
+  const runner = () => new Proxy(real, { get: (target, name) => target[name] ?? (name === "then" ? undefined : async () => ({ status: 200, body: {} })) });
+  const socket = join(bin, "runner.sock");
+  writeFileSync(socket, "");
+  const env = { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":"), TEMMO_OPENSHELL_SANDBOX: "dev-box", TEMMO_RUNNER_SOCKET: socket };
+  fixture = await phoneFixture({ threads: 3, gitRepo: true, peers: "claude,codex", env, runner, models: async () => ({ claude: ["opus", "sonnet"], codex: ["gpt-5"] }), ...extra });
+  t.after(() => fixture.close());
+  Object.assign(fixture.threads[0], { title: "Make search fast", sessions: [], leadSession: undefined, branch: "main", helpers: undefined });
+  const root = join(dirname(fixture.stateDir), fixture.project);
+  execFileSync("git", ["branch", "release/2.0"], { cwd: root });
+  writeFileSync(join(dirname(fixture.stateDir), ".config", "temmo", "defaults.json"), "{}");
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage(context);
+  await page.addInitScript(theme => localStorage.setItem("theme", theme), context.colorScheme || "dark");
+  const problems = [];
+  page.on("pageerror", error => problems.push(error.message));
+  return {
+    fixture, page, starts, own, root, problems, cfg,
+    /** Ends attempt n's turn as the runner records it. */
+    finish: (n, outcome = "success", text = "") => own(n, { status: "idle", lastReport: { outcome, text, at: Date.now() } }),
+    shot: async name => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name + ".png") }); } },
+    compose: async () => {
+      await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");
+      await page.getByRole("button", { name: "New thread in " + fixture.project }).first().click();
+      await page.getByRole("heading", { name: "New thread", exact: true }).waitFor();
+    },
+    overflow: () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+  };
+}
