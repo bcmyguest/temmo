@@ -21,7 +21,7 @@ export type Staged = {
   node?: string; gitCore?: string; npm?: string; nodeModules?: string; ntfyToken?: string;
 };
 export type SandboxRecord = { name?: string; phase?: string; state?: string; status?: unknown; labels?: Record<string, string> };
-export type SandboxKind = "builder" | "run" | "code" | "team" | "session";
+export type SandboxKind = "builder" | "run" | "code" | "team" | "session" | "check";
 export type SandboxLabels = Record<string, string>;
 export type ManagedSandbox = { name: string; labels: SandboxLabels; legacy: boolean };
 export type UploadArgs = {

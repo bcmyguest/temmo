@@ -1,6 +1,7 @@
-// GET /api/compare?project=&thread= answers a thread's comparison, or null, and with part=work what git says each finished attempt changed; POST starts one or acts on it.
+// GET /api/compare?project=&thread= answers a thread's comparison, or null, with part=work what git says each finished attempt changed, and with part=checks what the project's checks said; POST starts one or acts on it.
 import { allStopped, attemptViews, changeComparison, readComparison } from "../../lib/comparison.ts";
 import type { Comparison, ComparisonView } from "../lib/compare.ts";
+import { createChecks, type ChecksDeps } from "./compare-checks.ts";
 import { workReader } from "./compare-work.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
@@ -8,7 +9,7 @@ import { refuse, startComparison, type CompareProject, type StartDeps } from "./
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the request body and the queue are JSON
 type Json = any;
-export type CompareDeps = Omit<StartDeps, "starting"> & {
+export type CompareDeps = Omit<StartDeps, "starting"> & ChecksDeps & {
   hosted: boolean;
   sameOrigin: (request: Request) => void;
   caller: (request: Request) => void;
@@ -23,6 +24,7 @@ const finishedOf = ({ attempts }: ComparisonView) => attempts.filter((attempt) =
 export function createCompareApi(deps: CompareDeps) {
   const starting = new Set<string>();
   const work = workReader(deps);
+  const checks = createChecks(deps);
 
   // A queued start that left the queue has a session soon, or never: note when it left.
   async function noteQueue(project: CompareProject, comparison: Comparison): Promise<Comparison> {
@@ -39,7 +41,8 @@ export function createCompareApi(deps: CompareDeps) {
 
   async function view(project: CompareProject, stored: Comparison): Promise<ComparisonView> {
     const { v: _v, ...comparison } = await noteQueue(project, stored);
-    const attempts = attemptViews(project.cfg, comparison, starting.has(stored.thread), deps.now());
+    const attempts = attemptViews(project.cfg, comparison, starting.has(stored.thread), deps.now())
+      .map((attempt) => (attempt.phase === "finished" ? { ...attempt, checking: checks.state(project, stored.thread, attempt.n) } : attempt));
     return { ...comparison, attempts, stopped: allStopped(attempts) };
   }
 
@@ -54,6 +57,7 @@ export function createCompareApi(deps: CompareDeps) {
         if (!THREAD_ID.test(thread)) refuse(400, "Invalid thread id");
         const stored = readComparison(project.cfg, thread);
         const comparison = stored && await view(project, stored);
+        if (comparison && query.get("part") === "checks") return json(200, { checks: await checks.view(project, comparison) });
         if (query.get("part") !== "work") return json(200, { comparison });
         if (!comparison?.stopped) refuse(409, "The agents are still working");
         const read = await work(project, comparison, finishedOf(comparison));
@@ -62,7 +66,20 @@ export function createCompareApi(deps: CompareDeps) {
       deps.sameOrigin(request);
       const input: Json = await request.json().catch(() => refuse(400, "The body is not JSON"));
       const project = deps.projectFor(input?.project);
-      if (input?.op === "start") return json(201, { comparison: await view(project, await startComparison(project, input, { ...deps, starting })) });
+      if (input?.op === "start") {
+        const started = await startComparison(project, input, { ...deps, starting });
+        checks.sweep(project);
+        return json(201, { comparison: await view(project, started) });
+      }
+      const stored = readComparison(project.cfg, String(input?.thread ?? ""));
+      if (!stored) return refuse(404, "This thread holds no comparison");
+      const comparison = await view(project, stored);
+      if (!comparison.stopped) refuse(409, "The agents are still working");
+      if (input.op === "checks") {
+        if (input.commands !== undefined) checks.save(project, input.commands);
+        await checks.run(project, comparison, finishedOf(comparison), input.again === true);
+        return json(200, { checks: await checks.view(project, comparison) });
+      }
       return refuse(400, "Unknown compare op");
     } catch (error) {
       const failed = error as Error & { status?: number; fields?: Record<string, unknown> };

@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { writeOwned } from "../../lib/sessions/registry.ts";
 import { phoneFixture } from "../../tools/smoke-ui.mjs";
@@ -9,6 +10,7 @@ import { gatewayCli } from "./gateway-cli.mjs";
 import { tempDir } from "./tmp.mjs";
 
 const PHONE = { isMobile: true, hasTouch: true };
+const FAKE_OPENSHELL = fileURLToPath(new URL("./fake-openshell.mjs", import.meta.url));
 const SHOTS = process.env.TEMMO_SHOTS_DIR;
 
 export const SIZES = [
@@ -19,11 +21,14 @@ export const SIZES = [
 ];
 export const DARK_PHONE = { viewport: { width: 390, height: 844 }, colorScheme: "dark", ...PHONE };
 
-/** `answer(input)` may refuse a start with `{status, body}`; `sandbox: false` leaves OpenShell off the machine. */
-export async function compareWorld(t, context, { answer = () => null, sandbox = true, onStart = () => ({}), extra = {} } = {}) {
+/** `answer(input)` may refuse a start with `{status, body}`; `sandbox: false` leaves OpenShell off the machine, `boxes: true` puts a fake one there that runs commands. */
+export async function compareWorld(t, context, { answer = () => null, sandbox = true, boxes = false, onStart = () => ({}), extra = {} } = {}) {
   const bin = tempDir(t, "temmo-compare-bin-");
   for (const name of ["claude", "codex"]) { writeFileSync(join(bin, name), "#!/bin/sh\necho '{\"loggedIn\":true}'\n"); chmodSync(join(bin, name), 0o755); }
-  if (sandbox) gatewayCli(bin);
+  if (boxes) {
+    writeFileSync(join(bin, "openshell"), `#!/bin/sh\ncase "$1" in status) exit 0;; esac\nFAKE_OPENSHELL_STATE='${join(bin, "boxes.json")}' exec '${process.execPath}' '${FAKE_OPENSHELL}' "$@"\n`);
+    chmodSync(join(bin, "openshell"), 0o755);
+  } else if (sandbox) gatewayCli(bin);
   const starts = [];
   let fixture;
   const cfg = () => ({ stateDir: fixture.stateDir, project: fixture.project });
@@ -47,7 +52,7 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
   const runner = () => new Proxy(real, { get: (target, name) => target[name] ?? (name === "then" ? undefined : async () => ({ status: 200, body: {} })) });
   const socket = join(bin, "runner.sock");
   writeFileSync(socket, "");
-  const env = { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":"), TEMMO_OPENSHELL_SANDBOX: "dev-box", TEMMO_RUNNER_SOCKET: socket };
+  const env = { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":"), TEMMO_OPENSHELL_SANDBOX: "dev-box", TEMMO_RUNNER_SOCKET: socket, ...(boxes ? { TEMMO_BUILDER_NODE: "none", TEMMO_BUILDER_GIT: "none", TEMMO_BUILDER_GIT_CORE: "none", TEMMO_BUILDER_ONCEBITTEN: "none" } : {}) };
   fixture = await phoneFixture({ threads: 3, gitRepo: true, peers: "claude,codex", env, runner, models: async () => ({ claude: ["opus", "sonnet"], codex: ["gpt-5"] }), ...extra });
   t.after(() => fixture.close());
   Object.assign(fixture.threads[0], { title: "Make search fast", sessions: [], leadSession: undefined, branch: "main", helpers: undefined });

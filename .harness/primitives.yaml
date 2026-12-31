@@ -87,7 +87,7 @@
 
 - name: compare
   summary: One task given to several agents, each in its own sandbox and branch, whose results the operator compares to keep one.
-  roots: [lib/attempts.ts, lib/comparison.ts, web/lib/compare.ts, web/server/compare-*.ts, web/app/compare-*.tsx]
+  roots: [lib/attempts.ts, lib/attempt-checks.ts, lib/check-sandbox.ts, lib/comparison.ts, web/lib/compare.ts, web/server/compare-*.ts, web/app/compare-*.tsx]
   adrs: []
 
 - name: code-mode

@@ -36,7 +36,7 @@ export function useComparison(project: string, thread: string, agents: Agent[]):
   const ids = now.comparison?.attempts.map(attempt => attempt.session) ?? [];
   const version = JSON.stringify(agents.filter(agent => ids.includes(agent.id)).map(agent => [agent.id, agent.runnerStatus, agent.turnStartAt, agent.openCallAt]));
   useEffect(() => { reload(); return () => { latest.current++; }; }, [reload, version]);
-  const live = Boolean(now.comparison && !now.comparison.stopped);
+  const live = Boolean(now.comparison && (!now.comparison.stopped || now.comparison.attempts.some(attempt => attempt.checking === true)));
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(reload, POLL_MS);
@@ -49,13 +49,15 @@ export function useComparison(project: string, thread: string, agents: Agent[]):
 
 // Only an agent at work, or one that failed at it, marks Build; no step is marked that nobody does.
 const BUILDING = new Set<AttemptPhase>(["working", "needs-you", "saving", "failed"]);
+const CHECKING = "running the project's checks";
 
 function cardOf(attempt: AttemptView, createdAt: number): BoardTask {
   const stopped = attempt.phase === "failed" || attempt.phase === "refused";
-  const doing = DOING[attempt.phase] + (attempt.reason ? ": " + attempt.reason : "");
+  const checking = attempt.checking === true;
+  const doing = (checking ? CHECKING : DOING[attempt.phase]) + (attempt.reason ? ": " + attempt.reason : "");
   return {
     id: String(attempt.n), title: attempt.name, status: "in-progress", owner: attempt.session ?? "", ownerRunningJobs: 0, review: null, updated: 0, last: null,
-    activity: "", at: attempt.at ?? createdAt, step: attempt.phase === "finished" ? "check" : "build", resting: !BUILDING.has(attempt.phase), doing, ...(stopped ? { failure: doing } : {}),
+    activity: "", at: attempt.at ?? createdAt, step: attempt.phase !== "finished" ? "build" : attempt.checking === "passed" ? "review" : "check", resting: !checking && !BUILDING.has(attempt.phase), doing, ...(stopped ? { failure: doing } : {}),
   };
 }
 

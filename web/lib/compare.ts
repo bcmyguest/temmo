@@ -27,6 +27,8 @@ export type AttemptView = AttemptRow & {
   at?: number;
   /** True while its session can still take a message. */
   open?: boolean;
+  /** True while Temmo runs the project's checks on its commit; "passed" once all of them did. */
+  checking?: boolean | "passed";
   /** Why its last edits could not be copied out of its sandbox; what is compared is older. */
   unsaved?: string;
 };
@@ -44,3 +46,17 @@ export type AttemptWork = {
   /** Changed files that decide what the project's checks do. */
   checkFiles: string[];
 };
+
+export type CheckResult = "passed" | "failed" | "timed-out" | "could-not-run";
+/** One check command as Temmo ran it: only exit code 0 is "passed". `output` is untrusted plain text, its last part when long. */
+export type CheckRun = { command: string; result: CheckResult; code: number | null; reason?: string; output: string; ms: number };
+/** The checks of one attempt's commit; `waiting` is a full sandbox limit, `queued` another attempt's turn. */
+export type AttemptChecks = { n: number; commit: string; commands: string[]; state: "queued" | "waiting" | "running" | "done"; at: number; runs: CheckRun[]; reason?: string };
+/** The project's check commands, what its package names could be offered as, and what they said about each attempt. */
+export type ChecksView = { commands: string[]; suggested: string[]; attempts: AttemptChecks[] };
+
+export const MAX_CHECKS = 10;
+export const CHECK_MAX = 300;
+/** Results of a list the operator changed since. */
+export const olderChecks = (checks: Pick<AttemptChecks, "commands">, commands: string[]): boolean => JSON.stringify(checks.commands) !== JSON.stringify(commands);
+export const checksActive = (attempts: Pick<AttemptChecks, "state">[]): boolean => attempts.some((attempt) => attempt.state !== "done");

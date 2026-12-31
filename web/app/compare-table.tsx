@@ -5,18 +5,23 @@ import type { AttemptView, AttemptWork } from "@/lib/compare";
 import { HarnessMark } from "./agent-mark";
 
 type Item = { attempt: AttemptView; work?: AttemptWork };
-export type CompareRow = { label: string; note?: ReactNode; cell: (item: Item) => ReactNode };
+export type CompareRow = {
+  /** Set when two rows could share a label. */ id?: string; label: string; mono?: boolean; note?: ReactNode; cell: (item: Item) => ReactNode;
+  /** Full-width content under the cells: the same for the row, or one per attempt. */ under?: ReactNode; underOf?: (item: Item) => ReactNode;
+};
 
-const count = (n: number, what: string) => `${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`;
+export const count = (n: number, what: string) => `${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`;
 
 export function CompareTable({ compared, rows }: { compared: Item[]; rows: CompareRow[] }) {
   return <div className="overflow-hidden rounded-xl border bg-card">
     <table className="w-full table-fixed text-left text-sm">
       <thead className="border-b"><tr>{compared.map(({ attempt }) => <th key={attempt.n} scope="col" data-column={attempt.n} className="px-3 py-2.5 align-top font-semibold wrap-anywhere">
         <span className="flex min-w-0 items-center gap-1.5"><HarnessMark peer={attempt.harness}/><span className="min-w-0">{attempt.name}</span></span></th>)}</tr></thead>
-      {rows.map((row, index) => <tbody key={index + row.label} data-row={row.label} className="border-b last:border-b-0">
-        <tr><th scope="rowgroup" colSpan={compared.length} className="px-3 pt-2.5 text-xs font-normal text-muted-foreground wrap-anywhere">{row.label}{row.note}</th></tr>
+      {rows.map(row => <tbody key={row.id ?? row.label} data-row={row.id ?? row.label} className="border-b last:border-b-0">
+        <tr><th scope="rowgroup" colSpan={compared.length} className="px-3 pt-2.5 text-xs font-normal text-muted-foreground wrap-anywhere"><span className={row.mono ? "font-mono" : undefined}>{row.label}</span>{row.note}</th></tr>
         <tr>{compared.map(item => <td key={item.attempt.n} data-cell={item.attempt.n} className="px-3 pt-1 pb-2.5 align-top wrap-anywhere">{row.cell(item)}</td>)}</tr>
+        {row.under && <tr><td colSpan={compared.length} className="px-3 pb-2">{row.under}</td></tr>}
+        {row.underOf && compared.map(item => [item.attempt.n, row.underOf?.(item)] as const).filter(([, shown]) => shown).map(([n, shown]) => <tr key={n}><td colSpan={compared.length} className="px-3 pb-3">{shown}</td></tr>)}
       </tbody>)}
     </table>
   </div>;
