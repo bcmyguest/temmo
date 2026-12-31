@@ -23,6 +23,7 @@ const BASE = {
     "src/onboarding/welcome.tsx": lines(
       "export const Welcome = () => (", "  <header>", "    <h1>Welcome to the best way to sell online</h1>", "    <p>The simplest way to sell online, for everyone.</p>",
       "    <button>Submit</button>", "  </header>", ");"),
+    "src/catalog/card.tsx": lines("export const Card = ({ product }: { product: Product }) => (", "  <article>", "    <h3>{product.name}</h3>", "    <p>{product.price}</p>", "  </article>", ");"),
   },
   [API]: {
     "src/export/csv.ts": lines("const columns = [\"customer\", \"total\"];", "", "export const toCsv = (invoices: Invoice[]) =>",
@@ -56,6 +57,19 @@ const TREES = {
     "src/onboarding/welcome.tsx": lines(
       "export const Welcome = () => (", "  <header>", "    <h1>Open your shop today</h1>", "    <p>Add a product, share the link, get paid.</p>",
       "    <button>Submit</button>", "  </header>", ");"),
+  }],
+  // The comparison's two attempts, on the branches the app names (lib/comparison.ts attemptBranch).
+  noteFirst: [PROJECT, "low-stock-1", "compare/00000000-1", "Show a low stock note on product cards", {
+    "src/catalog/card.tsx": lines("const LOW_STOCK = 5;", "", "const noteOf = (stock: number) => {", "  if (stock === 0) return \"Sold out\";", "  return stock <= LOW_STOCK ? `Only ${stock} left` : \"\";", "};", "",
+      "export const Card = ({ product }: { product: Product }) => {", "  const note = noteOf(product.stock);", "  return (", "    <article>", "      <h3>{product.name}</h3>", "      <p>{product.price}</p>",
+      "      {note && <p className=\"stock\">{note}</p>}", "    </article>", "  );", "};"),
+    "src/catalog/card.test.tsx": lines("test(\"five or fewer show how many are left\", () => {", "  expect(card({ stock: 3 })).toContain(\"Only 3 left\");", "});", "",
+      "test(\"a sold-out product says so\", () => {", "  expect(card({ stock: 0 })).toContain(\"Sold out\");", "});", "",
+      "test(\"six show no note\", () => {", "  expect(card({ stock: 6 })).not.toContain(\"left\");", "});"),
+  }],
+  noteSecond: [PROJECT, "low-stock-2", "compare/00000000-2", "Show how many products are left", {
+    "src/catalog/card.tsx": lines("export const Card = ({ product }: { product: Product }) => (", "  <article>", "    <h3>{product.name}</h3>", "    <p>{product.price}</p>", "    {product.stock <= 5 && <p>Only {product.stock} left</p>}", "  </article>", ");"),
+    "src/catalog/card.test.tsx": lines("test(\"shows how many are left\", () => {", "  expect(card({ stock: 3 })).toContain(\"Only 3 left\");", "});"),
   }],
   invoice: [API, "invoice-csv", "fix/invoice-csv", "Add number and date to the CSV export", {
     "src/export/csv.ts": lines("const columns = [\"number\", \"date\", \"customer\", \"total\"];", "", "export const toCsv = (invoices: Invoice[]) =>",

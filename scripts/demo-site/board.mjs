@@ -25,7 +25,7 @@ const TASKS = {
       notes: [[34, "lead", "Retries back off; 12 webhook tests pass"], [2.4, "lead", "31 checkout tests pass; waiting for approval to push"]], now: [2.3, "waiting for approval to push the branch"] }],
     ["welcome-copy", "Shorten the welcome screen", "P2", "building", { owner: "copy", detail: "A new seller should know what to do within five seconds.",
       notes: [[48, "copy", "New heading and line are in; the button label needs a choice"]], now: [40.8, "waiting for the button label"] }],
-    ["settings-save", "Keep Save on screen at 360 px", "P2", "review", { owner: "settings", detail: "The tab bar covers the save bar on small phones.", tree: "settings", accepted: 80, risk: "med", checks: "8 passed, 0 failed",
+    ["settings-save", "Keep Save on screen at 360 px", "P2", "review", { owner: "settings", detail: "The tab bar covers the save bar on small phones.", tree: "settings", accepted: 80, risk: "low", checks: "8 passed, 0 failed",
       question: pr => ({ by: "merge-sweep", text: `Merge #41 (${pr})? It changes the layout of every settings page.`, options: ["Merge", "Hold"] }),
       notes: [[82, "settings", "#41 is open and both checks pass"]] }],
     ["empty-cart", "Show saved items in an empty cart", "P2", "decided", { detail: "An empty cart shows a blank page today." }],
@@ -108,15 +108,13 @@ export async function pullRequests({ docs, trees }) {
 
 export const prUrl = (project, number) => `https://github.com/example/${project}/pull/${number}`;
 
-/** Writes a gh that answers only from the invented review comments, so the build never reaches the network; returns its folder. */
+/** Writes a gh that answers only from the invented review comments, so the build never reaches the network, into dir/bin. */
 export function fakeGh(dir, at) {
   const page = { hasNextPage: false };
   const answers = Object.fromEntries(Object.entries(COMMENTS).map(([number, list]) => [number, { data: { repository: { pullRequest: { state: "OPEN", reviewThreads: { pageInfo: page,
     nodes: list.map(([login, path, line, body, minutes], index) => ({ isResolved: false, isOutdated: false, path, line, startLine: null, originalLine: line, originalStartLine: null, diffSide: "RIGHT",
       comments: { pageInfo: page, nodes: [{ id: `RC_${number}_${index}`, url: `https://github.com/example/harbor/pull/${number}#r${index}`, body, createdAt: new Date(at(minutes)).toISOString(), isMinimized: false,
         state: "SUBMITTED", author: { login, __typename: "User" } }] } })) } } } } }]));
-  const bin = join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
   const script = `#!${process.execPath}
 const args = process.argv.slice(2);
 const number = /^number=(\\d+)$/.exec(args.find(arg => arg.startsWith("number=")) ?? "")?.[1];
@@ -124,7 +122,18 @@ if (args.some(arg => arg.endsWith("/permission"))) console.log("write");
 else if (number) console.log(JSON.stringify(${JSON.stringify(answers)}[number]));
 else { console.error("not in the demo"); process.exit(1); }
 `;
-  writeFileSync(join(bin, "gh"), script);
-  chmodSync(join(bin, "gh"), 0o755);
-  return bin;
+  executable(dir, "gh", script);
+}
+
+/** Writes stand-ins for the agents' CLIs and OpenShell, all signed in and up, so New thread offers every sample agent and the sandbox. */
+export function fakeAgents(dir) {
+  for (const name of ["claude", "codex", "cursor-agent", "opencode"]) executable(dir, name, "#!/bin/sh\necho '{\"loggedIn\":true}'\n");
+  executable(dir, "openshell", "#!/bin/sh\nexit 0\n");
+}
+
+function executable(dir, name, script) {
+  const file = join(dir, "bin", name);
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeFileSync(file, script);
+  chmodSync(file, 0o755);
 }

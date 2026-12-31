@@ -1,4 +1,4 @@
-// The demo workspace: two invented projects, seven threads across four harnesses, tasks, pull requests, a waiting question and approval.
+// The demo workspace: two invented projects, eight threads across four harnesses, tasks, pull requests, a waiting question and approval.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,8 +7,9 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { startFakeNtfy } from "../../test/helpers/fake-ntfy.mjs";
-import { fakeGh, prUrl, pullRequests, writeTasks } from "./board.mjs";
+import { fakeAgents, fakeGh, prUrl, pullRequests, writeTasks } from "./board.mjs";
 import { createCheckouts } from "./checkouts.mjs";
+import { writeCompared } from "./comparison.mjs";
 import { menuAnswers } from "./menu.mjs";
 import { CLOSED } from "./conversations.mjs";
 import { AGENTS, APPROVAL, CHANNELS, QUESTION, THREADS } from "./script.mjs";
@@ -27,7 +28,12 @@ export async function demoFixture(dir) {
   const now = Date.now();
   const at = minutes => now - minutes * 60_000;
   const fake = await startFakeNtfy();
-  const env = { PATH: fakeGh(dir, at) + ":" + process.env.PATH, HOME: dir, XDG_CONFIG_HOME: join(dir, ".config"), XDG_DATA_HOME: join(dir, "data"), TEMMO_STATE_DIR: join(dir, "state") };
+  fakeGh(dir, at);
+  fakeAgents(dir);
+  // The runner's socket is a plain file: it only has to exist for the app to offer the sandbox.
+  const socket = join(dir, "runner.sock");
+  writeFileSync(socket, "");
+  const env = { PATH: join(dir, "bin") + ":" + process.env.PATH, HOME: dir, TEMMO_RUNNER_SOCKET: socket, XDG_CONFIG_HOME: join(dir, ".config"), XDG_DATA_HOME: join(dir, "data"), TEMMO_STATE_DIR: join(dir, "state") };
   const { roots, trees } = createCheckouts(dir);
   mkdirSync(join(env.XDG_CONFIG_HOME, "temmo"), { recursive: true });
   const projectList = Object.entries(roots).map(([project, root]) => ({ root, project, url: fake.url, peers: PEERS }));
@@ -36,12 +42,13 @@ export async function demoFixture(dir) {
   mkdirSync(closed.root);
   writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "projects.json"), JSON.stringify([...projectList, closed]));
   // Auto-merge is on, so an approved pull request with green checks can land.
-  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ startDefault: "claude:opus-5-5", startPlace: "folder", autoMerge: true }));
+  writeFileSync(join(env.XDG_CONFIG_HOME, "temmo", "defaults.json"), JSON.stringify({ startDefault: "claude:opus-5-5", startPlace: "openshell", autoMerge: true }));
   const projects = loadProjects(env, { host: "operator" });
   for (const cfg of projects) setFactoryOn(cfg, true);
 
   const address = Object.fromEntries(Object.entries(AGENTS).map(([key, agent]) => [key, agent.peer + "#" + sessionLabel(agent.session)]));
   await registerAgents({ projects, trees, address, now });
+  await writeCompared({ cfg: projects.find(item => item.project === AGENTS.noteFirst.project), trees, address, at });
   await postScript({ fake, address, at, sessionLabel });
   const docs = await writeTasks({ env, address, trees, at });
   const prFlow = await pullRequests({ docs, trees });
@@ -61,7 +68,7 @@ export async function demoFixture(dir) {
   }
 
   const ui = installUi(createUi({ projects, env, models: async () => MODELS, hasDraft: async () => false, threadClient: () => memoryThreads(threads),
-    control: async () => ({ status: "requested" }), prFlow, projectsNow: () => loadProjects(env, { host: "operator" }) }));
+    control: async () => ({ status: "requested" }), runner: idleRunner, prFlow, projectsNow: () => loadProjects(env, { host: "operator" }) }));
   const next = createRequire(import.meta.url)("next");
   const app = next({ dir: fileURLToPath(new URL("../../web", import.meta.url)), dev: false, hostname: "127.0.0.1" });
   await app.prepare();
@@ -69,7 +76,7 @@ export async function demoFixture(dir) {
   await once(server, "listening");
   return {
     url: `http://127.0.0.1:${server.address().port}`, recordedAt: now, answers: menuAnswers(at),
-    sessions: Object.entries(AGENTS).map(([key, { project }]) => ({ project, address: address[key] })),
+    sessions: Object.entries(AGENTS).map(([key, { project }]) => ({ project, address: address[key], thread: THREADS.find(({ agents }) => agents.includes(key)).id })),
     tasks: Object.entries(docs).flatMap(([project, doc]) => doc.tasks.map(({ id }) => ({ project, id }))),
     async close() {
       server.closeAllConnections();
@@ -79,6 +86,12 @@ export async function demoFixture(dir) {
       await fake.close();
     },
   };
+}
+
+/** The session runner, up and with nothing to do; it answers every request with an empty body. */
+function idleRunner() {
+  const answer = async () => ({ status: 200, body: {} });
+  return new Proxy({ queuedStarts: async () => ({ status: 200, body: { starts: [] } }) }, { get: (target, name) => target[name] ?? (name === "then" ? undefined : answer) });
 }
 
 /** Writes each agent's session record, and a running job for the ones at work, so they read as working however long the demo stays open. */

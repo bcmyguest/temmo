@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { productionDistDir } from "../lib/ui-build-output.ts";
 import { SECTION_IDS } from "../web/lib/settings-sections.js";
+import { COMPARED } from "../scripts/demo-site/comparison.mjs";
 import { CLOSED, CONVERSATIONS, PANEL_TABS, PROJECTS } from "../scripts/demo-site/conversations.mjs";
 import { serveDemo, watchedPage } from "./helpers/demo-site.mjs";
 import { openProjectMenu } from "./helpers/project-menu.mjs";
@@ -216,6 +217,72 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
       assert.equal(await page.getByText("Models are still loading.").count(), 0, `${project} has its models`);
     }
     assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  test("New thread at 390 px offers the sample agents and the sandbox, and sending opens a sample thread and says no agent starts", { timeout: 180_000 }, async () => {
+    const page = await watchedPage(browser, demo.base);
+    for (const project of PROJECTS) {
+      await open(page, `#project=${project}`);
+      await page.getByRole("button", { name: /^New (session|thread)/ }).first().click(WAIT);
+      const panel = page.locator('section[aria-label="New session"]');
+      await panel.getByText("OpenShell", { exact: true }).first().waitFor(WAIT);
+      assert.equal(await page.getByText("No harness is installed").count(), 0, `${project} has startable agents`);
+      await assertSettled(page, `${project}, New thread`);
+      const box = panel.getByRole("textbox").first();
+      await box.fill("Make the footer links larger");
+      await panel.getByRole("button", { name: "Start session" }).click(WAIT);
+      await page.waitForFunction(want => location.hash.includes("project=" + want) && /level=(thread|session)/.test(location.hash), project, WAIT);
+      await page.locator("#demo-banner", { hasText: "no agent starts" }).waitFor(WAIT);
+      await assertSettled(page, `${project}, the sample thread`);
+    }
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  test("Start 2 agents opens the sample comparison, and Keep says nothing changes", { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base);
+    await open(page, "#project=harbor-web");
+    await page.getByRole("button", { name: /^New (session|thread)/ }).first().click(WAIT);
+    const panel = page.locator('section[aria-label="New session"]');
+    await panel.getByRole("button", { name: "Add another agent" }).click(WAIT);
+    await panel.getByRole("textbox").first().fill("Make the footer links larger");
+    await panel.getByRole("button", { name: "Start 2 agents" }).click(WAIT);
+    await page.waitForFunction(id => location.hash.includes("thread=" + id), COMPARED, WAIT);
+    await page.locator("#demo-banner", { hasText: "no agent starts" }).waitFor(WAIT);
+    await page.getByRole("button", { name: "Compare", exact: true }).first().click(WAIT);
+    await page.getByRole("button", { name: /^Keep / }).first().click(WAIT);
+    await page.getByRole("button", { name: /^Yes, keep / }).click(WAIT);
+    await page.getByText("This is a demo. Nothing changes.").first().waitFor(WAIT);
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  test("Home marks the comparison unread at 390 px", { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base);
+    await open(page, "#home");
+    await page.getByText(CONVERSATIONS.find(({ id }) => id === COMPARED).title).first().waitFor(WAIT);
+    await page.getByRole("button", { name: "3 unread" }).waitFor(WAIT);
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  for (const size of SIZES) test(`the finished comparison shows its checks, review and choice at ${size.width} px`, { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base, size);
+    await open(page, threadHash(CONVERSATIONS.find(({ id }) => id === COMPARED)) + "&tab=compare");
+    await page.getByText("Show each check").and(page.locator(":visible")).first().click(WAIT);
+    for (const text of ["npm run lint", "Sold out", "handles a product that is sold out"]) await page.getByText(text).and(page.locator(":visible")).first().waitFor(WAIT);
+    await assertSettled(page, "the comparison");
+    assert.deepEqual(page.problems, []);
+    await page.close();
+  });
+
+  test("the pull request that Decisions offers to merge does not read as not ready", { timeout: 120_000 }, async () => {
+    const page = await watchedPage(browser, demo.base);
+    await open(page, "#level=pull-requests&project=harbor-web");
+    await page.getByText("#41").first().waitFor(WAIT);
+    await assertSettled(page, "Pull requests");
+    assert.equal(await page.getByText(/^Not ready/).count(), 0);
     await page.close();
   });
 

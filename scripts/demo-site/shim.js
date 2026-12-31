@@ -10,6 +10,7 @@
   // rev and fresh name a diff's edition, which holds times; the demo has one edition.
   const VOLATILE = /^(cursor|since|after|seq|nonce|ts|t|now|rev|fresh|_)$/;
   const NOTICE = "This is a demo. Nothing is sent.";
+  const NO_START = "Demo: no agent starts. Samples only.";
   const NOTICE_MS = 6000;
   // Asked at use: this script runs before the page's viewport width is set.
   const phone = () => !window.matchMedia("(min-width: 768px)").matches;
@@ -132,10 +133,24 @@
     if (found.worktrees) found.worktrees = found.worktrees.filter((item) => (item.branch + " " + item.path).toLowerCase().includes(words));
     return json(200, found);
   };
+  // A start opens a recorded session: of the picked thread, else of the picked harness, else the project's first.
+  const sampleOf = (body) => {
+    const own = (data.sessions || []).filter((item) => item.project === body.project && (!body.thread || item.thread === body.thread));
+    return (own.find((item) => item.address.split("#")[0] === body.harness) || own[0] || {}).address;
+  };
+  // Comparing opens the project's recorded comparison; its results are read, and nothing else about it changes.
+  const compare = (body) => {
+    if (body.op === "start") {
+      const key = Object.keys(entries).find((item) => item.startsWith("/api/compare?project=" + body.project + "&thread=") && JSON.parse(entries[item].body).comparison);
+      return key ? json(200, recordedJson(key)) : json(409, { error: "This is a demo. No agents start. A sample comparison is in harbor-web." });
+    }
+    const read = entries["POST /api/compare " + JSON.stringify({ op: body.op, project: body.project, thread: body.thread })];
+    return read ? json(200, JSON.parse(bodyOf(read))) : json(409, { error: "This is a demo. Nothing changes." });
+  };
   // What each write answers. The rest get DEMO, which the app shows as "Demo · Nothing is sent."
   const DEMO = { ok: true, demo: true, status: "Demo", detail: "Nothing is sent." };
   const ANSWERS = {
-    "/api/start": () => ({ status: "started", detail: "This is a demo. No agent starts." }),
+    "/api/start": (body) => ({ status: "started", session: sampleOf(body), detail: NO_START, warning: "this is a demo, so no agent starts" }),
     "/api/repos": () => ({ status: "This is a demo. No repo opens." }),
     "/api/create-pr": () => ({ status: "This is a demo", url: "no pull request opens" }),
     "/api/search": (body) => search(body.query),
@@ -156,6 +171,7 @@
     if (entry) return new Response(bodyOf(entry), { status: 200, headers: headersOf(entry) });
     if (url.pathname === "/api/models") return json(200, {});
     if (url.pathname === "/api/commands") return json(200, { commands: [] });
+    if (url.pathname === "/api/compare") return compare(body);
     if (ANSWERS[url.pathname]) return json(200, ANSWERS[url.pathname](body));
     // A setting answers with its new value, so the switch moves for this visit only.
     if (method === "PUT") return json(200, Object.assign(recordedJson(url.pathname), body));
@@ -189,8 +205,9 @@
     const method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
     if (url.origin !== location.origin) return json(403, { error: "This part is not in the demo" });
     if (method !== "GET") {
-      const quiet = READS.test(url.pathname) || (url.pathname === "/api/thread" && /"op":"seen"/.test(init.body)) || /^\/api\/(home-seen|shipped-seen)$/.test(url.pathname);
-      if (!quiet && Date.now() - lastInput < 2000) notice(NOTICE);
+      const quiet = READS.test(url.pathname) || (url.pathname === "/api/thread" && /"op":"seen"/.test(init.body)) || /^\/api\/(home-seen|shipped-seen)$/.test(url.pathname) || (url.pathname === "/api/compare" && /"op":"(checks|review)"/.test(init.body) && !/"(again":true|commands")/.test(init.body));
+      const starts = url.pathname === "/api/start" || (url.pathname === "/api/compare" && /"op":"start"/.test(init.body));
+      if (!quiet && Date.now() - lastInput < 2000) notice(starts ? NO_START : NOTICE);
       return answer(method, url, init && init.body);
     }
     if (url.pathname.indexOf("/api/") !== 0) return realFetch(url.href, init);
