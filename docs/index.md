@@ -1,6 +1,12 @@
 # Temmo
 
-**Phone chat and live activity for your coding agents.** Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Grok, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
+**Ship all night with the safe agent factory.**
+
+A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.
+
+Add NVIDIA OpenShell to run them in a sandbox on your machine.
+
+Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Grok, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
 
 <p align="center">
 <img src="demo.gif" alt="Temmo demo on a phone" width="390" />

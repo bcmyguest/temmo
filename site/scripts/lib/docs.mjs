@@ -2,6 +2,7 @@
 // renders the title), rewrites relative links, and adds frontmatter. Pure
 // functions; the filesystem work lives in sync.mjs.
 import { posix } from 'node:path';
+import { site } from '../../src/site.config.mjs';
 
 /**
  * Every docs page, in sidebar order. `slug: ''` is the home page. `label` is
@@ -14,7 +15,7 @@ export const PAGES = [
     group: 'Start',
     title: 'Temmo',
     label: 'Overview',
-    description: 'Phone chat, approvals, and live activity for Claude Code, Codex, Grok, and OpenCode agents over a private, local message bus.',
+    description: site.description,
   },
   {
     slug: 'quick-start',

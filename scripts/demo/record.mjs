@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { site } from "../../site/src/site.config.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HOOK = join(ROOT, "scripts/temmo-hook.mjs");
@@ -191,9 +192,9 @@ async function renderCards(browser, dir, captions) {
   }
   const card = (head, sub, foot) => `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:40px">
     <div role="img" aria-label="${head}" style="width:300px">${LOGO}</div>
-    <div style="font-size:22px;color:#c7d2fe;line-height:1.35">${sub}</div>
+    <div style="font-size:22px;color:#c7d2fe;line-height:1.35;text-wrap:balance">${sub}</div>
     <div style="margin-top:18px;font-size:15px;color:#94a3b8">${foot}</div></div>`;
-  const title = await shot(card("Temmo", "your agents,<br>from your phone", "Claude Code · Codex · Grok · OpenCode · pi"), "title.png");
+  const title = await shot(card("Temmo", site.tagline, site.description), "title.png");
   const end = await shot(card("Temmo", "ask · watch · answer<br>approve · get pinged", "self-hosted over a local message bus"), "end.png");
   await page.close();
   return { title, end };

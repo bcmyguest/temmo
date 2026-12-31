@@ -5,18 +5,12 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <group
-        android:scaleX="1"
-        android:scaleY="1"
-        android:translateX="-5.2"
-        android:translateY="-3.75">
-        <path
-            android:pathData="M12.5,6.5v14a4.5,4.5 0,0 0,4.5 4.5h1.5M7.5,12.5h11"
-            android:strokeWidth="3.2"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round" />
+        android:scaleX="0.5"
+        android:scaleY="0.5"
+        android:translateX="0"
+        android:translateY="0">
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M22.1,12.5a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+            android:pathData="M9 3h12v9h7.5v9H21v11a4 4 0 0 0 4 4h16v9H25A16 16 0 0 1 9 29v-8H2v-9h7zM41.5 12H46v9h-4.5zM29 10a6 6 0 0 1 12 0h-2.5v18a3.5 3.5 0 0 1-7 0V10z" />
     </group>
 </vector>

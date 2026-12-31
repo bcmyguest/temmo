@@ -3,13 +3,17 @@ import { site } from './site.config';
 
 type HeadTag = StarlightRouteData['head'][number];
 
-// Docs head tweaks: brand the social title, and keep the 404 page out of indexes.
+// Docs head tweaks: put the tagline in the home title, brand the social title, and keep the 404 page out of indexes.
 export const onRequest = defineRouteMiddleware((context) => {
   const route = context.locals.starlightRoute;
+  const home = route.id === '' || route.id === 'index';
+  const homeTitle = `${site.name}: ${site.tagline}`;
   for (const tag of route.head) {
+    if (home && tag.tag === 'title') tag.content = homeTitle;
     const key = tag.attrs?.property ?? tag.attrs?.name;
-    if ((key === 'og:title' || key === 'twitter:title') && typeof tag.attrs?.content === 'string' && tag.attrs.content !== site.name) {
-      tag.attrs.content = `${tag.attrs.content} | ${site.name}`;
+    if ((key === 'og:title' || key === 'twitter:title') && typeof tag.attrs?.content === 'string') {
+      if (home) tag.attrs.content = homeTitle;
+      else if (tag.attrs.content !== site.name) tag.attrs.content = `${tag.attrs.content} | ${site.name}`;
     }
   }
   if (route.id === '404' || context.url.pathname.endsWith('/404/') || context.url.pathname.endsWith('/404')) {

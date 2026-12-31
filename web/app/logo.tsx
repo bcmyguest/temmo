@@ -1,14 +1,10 @@
-// The temmo mark: a lowercase t whose crossbar reaches a dot, the signal to you while you are away (docs/logo.svg).
+// The temmo mark: a lowercase t whose crossbar is an axle held by a linchpin, in one colour (docs/logo.svg has the colours).
 import { cn } from "@/lib/utils";
 
-const MARK = <>
-  <path d="M12.5 6.5v14a4.5 4.5 0 0 0 4.5 4.5h1.5" strokeLinejoin="round"/>
-  <path d="M7.5 12.5h11"/>
-  <circle cx="24.5" cy="12.5" r="2.4" fill="currentColor" stroke="none"/>
-</>;
+const MARK = "M9 3h12v9h7.5v9H21v11a4 4 0 0 0 4 4h16v9H25A16 16 0 0 1 9 29v-8H2v-9h7zM41.5 12H46v9h-4.5zM29 10a6 6 0 0 1 12 0h-2.5v18a3.5 3.5 0 0 1-7 0V10z";
 
 /** The mark in the accent colour; decorative, so the wordmark beside it names the app. */
 export function Logo({ className }: { className?: string }) {
-  return <svg aria-hidden viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round"
-    className={cn("size-5 shrink-0 text-primary", className)}>{MARK}</svg>;
+  return <svg aria-hidden viewBox="0 0 32 32" fill="currentColor"
+    className={cn("size-5 shrink-0 text-primary", className)}><path transform="scale(.66667)" d={MARK}/></svg>;
 }
