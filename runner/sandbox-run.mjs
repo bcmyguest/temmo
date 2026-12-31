@@ -87,7 +87,7 @@ export async function stage({ cwd, project, harness, dir, env, log }) {
   const src = toolSources({ harness, root: cwd }, env);
   const layout = LAYOUTS[harness];
   const tree = layout.tree(src);
-  if (!tree) throw new Error(`no ${harness} install found on the host`);
+  if (!tree) throw new Error((harness === "cursor" && src.cursorProblem) || `no ${harness} install found on the host`);
   if (!src.node) throw new Error("no node found on the host for the temmo CLI");
   const tools = join(dir, "tools");
   mkdirSync(join(tools, "bin"), { recursive: true });

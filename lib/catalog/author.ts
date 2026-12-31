@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import { isValidName } from "../config.ts";
 import { childEnv, PROMPT_MAX_CHARS } from "../sessions/launch.ts";
+import { foreignCursor } from "../cursor-install.ts";
 import { cursorBinary } from "../harness.ts";
 import { findExecutable } from "../sessions/scope.ts";
 import { argv, FALLBACK_MODEL, formatHarnessModel, HARNESSES, isHarness, parseHarnessModel, type Command, type Harness } from "../harness.ts";
@@ -244,6 +245,8 @@ async function askAuthor(prompt: string, { harness, model, env = process.env, ru
   const exec = run ?? defaultExec;
   const file = run ? name : findExecutable(name, vars.PATH);
   if (!file) return { status: "failed", detail: `${name} is not installed` };
+  const foreign = foreignCursor(file);
+  if (foreign) return { status: "failed", detail: foreign };
   const result = await exec(file, args, { env: vars, cwd: env.HOME || process.cwd() });
   const reply = String(result?.stdout ?? "").trim();
   const errorText = String(result?.stderr ?? "").trim();

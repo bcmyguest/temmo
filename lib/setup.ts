@@ -11,6 +11,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { productionDistDir } from "./ui-build-output.ts";
 import { configDir, listProjects } from "./config.ts";
+import { notForeign } from "./harness.ts";
 import { ensureOperatorToken, operatorTokenFile } from "./operator-token.ts";
 import { pgReachable } from "./postgres.ts";
 import { holdTurns, inFlight, releaseTurns, runnerUnitNote } from "./deploy-tree.ts";
@@ -54,7 +55,7 @@ export const HARNESSES = [
 
 /** Whether one harness's CLI is installed: its binary, or else the fallback name older installs use. */
 export function installedHarness(h: Harness, env: NodeJS.ProcessEnv, which: Which): string {
-  return which(h.bin, env) || (h.fallback ? which(h.fallback, env) : "");
+  return notForeign(which(h.bin, env) || (h.fallback ? which(h.fallback, env) : ""), env);
 }
 
 export function defaultRun(cmd: string, args: string[], opts: RunOptions = {}): RunResult {

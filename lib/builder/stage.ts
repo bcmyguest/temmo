@@ -3,7 +3,7 @@ import * as S from "../sandbox.ts";
 import { appendFileSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix } from "node:path";
-import { cursorBinary } from "../harness.ts";
+import { cursorInstall } from "../cursor-install.ts";
 import { findExecutable } from "../sessions/scope.ts";
 import { openTasks } from "../tasks.ts";
 import { HOME_IN, NTFY_TOKEN_IN, OUT, SANDBOX, TOOLS, WORK } from "../sandbox.ts";
@@ -105,7 +105,7 @@ export function toolSources(state: BuilderState, env: Env) {
   const home = env.HOME || homedir();
   const configHome = env.XDG_CONFIG_HOME || join(home, ".config");
   const codexHome = env.CODEX_HOME || join(home, ".codex");
-  const cursorBin = findExecutable(cursorBinary(path), path);
+  const cursor = cursorInstall({ env, path, home });
   const codexBin = findExecutable("codex", path);
   const claudeHome = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
   const hostHooks = { cursor: join(home, ".cursor", "hooks.json"), codex: join(codexHome, "hooks.json"), claude: join(claudeHome, "settings.json") };
@@ -115,7 +115,7 @@ export function toolSources(state: BuilderState, env: Env) {
     oncebitten: pick("TEMMO_BUILDER_ONCEBITTEN", () => real(findOncebitten(env))),
     node, npm: node && existsSync(npm) ? npm : "",
     nodeModules: pick("TEMMO_BUILDER_NODE_MODULES", () => (existsSync(join(state.root, "node_modules")) ? real(join(state.root, "node_modules")) : "")),
-    cursorTree: pick("TEMMO_CURSOR_TREE", () => { const r = real(cursorBin); return r && existsSync(join(dirname(r), "node")) ? dirname(r) : ""; }),
+    cursorTree: pick("TEMMO_CURSOR_TREE", () => cursor.tree), cursorProblem: cursor.problem,
     codexTree: pick("TEMMO_CODEX_TREE", () => { const r = real(codexBin); return r ? dirname(dirname(r)) : ""; }),
     cursorAuth: [join(configHome, "cursor", "auth.json"), join(home, ".cursor", "auth.json")].find((p) => existsSync(p)) || "",
     // A CODEX_HOME without a login (a test shell's temp dir, say) falls back to the ~/.codex login under env's HOME.
@@ -205,7 +205,7 @@ export async function stage(state: BuilderState, paths: BuilderPaths, { env, log
   const src = toolSources(state, env);
   const toolchain = await stageToolchain(paths.stage, env, log);
   const layout = harnessLayout(state.harness, src);
-  if (!layout.tree) throw new Error(`no ${state.harness} install found on the host`);
+  if (!layout.tree) throw new Error((state.harness === "cursor" && src.cursorProblem) || `no ${state.harness} install found on the host`);
   const inTree = `${layout.dir}/${basename(layout.tree)}`;
   // Relative, so the link resolves wherever the sandbox root is mounted.
   symlinkSync(`../..${inTree.slice(SANDBOX.length)}${layout.launcher}`, join(tools, "bin", layout.name));

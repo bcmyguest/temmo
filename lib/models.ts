@@ -10,7 +10,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { MODEL_NAME, cursorBinary, modelShape } from "./harness.ts";
+import { MODEL_NAME, cursorHostFile, modelShape } from "./harness.ts";
 import { childEnv } from "./sessions/launch.ts";
 import { findExecutable } from "./sessions/scope.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- harness model-list JSON; each field is checked before use
@@ -104,7 +104,7 @@ async function cachedList(stateDir: string, env: NodeJS.ProcessEnv, { name, exec
   } catch { /* none */ }
   if (cached && now - cached.at < CURSOR_CACHE_MS) return cached.list;
   const vars = childEnv(env);
-  const file = findExecutable(executable, vars.PATH);
+  const file = executable && findExecutable(executable, vars.PATH);
   const list = file ? parse(await run(file, vars, args)) : [];
   if (!list.length) return cached?.list || [];
   try {
@@ -117,8 +117,8 @@ async function cachedList(stateDir: string, env: NodeJS.ProcessEnv, { name, exec
 /** Cursor models, from a day-old cache or a fresh `<cursor cli> --list-models`; a stale cache when the command fails. */
 export function cursorModels(stateDir: string, env: NodeJS.ProcessEnv = process.env, { now = Date.now(), run = runList }: ModelListOptions = {}): Promise<string[]> {
   const check = (name: unknown): boolean => typeof name === "string" && MODEL_NAME.test(name);
-  // A bare name: cachedList resolves it against PATH, and cursorBinary already chose which name that is.
-  const executable = cursorBinary(childEnv(env).PATH);
+  // "" when the name on PATH is another tool's, so that tool is never asked for models.
+  const executable = cursorHostFile(childEnv(env).PATH, env.HOME || undefined);
   return cachedList(stateDir, env, { name: "cursor", executable, args: ["--list-models"], parse: parseCursorModels, check, now, run });
 }
 

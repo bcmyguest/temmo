@@ -13,7 +13,8 @@ import { OPENSHELL_INSTALL, OPENSHELL_MISSING, OPENSHELL_NEEDS } from "../opensh
 import { isProjectPaused, PROJECT_PAUSED } from "../project-pause.ts";
 import { checkPrompt, sandboxArgRefusal } from "../prompt-limit.ts";
 import { runnerRequest, runnerSocket } from "../runner-request.ts";
-import { argv, childPath, claudePermissionError, claudePermissionFlag, CURSOR_BINARIES, cursorCommandFor, type Command, HARNESSES, type Harness, LAUNCH_BINARY, modelShape } from "../harness.ts";
+import { argv, childPath, claudePermissionError, claudePermissionFlag, cursorCommandFor, cursorHostFile, type Command, HARNESSES, type Harness, LAUNCH_BINARY, modelShape } from "../harness.ts";
+import { foreignCursor } from "../cursor-install.ts";
 import { modeFlags } from "../../web/lib/start-mode.js";
 import { placeCommand, SANDBOX_NAME } from "./control.ts";
 import { findExecutable, scopeLaunch, utcStamp } from "./scope.ts";
@@ -110,7 +111,7 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env, execPath = proces
 export function availableHarnesses(cfg: SessionCfg, env: NodeJS.ProcessEnv = process.env): string[] {
   const { PATH } = childEnv(env);
   const builtIn: string[] = START_HARNESSES.filter((h) => (!cfg.peers.length || cfg.peers.includes(h))
-    && (h === "cursor" ? CURSOR_BINARIES.some((name) => findExecutable(name, PATH)) : findExecutable(LAUNCH_BINARY[h], PATH)));
+    && (h === "cursor" ? cursorHostFile(PATH, env.HOME || undefined) : findExecutable(LAUNCH_BINARY[h], PATH)));
   // A configured ACP agent (lib/acp-agents.ts) is startable when its command resolves: an absolute path, or a name on PATH.
   const agents = acpAgents(env).filter((agent) => (isAbsolute(agent.command) ? existsSync(agent.command) : findExecutable(agent.command, PATH)));
   return [...builtIn, ...agents.map((agent) => agent.name)];
@@ -345,6 +346,8 @@ export async function startSession(cfg: SessionCfg, { harness = "", prompt = "",
   const command = sandbox ? placeCommand(cmd as Command, cwd, sandbox) : cmd as Command;
   const file = findExecutable(command[0], childVars.PATH);
   if (!file) return { status: "failed", detail: `${command[0]} is not installed` };
+  const foreign = foreignCursor(file);
+  if (foreign) return { status: "failed", detail: foreign };
   const dir = join(cfg.stateDir, cfg.project, "starts");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const log = join(dir, `${new Date(now()).toISOString().replace(/[:.]/g, "-")}-${harness}.log`);
