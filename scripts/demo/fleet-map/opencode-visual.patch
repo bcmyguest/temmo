@@ -16,9 +16,24 @@ index c626194..b2f59a9 100644
  
        #vanlist {
 diff --git a/src/main.js b/src/main.js
-index e4c3a7d..629420a 100644
+index e4c3a7d..946bd36 100644
 --- a/src/main.js
 +++ b/src/main.js
+@@ -28,11 +28,11 @@ scene.fog = new THREE.Fog(0x05070f, 2600, 5600);
+ const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 10, 9000);
+ 
+ // Night lighting: everything "lit" is emissive, so cheap lights still read.
+-const moonLight = new THREE.DirectionalLight(0x9db4ff, 0.55);
++const moonLight = new THREE.DirectionalLight(0x9db4ff, 8);
+ moonLight.position.set(-1200, 2200, 800);
+ scene.add(moonLight);
+-scene.add(new THREE.AmbientLight(0x2a3352, 0.9));
+-scene.add(new THREE.HemisphereLight(0x1b2440, 0x0a0d18, 0.5));
++scene.add(new THREE.AmbientLight(0x2a3352, 16));
++scene.add(new THREE.HemisphereLight(0x1b2440, 0x0a0d18, 8));
+ 
+ // ---------------------------------------------------------------------------
+ // Ground + river
 @@ -177,6 +177,9 @@ function makeWindowTexture() {
  
    for (const b of buildings) {

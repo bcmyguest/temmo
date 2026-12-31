@@ -191,8 +191,8 @@ export async function demoWorld({ dir, home, path }) {
   });
 
   return {
-    ui, operator, records, comparison,
-    /** Ends attempt n's turn as the runner does: its preview, its commit and our visual fixes on its branch, the saved ref, its last words and its record. */
+    ui, operator, records, comparison, offerPreview,
+    /** Ends attempt n's turn as the runner does: its commit and our visual fixes on its branch, the saved ref, its last words and its record. */
     finish: async (n) => {
       const { harness, message, report } = ATTEMPTS[n - 1];
       const { cwd, label } = records.get(n);
@@ -200,7 +200,6 @@ export async function demoWorld({ dir, home, path }) {
       const sha = commit(cwd, harness + "-visual.patch", "fix: small visual fixes");
       git(cwd, "update-ref", "refs/temmo/saved/" + label, sha);
       await say(n, { type: EventType.TEXT_MESSAGE_CHUNK, messageId: "report-" + n, delta: report });
-      await offerPreview(n);
       own(n, { status: "idle", lastReport: { outcome: "success", text: report, at: Date.now() } });
     },
     /** Answers as the reviewer session, in the letters it was given; REVIEW names the attempts by number. */

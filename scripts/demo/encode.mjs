@@ -39,8 +39,8 @@ const TITLE_S = 2.5;
 const END_S = 3;
 const FADE_S = 0.35;
 // A tap's ring shows for TAP_S and tightens at TAP_PRESS_S, when record.mjs clicks.
-const TAP_S = 0.55;
-export const TAP_PRESS_S = 0.4;
+const TAP_S = 0.7;
+export const TAP_PRESS_S = 0.6;
 // A dragging finger has a mark per picture, so each shows only until the next.
 const HELD_S = 0.1;
 

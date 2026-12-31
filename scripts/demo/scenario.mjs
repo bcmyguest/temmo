@@ -5,12 +5,15 @@
  */
 import { ASK_PR, MODELS, PR_URL, PROJECT, TASK } from "./story.mjs";
 
-const TYPE_MS = 45;
-// A waiting stretch (start gap, checks, reviewer) plays this many times faster.
-const WAIT_FAST = 12;
+const TYPE_MS = 28;
+// How long a settled screen stays before the next tap, and one with something to read.
+const HOLD_MS = 2500;
+const READ_MS = 4000;
+// How long each step of the two progress bars stays.
+const STEP_MS = 900;
 // Both maps play their own opening first; the film starts when each shows the whole city.
-const MAP_OPENING_MS = 2500;
-const SLOW = { timeout: 60_000 };
+const MAP_OPENING_MS = 2000;
+const SLOW = { timeout: 120_000 };
 
 /** Opens the New thread screen, where the recording starts. */
 export async function compose(page, url) {
@@ -21,137 +24,152 @@ export async function compose(page, url) {
   await page.getByText("Factory running").filter({ visible: true }).first().waitFor();
 }
 
-/** Films one version's map: the whole city, a touch that brings the camera down to the buildings, then a tap that closes Lantern Bridge. */
-async function filmMap(rec, tab, { drag, bridge, closed }) {
-  await rec.step(tab, 700);
-  await rec.step(tab, 1200, { drag });
-  await rec.step(tab, 200);
-  await rec.step(tab, 200, { tap: await bridge(tab) });
-  closed();
-  await rec.step(tab, 2600);
+/** Films one version's map: the whole city, a touch that moves the camera if one is given, then a tap that closes Lantern Bridge. */
+async function filmMap(rec, tab, { drag, bridge }) {
+  await rec.step(tab, drag ? 2000 : HOLD_MS);
+  if (drag) {
+    await rec.step(tab, 1200, { drag });
+    await rec.step(tab, 200);
+  }
+  await rec.step(tab, READ_MS, { tap: await bridge() });
 }
 
 export async function scenario({ page, rec, world }) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const attempt = (n, state = "") => page.locator(`[data-attempt="${n}"]${state}`);
-  const back = page.getByRole("button", { name: /^Back/ }).filter({ visible: true }).first();
+  const checked = (n) => page.locator(`[data-row="checks"] [data-cell="${n}"]`);
+  const checking = (n) => attempt(n).getByText("running the project's checks");
+  const link = page.getByRole("link", { name: "Open preview" });
+  const back = () => page.getByRole("button", { name: /^Back/ }).filter({ visible: true }).first().click();
+  // Both cards with their bars, as far down as the list goes.
+  const bothBars = () => page.getByRole("region", { name: "Attempts" }).evaluate((node) => { node.scrollTop = node.scrollHeight; });
 
-  /** Opens attempt n's running version from its chat, films it with watch, and returns to the thread. */
-  const tryIt = async (n, app, title, watch) => {
-    rec.caption(title, "Open what it built");
-    const link = page.getByRole("link", { name: "Open preview" });
-    const open = async () => {
-      await rec.tap(button("Open the chat with " + app));
-      // The thread shows both agents' cards until the chat replaces it.
-      await attempt(n).waitFor({ state: "detached" });
-      const card = button("Open preview");
-      await card.waitFor(SLOW);
-      // The card alone, without its Skip button, above the message box.
-      await card.evaluate((node) => { for (let box = node.parentElement; box; box = box.parentElement) if (box.scrollTop > 0) { box.scrollTop -= 70; break; } });
-      await rec.wait(700);
-      await rec.tap(card);
-      await rec.fast(() => link.waitFor(SLOW), WAIT_FAST);
-      await rec.wait(500);
-      const opened = page.waitForEvent("popup");
-      await rec.tap(link);
-      return opened;
-    };
-    // The second version opens the same way, so it plays faster.
-    const tab = await rec.fast(open, n === 1 ? 1.4 : 2);
-    await rec.unseen(async () => { await tab.waitForLoadState(); await rec.skip(tab, MAP_OPENING_MS); });
-    await watch(tab);
-    await tab.close();
-    await rec.show(page);
-    await rec.fast(async () => {
-      await rec.tap(page.getByRole("button", { name: /^Close preview of port/ }));
-      await link.waitFor({ ...SLOW, state: "detached" });
-      await rec.tap(back);
-      await attempt(n).waitFor(SLOW);
-    }, 3);
+  /** Allows attempt n's preview from its chat, so its link shows. */
+  const allowPreview = async (n, app) => {
+    await button("Open the chat with " + app).click();
+    // The thread shows both agents' cards until the chat replaces it.
+    await attempt(n).waitFor({ state: "detached" });
+    await button("Open preview").click(SLOW);
+    await link.waitFor(SLOW);
   };
-  const tryClaude = () => tryIt(1, "Claude", "Try Claude's version", async (tab) => {
-    rec.caption("Claude's version", "Every van, route and arrival time");
-    await filmMap(rec, tab, {
-      drag: [[165, 300, 85, 322], [225, 312, 315, 268]],
-      bridge: async () => { const { x, y, width, height } = await tab.getByRole("button", { name: "Close Lantern Bridge" }).boundingBox(); return { x: x + width / 2, y: y + height / 2 }; },
-      closed: () => rec.caption("Claude's version", "Bridge closed: up to 3 min later"),
-    });
-    await tab.getByText("Lantern Bridge is closed. 7 vans take a new route.").waitFor();
-  });
-  const tryQwen = () => tryIt(2, "OpenCode", "Try Qwen4's version", async (tab) => {
-    rec.caption("Qwen4's version", "Every van, route and arrival time");
-    await filmMap(rec, tab, {
-      drag: [[195, 560, 235, 480]],
-      // The bridge is a shape on the canvas, so its place is a measured one; the check below fails if the tap misses.
-      bridge: async () => ({ x: 236, y: 422 }),
-      closed: () => rec.caption("Qwen4's version", "Bridge closed: Van 3 skips a stop"),
-    });
-    await tab.getByText("Bridge closed").waitFor();
-    await tab.getByText("stop 1/3").first().waitFor();
-  });
+  const leavePreview = async (n) => {
+    await page.getByRole("button", { name: /^Close preview of port/ }).click();
+    await link.waitFor({ ...SLOW, state: "detached" });
+    await back();
+    await attempt(n).waitFor(SLOW);
+  };
+  const ready = async (tab) => { await tab.waitForLoadState(); await rec.skip(tab, MAP_OPENING_MS); };
 
   rec.caption("One task, two agents", "Claude, and Qwen4 on your own machine");
   const prompt = page.getByRole("textbox", { name: "Prompt" });
+  await rec.wait(500);
   await rec.tap(prompt);
-  await rec.fast(() => prompt.pressSequentially(TASK, { delay: TYPE_MS }), 6);
-  await rec.wait(300);
+  await prompt.pressSequentially(TASK, { delay: TYPE_MS });
+  await rec.wait(700);
   await rec.tap(button("Add another agent"));
   await page.getByText("each in its own sandbox and on its own branch").waitFor();
-  await rec.wait(300);
+  await rec.wait(HOLD_MS);
   await rec.tap(page.getByRole("listitem", { name: "Agent 2" }).getByRole("button", { name: "OpenCode" }));
-  await rec.wait(300);
+  await rec.wait(HOLD_MS);
   await rec.tap(page.getByText(MODELS.opencode[0]).filter({ visible: true }).first());
-  await rec.wait(800);
+  await rec.wait(HOLD_MS);
   await rec.tap(button("Start 2 agents"));
 
-  await rec.fast(() => attempt(1).waitFor(SLOW), WAIT_FAST);
-  rec.caption("Both build it", "Each in its own sandbox");
-  await rec.fast(() => attempt(2, '[data-phase="working"][data-place="sandbox"]').waitFor(SLOW), WAIT_FAST);
-  await rec.wait(1000);
+  await rec.cut(async () => {
+    for (const n of [1, 2]) await attempt(n, '[data-phase="working"][data-place="sandbox"]').waitFor(SLOW);
+    await bothBars();
+  });
+  rec.caption("Build, then check", "Each in its own sandbox");
+  await rec.wait(1500);
   for (const n of [1, 2]) {
-    await rec.fast(async () => { await world.finish(n); await attempt(n, '[data-phase="finished"]').waitFor(SLOW); }, WAIT_FAST);
-    await rec.wait(800);
+    await rec.cut(async () => { await world.finish(n); await attempt(n, '[data-phase="finished"]').waitFor(SLOW); await bothBars(); });
+    await rec.wait(STEP_MS);
+  }
+  // Opening the comparison starts the checks and the reviewer; the thread shows the checks too.
+  await rec.cut(async () => {
+    await button("Compare").click();
+    await checked(1).waitFor(SLOW);
+    await back();
+    await checking(1).waitFor(SLOW);
+    await bothBars();
+  });
+  await rec.wait(STEP_MS);
+  for (const n of [1, 2]) {
+    await rec.cut(async () => { await checking(n).waitFor({ ...SLOW, state: "detached" }); await bothBars(); });
+    await rec.wait(n === 1 ? STEP_MS : HOLD_MS);
   }
 
-  // Opening the comparison starts the checks and the reviewer.
   await rec.tap(button("Compare"));
-  rec.caption("Both get the same checks", "Each in a new sandbox");
-  const checked = (n) => page.locator(`[data-row="checks"] [data-cell="${n}"]`);
-  await checked(1).waitFor(SLOW);
-  await checked(1).evaluate((cell) => cell.scrollIntoView({ block: "center" }));
-  for (const n of [1, 2]) {
-    await rec.wait(400);
-    await rec.fast(() => checked(n).getByText("All passed").waitFor(SLOW), WAIT_FAST);
-  }
-  await rec.wait(1000);
-  await rec.tap(back);
-  const reviewed = world.review();
+  for (const n of [1, 2]) await checked(n).getByText("All passed").waitFor(SLOW);
+  rec.caption("Both pass the same checks", "Now try what each one built");
+  await rec.wait(READ_MS);
 
-  await tryClaude();
-  await tryQwen();
-  await reviewed;
+  await rec.cut(async () => {
+    await back();
+    for (const n of [1, 2]) await world.offerPreview(n);
+    await allowPreview(1, "Claude");
+  });
+  rec.caption("Open Claude's version", "A live preview from its sandbox");
+  await rec.wait(HOLD_MS);
+  const opened = page.waitForEvent("popup");
+  await rec.tap(link);
+  const claude = await opened;
+  await rec.unseen(() => ready(claude));
+  rec.caption("Claude's version", "Close the bridge: up to 3 min later");
+  await filmMap(rec, claude, {
+    bridge: async () => { const { x, y, width, height } = await claude.getByRole("button", { name: "Close Lantern Bridge" }).boundingBox(); return { x: x + width / 2, y: y + height / 2 }; },
+  });
+  await claude.getByText("Lantern Bridge is closed. 7 vans take a new route.").waitFor();
+  const delays = (await claude.locator("body").innerText()).match(/\d+(?= min later)/g).map(Number);
+  if (Math.max(...delays) !== 3) throw new Error("The caption says up to 3 min later; the map says " + delays);
+
+  let qwen;
+  await rec.unseen(async () => {
+    await claude.close();
+    await leavePreview(1);
+    await allowPreview(2, "OpenCode");
+    const popup = page.waitForEvent("popup");
+    await link.click();
+    qwen = await popup;
+    await ready(qwen);
+  });
+  const van3 = qwen.getByRole("button", { name: /Van 3/ });
+  await van3.getByText("stop 1/4").waitFor();
+  rec.caption("Qwen4's version", "Close the bridge: Van 3 skips a stop");
+  await filmMap(rec, qwen, {
+    drag: [[195, 560, 235, 480]],
+    // The bridge is a shape on the canvas, so its place is a measured one; the check below fails if the tap misses.
+    bridge: async () => ({ x: 236, y: 422 }),
+  });
+  await van3.getByText("stop 1/3").waitFor();
+
+  await rec.cut(async () => {
+    await qwen.close();
+    await leavePreview(2);
+    await world.review();
+    await button("Compare").click();
+    await page.getByRole("region", { name: "Suggestion" }).getByText("Suggested by a reviewer").waitFor(SLOW);
+  });
   rec.caption("Compare them", "A blind reviewer suggests one");
-  await rec.tap(button("Compare"));
-  await page.getByRole("region", { name: "Suggestion" }).getByText("Suggested by a reviewer").waitFor(SLOW);
-  for (const n of [1, 2]) await page.locator(`[data-row="checks"] [data-cell="${n}"]`).getByText("All passed").waitFor(SLOW);
-  await rec.wait(4000);
-
-  rec.caption("Keep Claude's", "It keeps every stop");
+  await rec.wait(READ_MS + 500);
   await rec.tap(button("Keep Claude"));
   await button("Yes, keep Claude").waitFor();
-  await rec.wait(500);
+  rec.caption("Keep Claude's", "It keeps every stop");
+  await rec.wait(HOLD_MS);
   await rec.tap(button("Yes, keep Claude"));
   await page.getByText("You kept Claude.").waitFor(SLOW);
-  await rec.wait(300);
+  await rec.wait(HOLD_MS);
   await rec.tap(button("Open the chat with Claude"));
 
-  rec.caption("Ask for the pull request", "The sandbox never holds your GitHub login");
   const composer = page.getByLabel("Message", { exact: true });
   await composer.waitFor();
+  rec.caption("Ask for the pull request", "The sandbox never holds your GitHub login");
+  await rec.wait(HOLD_MS);
   await rec.tap(composer);
-  await rec.fast(() => composer.pressSequentially(ASK_PR, { delay: TYPE_MS }), 3);
+  await composer.pressSequentially(ASK_PR, { delay: 2 * TYPE_MS });
+  await rec.wait(500);
   await rec.tap(page.getByRole("button", { name: /^Send · / }));
-  await rec.fast(() => world.openPr(1), 3);
+  await world.openPr(1);
   await page.getByText(PR_URL).last().waitFor(SLOW);
-  await rec.wait(2000);
+  await rec.wait(READ_MS);
 }

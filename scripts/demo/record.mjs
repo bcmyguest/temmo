@@ -71,7 +71,7 @@ async function startNext(instance) {
 async function recorder(page, dir) {
   const frames = [], cameras = [], captions = [], speeds = [], taps = [];
   const writes = [];
-  let count = 0, cdp, late = 0, pace = 1;
+  let count = 0, cdp, late = 0;
   // Recording time: wall-clock time without what stepping a page took beyond the time it shows.
   const now = () => Date.now() - late;
   const save = (picture, t, extra) => {
@@ -104,18 +104,14 @@ async function recorder(page, dir) {
       await target.scrollIntoViewIfNeeded();
       const { x, y, width, height } = await target.boundingBox();
       taps.push({ t: now(), points: [{ x: x + width / 2, y: y + height / 2 }] });
-      await wait(TAP_PRESS_S * 1000 * pace);
+      await wait(TAP_PRESS_S * 1000);
       await target.click();
-    },
-    // Plays a stretch (typing, waiting for checks) speed× faster in the output.
-    async fast(fn, speed) {
-      const before = pace;
-      speeds.push({ t: now(), speed: pace = speed });
-      try { return await fn(); } finally { speeds.push({ t: now(), speed: pace = before }); }
     },
     wait,
     // Runs fn off the recording: no pictures, and its time does not count.
     async unseen(fn) { await stopCast(); cdp = null; const from = Date.now(); await fn(); late += Date.now() - from; },
+    // Leaves out a wait or a repeated step on the phone: fn runs unseen, and the film goes on from the screen it ends on.
+    async cut(fn) { await this.unseen(fn); await show(page); },
     skip,
     // Films ms of a page's own time picture by picture. touch.tap {x, y} is shown, then tapped first; touch.drag [[fromX, fromY, toX, toY], ...] moves one finger per item meanwhile.
     async step(tab, ms, touch = {}) {
@@ -123,7 +119,7 @@ async function recorder(page, dir) {
       cdp = null;
       const film = async (length, act) => {
         const from = now();
-        await step(tab, length, (picture, at) => save(picture, from + at, at % (act ? 100 : 200) !== 0), act);
+        await step(tab, length, (picture, at) => save(picture, from + at, at % (touch.drag ? 200 : 400) !== 0), act);
         late = Date.now() - from - length;
       };
       if (touch.tap) {
