@@ -92,7 +92,8 @@ import { formatTeamOrchestrator } from "../../lib/format.ts";
 import { activityRows, groupSubagents, summarize, turnEnds, turnStarts } from "../lib/activity-rows.js";
 import { childRuns } from "../lib/child-subagents.js";
 import { fallbackName, quietCounts, sessionCounts, shownOnline, visibleWake, waitingOn } from "../lib/session-state.js";
-import { capFleet, markMoved, projectFleet } from "../lib/fleet-threads.ts";
+import { markMoved } from "../lib/fleet-threads.ts";
+import { threadFields } from "./thread-fields.ts";
 import { attentionCount, waitingItems } from "../lib/attention.js";
 import { hasLogin, loginFailure, loginNeed } from "../../lib/agent-login.ts";
 import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
@@ -1955,10 +1956,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       ...(hosted ? {} : deployedField(env)),
       updatesPaused: updatesHold?.view(),
       startable: startable(project),
-      threads: project.threads?.list(operator) || [],
-      // Every project's threads, capped, on every scope: the All projects sidebar and Home list them and count the unread ones.
-      fleetThreads: capFleet(shown.flatMap(item => item.failed ? [] : projectFleet(item.cfg.project, item.threads?.list(operator) || [],
-        item === project ? own : cardsOf(item), waitingByProject.get(item)?.items ?? [], Date.now()))),
+      // This project's threads, and every project's, capped, on every scope: the All projects sidebar and Home list them and count the unread ones.
+      ...threadFields(project.cfg.project, project.threads?.list(operator) || [], shown.filter(item => !item.failed).map(item => ({ project: item.cfg.project,
+        threads: item.threads?.list(operator) || [], agents: item === project ? own : cardsOf(item), items: waitingByProject.get(item)?.items ?? [] }))),
       // The new-session default (defaults.json startDefault, else cursor on deepseek); the form prefills it when available.
       startDefault: startDefaultSetting(env),
       // Each harness's permission mode for a new host start (permissionDefault, else claudePermissionMode or supervised); the composer's picker opens on it.

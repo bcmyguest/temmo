@@ -1,4 +1,5 @@
 // The threads of every project in one capped list, for the All projects sidebar and Home (docs/threads.md "Every project").
+import { isCrashed } from "./attention.js";
 import { sessionState } from "./session-state.js";
 import { needsYou, threadGroups, type Agent, type OperatorTask, type Thread } from "./thread-groups.ts";
 import { BELL_CAP, lastActivityOf } from "./thread-unread.js";
@@ -8,6 +9,10 @@ export type FleetThread = {
   id: string; project: string; title: string; state: FleetState; unread: boolean; harnesses: string[];
   // The newest post or run event, which decides unread, and the time the row sorts by and shows.
   activityAt: number; at: number;
+  // A crashed session, and a thread with nothing live: what a parent's thread shows of its helper.
+  failed?: boolean; done?: boolean;
+  // When a session crashed that the operator has not opened since, and how many helpers have one.
+  failedAt?: number; helpersFailed?: number;
 };
 export type FleetThreads = { threads: FleetThread[]; unread: number };
 export type FleetGroupId = "waiting" | "unread" | "working" | "afk" | "recent";
@@ -29,10 +34,13 @@ export function projectFleet(project: string, threads: Thread[], agents: Agent[]
     // An AFK hold waits for the operator with nothing to answer, so it is not Waiting on you.
     const held = row.agents.some(agent => sessionState(agent, now) === "afk")
       && !row.agents.some(agent => needsYou({ ...agent, afkHold: false }, tasks, now));
+    const failedAt = Math.max(0, ...row.agents.filter(agent => isCrashed(agent)).map(agent => Number(agent.offlineAt) || 0));
+    const unopened = Boolean(row.failed) && !(typeof row.seenAt === "number" && row.seenAt >= failedAt);
     return {
       id: row.id, project, title: row.title || row.branch || row.id, harnesses: row.harnesses, activityAt, at: Math.max(activityAt, row.updatedAt || 0),
       state: held ? "afk" : row.shown === "waiting" ? "waiting" : row.shown === "working" ? "working" : "",
       unread: row.status !== "archived" && row.unread === true,
+      ...(row.failed ? { failed: true } : {}), ...(unopened ? { failedAt } : {}), ...(row.shown === "settled" ? { done: true } : {}),
     };
   });
 }
@@ -58,8 +66,9 @@ export function markMoved<T extends Card>(cards: T[], others: { project: string;
 export function capFleet(rows: FleetThread[]): FleetThreads {
   const sorted = [...rows].sort((a, b) => b.at - a.at);
   const unread = sorted.filter(row => row.unread);
-  const rest = sorted.filter(row => !row.state && !row.unread);
-  const kept = new Set([...sorted.filter(row => row.state), ...unread.slice(0, BELL_CAP), ...rest.slice(0, RECENT)]);
+  const urgent = (row: FleetThread) => Boolean(row.state || row.helpersFailed || row.failedAt !== undefined);
+  const rest = sorted.filter(row => !urgent(row) && !row.unread);
+  const kept = new Set([...sorted.filter(urgent), ...unread.slice(0, BELL_CAP), ...rest.slice(0, RECENT)]);
   return { threads: sorted.filter(row => kept.has(row)), unread: unread.length };
 }
 
@@ -78,6 +87,7 @@ export function readFleet(fleet: FleetThreads | undefined, opened: Record<string
 export function fleetGroups(threads: FleetThread[]): Record<FleetGroupId, FleetThread[]> {
   const groups: Record<FleetGroupId, FleetThread[]> = { waiting: [], unread: [], working: [], afk: [], recent: [] };
   for (const row of threads) groups[row.state === "waiting" ? "waiting" : row.unread ? "unread" : row.state || "recent"].push(row);
+  groups.recent.sort((a, b) => Number(Boolean(b.helpersFailed)) - Number(Boolean(a.helpersFailed)));
   return groups;
 }
 

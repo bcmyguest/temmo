@@ -1,19 +1,21 @@
 "use client";
-// The thread chat's agent strip: one chip per session in the thread, lead first; a chip opens that agent's own chat.
+// The thread chat's agent strip: one chip per session in the thread, lead first, between the thread it helps and its helpers.
 import { STATE_LABELS, sessionState } from "@/lib/session-state";
 import { shortName, type Agent, type Thread } from "@/lib/thread-groups";
 import { cn } from "@/lib/utils";
 import { AgentName } from "./agent-mark";
 import { Dot } from "./chat-shared";
+import { HelperChips, ParentChip, type OpenThread } from "./helper-threads";
 
-export function ThreadAgents({ thread, agents, now, open }: { thread?: Thread; agents: Agent[]; now: number; open: (session: string) => void }) {
+export function ThreadAgents({ thread, agents, now, open, openThread }: { thread?: Thread; agents: Agent[]; now: number; open: (session: string) => void; openThread?: OpenThread }) {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   const ids = thread?.sessions || [];
   const ordered = thread?.leadSession && ids.includes(thread.leadSession) ? [thread.leadSession, ...ids.filter(id => id !== thread.leadSession)] : ids;
   const shown = ordered.map(id => byId.get(id)).filter((agent): agent is Agent => Boolean(agent));
-  if (!shown.length) return null;
+  if (!shown.length && !thread?.parent?.title && !thread?.helpers?.length) return null;
   return <nav aria-label="Agents in this thread" className="shrink-0 border-b bg-background">
     <ul className="mx-auto flex w-full max-w-3xl gap-1.5 overflow-x-auto px-3 py-1.5">
+      {openThread && <ParentChip parent={thread?.parent} open={openThread}/>}
       {shown.map(agent => {
         const name = shortName(agent, thread?.title) || agent.id;
         const state = agent.gone ? "offline" : sessionState(agent, now);
@@ -28,6 +30,7 @@ export function ThreadAgents({ thread, agents, now, open }: { thread?: Thread; a
           </button>
         </li>;
       })}
+      {openThread && <HelperChips helpers={thread?.helpers} open={openThread}/>}
     </ul>
   </nav>;
 }

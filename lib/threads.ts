@@ -5,6 +5,10 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { worktreeRoot } from "./sessions/registry.ts";
+import { parentsElsewhere } from "./thread-parents.ts";
+import { TEXT_MAX, UNTITLED, clean, fallbackTitle, leadOf, nextTitle, sessionTitle } from "./thread-titles.ts";
+
+export { UNTITLED, leadOf, nextTitle, sessionTitle };
 
 // oxlint-disable-next-line typescript/no-explicit-any -- database rows and request fields are untyped JSON
 type Json = any;
@@ -61,19 +65,12 @@ export const TITLE_SOURCES = ["auto", "operator"];
 const SYNC_LOCK = 7306459; // pg_advisory_xact_lock key: one sync assigns at a time
 const SESSION = /^[a-z0-9-]+#[a-f0-9]{16}$/;
 const BRANCH = /^\S{1,200}$/;
-const TEXT_MAX = 200;
 const URL_MAX = 500;
 const SYNC_MAX = 2000;
-const PROMPT_TITLE_MAX = 60;
-export const UNTITLED = "Untitled";
-// A worktree or subagent label repeats the address and names nothing.
-const MACHINE_NAME = /^agent-[0-9a-f]{8,}$/i;
 
 function bad(message: string, status = 400) {
   return Object.assign(new Error(message), { status });
 }
-
-const clean = (value: unknown, max = TEXT_MAX) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 
 function text(value: unknown, name: string, max = TEXT_MAX): string {
   if (value === undefined || value === null) return "";
@@ -168,49 +165,6 @@ export async function migrateThreads(client: Queryable, schema: string): Promise
   const sources = TITLE_SOURCES.map((s) => `'${s}'`).join(",");
   await client.query(`ALTER TABLE ${schema}.threads ADD COLUMN IF NOT EXISTS title_source TEXT CHECK (title_source IN (${sources}))`);
 }
-
-type TitleInput = { activity?: unknown; prompt?: unknown; name?: unknown };
-
-/** The title a lead session gives its thread: its set_identity activity line, else its first prompt's first line, clipped to 60. */
-export function sessionTitle({ activity, prompt }: TitleInput): string {
-  const line = (value: unknown) => String(value ?? "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).find(Boolean) || "";
-  return clean(line(activity)) || clean(line(prompt), PROMPT_TITLE_MAX);
-}
-
-/** A title when the session has given none: its name, else the worktree folder; never the session address. */
-function fallbackTitle(s: TitleInput, worktree: string, base: string): string {
-  const name = typeof s.name === "string" ? clean(s.name) : "";
-  if (name && !name.includes("#") && !MACHINE_NAME.test(name)) return name;
-  return worktree && worktree !== base ? path.basename(worktree) : UNTITLED;
-}
-
-// The names the sync gave before sessions named their threads: an address, or the worktree folder.
-const placeholder = (title: string, worktree: string) => title.includes("#") || Boolean(worktree && title === path.basename(worktree));
-// A pattern run's thread before its session names it.
-const RUN_TITLE = /^run \S+$/;
-const flat = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
-
-/**
- * The thread's next title from its lead session, or null to keep it: an operator rename keeps it; a row from before
- * title_source changes only while its title is a placeholder; an auto title follows the activity line, and takes a prompt
- * title only over a fallback or a title cut from that same prompt, so a later prompt never replaces the first.
- */
-export function nextTitle(thread: { title: string; titleSource?: string | null; worktree?: string }, lead: TitleInput, base = ""): string | null {
-  if (thread.titleSource === "operator") return null;
-  const worktree = thread.worktree || "";
-  const own = sessionTitle(lead);
-  const stale = placeholder(thread.title, worktree);
-  if (thread.titleSource !== "auto" && !stale) return null;
-  const fallback = fallbackTitle(lead, worktree, base);
-  const filler = stale || thread.title === fallback || thread.title === UNTITLED || RUN_TITLE.test(thread.title);
-  const activity = sessionTitle({ activity: lead.activity });
-  const fromPrompt = Boolean(thread.title) && flat(lead.prompt).startsWith(flat(thread.title));
-  const next = activity || (own && (filler || fromPrompt) ? own : stale ? fallback : thread.title);
-  return next !== thread.title ? next : null;
-}
-
-/** The session a thread is named after: its lead, else its first member. */
-export const leadOf = (thread: { leadSession?: string | null; sessions?: string[] }): string => thread.leadSession || thread.sessions?.[0] || "";
 
 /** Where a thread runs: "main" for the project root, else its worktree folder; "" without a worktree. */
 export function threadPlace(worktree: unknown, root = ""): string {
@@ -397,12 +351,14 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
         created += 1;
         return thread;
       };
+      // A parent that works in another project: its thread there becomes the parent of the thread opened here.
+      const elsewhere = await parentsElsewhere(client, schema, project, input.filter((s) => !member.has(s.address)).map((s) => s.parent));
       const place = async (s: Json) => {
         const where = tree(s);
         const parent = typeof s.parent === "string" ? member.get(s.parent) : undefined;
         if (parent && (parent.worktree === where || !parent.worktree)) return parent;
-        const titled = { worktree: where, branch: branchOf(s) };
-        if (parent) return open({ ...titled, title: titleOf(s, where), parentThreadId: parent.id });
+        const titled = { worktree: where, branch: branchOf(s), parentThreadId: parent?.id ?? elsewhere.get(s.parent) };
+        if (parent) return open({ ...titled, title: titleOf(s, where) });
         if (typeof s.patternRun === "string" && s.patternRun) {
           const run = [...threads.values()].find((t) => t.patternRun === s.patternRun && t.status !== "archived");
           return run || open({ ...titled, title: sessionTitle(s) || `run ${s.patternRun}`, patternRun: s.patternRun });

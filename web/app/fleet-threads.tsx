@@ -38,6 +38,7 @@ export function FleetRow({ row, now, open, current = false }: { row: FleetThread
         {row.harnesses.map(peer => <HarnessMark key={peer} peer={peer} className="size-3.5"/>)}
         <span className="min-w-0 truncate">{row.project}</span>
         {row.state && <span className={cn("shrink-0", !current && row.state === "waiting" && "text-primary", !current && row.state === "working" && "text-live")}>· {STATE[row.state]}</span>}
+        {row.helpersFailed && <span data-helpers-failed={row.helpersFailed} className="shrink-0 font-medium text-destructive">· {row.helpersFailed} {row.helpersFailed === 1 ? "helper" : "helpers"} failed</span>}
         {current && <span className="shrink-0 font-medium text-foreground">· Open now</span>}
       </span>
     </button>
@@ -75,7 +76,7 @@ export function FleetThreadList({ fleet, now, open, filter }: { fleet: FleetThre
 /** Home's threads: the ones no session card above already shows, unread first, with the count that opens the unread list. A phone adds the search and the way to every thread. */
 export function RecentThreads({ fleet, now, open, filter, search, openAll }: { fleet: FleetThreads; now: number; open: Open; filter: UnreadFilter; search?: ReactNode; openAll?: () => void }) {
   const quiet = fleet.threads.filter(row => !row.state);
-  const rows = [...quiet.filter(row => row.unread), ...quiet.filter(row => !row.unread)].slice(0, RECENT_ON_HOME);
+  const rows = [...quiet.filter(row => row.unread || row.helpersFailed), ...quiet.filter(row => !row.unread && !row.helpersFailed)].slice(0, RECENT_ON_HOME);
   if (!rows.length && !fleet.unread && !(openAll && fleet.threads.length)) return null;
   return <section aria-label="Recent threads" data-recent-threads>
     <div className="flex items-center gap-2 pb-2">

@@ -4,6 +4,7 @@ import { isWorking, sessionState } from "./session-state.js";
 import { threadStatus } from "./threads.js";
 import { isCrashed, waitingItems } from "./attention.js";
 import { isUnread } from "./thread-unread.js";
+import { helpersApart, helpersIn, isHelper, type HelperThread, type ParentThread } from "./helper-threads.ts";
 
 export type Agent = {
   id: string; peer?: string; name?: string; identityName?: string; generatedName?: boolean; gone?: boolean;
@@ -16,6 +17,8 @@ export type Thread = {
   place?: string; titleSource?: string | null; patternRun?: string | null;
   // The operator's last-opened time and the newest post another peer wrote (lib/thread-seen.ts, web/server/threads.ts).
   seenAt?: number | null; lastPostAt?: number | null; ownPostAt?: number | null;
+  // The thread this one helps, and the helpers it shows inside itself with their full count (web/lib/helper-threads.ts).
+  parentThreadId?: string | null; parent?: ParentThread; helpers?: HelperThread[]; helperCount?: number; helpersFailed?: number;
 };
 export type ThreadRow = Thread & { shown: string; agents: Agent[]; harnesses: string[]; failed?: string; unread?: boolean };
 export type OperatorTask = { id?: string; title?: string; owner?: string; status?: string; question?: { by?: string; answer?: unknown } | null };
@@ -65,7 +68,9 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
   const groups = Object.fromEntries(GROUPS.map(([id]) => [id, [] as ThreadRow[]])) as Record<GroupId, ThreadRow[]>;
   for (const thread of threads) {
     const sessions = (thread.sessions || []).map(id => byId.get(id)).filter((agent): agent is Agent => Boolean(agent));
-    const status = threadStatus(thread.status, sessions, now, (thread.sessions || []).length) as string;
+    const own = threadStatus(thread.status, sessions, now, (thread.sessions || []).length) as string;
+    // A helper at work means its parent's thread is at work.
+    const status = (own === "active" || own === "settled") && helpersIn(thread, "working") > 0 ? "working" : own;
     const shown = sessions.some(agent => !agent.gone && needsYou(agent, tasks, now)) ? "waiting" : status;
     const harnesses = [...new Set((thread.sessions || []).map(id => byId.get(id)?.peer || id.split("#")[0]).filter(Boolean))];
     // A crashed run is Failed with its reason, never Waiting on you.
@@ -79,8 +84,9 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
   return groups;
 }
 
-// My threads keeps the operator's groups; Automation holds one row per run; homes is the one thread each session is drawn in.
-export type SidebarSections = { mine: Record<GroupId, ThreadRow[]>; automation: RunRow[]; homes: Map<string, Thread> };
+// My threads keeps the operator's groups, helpers the ones it shows apart; Automation holds one row per run; homes is the one
+// thread each session is drawn in.
+export type SidebarSections = { mine: Record<GroupId, ThreadRow[]>; helpers: ThreadRow[]; automation: RunRow[]; homes: Map<string, Thread> };
 
 // The title a pattern run's thread carries before its session names it (lib/threads.ts RUN_TITLE).
 const RUN_TITLE = /^run \S+$/;
@@ -88,10 +94,17 @@ const RUN_TITLE = /^run \S+$/;
 /**
  * The sidebar's two sections. My threads: the operator's threads, grouped as threadGroups groups them. Automation: one row
  * per team, pattern or factory run (a thread with a patternRun), waiting runs first, then the newest. A run whose threads
- * are all archived leaves Automation unless a member waits; the waiting threads are the same ones threadGroups counts.
+ * are all archived leaves Automation unless a member waits; the waiting threads are the same ones threadGroups counts. A
+ * helper leaves My threads for its parent's thread, unless it waits or is archived.
  */
 export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = [], runs: PatternRun[] = []): SidebarSections {
   const mine = threadGroups(threads.filter(thread => !thread.patternRun), agents, now, tasks);
+  const helpers: ThreadRow[] = [];
+  for (const [id] of GROUPS) {
+    if (id === "waiting" || id === "archived") continue;
+    helpers.push(...helpersApart(mine[id], threads));
+    mine[id] = mine[id].filter(row => !isHelper(row));
+  }
   const byRun = new Map<string, ThreadRow[]>();
   for (const row of Object.values(threadGroups(threads.filter(thread => thread.patternRun), agents, now, tasks)).flat()) {
     const id = String(row.patternRun);
@@ -113,7 +126,7 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
     });
   }
   automation.sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.updatedAt - a.updatedAt);
-  return { mine, automation, homes: threadsBySession(threads) };
+  return { mine, helpers, automation, homes: threadsBySession(threads) };
 }
 
 /**
@@ -124,7 +137,7 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
 export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = [], idleMs: number = INACTIVE_MS): Thread[] {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   const asked = new Set(tasks.filter(asksOperator).flatMap(task => [task.question?.by, task.owner]));
-  return threads.filter(thread => thread.status !== "archived" && !thread.pinned && now - (thread.updatedAt || 0) > idleMs
+  return threads.filter(thread => thread.status !== "archived" && !thread.pinned && !thread.helpers?.some(helper => helper.state) && now - (thread.updatedAt || 0) > idleMs
     && (thread.sessions || []).every(id => {
       const agent = byId.get(id);
       if (asked.has(id)) return false;

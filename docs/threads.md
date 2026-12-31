@@ -79,6 +79,7 @@ The thread store's `sync` (`lib/threads.ts`) gives every unassigned session a th
 |---|---|
 | has a `parent` with a thread, and runs in that thread's worktree | the parent's thread (spawn_agent children, native child sessions) |
 | has a `parent` with a thread, in another worktree | a child thread for its worktree, `parent_thread_id` set |
+| has a `parent` whose thread is in another project | by the rows below, in its own project; a thread opened for it has `parent_thread_id` set to the parent's thread ([Helpers](#helpers)) |
 | belongs to a pattern run (owned record `patternRun`) | the run's thread, found by `pattern_run`, unless archived |
 | runs in a worktree under the project (`.claude/worktrees/<name>`) | the oldest thread with that worktree path that is not archived, else a new one |
 | runs in the project root | a new thread of its own |
@@ -93,6 +94,18 @@ Callers:
 - The UI server posts unassigned sessions to `POST /threads/sync` when a project's registry changes, so hook-recorded sessions get a thread within one change.
 - A UI start creates a thread titled from the first prompt's first line (60 characters; `Untitled` without a prompt) and attaches the new session, or attaches it to the `thread` the request names. A start in a thread runs on the thread's worktree at the default place, as a tag posted there does: a runner session in OpenShell with full access (the default `startPlace`), or on the host in the worktree when `startPlace` is `folder` or `worktree`, or you allow it where there is [no sandbox](phone-ui.md#when-there-is-no-sandbox). A chat tag posted in a thread (`@pi …` with the thread's composer open) starts its session in the thread's worktree and attaches it to that thread, so a tag inside a thread never opens a new one. Like a tag outside a thread, it takes the default place: with OpenShell (the default `startPlace`) it is a runner session in OpenShell on the thread's worktree, with full access; with `startPlace` `folder` or `worktree` it runs on the host there. A Codex, Cursor or OpenCode start in Agent mode is a runner session (`web/server/ui.ts` start action): the chat and thread show its replies and failures, and Stop works. Claude starts and Plan or Ask starts stay one-shot CLI runs.
 - An operator message sent with `thread` carries `threadId` in its envelope and `thread_id` on its event row.
+
+### Helpers
+
+A thread is one piece of work. An agent that another agent starts helps with that work, so its thread shows inside the thread it helps, in any project.
+
+- `sync` looks up the parent's thread in every project (`lib/thread-parents.ts`): the one in the session's own project first, else the one the parent joined last. The helper's thread stays in the project whose code it works on. It keeps its worktree, branch, diff, pull requests, channel, permissions and unread state there; `parent_thread_id` is the only link across projects. No session gets a membership row in another project.
+- A parent without a thread, a session without a parent, and a thread the operator started leave the thread top-level. So does pinning it.
+- The UI server links the threads of every open project (`linkHelpers` in `web/lib/helper-threads.ts`): a helper's row carries `parent`, the first thread up its chain; that thread carries `helpers` (20 at most, busy ones first) and `helperCount`.
+- A helper leaves the thread lists, Home, the live line, the composer's thread picker and the unread count. A thread whose helper works counts as working. A crashed helper shows as **1 helper failed** on its parent's row, in the sidebar and in the list of every project, until the operator opens the helper after the failure or it runs again; opening the parent does not clear it. Under a parent with no row, the failed helper keeps its own.
+- A helper that waits on the operator keeps a row of its own in **Waiting on you**, which names the thread it helps, until it is answered.
+- A project's **Helpers** group, shut at first, holds the helpers whose parent's thread is in another project, archived or not open. Archived helpers stay in the Archived group.
+- **Archive inactive** leaves a thread while a helper of it works or waits.
 
 ## One branch per thread
 
@@ -153,6 +166,8 @@ The UI server's sync posts a known lead again when `nextTitle` says its thread's
 The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Waiting on you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Waiting on you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
 
 A thread row's title is the task's own title when the thread starts "Task <id>" and the task list holds that id (`taskThreadTitle` in `web/lib/thread-groups.ts`). Under it the row names the lead agent by harness or model and its state, such as "Claude · Working" (`web/app/thread-agent-line.tsx`). The row's `…` menu starts with the raw session address, which replaces the old place line.
+
+Under a thread's sessions come its [helpers](#helpers) that no link above already names: five live ones, then **N finished helpers**. The thread chat's agent strip has a chip per helper, and a helper's strip starts with a chip back to the thread it helps.
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
 
@@ -236,7 +251,7 @@ Tapping a session whose thread has a branch and worktree opens its chat with the
 
 Closing the new-session composer (its X or Escape) returns to the chat it was opened from: the thread chat, a session chat, or the project chat.
 
-In the sidebar a session is a row in its own thread only, the one `thread_sessions` names. A child that works in another thread shows under its parent as an underlined link, `↗ <name> in thread <title>`, which opens the child in its own thread; the link carries no state, and the parent's thread leaves the child out of its "N working" count. A child no thread lists yet nests under its parent.
+In the sidebar a session is a row in its own thread only, the one `thread_sessions` names. A child that works in another thread shows under its parent as an underlined link, `↗ <name> in thread <title>`, which opens the child in its own thread; the link says only whether the child works, and the parent's thread leaves the child out of its "N working" count. A child no thread lists yet nests under its parent.
 
 A subagent run row under a session in the sidebar opens the run's transcript as the main chat ([Subagents](phone-ui.md#subagents)).
 

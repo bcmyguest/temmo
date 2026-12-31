@@ -60,7 +60,7 @@ export function SessionTree({ sessions, all, homes, label, title, selected, now,
   const folded = roots.filter(agent => endedSession(agent, own));
   const node = (agent: Agent, depth: number): React.ReactNode => <SessionItem key={agent.id} agent={agent} name={agent.missing ? agent.peer + " session " + agent.id.split("#")[1]?.slice(0, 6) : shortName(agent, title)} selected={selected} now={now} open={open} listen={listen} stop={stop}>
     {[...(depth < 3 ? childrenOf(agent.id).map(child => node(child, depth + 1)) : []),
-      ...linksOf(agent.id).map(child => <LinkedSession key={child.id} agent={child} thread={homes?.get(child.id)} open={open} listen={listen}/>)]}
+      ...linksOf(agent.id).map(child => <LinkedSession key={child.id} agent={child} thread={homes?.get(child.id)} working={sessionState(child, now) === "working"} open={open} listen={listen}/>)]}
   </SessionItem>;
   const holds = (agent: Agent, depth: number): boolean => agent.id === selected.session || (depth < 3 && childrenOf(agent.id).some(child => holds(child, depth + 1)));
   const current = selected.level === "session" && folded.some(agent => holds(agent, 0));
@@ -70,8 +70,8 @@ export function SessionTree({ sessions, all, homes, label, title, selected, now,
   </ul>;
 }
 
-/** A child that works in its own thread: a link there, with no state of its own here. */
-function LinkedSession({ agent, thread, open, listen }: { agent: Agent; thread?: Thread; open: OpenSession; listen?: Listen }) {
+/** A child that works in its own thread: a link there, which says only whether it works. */
+function LinkedSession({ agent, thread, working, open, listen }: { agent: Agent; thread?: Thread; working?: boolean; open: OpenSession; listen?: Listen }) {
   const name = shortName(agent) || short(agent.id);
   const where = "in thread " + (thread?.title || thread?.branch || "Untitled");
   return <li className="flex min-w-0 items-center">
@@ -80,6 +80,7 @@ function LinkedSession({ agent, thread, open, listen }: { agent: Agent; thread?:
       <ArrowUpRight aria-hidden className="size-3 shrink-0"/>
       <span className="min-w-0 truncate underline underline-offset-2">{name}</span>
       <span className="min-w-0 flex-1 truncate">{where}</span>
+      {working && <StateText state="working"/>}
     </button>
     {listen && <ListenToggle agent={agent} name={name} listen={listen}/>}
   </li>;
