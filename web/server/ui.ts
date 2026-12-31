@@ -2179,7 +2179,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   const mergeGateAt = (number: number, headSha: string) => {
     const linked = taskReviewedAt(headSha);
     const answered = linked ? heldAnswer(linked.task, number, headSha) : null;
-    return { operatorMerge: answered === "merge", hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
+    return { operatorMerge: answered === "merge", book: linked?.tasks ? { tasks: linked.tasks, id: linked.task.id, by: "land" } : undefined, hold: linked && answered === null ? mergeHold(linked.tasks, linked.task.id, headSha, number) : undefined };
   };
 
   // A project's checkout and the tasks that can approve its PRs; the host checkout takes every project's reviews.
@@ -3466,7 +3466,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   const factoryBrief = (cfg: Json, ticked: Set<string>) => (({ state, held }) => ({ state, held }))(shownFactory(cfg, ticked));
-  const factorySteps = createFactorySteps({ sweeping: cfg => shownFactory(cfg).ticks, list: async cfg => prFlow.projects([prProject(projectFor(cfg.project))], env, false) });
+  const factorySteps = createFactorySteps({ sweeping: cfg => shownFactory(cfg).ticks, list: async cfg => prFlow.projects([prProject(projectFor(cfg.project))], env, false), merged: async (cfg, since) => prFlow.merged(taskRoot(projectFor(cfg.project)), since) });
 
   /** The factory sheet's status; the next tick costs a runner request, so the snapshot leaves it out. */
   async function sheetStatus(cfg: Json) {

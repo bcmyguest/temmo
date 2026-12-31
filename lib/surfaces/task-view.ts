@@ -3,7 +3,9 @@ import { ID_MAX, STATUSES, TASK_PRIORITIES, leftOut, openTasks, priorityOf, sort
 import {
   RESERVATION_GLOB_MAX, RESERVATION_MODES, RESERVATION_REASON_MAX, RESERVATION_TTL_MAX_MS, type Reservation, type ReservationMode, activeReservations,
 } from "../reservations.ts";
+import { mayWriteLine } from "../task-turn.ts";
 import { assertPrCap } from "../factory-pr-cap.ts";
+import { lineText } from "../task-now.ts";
 import { IDENTITY } from "./schema.ts";
 import type { SurfaceConfig, TaskView } from "./types.ts";
 
@@ -28,6 +30,7 @@ export const TASK_UPDATE_SCHEMA = {
     owner: { type: "string", pattern: "^[a-z0-9-]{1,24}#[a-f0-9]{16}$" },
     block_on: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength: 40 },
     progress: { type: "string", minLength: 1 },
+    now: { type: "string", minLength: 1, maxLength: 500 },
     ask: { type: "string", minLength: 1, maxLength: 500 },
     options: { type: "array", maxItems: 6, items: { type: "string", minLength: 1, maxLength: 80 } },
     clear_question: { type: "boolean" },
@@ -52,6 +55,7 @@ export interface TaskUpdateArgs {
   clear_owner?: boolean;
   create?: boolean;
   progress?: string;
+  now?: string;
 }
 
 export const RESERVE_PATHS_SCHEMA = {
@@ -155,6 +159,14 @@ export async function updateTask(cfg: SurfaceConfig, args: TaskUpdateArgs, env: 
   // The changes and the progress note are one store transaction: all of them are validated, or none is written.
   if (args.progress !== undefined) patch.progress = { by: `${cfg.peer}#${cfg.session}`, text: args.progress };
   if (args.status === "building") assertPrCap(cfg, backend.list().find((task) => task.id === args.id), args.id, patch);
+  if (args.now !== undefined) {
+    const task = args.create ? {} : backend.get(args.id);
+    if (!claim && !mayWriteLine(cfg, args.owner ? { ...task, owner: args.owner } : task, caller)) throw new Error(`only the owner of ${args.id}, its reviewer or the operator says what happens on it now`);
+    if (!lineText(args.now)) throw new Error("now needs one line of text");
+    // A line alone skips the store write when it repeats the last one.
+    if (Object.keys(patch).length) patch.now = { by: caller, text: args.now };
+    else await backend.now(args.id, { kind: "line", by: caller, text: args.now });
+  }
   if (Object.keys(patch).length) await backend.update(args.id, patch, Date.now());
   const missing = args.progress === undefined ? "" : leftOut(args.progress);
   return { task: taskView(backend.get(args.id)), ...(missing ? { notes: [`progress: ${missing}`] } : {}) };

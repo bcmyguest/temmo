@@ -4,6 +4,7 @@
 // Every failure to read that answer refuses: a gate that did not run, was killed, or named another head.
 import { fileURLToPath } from "node:url";
 import type { LandRun } from "./land.ts";
+import { type Book, failureOf, trackWork } from "./task-now.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the gate prints JSON
 type Json = any;
@@ -17,7 +18,19 @@ export type GateOptions = {
   operatorMerge?: boolean;
   /** Receives the ask ("Merge #N? risk high: ...") before a high-risk PR is refused, so the caller can block its task on it. */
   hold?: (question: string) => Promise<void>;
+  /** The task that shows the merge while it runs, and its result. */
+  book?: Book;
 };
+export type GateBook = Book;
+type Merged = { status: number | null; stdout?: string; stderr?: string };
+
+/** Runs one `gh pr merge` of PR number at head and shows it on its task: merging, then merged or refused. */
+export function trackMerge<T extends Merged>(book: Book | undefined, number: number, head: string, merge: () => Promise<T>): Promise<T> {
+  return trackWork(book, { step: "land", text: `merging #${number}`, head }, merge, result => result.status === 0
+    ? { text: `merged #${number}` }
+    : { text: `merge of #${number}`, failure: failureOf("merge refused", String(result.stderr ?? "").trim().split("\n")[0] || `exit ${result.status}`) });
+}
+
 /** Temmo's own harness CLI: the gated repo (jev-debugger and others) has no harness-core of its own. */
 const HARNESS_BIN = fileURLToPath(new URL("../harness-core/bin/harness.mjs", import.meta.url));
 

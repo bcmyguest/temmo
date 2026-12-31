@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { execRun, finishBranch, LandRefused } from "./land.ts";
 import { sessionsOfRun } from "./pattern-runs.ts";
 import { passJs } from "./surfaces/types.ts";
+import { bookFor } from "./task-now.ts";
 import type { openTasks } from "./tasks.ts";
 
 export const LAND_FINISH_PREFIX = "LAND_FINISH ";
@@ -51,7 +52,7 @@ export async function finishMemberBranch({ record, run, root, proof, syncBack, t
   const landing = run.definition?.landing;
   if (!proof && landing !== "branch") throw new LandRefused("LAND_FINISH needs a proof unless the team's landing is branch");
   await syncBack();
-  return finish(branch, passJs({ ...(landing ? { landing } : {}), proof, cwd: worktree, tasks, by: record.address }));
+  return finish(branch, passJs({ ...(landing ? { landing } : {}), proof, cwd: worktree, tasks, by: record.address, book: bookFor(tasks, { owner: record.address, run: run.id }, record.address) }));
 }
 
 /** One line for the operator: the PR, the packet's task, or the pushed branch. */

@@ -5,10 +5,10 @@ const DAY_MS = 86_400_000;
 const STOPPED_SHOWN = 3;
 const touched = task => Math.max(task.updated || 0, task.last?.at || 0, task.at || 0);
 
-/** {working, stopped} from the board tasks: a build or review whose owner is live is working, every other open task is stopped. */
+/** {working, stopped} from the board tasks: one whose owner is live, or that Temmo verifies or merges right now, is working. */
 export function groupBoard(board, ownerStates) {
   const working = [], stopped = [];
-  for (const task of board) (agendaGroup(task, ownerStates) === "progress" ? working : stopped).push(task);
+  for (const task of board) (task.live || agendaGroup(task, ownerStates) === "progress" ? working : stopped).push(task);
   return { working, stopped };
 }
 

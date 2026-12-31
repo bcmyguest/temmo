@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LandRun } from "./land.ts";
 import { headApproval, pushRebased, reviewersOf, runOfBranch } from "./merge-sweep.ts";
+import type { Book, NowStore } from "./task-now.ts";
 import { verifyAt, type VerifyRecord } from "./verify-record.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh JSON and task records
 type Json = any;
-type Tasks = { list(): Json[]; update(id: string, patch: Json): Promise<Json> };
+type Tasks = { list(): Json[]; update(id: string, patch: Json): Promise<Json> } & NowStore;
 type RunOf = (id: string) => Json | undefined;
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -21,7 +22,7 @@ export type RefreshOptions = {
   /** Whether the run a branch names is still running; its sessions own their PR. */
   live: (runId: string) => boolean;
   log?: (line: string) => void;
-  verify?: (url: string, cwd: string, rev: string, run: LandRun) => Promise<VerifyRecord>;
+  verify?: (url: string, cwd: string, rev: string, run: LandRun, book?: Book) => Promise<VerifyRecord>;
 };
 
 /**
@@ -65,7 +66,7 @@ export async function refreshRedVerifies({ cwd, run, tasks, runOf, live, log = (
         head = moved.slice("rebased ".length);
         await tasks.update(task.id, { progress: { by: SWEEP, text: `restacked ${pr.headRefOid} as ${head} onto main ${main.slice(0, 12)}: its verify was red on an old base; patch-id unchanged` } });
       }
-      const result = await verify(pr.url, cwd, head, run);
+      const result = await verify(pr.url, cwd, head, run, { tasks, id: task.id, by: SWEEP });
       note(`#${pr.number} (${task.id}): ${head === pr.headRefOid ? "recorded" : `moved onto main as ${head.slice(0, 12)}, recorded`} verify: ${result.ok ? "passed" : result.error ?? `exit ${result.exitCode}`}`);
     } finally {
       await git(cwd, "update-ref", "-d", ref);
