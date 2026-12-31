@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Agent } from "@/lib/thread-groups";
 import type { BoardTask } from "../../lib/factory-home";
 import type { AttemptPhase, AttemptView, ComparisonView } from "@/lib/compare";
-import { waitingFollowUp } from "@/lib/follow-ups";
+import { followUpWaits } from "@/lib/follow-ups";
 import { cn } from "@/lib/utils";
 import { KeptLine } from "./compare-keep";
 import { WorkingCard } from "./factory-page";
@@ -41,7 +41,7 @@ export function useComparison(project: string, thread: string, agents: Agent[]):
   const ids = now.comparison?.attempts.map(attempt => attempt.session) ?? [];
   const version = JSON.stringify(agents.filter(agent => ids.includes(agent.id)).map(agent => [agent.id, agent.runnerStatus, agent.turnStartAt, agent.openCallAt]));
   useEffect(() => { reload(); return () => { latest.current++; }; }, [reload, version]);
-  const live = Boolean(now.comparison && (!now.comparison.stopped || now.comparison.attempts.some(attempt => attempt.checking === true) || closingOf(now.comparison).length || waitingFollowUp(now.comparison)));
+  const live = Boolean(now.comparison && (!now.comparison.stopped || now.comparison.attempts.some(attempt => attempt.checking === true) || closingOf(now.comparison).length || followUpWaits(now.comparison)));
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(reload, POLL_MS);

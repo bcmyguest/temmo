@@ -1,6 +1,6 @@
 // A browser on a UI whose runner starts comparison attempts by writing the session records a real one would; `finish` ends their turns.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -110,10 +110,10 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
   return world;
 }
 
-/** Commits files over base in a detached worktree at cwd and points the session's saved ref at the commit, which it returns. */
+/** Commits files over base, or over the work already there, in a detached worktree at cwd and points the session's saved ref at the commit, which it returns. */
 export function saveWorkOf({ root, cwd, label, base, files }) {
   const git = (...args) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" }).trim();
-  execFileSync("git", ["worktree", "add", "-q", "--detach", cwd, base], { cwd: root });
+  if (!existsSync(cwd)) execFileSync("git", ["worktree", "add", "-q", "--detach", cwd, base], { cwd: root });
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     writeFileSync(join(cwd, path), text);

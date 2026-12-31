@@ -4,11 +4,23 @@ import type { AttemptView, ComparisonView } from "./compare.ts";
 /** Whom a follow-up went to, in the words of the screen; `all` are the attempts that could take one. */
 export const sentTo = (names: string[], all: number): string => (names.length < all ? names.join(" and ") + " only" : all > 1 ? "all agents" : names.join(""));
 
-/** The last follow-up when an attempt that got it has done nothing since: the server still shows its earlier result. Null when there is none. */
-export function waitingFollowUp({ followUps, attempts, kept, stopped }: Pick<ComparisonView, "followUps" | "attempts" | "kept" | "stopped">): string | null {
+type Sent = Pick<ComparisonView, "followUps" | "attempts" | "kept" | "stopped">;
+
+/** The attempts the last follow-up went to, and those of them that have done nothing since: the server still shows their earlier result. */
+function lastSent({ followUps, attempts, kept, stopped }: Sent) {
   const last = followUps?.at(-1);
   const got = attempts.filter(attempt => last?.to.some(item => item.n === attempt.n));
-  if (!last || !stopped || kept || !got.some(attempt => attempt.open && (attempt.at ?? 0) < last.at)) return null;
+  return { got, idle: last && stopped && !kept ? got.filter(attempt => attempt.open && (attempt.at ?? 0) < last.at) : [] };
+}
+
+/** True while an agent has yet to start on the last follow-up. */
+export const followUpWaits = (sent: Sent): boolean => lastSent(sent).idle.length > 0;
+
+/** What the screen says between a follow-up and the first agent that starts on it; null at any other time. */
+export function waitingFollowUp(sent: Sent): string | null {
+  const { attempts } = sent;
+  const { got, idle } = lastSent(sent);
+  if (!idle.length || idle.length < got.length) return null;
   return `Follow-up sent to ${sentTo(got.map(attempt => attempt.name), openOf(attempts).length)}. Compare returns when the agents stop.`;
 }
 

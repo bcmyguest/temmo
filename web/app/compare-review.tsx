@@ -11,8 +11,8 @@ const POLL_MS = 3_000;
 
 export type Review = { view: ReviewView | null; error: string; busy: boolean; again: () => Promise<void> };
 
-/** The thread's review: opening asks the server for one if there is none yet, then reads until it is done. */
-export function useReview(project: string, thread: string, enabled: boolean): Review {
+/** The thread's review: opening asks the server for one, and so does each new `turn` of the agents; the server starts one only when there is something new to review. Then it reads until that is done. */
+export function useReview(project: string, thread: string, enabled: boolean, turn: string): Review {
   const [view, setView] = useState<ReviewView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,7 +23,9 @@ export function useReview(project: string, thread: string, enabled: boolean): Re
     setError(answer.ok ? "" : answer.error);
     setBusy(false);
   }, [project, thread]);
-  useEffect(() => { if (enabled) void act(false); }, [enabled, act]);
+  // A review that ended on older work may have to be followed by one of the new work.
+  const outdated = view?.state === "done" && view.older ? view.at : 0;
+  useEffect(() => { if (enabled) void act(false); else setView(null); }, [enabled, act, turn, outdated]);
   const active = Boolean(view && view.state !== "done");
   useEffect(() => {
     if (!enabled || !active) return;
@@ -66,7 +68,7 @@ export function ReviewCard({ review: { view, error, busy, again }, attempts, kep
   return <section aria-label="Suggestion" aria-live="polite" data-review={view?.state ?? ""} className="flex flex-col gap-1.5">
     {done && view.result ? <Verdict result={view.result} attempts={attempts}/>
       : done || error ? <><h2 className="text-lg font-bold">No suggestion</h2>{done && <p className="text-sm text-muted-foreground wrap-anywhere">{view.reason}</p>}</>
-      : <><h2 className="text-lg font-bold">A reviewer is comparing the results</h2><p className="text-sm text-muted-foreground">It runs in its own sandbox and does not see which agent wrote what. This takes a few minutes; the rest of the page is ready.</p></>}
+      : <><h2 className="text-lg font-bold">A reviewer is comparing the results{view?.again && " again"}</h2><p className="text-sm text-muted-foreground">{view?.again && "The work changed after your follow-up. "}It runs in its own sandbox and does not see which agent wrote what. This takes a few minutes; the rest of the page is ready.</p></>}
     {done && view.older && <p className="text-sm text-muted-foreground">An agent changed its work after this review.</p>}
     {error && <p role="alert" className="text-sm text-destructive wrap-anywhere">The reviewer could not be reached: {error}</p>}
     {retry && <Button type="button" size="sm" variant="outline" className="self-start max-sm:min-h-11" disabled={busy} onClick={() => void again()}>{busy ? "Asking…" : "Ask the reviewer again"}</Button>}

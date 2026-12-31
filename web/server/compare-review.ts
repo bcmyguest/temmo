@@ -29,6 +29,12 @@ function shuffled(ns: number[]): number[] {
   return ns.map(() => rest.splice(randomInt(rest.length), 1)[0]);
 }
 
+/** True when an attempt that got a follow-up has other work than this review read. Failed reads count as no change. */
+function reworked({ followUps }: ComparisonView, { order, commits }: StoredReview, read: ReadWork[]): boolean {
+  const before = new Map([...order].sort((a, b) => a - b).map((n, index) => [n, commits[index]]));
+  return read.every((item) => !item.error) && read.some(({ n, commit }) => before.get(n) !== commit && followUps?.some((item) => item.to.some((to) => to.n === n)));
+}
+
 /** A commit over base that adds the files under REVIEW_DIR; no branch and no worktree of the project changes. */
 async function commitFiles(root: string, base: string, files: Map<string, string>, env: NodeJS.ProcessEnv): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "temmo-review-"));
@@ -48,6 +54,8 @@ async function commitFiles(root: string, base: string, files: Map<string, string
 export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = POLL_MS }: Deps) {
   // Reviews this process starts or watches, by thread.
   const busy = new Set<string>();
+  // Their ends: a review is done before its session is closed.
+  const ends = new Map<string, Promise<void>>();
   const client = (timeoutMs?: number) => runner({ socket: runnerSocket(env), ...(timeoutMs ? { timeoutMs } : {}) });
   const log = (thread: string, error: unknown) => console.error(`temmo compare: review of ${thread}: ${(error as Error).message}`);
 
@@ -113,27 +121,31 @@ export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = P
     change(project, thread, { state: "running", ...(body.session ? { session: body.session } : {}), ...(body.queueId ? { queueId: body.queueId } : {}) });
   }
 
-  /** Starts the review of the finished attempts when there is none yet, or anew when `again`. */
+  /** Starts the review of the finished attempts when there is none yet, when a follow-up changed what the last one read, or anew when `again`. */
   async function open(project: CompareProject, comparison: ComparisonView, again: boolean): Promise<void> {
     const { thread } = comparison;
     const finished = comparison.attempts.filter((attempt) => attempt.phase === "finished");
-    if (finished.length < 2 || comparison.kept || busy.has(thread)) return;
+    if (finished.length < 2 || comparison.kept) return;
     const held = readComparison(project.cfg, thread)?.review;
-    if (held && (held.state !== "done" || !again)) return;
+    if (held && held.state !== "done") return;
+    // The last reviewer's sandbox counts toward the limit, so the next one waits until it is gone.
+    if (held) await ends.get(thread);
+    if (busy.has(thread)) return;
     busy.add(thread);
     try {
       const read = await work(project, comparison, finished.map((attempt) => attempt.n));
+      if (held && !again && !reworked(comparison, held, read)) { busy.delete(thread); return; }
       const order = shuffled(read.map((item) => item.n));
       const unread = read.find((item) => item.error);
       const reason = finished.some((attempt) => attempt.place !== "sandbox") ? "The reviewer runs only in a sandbox, and these agents ran without one"
         : unread ? `The changes could not be read: ${unread.error}`
         : read.some((item) => item.diff.length > DIFF_MAX) ? "A change is too large to review" : "";
       const past = [...(held?.past ?? []), ...(held?.session ? [held.session] : [])];
-      const review: StoredReview = { state: reason ? "done" : "starting", at: now(), order, commits: read.map((item) => item.commit), past, ...(reason ? { reason } : {}) };
+      const review: StoredReview = { state: reason ? "done" : "starting", at: now(), order, commits: read.map((item) => item.commit), past, ...(reason ? { reason } : {}), ...(held && !again ? { again: true } : {}) };
       changeComparison(project.cfg, thread, (saved) => { if (!saved.kept) saved.review = review; });
       if (reason || readComparison(project.cfg, thread)?.kept) { busy.delete(thread); return; }
-      void start(project, comparison, read, order).catch((error: Error) => { change(project, thread, { state: "done", reason: error.message }); })
-        .then(() => watch(project, thread)).catch((error: Error) => log(thread, error)).finally(() => busy.delete(thread));
+      ends.set(thread, start(project, comparison, read, order).catch((error: Error) => { change(project, thread, { state: "done", reason: error.message }); })
+        .then(() => watch(project, thread)).catch((error: Error) => log(thread, error)).finally(() => { busy.delete(thread); ends.delete(thread); }));
     } catch (error) { busy.delete(thread); throw error; }
   }
 
@@ -146,9 +158,9 @@ export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = P
       const review = readComparison(project.cfg, thread)?.review;
       if (!review) return null;
       const read = await work(project, comparison, comparison.attempts.filter((attempt) => attempt.phase === "finished").map((attempt) => attempt.n));
-      const { state, at, result, reason } = review;
+      const { state, at, result, reason, again } = review;
       const older = state === "done" && JSON.stringify(read.map((item) => item.commit)) !== JSON.stringify(review.commits);
-      return { state, at, ...(result ? { result } : {}), ...(reason ? { reason } : {}), ...(older ? { older } : {}) };
+      return { state, at, ...(result ? { result } : {}), ...(reason ? { reason } : {}), ...(older ? { older } : {}), ...(again ? { again } : {}) };
     },
   };
 }

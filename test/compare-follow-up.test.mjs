@@ -6,7 +6,7 @@ import { taskFile } from "../lib/attempt-review.ts";
 import { changeFollowUp, noteFollowUp } from "../lib/compare-follow-ups.ts";
 import { changeComparison, readComparison, writeComparison } from "../lib/comparison.ts";
 import { writeOwned } from "../lib/sessions/registry.ts";
-import { unevenLine } from "../web/lib/follow-ups.ts";
+import { followUpWaits, unevenLine, waitingFollowUp } from "../web/lib/follow-ups.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 const THREAD = "th_00000000000000ee";
@@ -90,4 +90,13 @@ test("Compare names who got a follow-up only when it was not everybody", () => {
   assert.equal(line(item("x".repeat(90), 1)), `Only Claude got the follow-up “${"x".repeat(59)}…”.`);
   assert.equal(line(item("", 1)), "Only Claude got the follow-up with an image.");
   assert.equal(line(item("For one not compared", 3)), "");
+});
+
+test("Compare says it returns until the first agent starts on the follow-up", () => {
+  const sent = (...at) => ({ stopped: true, followUps: [{ at: 10, text: "More", to: [{ n: 1, id: "1" }, { n: 2, id: "2" }] }], attempts: at.map((when, index) => ({ n: index + 1, name: ["Claude", "Codex"][index], session: "s", open: true, at: when })) });
+  assert.equal(waitingFollowUp(sent(5, 5)), "Follow-up sent to all agents. Compare returns when the agents stop.");
+  assert.deepEqual([waitingFollowUp(sent(20, 5)), followUpWaits(sent(20, 5))], [null, true]);
+  assert.equal(followUpWaits(sent(20, 20)), false);
+  assert.equal(followUpWaits({ ...sent(5, 5), kept: { n: 1, at: 11 } }), false);
+  assert.equal(waitingFollowUp({ ...sent(5, 5), followUps: undefined }), null);
 });

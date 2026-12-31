@@ -48,12 +48,12 @@ for (const [name, context] of SIZES) test("a follow-up from the Compare screen s
   assert.ok((await follow(page).boundingBox()).height >= 44);
   await world.shot("compare-" + name);
   await follow(page).click();
-  await until(() => page.evaluate(() => document.activeElement?.id === "composer"));
+  await page.waitForFunction(() => document.activeElement?.id === "composer");
   assert.equal(await page.getByRole("button", { name: "Keep Codex" }).count(), 0, "one thing to do at a time");
   assert.equal(await world.overflow(), false);
   await world.shot("asking-" + name);
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await until(() => page.evaluate(() => document.activeElement?.textContent === "Send a follow-up"));
+  await page.waitForFunction(() => document.activeElement?.textContent === "Send a follow-up");
 
   await send(page, "Also find misspelled words", "Codex");
   await page.getByText("Follow-up sent to Codex only. Compare returns when the agents stop.").waitFor();
@@ -84,6 +84,40 @@ test("a follow-up shows at once, and one that fails leaves its text and says why
   answer();
   await page.getByText(/The bus is away/).first().waitFor();
   assert.equal(await page.getByText("Sending the follow-up").count(), 0);
-  await until(async () => await page.getByRole("textbox", { name: "Message" }).inputValue() === "Use fewer files");
+  await page.waitForFunction(() => document.getElementById("composer").value === "Use fewer files");
   await shot("failed-390-dark");
+});
+
+test("the review runs again by itself on the work a follow-up changed, and not when nothing changed", browserTest, async (t) => {
+  const world = await opened(t, DARK_PHONE);
+  const { page, starts, own } = world;
+  const reviews = () => starts.filter((start) => start.attempt.n === 0).length;
+  const review = (label, pick) => world.review({ rows: [[label, "one", "two"]], pick, why: "Smaller.", instead: "Choose {1} for speed." });
+  const suggestion = page.getByRole("region", { name: "Suggestion" });
+  await review("First", 2);
+  await suggestion.getByRole("heading", { name: "Codex" }).waitFor({ timeout: 20_000 });
+
+  await send(page, "Also find misspelled words");
+  await until(() => heldBy(world).length === 1);
+  own(1, { status: "running" });
+  await page.getByText("1 of 2 agents finished. Compare returns when all have stopped.").waitFor();
+  world.work(1, { "src/1.ts": "one\ntwo\n" });
+  world.finish(1);
+  await suggestion.getByRole("heading", { name: "A reviewer is comparing the results again" }).waitFor({ timeout: 20_000 });
+  await world.shot("again-390-dark");
+  await until(() => reviews() === 2);
+  await review("Second", 1);
+  await suggestion.getByRole("heading", { name: "Claude" }).waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator('[data-row="difference First"]').count(), 0);
+
+  await send(page, "Is that all?");
+  await until(() => heldBy(world).length === 2);
+  own(2, { status: "running" });
+  await page.getByText("1 of 2 agents finished. Compare returns when all have stopped.").waitFor();
+  world.finish(2);
+  await suggestion.getByRole("heading", { name: "Claude" }).waitFor({ timeout: 20_000 });
+  await page.reload();
+  await suggestion.getByRole("heading", { name: "Claude" }).waitFor();
+  assert.equal(reviews(), 2);
+  assert.deepEqual(world.problems, []);
 });

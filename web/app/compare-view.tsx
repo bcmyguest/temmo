@@ -47,7 +47,7 @@ export function CompareView({ post, project, thread, tab, setTab, back, open, pr
   const { work, error: unread, retry } = useWork(project, thread, comparison);
   const checks = useChecks(project, thread, Boolean(comparison?.stopped && comparison.attempts.some(attempt => attempt.phase === "finished")), comparing.reload);
   const checkRows = useCheckRows(checks);
-  const review = useReview(project, thread, Boolean(comparison?.stopped && comparison.attempts.filter(attempt => attempt.phase === "finished").length > 1));
+  const review = useReview(project, thread, Boolean(comparison?.stopped && comparison.attempts.filter(attempt => attempt.phase === "finished").length > 1), JSON.stringify(comparison?.attempts.map(attempt => attempt.at)));
   const finished = comparison?.attempts.filter(attempt => attempt.phase === "finished") ?? [];
   const compared: Compared[] = finished.map(attempt => ({ attempt, work: work.find(item => item.n === attempt.n) }));
   const tried = triedOf(finished, previews);
