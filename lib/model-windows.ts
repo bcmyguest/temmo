@@ -46,9 +46,12 @@ const OPENCODE = {
 
 const lookup = (table: Windows, name: string) => Object.hasOwn(table, name) ? table[name] : null;
 
+/** A Claude model id without its provider prefix, date and [1m] suffix. */
+export const claudeModelName = (model: string) => model.replace(/\[1m\]$/, "").replace(/^anthropic\//, "").replace(/-\d{8}$/, "").replaceAll(".", "-");
+
 function claudeWindow(model: string): number | null {
   const long = model.endsWith("[1m]");
-  const name = model.replace(/\[1m\]$/, "").replace(/^anthropic\//, "").replace(/-\d{8}$/, "").replaceAll(".", "-");
+  const name = claudeModelName(model);
   return long && CLAUDE_1M_SUFFIX.includes(name) ? M1 : lookup(CLAUDE, name);
 }
 

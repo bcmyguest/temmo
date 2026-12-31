@@ -59,7 +59,7 @@ test("snapshots carry the model, and a window for a listed Claude model only", a
   const address = "claude#" + held.session;
   writeOwned(held, { label: held.session, address, peer: "claude", session: held.session, status: "idle", cwd, model: "claude-haiku-4-5" });
 
-  const ui = createUi({ projects: [loadConfig(env("operator"))] });
+  const ui = createUi({ projects: [loadConfig(env("operator"))], env: { ...process.env, HOME: stateDir, CLAUDE_CONFIG_DIR: stateDir } });
   const ctrl = new AbortController();
   t.after(() => { ctrl.abort(); ui.close(); });
   const home = await stateWhere(ui, "view=home", d => d.sessions?.length === 3, ctrl.signal);

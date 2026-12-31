@@ -10,7 +10,7 @@ import { factoryStatus } from "../../lib/factory-status.ts";
 import { factoryHomeApi } from "./factory-home-api.ts";
 import { createFactorySteps } from "./factory-steps.ts";
 import { factoryStatusApi } from "./factory-status-api.ts";
-import { contextWindow } from "../../lib/model-windows.ts";
+import { cardContext, sessionContext } from "../../lib/session-context.ts";
 import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
@@ -50,7 +50,6 @@ import { readReceipts } from "../../lib/receipts.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
 import { interruptSession } from "../../lib/sessions/control.ts";
 import { slashCommand } from "../../lib/slash.ts";
-import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, glanceable, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";
@@ -490,18 +489,6 @@ async function imagePayload(request: Request) {
   const input = jsonPayload(metadata);
   try { return { input, attachment: imageAttachment(file.name, Buffer.from(await file.arrayBuffer())) }; }
   catch (error: Json) { reject(400, error.message); }
-}
-
-// A session's recorded context, its window from the harness or else from the model's row in lib/model-windows.ts.
-function sessionContext(cfg: Json, agent: Json) {
-  const context = readContext({ stateDir: cfg.stateDir, project: cfg.project, peer: agent.peer, session: agent.session } as Cfg);
-  return { ...context, window: contextWindow(context, peerOf(agent.id), agent.model) };
-}
-
-// A Home card's context meter, only when a token count is recorded.
-function cardContext(cfg: Json, agent: Json) {
-  const { tokens, window } = sessionContext(cfg, agent);
-  return tokens === null ? {} : { context: { tokens, window } };
 }
 
 // The clear marker's key: the project chat has no session.
@@ -1334,7 +1321,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(lastAction.has(agent.id) ? { lastAction: lastAction.get(agent.id) } : {}), subagents, pending: pending.get(agent.id) || [],
         ...(asking.has(agent.id) ? { waiting: true } : {}), ...(asked.has(agent.id) ? { taskQuestion: true } : {}),
         ...(membership.get(agent.id) ? { team: membership.get(agent.id)?.team, role: membership.get(agent.id)?.role } : {}),
-        ...cardContext(cfg, agent),
+        ...cardContext(cfg, { ...agent, harness: peerOf(agent.id) }, env),
       };
     }));
   }
@@ -1944,7 +1931,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         const base = { ...agent, ...(agent.id === session ? sessionDetails(project.cfg, agent.id, held, project.threads?.list(), firstPrompts(project).get(agent.id)) : {}), ...(runnerStatus ? { runnerStatus } : {}), ...(runnerMode ? { runnerMode } : {}), ...(runnerStatus && canMove(held) ? { moveFrom: agent.peer + (held.model ? ":" + held.model : "") } : {}), ...(held?.address === agent.id ? savedView(held, Boolean(agent.offlineReason) && !agent.online) : {}), lastActivityAt, openCallAt, turnStartAt, turnEndAt, afkHold, pending, ...(taskQuestion ? { taskQuestion } : {}), ...(team ? { team, role } : {}), ...(subagents.length ? { subagents } : {}), ...(threadTitle ? { threadTitle } : {}),
           ...(finished.has(agent.id) ? { finishedSubagents: finished.get(agent.id) } : {}), ...(modelControl ? { modelControl } : {}) };
         // Context telemetry and instruction files from the session's state file (lib/usage.ts).
-        const context = sessionContext(project.cfg, agent);
+        const context = sessionContext(project.cfg, { ...agent, harness: peerOf(agent.id) }, env);
         const withContext = context.tokens !== null || context.files.length ? { ...base, context } : base;
         const withHistory = history.has(agent.id) ? { ...withContext, history: history.get(agent.id) } : withContext;
         return waiting.has(agent.id) ? { ...withHistory, waiting: true } : withHistory;

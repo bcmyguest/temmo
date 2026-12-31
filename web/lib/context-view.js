@@ -24,6 +24,17 @@ export function contextMeter({ tokens, window } = {}) {
   return { text: `${formatTokens(tokens)} of ${formatTokens(window)} · ${percent}%`, percent, level };
 }
 
+/** {usage, model} sentences for the context sheet; model is "" unless a compaction limit below the model's maximum applies. */
+export function contextDetail(context = {}) {
+  const meter = contextMeter(context);
+  if (!meter.text) return { usage: "No usage reported yet.", model: "" };
+  if (meter.percent === null || !Number.isSafeInteger(context.modelWindow)) return { usage: "Tokens in context: " + meter.text, model: "" };
+  return {
+    usage: `${formatTokens(context.tokens)} of ${formatTokens(context.window)} before it compacts · ${meter.percent}%`,
+    model: `The model's own maximum is ${formatTokens(context.modelWindow)}.`,
+  };
+}
+
 function pathOf(input) {
   let value = input;
   if (typeof input === "string") {
