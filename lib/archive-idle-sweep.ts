@@ -15,7 +15,7 @@ import { threadClient } from "./thread-routes.ts";
 import { channelClient } from "./thread-channel-store.ts";
 import { newestSeen, seenFile } from "./thread-seen.ts";
 import { loadProjects, stateDir } from "./config.ts";
-import { watchFile, watchedIn } from "../web/server/thread-watch.ts";
+import { watchFile, watchedIn } from "./thread-watch-file.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- thread rows, session records and task rows are JSON
 type Json = any;

@@ -17,7 +17,7 @@ import { closedByItself } from "../lib/thread-closing.ts";
 import { newestSeen, seenFile } from "../lib/thread-seen.ts";
 import { outcomes } from "../web/server/decisions.ts";
 import { closingPlan, listPrs, listTrees, newlyFound } from "../web/server/thread-closing.ts";
-import { watchFile, watchedIn } from "../web/server/thread-watch.ts";
+import { watchFile, watchedIn } from "../lib/thread-watch-file.ts";
 
 // The most GitHub's search returns; the server's pass reads the newest 100.
 const PR_LIMIT = 1000;
