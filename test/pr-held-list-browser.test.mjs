@@ -1,4 +1,4 @@
-// The pull request page shows its last list first.
+// The pull request page shows its last list first, and a list nobody looks at any more is not waited for.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
@@ -35,4 +35,30 @@ for (const width of [360, 390, 1280]) test(`pull requests show the last list, da
   github.resolve();
   await page.getByText("New one").first().waitFor();
   assert.equal(await note.count(), 0);
+});
+
+test("leaving a page drops its unanswered list, so the browser's connections stay free", browserTest, async t => {
+  const { page, go } = await open(t, () => "home", 390);
+  const dropped = [], asked = [];
+  await page.route("**/api/pr-held?**", route => route.fulfill({ json: { prs: [], repos: [] } }));
+  await page.route("**/api/pr-flow?**", () => {});
+  page.on("request", request => { if (request.url().includes("/api/pr-flow?")) asked.push(request); });
+  page.on("requestfailed", request => { if (request.url().includes("/api/pr-flow?")) dropped.push(request); });
+  await page.addInitScript(() => {
+    const send = globalThis.fetch;
+    globalThis.listCaches = [];
+    globalThis.fetch = (url, options) => { if (String(url).includes("/api/pr-flow?")) globalThis.listCaches.push(options?.cache); return send(url, options); };
+  });
+  await go();
+  for (const hash of ["level=pull-requests", "level=inbox", "level=pull-requests", "level=inbox"]) {
+    const before = asked.length, page_ = hash.endsWith("requests");
+    await page.evaluate(next => { location.hash = next; }, hash);
+    await page.getByRole("region", { name: page_ ? "PR flow" : "Decisions" }).or(page.getByText("Loading PRs…")).first().waitFor();
+    if (page_ && asked.length === before) await page.waitForRequest("**/api/pr-flow?**");
+  }
+  await page.waitForFunction(() => !document.body.innerText.includes("Loading PRs…"));
+  assert.ok(asked.length >= 2);
+  assert.equal(dropped.length, asked.length);
+  // The browser holds an equal cacheable request for 20 s while the first is unanswered.
+  assert.deepEqual([...new Set(await page.evaluate(() => globalThis.listCaches))], ["no-store"]);
 });

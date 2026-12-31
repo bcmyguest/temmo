@@ -62,10 +62,10 @@ export function PrFlow() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; failedAt?: string }>({ text: "" });
   const query = project ? "project=" + encodeURIComponent(project) : "all=1";
-  const load = useCallback(async (): Promise<Flow> => {
+  const load = useCallback(async (signal?: AbortSignal): Promise<Flow> => {
     const none = { prs: [], repos: [], enabled: false };
     try {
-      const response = await fetch("/api/pr-flow?" + query);
+      const response = await fetch("/api/pr-flow?" + query, { cache: "no-store", signal });
       // An answer that is not JSON comes from a proxy whose server is away, which is no connection either.
       const body = await response.json();
       return (response.ok ? body : { ...none, error: body.error || "Could not list PRs" });
@@ -73,17 +73,18 @@ export function PrFlow() {
   }, [query]);
   // The list the server last read, at once and without asking GitHub; null when it holds none.
   const loadHeld = useCallback(async (): Promise<Flow | null> => {
-    const body = await fetch("/api/pr-held?" + query).then(response => response.ok ? response.json() : null).catch(() => null);
+    const body = await fetch("/api/pr-held?" + query, { cache: "no-store" }).then(response => response.ok ? response.json() : null).catch(() => null);
     return body?.asOf ? body : null;
   }, [query]);
-  // A slow answer for the project just left must not replace the one on screen.
+  // A slow answer for the project just left must not replace the one on screen, nor hold one of the browser's six connections.
   useEffect(() => {
     let current = true;
+    const left = new AbortController();
     setFlow(null);
     setResult({ text: "" });
     void loadHeld().then(last => { if (current && last) setFlow(now => now ?? last); });
-    void load().then(next => { if (current) setFlow(keepList(next)); });
-    return () => { current = false; };
+    void load(left.signal).then(next => { if (current) setFlow(keepList(next)); });
+    return () => { current = false; left.abort(); };
   }, [load, loadHeld]);
   // git compares the PRs behind the list, so the table is asked for until it is there.
   const unchecked = Boolean(flow && !flow.asOf && (flow.collisions?.checking || flow.collisions?.stale));
