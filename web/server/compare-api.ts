@@ -3,7 +3,7 @@ import { acpAgent } from "../../lib/acp-agents.ts";
 import { allStopped, attemptViews, changeComparison, readComparison, settleNames } from "../../lib/comparison.ts";
 import type { Comparison, ComparisonView } from "../lib/compare.ts";
 import { createChecks, type ChecksDeps } from "./compare-checks.ts";
-import { keepAttempt } from "./compare-keep.ts";
+import { followKept, keepAttempt, uncommittedOf } from "./compare-keep.ts";
 import { createReviews } from "./compare-review.ts";
 import { workReader } from "./compare-work.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
@@ -50,7 +50,8 @@ export function createCompareApi(deps: CompareDeps) {
     const { v: _v, review: _review, naming: _naming, ...comparison } = settled;
     const attempts = views(settled)
       .map((attempt) => (attempt.phase === "finished" ? { ...attempt, checking: checks.state(project, stored.thread, attempt.n) } : attempt));
-    return { ...comparison, attempts, stopped: allStopped(attempts) };
+    const uncommitted = comparison.kept ? await uncommittedOf(project, comparison, deps.env) : 0;
+    return { ...comparison, attempts, stopped: allStopped(attempts), ...(uncommitted ? { uncommitted } : {}) };
   }
 
   return async function compare(request: Request): Promise<Response> {
@@ -66,7 +67,10 @@ export function createCompareApi(deps: CompareDeps) {
         const comparison = stored && await view(project, stored);
         if (comparison && query.get("part") === "checks") return json(200, { checks: await checks.view(project, comparison) });
         if (comparison && query.get("part") === "review") return json(200, { review: await reviews.view(project, comparison) });
-        if (query.get("part") !== "work") return json(200, { comparison });
+        if (query.get("part") !== "work") {
+          if (comparison) await followKept(project, comparison);
+          return json(200, { comparison });
+        }
         if (!comparison?.stopped) refuse(409, "The agents are still working");
         const read = await work(project, comparison, finishedOf(comparison));
         return json(200, { work: read.map(({ diff: _diff, ...item }) => item) });

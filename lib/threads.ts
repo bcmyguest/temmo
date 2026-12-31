@@ -254,7 +254,7 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     return get(row[0], client);
   }
 
-  async function update(id: string, { title, status, pinned, leadSession, closedReason }: { title?: Json; status?: Json; pinned?: Json; leadSession?: Json; closedReason?: Json } = {}): Promise<Thread> {
+  async function update(id: string, { title, status, pinned, leadSession, closedReason, worktree, branch }: { title?: Json; status?: Json; pinned?: Json; leadSession?: Json; closedReason?: Json; worktree?: Json; branch?: Json } = {}): Promise<Thread> {
     const before = await get(id);
     const sets: string[] = [];
     const values: unknown[] = [id];
@@ -269,10 +269,10 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
       const reason = reasonAfter(before, status, closedReason);
       if (reason !== undefined) set("closed_reason", reason);
     }
-    if (pinned !== undefined) {
-      if (typeof pinned !== "boolean") throw bad("pinned must be true or false");
-      set("pinned", pinned);
-    }
+    if (pinned !== undefined && typeof pinned !== "boolean") throw bad("pinned must be true or false");
+    if (pinned !== undefined) set("pinned", pinned);
+    if (branch !== undefined) set("branch", optional(branch, BRANCH, "branch") ?? "");
+    if (worktree !== undefined) set("worktree", folder(worktree, "worktree"));
     if (leadSession !== undefined) set("lead_session", optional(leadSession, SESSION, "leadSession"));
     set("updated_at", stamp());
     await pool.query(`UPDATE ${schema}.threads SET ${sets.join(", ")} WHERE id = $1`, values);

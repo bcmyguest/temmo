@@ -2,7 +2,7 @@
 // The thread's attempts at one task: a working card per agent, from GET /api/compare (docs/threads.md "Compare attempts").
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { Agent } from "@/lib/thread-groups";
+import type { Agent, Thread } from "@/lib/thread-groups";
 import type { BoardTask } from "../../lib/factory-home";
 import { listNames, type AttemptPhase, type AttemptView, type ComparisonView } from "@/lib/compare";
 import { followUpWaits } from "@/lib/follow-ups";
@@ -96,14 +96,14 @@ function TaskText({ text }: { text: string }) {
   </div>;
 }
 
-export function CompareAttempts({ comparing, project, thread, now, open, compare }: { comparing: Comparing; project: string; thread: string; now: number; open: (session: string) => void; compare: () => void }) {
+export function CompareAttempts({ comparing, project, thread, listed, now, open, compare }: { comparing: Comparing; project: string; thread: string; listed?: Thread; now: number; open: (session: string) => void; compare: () => void }) {
   const { comparison, error, reload } = comparing;
   if (!comparison) return error ? <p role="alert" className="mx-auto mt-2 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 px-3 text-sm text-destructive">Could not load the attempts: {error}
     <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={reload}>Try again</Button></p> : null;
   return <section aria-label="Attempts" className="mx-auto flex max-h-[50dvh] min-h-0 w-full max-w-3xl flex-col gap-2 overflow-y-auto px-3 pt-2 pb-px">
     <TaskText text={comparison.prompt}/>
     <p role="status" className="text-xs font-medium text-muted-foreground">{attemptsLine(comparison)}{error && " · could not refresh: " + error}</p>
-    <KeptLine comparing={comparing} project={project} thread={thread}/>
+    <KeptLine comparing={comparing} project={project} thread={thread} listed={listed}/>
     {comparison.stopped && comparison.attempts.some(attempt => attempt.phase === "finished") && <Button type="button" className="shrink-0 max-sm:min-h-11 sm:self-start" onClick={compare}>Compare</Button>}
     <ul className="grid gap-2 sm:grid-cols-2">
       {comparison.attempts.map(({ session, ...attempt }) => <li key={attempt.n} data-attempt={attempt.n} data-phase={attempt.phase} data-place={attempt.place ?? ""} className="min-w-0 wrap-anywhere">
