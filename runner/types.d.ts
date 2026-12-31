@@ -1,5 +1,6 @@
 // Shared contract for owned-session adapters; prose and rules live in docs/owned-sessions-contract.md.
 import type { AGUIEventOf, CustomEvent, EventType } from "@ag-ui/core";
+import type { StdinMeter } from "../lib/exec-stdin.ts";
 import type { SyncBackOpts } from "../lib/sandbox-claims.ts";
 
 export type Harness = "claude" | "codex" | "cursor" | "opencode" | "pi";
@@ -117,6 +118,8 @@ export type { AccountUsageReport } from "../lib/account-usage.ts";
 export interface SessionHandle {
   // Known when open() resolves, before any prompt reaches the harness.
   nativeId: string;
+  // What is left of this handle's `openshell sandbox exec` stdin; absent outside one. The runner reopens the handle before it runs out.
+  readonly stdin?: StdinMeter;
   // Starts a run on an idle session; resolves with its runId once the harness accepted the input.
   // A rejection may carry: mayHaveStarted (the harness may have taken the input; never resent), or retryable
   // (the harness refused the request and ran nothing; the caller may retry it).

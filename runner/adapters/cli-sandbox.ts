@@ -20,6 +20,7 @@ import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
 import { MANAGED_ENV } from "../../lib/subagent-guard.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
+import { limitStdin, type StdinMeter } from "../../lib/exec-stdin.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
 import { NODE_IN, uploadApp } from "../../lib/sandbox-app.ts";
 import type { CloseOptions } from "../types.d.ts";
@@ -100,6 +101,7 @@ export function claudeSandboxEnv(sdkEnv: Record<string, string | undefined>) {
  */
 export function claudeSpawner({ openshell, env, sandbox, workdir, log, spawn = nodeSpawn }: { openshell: string; env: NodeJS.ProcessEnv; sandbox: string; workdir: string; log: Log; spawn?: Spawn }) {
   const children = new Set<ChildProcess>();
+  let meter: StdinMeter | undefined;
   const spawner = (o: { command: string; args: string[]; cwd?: string; env: Record<string, string | undefined>; signal?: AbortSignal }) => {
     const argv = execArgv({ openshell, sandbox, workdir: o.cwd || workdir, env: { ...claudeSandboxEnv(o.env), ...TOOL_ENV }, command: [CLAUDE_IN, ...o.args] });
     const child = spawn(argv[0], argv.slice(1), { env, stdio: ["pipe", "pipe", "pipe"], shell: false });
@@ -107,6 +109,7 @@ export function claudeSpawner({ openshell, env, sandbox, workdir, log, spawn = n
     const kill = child.kill.bind(child);
     child.kill = (signal?: NodeJS.Signals | number) => { const ok = kill(signal); destroy(); return ok; };
     child.stdin?.on("error", () => {});
+    meter = limitStdin(child);
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => { for (const line of chunk.split("\n")) if (line.trim()) log(`claude: ${line.trimEnd().slice(0, STDERR_LINE_MAX)}`); });
     children.add(child);
@@ -122,7 +125,7 @@ export function claudeSpawner({ openshell, env, sandbox, workdir, log, spawn = n
       child.once("exit", () => { clearTimeout(timer); resolve(); });
     })));
   };
-  return { spawner, stopped };
+  return { spawner, stopped, stdin: () => meter };
 }
 
 /**

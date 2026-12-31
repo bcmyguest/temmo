@@ -17,6 +17,7 @@ import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnt
 import { patternWorkflowId, runIdOfPatternWorkflow, runPatternWorkflow, seedPatternRun } from "../lib/pattern-workflow.ts";
 import { createPatternMember } from "../lib/pattern-member.ts";
 import { readState, statePath } from "../lib/state.ts";
+import { FRAME_SPARE, jsonBytes, TURN_SPARE } from "../lib/exec-stdin.ts";
 import { autoDefaults, hostStartsAllowed, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting, stateDir } from "../lib/config.ts";
 import { RESERVE_MS, ATTACHMENT_BUDGET_MS, claimInbox, markDelivered, mentionsAgent, parseEnvelope, publish, releaseOwned, reserveOwned, reservedMessage, sendMessage } from "../lib/messaging.ts";
 import { parsePhoneReply, parseQuestionText } from "../lib/questions.ts";
@@ -719,7 +720,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       signal,
       log: (message: Json) => log(`${harness}: ${message}`),
       emit: (e: Json) => (holder.s ? onEvent(holder.s, e) : log(`${harness}: event before claim dropped`)),
-      exited: (reason: string) => { if (holder.s) harnessDown(holder.s, reason, true); },
+      // A handle that used up its stdin is not offline: resumeStdinCut or the next turn reopens it.
+      exited: (reason: string) => { if (holder.s && !holder.s.live?.stdin?.full) harnessDown(holder.s, reason, true); },
       // A permission key the operator allowed for the rest of this session. The adapter is rebuilt per turn, so the key
       // is written to the owned record; the next turn seeds its grants from it and stops asking.
       grant: (key: string) => {
@@ -893,10 +895,39 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
 
   // The harness read its login when it started, so the turn after a login failure takes a new one.
   async function afterLogin(s: Json) {
+    delete s.record.login;
+    await dropHandle(s);
+  }
+
+  // Closes the handle of a session that goes on; the next turn resumes the conversation on a new one.
+  async function dropHandle(s: Json) {
     const { live } = s;
     s.live = null;
-    delete s.record.login;
     await live?.close({ keepWork: true }).catch((error: Json) => log(`${s.record.harness}: could not close ${s.record.address}: ${error.message}`));
+  }
+
+  // Closes a handle whose `sandbox exec` has too little stdin left for a turn on `text` (lib/exec-stdin.ts), so liveHandle resumes on a new one.
+  function makeRoom(s: Json, text: string): Promise<void> | null {
+    if (!s.live?.stdin || s.live.stdin.fits(jsonBytes(text) + FRAME_SPARE, TURN_SPARE)) return null;
+    log(`${s.record.address}: its OpenShell connection is near its 4 MiB input limit; reopening the conversation`);
+    return dropHandle(s);
+  }
+
+  // A turn over the limit of a whole exec is refused here, with a reason, before any of it is written.
+  function mustFit(handle: Json, text: string) {
+    if (handle.stdin && !handle.stdin.fits(jsonBytes(text) + FRAME_SPARE)) throw new Error("the message is too large for an OpenShell session, which takes 4 MiB of input at most");
+  }
+
+  // Whether a turn died because its approval answers used up the exec's stdin; it says so, and the caller resumes the turn.
+  async function resumeStdinCut(s: Json, done: Json) {
+    if (done?.outcome !== "error" || s.closing || !s.live?.stdin?.full) return false;
+    s.record.restartResumes = (s.record.restartResumes || 0) + 1;
+    if (s.record.restartResumes > RESTART_RESUMES) return false;
+    settleLanding(s);
+    await dropHandle(s);
+    save(s);
+    await enqueuePublish(s, () => publishEvent(s.cfg, s.record.harness, { type: EventType.CUSTOM, name: NOTICE, value: "this turn used up the 4 MiB of input one OpenShell connection takes; the conversation is reopened and the turn goes on. Send again any message you added during the turn that got no answer." }));
+    return true;
   }
 
   // A harness that exited, or went silent past stallMs, shows offline with the reason; its input waits for restart().
@@ -1343,7 +1374,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           if (s.firstTurnMarked) s.firstTurnMarked = false;
           else await markStart(s, turn.text, key);
           if (s.record.login) await afterLogin(s);
+          const room = makeRoom(s, turn.text);
+          if (room) await room;
           const handle = await liveHandle(s, staged);
+          mustFit(handle, turn.text);
           while (s.switchingModel) await s.switchingModel.catch(() => {});
           s.record.status = "running";
           s.lastActivityAt = now();
@@ -1394,6 +1428,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const done = builder && !s.live ? await interrupted() : await waitRun(s, sent.runId);
         // Inside run.wait, so the recorded op sequence is unchanged; before the handoff, so the next role finds the PR or packet.
         if (done) await flushTurn(s);
+        if (await resumeStdinCut(s, done)) return { ...done, ...(builder ? { resumeBuilder: true } : { resumeChild: true }) };
         if (patternRun && done?.landFinish) await finishSandboxedMember(s, staged, done.landFinish);
         if (done && !done.cut) await landTurn(s);
         if (reports && done?.outcome === "success" && s.record.spawn?.mergeInto) done.merge = await mergeChild(s);
@@ -1573,7 +1608,10 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               if (attempt === 1) await markStart(s, inbox);
               await recordSession(cfg, { id: record.nativeId, cwd: record.cwd, harness, event: "owned", proc })
                 .catch((error: Json) => log(`${harness}: could not record ${record.address} owned: ${error.message}`));
+              const room = makeRoom(s, text);
+              if (room) await room;
               const handle = await liveHandle(s);
+              mustFit(handle, text);
               while (s.switchingModel) await s.switchingModel.catch(() => {});
               s.record.status = "running";
               s.lastActivityAt = now();
@@ -2436,7 +2474,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const wantsSteer = steer === true || steer === "steer" || steer === "interrupt";
     if (wantsSteer) await startSettled(s);
     const starting = s.starting;
-    const canSteer = wantsSteer && adapterOf(s.record.harness).capabilities.steer;
+    // A steer with no stdin left for it queues for the next turn, which reopens the harness.
+    const canSteer = wantsSteer && adapterOf(s.record.harness).capabilities.steer && (s.live?.stdin?.fits(jsonBytes(text) + FRAME_SPARE) ?? true);
     // A turn still starting, or a landing that holds the session running, has nothing to steer: the message queues behind it.
     if (wantsSteer && !s.record.down && !s.handoff && (starting ? !canSteer : s.record.status === "running" && !s.landing)) {
       if (canSteer || steer === "interrupt") {
