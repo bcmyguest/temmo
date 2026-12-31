@@ -15,6 +15,9 @@ import { tempDir } from "./helpers/tmp.mjs";
 const A = "a".repeat(12), B = "b".repeat(12);
 
 async function twoPreviews(t) {
+  let previews;
+  // Hooks run in this order: stopping saves the records, so it goes before the folders are removed.
+  t.after(() => previews?.stop());
   const stateDir = tempDir(t, "temmo-switch-state-");
   const config = tempDir(t, "temmo-switch-config-");
   mkdirSync(join(config, "temmo"), { recursive: true });
@@ -22,8 +25,7 @@ async function twoPreviews(t) {
   setting(true);
   const cfg = { stateDir, project: "demo", peer: "claude", peers: ["claude"] };
   const clock = { now: Date.now() };
-  const previews = previewsUi({ env: { XDG_CONFIG_HOME: config, HOME: config }, hosted: false, now: () => clock.now, broadcast() {}, uiOrigin: "", projects: () => [cfg], hidden: () => new Set(), address: () => "127.0.0.1" });
-  t.after(() => previews.stop());
+  previews = previewsUi({ env: { XDG_CONFIG_HOME: config, HOME: config }, hosted: false, now: () => clock.now, broadcast() {}, uiOrigin: "", projects: () => [cfg], hidden: () => new Set(), address: () => "127.0.0.1" });
   const addresses = [];
   const open = async (id) => {
     const proc = await sessionProcess(t);
