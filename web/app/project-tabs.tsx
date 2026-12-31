@@ -3,20 +3,22 @@
 import { cn } from "@/lib/utils";
 
 const TABS = [["threads", "Threads"], ["tasks", "Tasks"], ["pull-requests", "PRs"]];
+// The phone's pages: the Factory page leads, the sidebar's menu does not show it.
+const PAGES = [["factory", "Factory"], ...TABS];
 const CHATS = ["project", "thread"];
 const PAGE = "flex min-w-0 flex-1 items-center justify-center rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:bg-sidebar-accent aria-[current]:font-semibold aria-[current]:text-foreground";
 
 type Pages = { project: string; selected: { level: string; session?: string }; tasks: number; navigate: (next: Record<string, unknown>) => void };
 
 /** The name of a level that is one of a project's pages, else "". */
-export const projectTab = (level: string) => TABS.find(([id]) => id === level)?.[1] || "";
+export const projectTab = (level: string) => PAGES.find(([id]) => id === level)?.[1] || "";
 
 /** The phone's menu, above the bottom bar. A chat marks Threads, which lists every chat. */
 export function ProjectPages({ project, selected: { level, session }, tasks, navigate }: Pages) {
   const chat = CHATS.includes(level) || (level === "session" && Boolean(session));
   const mark = (id: string) => id === level ? "page" : chat && id === "threads" ? "true" : undefined;
   return <nav aria-label={"Pages of " + project} className="flex gap-1 px-1 shadow-[0_-1px_0_var(--sidebar-border)]">
-    {TABS.map(([id, label]) => <button key={id} type="button" aria-current={mark(id)} onClick={() => navigate({ project, level: id })} className={cn(PAGE, "h-11")}>
+    {PAGES.map(([id, label]) => <button key={id} type="button" aria-current={mark(id)} onClick={() => navigate({ project, level: id })} className={cn(PAGE, "h-11")}>
       {label}{id === "tasks" && tasks > 0 && <span className="ml-1.5 tabular-nums">{tasks}<span className="sr-only"> not done</span></span>}
     </button>)}
   </nav>;

@@ -1,0 +1,86 @@
+// The Factory page's data for one project: what needs the operator, the open board tasks (the client splits them by owner),
+// what is ready, and what landed today and this week. Pure: callers pass the task list and the clock.
+import { sortTasks } from "./task-order.ts";
+// oxlint-disable-next-line typescript/no-explicit-any -- task records are JSON from the task store
+type Json = any;
+
+// The askers whose open question is a merge decision (lib/factory-board.ts MERGE_ASKERS).
+const MERGE_ASKERS = ["merge-sweep", "land"];
+// The progress line the merge sweep and the tick write when a PR lands (lib/merge-sweep.ts, lib/factory-board.ts).
+const MERGED = /^merged #\d+ at |^reconciled: \S+ merged$/;
+const TEXT_MAX = 200;
+const UP_NEXT = 3;
+const MINUTE_MS = 60_000;
+const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
+const BOARD = ["building", "review", "blocked"];
+
+export type NeedsYou = { id: string; title: string; question: string; options: string[] };
+/** A building, review or blocked task with the fields the Tasks page's agenda grouping reads (web/lib/task-board.js). */
+export type BoardTask = {
+  id: string; title: string; status: string; owner: string; ownerRunningJobs: number; review: { decision?: string; stale?: boolean } | null;
+  updated: number; last: { at: number } | null; activity: string; at: number;
+};
+export type Landed = { id: string; title: string; at: number };
+export type FactoryHome = {
+  needsYou: NeedsYou[]; board: BoardTask[]; ready: number; upNext: { id: string; title: string }[];
+  landedToday: Landed[]; landedWeek: number;
+};
+
+const clip = (value: unknown): string => String(value ?? "").slice(0, TEXT_MAX);
+
+// Local midnight of the day `now` falls on: what "today" means for the landed list.
+const startOfDay = (now: number): number => { const day = new Date(now); day.setHours(0, 0, 0, 0); return day.getTime(); };
+
+// A merge question the merge sweep or land still has open on an unfinished task (lib/tasks.ts askTask; an answer moves to question.answer).
+function needsYou(tasks: Json[]): NeedsYou[] {
+  return tasks
+    .filter(task => task.status !== "done" && MERGE_ASKERS.includes(task.question?.by) && !task.question.answer && Array.isArray(task.question.options) && task.question.options.length > 0)
+    .map(task => ({ id: task.id, title: clip(task.title), question: clip(task.question.text), options: task.question.options.map(String) }));
+}
+
+type Latest = { text: string; at: number };
+// The newest progress line of a task and when it was written; the task's own update time when it has none.
+function latest(task: Json): Latest {
+  const last = task.progress?.at(-1);
+  return { text: clip(last?.text), at: Number.isSafeInteger(last?.at) ? last.at : Number(task.updated) || 0 };
+}
+
+// The board fields the client needs: the owner, the review verdict and the two times its ages read.
+function board(tasks: Json[]): BoardTask[] {
+  return tasks.filter(task => BOARD.includes(task.status)).map(task => {
+    const last = latest(task);
+    return {
+      id: task.id, title: clip(task.title), status: task.status, owner: clip(task.owner), ownerRunningJobs: Number(task.ownerRunningJobs) || 0,
+      review: task.review ? { decision: task.review.decision, stale: Boolean(task.review.stale) } : null,
+      updated: Number(task.updated) || 0, last: task.last?.at ? { at: task.last.at } : null, activity: last.text, at: last.at,
+    };
+  });
+}
+
+// A ready task is decided (the UI's "Ready") and every task it is blocked by is done.
+function ready(tasks: Json[]): Json[] {
+  const done = new Set(tasks.filter(task => task.status === "done").map(task => task.id));
+  return tasks.filter(task => task.status === "decided" && (task.blockers ?? []).every((id: string) => done.has(id)));
+}
+
+type Landings = { today: Landed[]; week: number };
+function landed(tasks: Json[], now: number): Landings {
+  const from = startOfDay(now);
+  const merges = tasks.flatMap(task => (task.progress ?? [])
+    .filter((entry: Json) => Number.isSafeInteger(entry?.at) && MERGED.test(String(entry.text ?? "")) && entry.at > now - WEEK_MS)
+    .map((entry: Json) => ({ id: task.id, title: clip(task.title), at: entry.at })));
+  return { today: merges.filter(item => item.at >= from).sort((a, b) => b.at - a.at), week: merges.length };
+}
+
+/** The Factory page sections for one project. `now` is epoch ms; "today" is local midnight. */
+export function factoryHome({ tasks = [], now }: { tasks?: Json[]; now: number }): FactoryHome {
+  const merged = landed(tasks, now);
+  return {
+    needsYou: needsYou(tasks),
+    board: board(tasks),
+    ready: ready(tasks).length,
+    upNext: sortTasks(ready(tasks)).slice(0, UP_NEXT).map(task => ({ id: task.id, title: clip(task.title) })),
+    landedToday: merged.today,
+    landedWeek: merged.week,
+  };
+}

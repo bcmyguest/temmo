@@ -64,6 +64,8 @@ export function parseSelection(hash) {
   if (params.has("progress") || level === "progress") return { project: "", level: "progress", harness: "", session: "", tab: "chat", run: "" };
   // The PR list is its own level, reachable from the menu and the phone bar, not only from Home (operator, 2026-12-20).
   if (params.has("prs") || level === "pull-requests") return { project: params.get("project") || "", level: "pull-requests", harness: "", session: "", tab: "chat", run: "" };
+  // The phone's Factory page of one project; the sidebar lists no Factory entry.
+  if (level === "factory") return { project: params.get("project") || "", level, harness: "", session: "", tab: "chat", run: "" };
   // The phone's thread list of one project, or of every project with none named, and its Projects page; current is the project it checks and from=chat gives it a Back arrow.
   if (level === "threads") return { project: params.get("project") || "", level, harness: "", session: "", tab: "chat", run: "" };
   if (level === "projects") {

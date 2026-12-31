@@ -7,6 +7,8 @@ import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/pro
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
+import { factoryHomeApi } from "./factory-home-api.ts";
+import { factoryStatusApi } from "./factory-status-api.ts";
 import { contextWindow } from "../../lib/model-windows.ts";
 import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
@@ -3478,19 +3480,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return status.ticks ? { ...status, tick: await nextFactoryTick(cfg, { env, socket: runnerSocket(env) }) } : status;
   }
 
-  // GET ?project=<id>: that project's factory state, runs in flight and today, window and ceiling (lib/factory-status.ts).
-  async function factoryStatusApi(request: Request) {
-    try {
-      caller(request);
-      if (hosted) reject(403, "The factory is unavailable in hosted mode");
-      const project = projects.get(new URL(request.url).searchParams.get("project") ?? "");
-      if (!project) reject(404, "Unknown project");
-      return json(200, { factory: await sheetStatus(project.cfg) });
-    } catch (err: Json) {
-      return json(err.status || 400, { error: err.message });
-    }
-  }
-
   // GET: the concurrency limits from defaults.json (lib/concurrency.ts) and the starts waiting in the runner's start queue
   // (null when the runner does not answer). PUT {concurrency}: replaces only that key, with the checks of the other
   // operator writes (sign-in, not hosted, same origin, JSON), a backup and an atomic write; merge: true keeps the other limits.
@@ -3636,7 +3625,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     schedules,
     lessons,
     concurrency,
-    factoryStatus: factoryStatusApi,
+    factoryStatus: (request: Request) => factoryStatusApi(request, { caller, projects, hosted, sheetStatus }),
+    factoryHome: (request: Request) => factoryHomeApi(request, { caller, projects, hosted, now: Date.now }),
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
     projectInfo: projectInfoApi,

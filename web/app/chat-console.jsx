@@ -11,7 +11,6 @@ import { ScrollButton } from "@/components/ui/scroll-button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { contextMeter, filesRead } from "@/lib/context-view";
 import { agentDetail } from "@/lib/agent-detail";
 import { chatThread, markTurns, subagentThread } from "@/lib/chat-turns";
 import { NewAgentComposer } from "./new-session";
@@ -70,6 +69,8 @@ import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
 import { FactoryControl, FactoryLine } from "./factory-control";
+import { FactoryPage } from "./factory-page";
+import { ContextChip } from "./context-chip";
 import { MessageSearch } from "./message-search";
 import { projectTab } from "./project-tabs";
 import { ProjectsPage } from "./projects-page";
@@ -105,45 +106,6 @@ const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const LONG_NAME = 20;
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
 // The session's context: tokens used (with the window and a warning when one is known) and its files.
-function ContextChip({ context, rows, open, setOpen }) {
-  const meter = contextMeter(context);
-  const loaded = context.files || [];
-  const read = filesRead(rows);
-  const tone = meter.level === "full" ? "border-destructive text-destructive" : meter.level === "warn" ? "text-foreground" : "text-muted-foreground";
-  const warning = meter.level === "full" ? " · full" : meter.level === "warn" ? " · near full" : "";
-  const chip = useRef(null);
-  // The chip can be hidden when the menu opened the sheet, so focus goes back to the menu button then.
-  const refocus = event => {
-    event.preventDefault();
-    (chip.current?.offsetParent ? chip.current : chip.current?.closest("header")?.querySelector("[aria-label^='Session actions']"))?.focus();
-  };
-  // A sheet fits any phone width; a popover anchored to the chip ran off the left edge at 390px.
-  return <>
-    <button ref={chip} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
-      className={cn("flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs", tone)}>
-      Context{meter.text && " " + meter.text}{warning}</button>
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto break-words p-0" onCloseAutoFocus={refocus}>
-        <div className="flex flex-col gap-3 px-4 pb-6 pt-4 text-xs">
-          <SheetTitle className="text-base">Context</SheetTitle>
-          <SheetDescription className="text-xs">{meter.text ? "Tokens in context: " + meter.text : "No usage reported yet."}</SheetDescription>
-          <p className="font-medium">Files in context</p>
-          {loaded.length ? <ul className="flex flex-col gap-1.5">{loaded.map(entry => <li key={entry.path} className="min-w-0 break-all font-mono" title={entry.path}>{entry.path}
-            <span className="block text-muted-foreground">{entry.memory} · {entry.load.replace(/_/g, " ")}</span></li>)}</ul>
-            : <p className="text-muted-foreground">None recorded. Claude reports them through its InstructionsLoaded hook.</p>}
-          {/* Shown only once activity rows have loaded; before that, no reads are known, so the section stays out. */}
-          {rows.length > 0 && <>
-            <p className="font-medium">Files read</p>
-            {read.length ? <ul className="flex flex-col gap-1.5">{read.map(entry => <li key={entry.path} className="min-w-0 break-all font-mono" title={entry.path}>{entry.path}
-              <span className="text-muted-foreground"> · {entry.count}×</span></li>)}</ul>
-              : <p className="text-muted-foreground">No file reads in the loaded activity.</p>}
-          </>}
-        </div>
-      </SheetContent>
-    </Sheet>
-  </>;
-}
-
 export function Console({ account }) {
   const [selected, setSelected] = useState(selection);
   const stick = useRef(null);
@@ -355,7 +317,7 @@ export function Console({ account }) {
   const ended = level === "session" && Boolean(target) && ready && (!agent || Boolean(agent.gone));
   const patterns = level === "patterns";
   const inbox = level === "inbox";
-  const progressView = level === "progress", prsView = level === "pull-requests";
+  const progressView = level === "progress", prsView = level === "pull-requests", factoryView = level === "factory";
   // Two pages only a phone has: a thread list and Projects.
   const threadsView = level === "threads", projectsView = level === "projects";
   // Home's own overview: the other views of every project share its stream but not its cards.
@@ -365,7 +327,7 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : factoryView ? "Factory" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -837,7 +799,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={ownerStates[address] || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
@@ -905,6 +867,7 @@ export function Console({ account }) {
         </div>
       </ChatContainerRoot>)}
       {prsView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"prs " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
+      {factoryView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"factory " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><FactoryPage key={project} project={project} tasks={data.tasks?.tasks} agents={data.agents} now={now} action={action} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })}/></div>}
       {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>
@@ -914,7 +877,7 @@ export function Console({ account }) {
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !threadsView && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
+      {!home && !listing && !patterns && !threadsView && !factoryView && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
