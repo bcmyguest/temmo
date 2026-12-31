@@ -2,7 +2,7 @@
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
 // Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,9 @@ import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadAgents, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { AutomationRuns } from "./automation-runs";
+import { ITEM, LABEL, MENU, SEP } from "./menu-classes";
+import { ThreadMenu } from "./thread-menu";
+export { ITEM, LABEL, MENU } from "./menu-classes";
 import { ArchiveInactiveDialog, RenameDialog } from "./thread-dialogs";
 import { AgentName, HarnessMark } from "./agent-mark";
 import { SessionTree, missingSession, type ListenSession, type OpenSession } from "./thread-sessions";
@@ -19,7 +22,7 @@ import { Dot, StateText, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { MessageSearch } from "./message-search";
-import { ThreadAddress, ThreadAgentLine, leadAgent } from "./thread-agent-line";
+import { ThreadAgentLine, leadAgent } from "./thread-agent-line";
 import { TasksStrip } from "./tasks-strip";
 import { SidebarPages } from "./project-tabs";
 import { LiveLine } from "./live-line";
@@ -59,10 +62,6 @@ export type SidebarProps = {
 // One POST /api/thread op on one thread: rename {title}, pin {pinned}, status {status}.
 export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fields: Record<string, unknown>, done: string) => void;
 
-export const MENU = "z-50 min-w-56 rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-raised outline-none";
-export const ITEM = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 focus-visible:-outline-offset-2 data-highlighted:bg-accent data-disabled:cursor-default data-disabled:opacity-50 max-sm:min-h-11";
-export const LABEL = "px-2 pb-1 pt-2 text-xs text-muted-foreground";
-const SEP = "my-1 h-px bg-border";
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 const PR_TONE = { merged: "text-foreground", open: "text-foreground", draft: "text-muted-foreground", closed: "text-muted-foreground line-through" } satisfies Record<string, string>;
 
@@ -121,29 +120,6 @@ function PrBadges({ prs }: { prs?: Thread["prs"] }) {
   </span>;
 }
 
-/** A thread's actions: rename, pin, and the stored status the operator sets. */
-function ThreadMenu({ row, label, act, rename, disabled }: { row: ThreadRow; label: string; act: ThreadAction; rename: (row: ThreadRow) => void; disabled?: boolean }) {
-  const status = row.status || "active";
-  const set = (next: string, done: string) => act("status", row.id, { status: next }, done);
-  return <Menu presentation="auto">
-    <MenuTrigger aria-label={"Thread actions for " + label} data-thread-menu={row.id} disabled={disabled}
-      className="mt-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-open:bg-sidebar-accent max-md:mt-0 max-md:size-11">
-      <Ellipsis aria-hidden className="size-3.5"/>
-    </MenuTrigger>
-    <MenuContent align="end" className={MENU}>
-      <ThreadAddress row={row}/>
-      <MenuItem className={ITEM} onSelect={() => rename(row)}>Rename…</MenuItem>
-      <MenuItem className={ITEM} onSelect={() => act("pin", row.id, { pinned: !row.pinned }, row.pinned ? "Unpinned" : "Pinned")}>{row.pinned ? "Unpin" : "Pin"}</MenuItem>
-      <MenuSeparator className={SEP}/>
-      {(status === "snoozed" || status === "settled") && <MenuItem className={ITEM} onSelect={() => set("active", "Marked active")}>Mark active</MenuItem>}
-      {status !== "settled" && status !== "archived" && <MenuItem className={ITEM} onSelect={() => set("settled", "Settled")}>Settle</MenuItem>}
-      {status !== "snoozed" && status !== "archived" && <MenuItem className={ITEM} onSelect={() => set("snoozed", "Snoozed")}>Snooze</MenuItem>}
-      {status === "archived" ? <MenuItem className={ITEM} onSelect={() => set("active", "Unarchived")}>Unarchive</MenuItem>
-        : <MenuItem className={ITEM} onSelect={() => set("archived", "Archived")}>Archive</MenuItem>}
-    </MenuContent>
-  </Menu>;
-}
-
 /** One thread: waiting mark, title, its age or working time, where it runs, harness marks and PRs, then every session it holds. */
 export function ThreadItem({ row, all, homes, selected, now, navigate, project, listen, disabled, act, rename, stop, folded = false }: {
   row: ThreadRow; all: Agent[]; homes?: Map<string, Thread>; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
@@ -187,7 +163,7 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
       {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot state="working" silent/>{busy} working</span>}
       {held && <span data-held className="flex items-center gap-1.5"><Dot state="afk" silent/><StateText state="afk"/></span>}
       </button>
-      {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled}/>}
+      {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled} project={project} now={now}/>}
       {sessions.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}
         className="mt-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:mt-0 max-md:size-11">
         <ChevronDown aria-hidden className={cn("size-3.5 transition-transform motion-reduce:transition-none", shut && "-rotate-90")}/>

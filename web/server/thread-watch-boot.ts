@@ -47,6 +47,6 @@ export function startThreadWatchBoot(instance: Json, env: NodeJS.ProcessEnv = pr
     file: watchFile(dir),
     snapshotOf: project => snapshotFrom(instance, project),
     sent: push.sent,
-    notify: (key, project, row, verdict) => push.notify(key, threadNotice({ project, thread: row.id, title: row.title, word: verdict.word })),
+    notify: async (key, project, row, verdict) => { await push.notify(key, threadNotice({ project, thread: row.id, title: row.title, word: verdict.word })); },
   });
 }

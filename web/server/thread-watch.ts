@@ -54,7 +54,7 @@ export function setWatch(file: string, project: string, thread: string, on: bool
 
 /** Checks every stored watch against the project snapshots once; a settled thread is sent and its watch removed. */
 export async function checkWatches({ file, snapshotOf, notify, sent, now }: {
-  file: string; snapshotOf: (project: string) => Promise<Json>; notify: (key: string, project: string, thread: Json, verdict: Verdict) => Promise<unknown>;
+  file: string; snapshotOf: (project: string) => Promise<Json>; notify: (key: string, project: string, thread: Json, verdict: Verdict) => Promise<void>;
   sent: (key: string) => boolean; now: number;
 }): Promise<string[]> {
   const fired: string[] = [];

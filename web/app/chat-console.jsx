@@ -82,6 +82,7 @@ import { SessionFacts } from "./session-facts";
 import { ThreadAgents } from "./thread-agents";
 import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
+import { ThreadHeaderTools } from "./thread-watch-menu";
 import { AgentName } from "./agent-mark";
 import { ScheduledJobs } from "./scheduled";
 import { HarnessLessons } from "./lessons";
@@ -702,8 +703,7 @@ export function Console({ account }) {
           title={paused ? "The factory control holds new work" : "New thread"} disabled={working || paused} onClick={() => newSession(project)}><Plus/></Button>}
         {/* On a phone, only the screen's + stands right of the Away control. */}
         {!phoneChat && awayControl}
-        {(level === "session" || level === "thread") && currentThread && !paused && <Button variant="ghost" size="icon" className={cn("max-md:hidden", level === "session" && "@max-[35rem]:hidden")} aria-label={"Add agent to " + (currentThread.title || "this thread")}
-          title="Add agent to this thread" disabled={working} onClick={() => newSession(project, currentThread.id)}><UserPlus/></Button>}
+        {(level === "session" || level === "thread") && currentThread && !paused && <ThreadHeaderTools level={level} project={project} thread={currentThread} disabled={working} addAgent={() => newSession(project, currentThread.id)}/>}
         {level === "session" && agent?.session && <div className="flex shrink-0 items-center gap-1 max-md:order-2 @max-[16rem]:-mr-2 @max-[16rem]:gap-0">
           {agent.modelControl && modelsOf(models, "claude").length > 0 && <select
             aria-label="Claude model" className="h-8 w-28 truncate rounded-md border bg-background px-2 text-sm max-md:hidden @max-[40rem]:hidden"
