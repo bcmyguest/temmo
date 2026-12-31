@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, ListPlus, ShieldCheck, X } from "lucide-react";
+import { Check, ChevronDown, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,6 +16,7 @@ import { useSameWork } from "./same-work";
 import { LoginNotice, useMissingLogin } from "./login-notice";
 import { SessionToolbar, SwitchedNotice } from "./session-toolbar";
 import { CompareAgents, CompareLogins, useCompareStart } from "./compare-start";
+import { StartButtons, useOneRow } from "./start-buttons";
 import { ThreadPicker } from "./thread-picker";
 import { initialChoice } from "@/lib/start-default";
 import { conversationKey, drafts } from "@/lib/view-memory";
@@ -267,6 +268,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   const busy = disabled || posting;
   const login = useMissingLogin(project, choice.harness, choice.model || "", result);
   const coarse = useCoarsePointer();
+  const oneRow = useOneRow();
   // The session's chat opens once its status arrives, as the old panel did; a failed start keeps the panel.
   const joined = result?.session && agents.some(agent => agent.id === result.session) ? result.session : "";
 
@@ -350,6 +352,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
     submit();
   }
 
+  const startButtons = <StartButtons count={compare.count} disabled={!canSend} start={submit}/>;
   return <section aria-label="New session" className="mx-auto mt-2 w-full max-w-3xl">
     <div className="rounded-2xl bg-card p-2 shadow-surface focus-within:ring-2 focus-within:ring-ring">
       <div className="flex items-center justify-between gap-2 px-1 pb-1">
@@ -371,13 +374,10 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
             <ModelPill choice={choice} startable={startable} models={models} first={first} set={choose}/>
             {!inThread && !compare.on && <CodeModePill place={place} mode={mode} harness={choice.harness} on={codeMode} set={setCodeMode}/>}
             {!compare.on && <PermissionPill choice={permission} harness={choice.harness} set={setPermissionPick}/>}
-            {!compare.on && <Button type="button" variant="ghost" size="icon" aria-label="Start and add another" title="Start and add another (Ctrl or ⌘ + Enter)" disabled={!canSend}
-              onClick={() => submit({ another: true })} className="ml-auto size-8 shrink-0 rounded-md"><ListPlus/></Button>}
-            <Button type="button" size="icon" aria-label={compare.on ? `Start ${compare.count} agents` : "Start session"} disabled={!canSend} onClick={() => submit()}
-              className={cn("size-8 shrink-0 rounded-md", compare.on && "ml-auto")}><ArrowUp/></Button>
+            {oneRow && startButtons}
           </div>
-          {!inThread && offered.includes("worktree") && <CompareAgents compare={compare} disabled={busy} onHost={env === "worktree"}
-            picker={(item, set) => <ModelPill choice={item} startable={startable} models={models} first={first} set={set}/>}/>}
+          <CompareAgents compare={compare} offered={!inThread && offered.includes("worktree")} disabled={busy} onHost={env === "worktree"} end={!oneRow && startButtons}
+            picker={(item, set) => <ModelPill choice={item} startable={startable} models={models} first={first} set={set}/>}/>
         </>}
     </div>
     {startable.length > 0 && same.line}
