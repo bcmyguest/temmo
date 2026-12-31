@@ -13,7 +13,7 @@ import { autoDefaults, isValidName, listProjects, loadProjects, stateDir } from 
 import type { Cfg } from "./messaging.ts";
 import { sessionActivity } from "./session-activity.ts";
 import { DETAIL_MAX, openTasks, TITLE_MAX } from "./tasks.ts";
-import { argv, cursorBinary, FALLBACK_MODEL, formatHarnessModel, isHarness, parseHarnessModel, type Harness } from "./harness.ts";
+import { argv, cursorBinary, cursorRefusal, FALLBACK_MODEL, formatHarnessModel, isHarness, parseHarnessModel, type Harness } from "./harness.ts";
 import { claudeConfigDir } from "./claude-socket.ts";
 import {
   cleanLesson, lessonKey, lessonsFor, markPromoted, projectLessonsDir, rankLessons, readLessonFile, readLessons, readProjectLessons, reinforceLessons, storeLessons, LESSONS_PER_SESSION, NOTE_TAG, type Lesson,
@@ -614,10 +614,10 @@ export async function askReflect(prompt: string, { harness, model = "", env = pr
   if (!command) return { status: "failed", detail: `unknown harness "${harness}"` };
   const [binary, authorArgs] = command;
   const exec = run ?? defaultExec;
-  // A real Cursor turn runs the CLI cursorBinary resolves: the launcher names may belong to the Grok Build binary.
   const file = exec === defaultExec && harness === "cursor" ? cursorBinary(childEnv(env).PATH, env.HOME || undefined) : binary;
-  const readOnly = READ_ONLY_ARGS[harness as Harness] ?? [];
-  const args = [...authorArgs.slice(0, -1), ...readOnly, authorArgs.at(-1) as string];
+  const refusal = exec === defaultExec && harness === "cursor" ? cursorRefusal(childEnv(env).PATH, env.HOME || undefined) : "";
+  if (refusal) return { status: "failed", detail: refusal };
+  const args = [...authorArgs.slice(0, -1), ...(READ_ONLY_ARGS[harness as Harness] ?? []), authorArgs.at(-1) as string];
   try {
     const result = await exec(file, args, { env: childEnv(env), cwd: env.HOME || process.cwd() });
     const reply = String(result?.stdout ?? "").trim();

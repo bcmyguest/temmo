@@ -1,5 +1,5 @@
 // Cursor adapter: one `<cursor cli> acp` child per owned session over stdio JSON-RPC, optionally inside an OpenShell sandbox.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import { connect, errorText } from "../../lib/acp/connection.ts";
 import { acpMcpServers, adoptConfig, cancelApprovals, handleNotify, handleRequest, interruptRun, modelsOf, respond, resumeMethod, setModel, startRun, threadOf } from "../../lib/acp/session.ts";
 import { exportSpans, otlpEndpoint, runRecorder } from "../../lib/cursor-trace.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
+import { cursorInstall, foreignCursor, treeOf } from "../../lib/cursor-install.ts";
 import { argv, cursorBinary, LAUNCH_BINARY } from "../../lib/harness.ts";
 import { permissionSettings } from "../contract.ts";
 import { builderPolicy } from "../../lib/builder.ts";
@@ -24,7 +25,7 @@ import { sandboxBus, sandboxDefaults } from "../../lib/builder/policy.ts";
 import { sandboxBusMcpServer, uploadAppTree } from "../../lib/sandbox-app.ts";
 // The landing lives in lib/sandbox-claims.ts; re-exported so imports of cursor.mjs keep working.
 import { keepAfterClose, makeExec, ownCopy, setAsideWork, syncBackWork, syncSandboxBack, uploadClone } from "../../lib/sandbox-claims.ts";
-export { acpMcpServers, errorText, syncSandboxBack, uploadClone };
+export { acpMcpServers, errorText, syncSandboxBack, treeOf, uploadClone };
 
 // ACP protocolVersion 1 and the method names come from the ACP spec; `agent acp` answered `initialize`
 // with protocolVersion 1 on 2026-11-22 (docs/owned-sessions-contract.md, Cursor adapter).
@@ -272,9 +273,9 @@ export default function cursorAdapter(config = {}) {
   const openshellBin = envOf.TEMMO_OPENSHELL_BIN || "openshell";
   // Both resolve against the caller's PATH: the service may start with a bare one.
   const lookupPath = config.path ?? envOf.PATH ?? process.env.PATH ?? "";
-  const cursorBin = envOf.TEMMO_CURSOR_BIN || cursorBinary(lookupPath);
-  // The CLI tree uploaded into a sandbox: the version directory that holds the host binary's real path.
-  const cursorTree = envOf.TEMMO_CURSOR_TREE || treeOf(cursorBin, lookupPath);
+  const cursorBin = envOf.TEMMO_CURSOR_BIN || cursorBinary(lookupPath, envOf.HOME || undefined);
+  // The CLI tree uploaded into a sandbox, found apart from cursorBin: the host may run another CLI under this harness.
+  const { tree: cursorTree, problem: noTree } = cursorInstall({ env: envOf, path: lookupPath });
   let policyPath = envOf.TEMMO_OPENSHELL_POLICY || "";
   // writePolicy's temp dir ("" when the env names the policy), removed when its last session releases or at shutdown.
   let policyDir = "";
@@ -314,6 +315,8 @@ export default function cursorAdapter(config = {}) {
       grants: new Set(Array.isArray(spec.grants) ? spec.grants : []), loading: false, configOptions: null, modelState: null, init: null, place: spec.place, mcpConfigured: spec.mcpServers, address: spec.address,
     };
     try {
+      const refusal = spec.place === "openshell" ? noTree : !envOf.TEMMO_CURSOR_BIN && foreignCursor(findExecutable(cursorBin, lookupPath));
+      if (refusal) throw new Error(refusal);
       if (spec.place === "openshell") {
         // One sandbox per project, reused: created by the first session and deleted when the last one closes.
         const name = sandboxOf(spec);
@@ -622,17 +625,4 @@ export default function cursorAdapter(config = {}) {
       dropPolicy();
     },
   };
-}
-
-// The directory a Cursor CLI install lives in: `~/.local/bin/agent` is a symlink into
-// `~/.local/share/cursor-agent/versions/<v>/`, which holds the CLI and its bundled node.
-export function treeOf(bin, path = "") {
-  if (!bin) return "";
-  const found = bin.includes("/") ? bin : findExecutable(bin, path);
-  if (!found) return "";
-  let real = found;
-  try { real = realpathSync(found); } catch { return ""; }
-  const dir = dirname(real);
-  // Only the real layout counts: a lone binary (a test fake, a wrapper on PATH) has no tree to upload.
-  return existsSync(join(dir, "node")) ? dir : "";
 }

@@ -46,7 +46,7 @@ export const SANDBOX_RUN = fileURLToPath(new URL("./sandbox-run.mjs", import.met
 // Host settings for the sandbox helper, which builds its own environment for the harness.
 const SANDBOX_RUN_KEYS = [
   "TEMMO_OPENSHELL_BIN", "TEMMO_STATE_DIR",
-  "TEMMO_CURSOR_TREE", "TEMMO_CODEX_TREE", "TEMMO_CLAUDE_BIN", "TEMMO_OPENCODE_BIN",
+  "TEMMO_CURSOR_TREE", "TEMMO_CURSOR_BIN", "TEMMO_CODEX_TREE", "TEMMO_CLAUDE_BIN", "TEMMO_OPENCODE_BIN",
   "TEMMO_BUILDER_NODE", "TEMMO_BUILDER_NODE_MODULES", "TEMMO_BUILDER_GIT",
   "TEMMO_BUILDER_GIT_CORE", "TEMMO_BUILDER_ONCEBITTEN",
 ];

@@ -2,12 +2,14 @@
  * Harness names, their binaries, the `harness:model` text form, the fallback model and every per-harness command line.
  * A leaf module: start, controls, builder, team authoring, delivery, interrupt and the Cursor runner take them from here.
  */
-import { accessSync, constants, existsSync, readdirSync, realpathSync } from "node:fs";
+import { accessSync, constants, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modeFlags } from "../web/lib/start-mode.js";
 import { isHarnessName } from "./acp-agents.ts";
+import { CURSOR_BINARIES, foreignCursor, newestCursor, treeOf } from "./cursor-install.ts";
+import { findExecutable } from "./sessions/scope.ts";
 
 export const HARNESSES = ["claude", "codex", "cursor", "opencode", "pi"] as const;
 export type Harness = (typeof HARNESSES)[number];
@@ -24,10 +26,6 @@ export const MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,79}$/;
 export const OPENCODE_MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}\/[a-zA-Z0-9][a-zA-Z0-9._:@/[\]-]{0,119}(#[a-zA-Z0-9._-]{1,40})?$/;
 // pi names a model provider/id with an optional :thinking level (`pi --help`, --model); the id may hold slashes and colons.
 export const PI_MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}\/[a-zA-Z0-9][a-zA-Z0-9._:@/[\]-]{0,119}$/;
-// Cursor renamed its CLI to `agent`; `cursor-agent` is kept as the fallback for installs that predate it.
-// The Grok Build unified binary symlinks both names to its own ACP-less binary, so a name on PATH only
-// counts as the Cursor CLI when the file behind it is (see cursorBinary).
-export const CURSOR_BINARIES: readonly string[] = ["agent", "cursor-agent"];
 // Grok Build's own launcher name. The unified binary symlinks `agent` and `cursor-agent` to itself too, so this name
 // is how the harness finds it first and the Cursor CLI only as a fallback (see cursorBinary).
 export const GROK_BINARIES: readonly string[] = ["grok"];
@@ -123,24 +121,9 @@ export function childPath(env: NodeJS.ProcessEnv = process.env, execPath = proce
   return [env.PATH, dirname(execPath), join(env.HOME || homedir(), ".local", "bin")].filter(Boolean).join(delimiter);
 }
 
-/** Whether a PATH candidate is the Cursor CLI: a plain file (a wrapper, a test fake) always is; a symlink
- * must land in a Cursor version tree, the directory holding the CLI and its bundled node. The Grok Build
- * unified binary took the launcher names without either. */
-function isCursorCli(candidate: string, real: string): boolean {
-  return real === candidate || existsSync(join(dirname(real), "node"));
-}
-
 const isExecutable = (file: string) => {
   try { accessSync(file, constants.X_OK); return true; } catch { return false; }
 };
-
-/** The newest Cursor version tree under `home` (`~/.local/share/cursor-agent/versions/<v>/`, CLI plus bundled node), or "". */
-function cursorVersionTree(home: string): string {
-  const root = join(home, ".local", "share", "cursor-agent", "versions");
-  let versions: string[];
-  try { versions = readdirSync(root).sort().reverse(); } catch { return ""; }
-  return versions.map((v) => join(root, v)).find((dir) => existsSync(join(dir, "node")) && CURSOR_BINARIES.some((name) => isExecutable(join(dir, name)))) || "";
-}
 
 /**
  * The Grok Build binary this harness runs: the first PATH directory holding a `grok` whose file behind it is the
@@ -159,7 +142,7 @@ export function cursorBinary(path = "", home = homedir()): string {
       let real = candidate;
       try { real = realpathSync(candidate); } catch { continue; }
       // A real Cursor install has no `grok` name; only the unified build symlinks it.
-      if (!isCursorCli(candidate, real)) return name;
+      if (real !== candidate && !treeOf(candidate)) return name;
       if (!lookalike) lookalike = name;
     }
     for (const name of CURSOR_BINARIES) {
@@ -167,14 +150,27 @@ export function cursorBinary(path = "", home = homedir()): string {
       if (!isExecutable(candidate)) continue;
       let real = candidate;
       try { real = realpathSync(candidate); } catch { continue; }
-      if (isCursorCli(candidate, real)) return name;
+      if (real === candidate || treeOf(candidate)) return name;
       if (!lookalike) lookalike = name;
     }
   }
-  const tree = cursorVersionTree(home);
-  const treeBin = tree && CURSOR_BINARIES.find((name) => isExecutable(join(tree, name)));
-  if (treeBin) return join(tree, treeBin);
-  return lookalike || GROK_BINARIES[0];
+  return newestCursor(home) || lookalike || GROK_BINARIES[0];
+}
+
+/** The file a host session of this harness runs, or "" when none is installed or the name on `path` is something else's. */
+export function cursorHostFile(path = "", home = homedir()): string {
+  const file = findExecutable(cursorBinary(path, home), path);
+  return foreignCursor(file) ? "" : file;
+}
+
+/** Why a host session must not run what `path` names as Cursor, or "". */
+export function cursorRefusal(path = "", home = homedir()): string {
+  return foreignCursor(findExecutable(cursorBinary(path, home), path));
+}
+
+/** `found` itself, or, when it is another tool's under a Cursor name, the file a host session runs instead ("" for none). */
+export function notForeign(found: string, env: NodeJS.ProcessEnv): string {
+  return foreignCursor(found) ? cursorHostFile(env.PATH, env.HOME || undefined) : found;
 }
 
 /** The Cursor binary a start or wake runs: the name cursorBinary finds on `path`. */

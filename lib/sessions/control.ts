@@ -12,6 +12,8 @@ import { isRunning } from "../process.ts";
 import { WAKE_ENV, WAKE_PROMPT } from "../mode.ts";
 import { opencodeRequest } from "../opencode-api.ts";
 import { argv, type Command, type Harness } from "../harness.ts";
+import { foreignCursor } from "../cursor-install.ts";
+import { findExecutable } from "./scope.ts";
 import type { Session, SessionCfg } from "./registry.ts";
 import { noSubagentArgs, noSubagentEnv } from "../subagent-guard.ts";
 
@@ -161,6 +163,8 @@ async function run(action: string, peer: Session, { execute = invoke, compact = 
     }
   }
   const [file, args] = placeCommand(command as Command, cwd, runner);
+  const foreign = foreignCursor(findExecutable(file, env.PATH));
+  if (foreign) return { status: "failed", detail: foreign };
   if (action === "wake" && peer.requireRunCode === true) env[REQUIRE_RUN_CODE_ENV] = "1";
   if (action === "wake" && peer.managed === true) Object.assign(env, noSubagentEnv(harness as Harness, env));
   env[WAKE_ENV] = "1"; // hooks in the resumed run must not read its prompt as the operator returning

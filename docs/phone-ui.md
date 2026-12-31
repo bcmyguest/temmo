@@ -344,7 +344,7 @@ All five built-in harnesses run there. The runner uploads the host's own install
 |---|---|---|
 | Claude Code | the Agent SDK's bundled Linux binary, else `claude` on `PATH`; `TEMMO_CLAUDE_BIN` names another | `~/.claude/.credentials.json` |
 | Codex | the release tree that holds `codex` (`bin/codex` inside); `TEMMO_CODEX_TREE` names another | `$CODEX_HOME/auth.json` |
-| Cursor | the CLI tree, about 540 MB; `TEMMO_CURSOR_TREE` names another | `~/.config/cursor/auth.json` |
+| Cursor | the CLI tree, about 540 MB, found even when another tool owns `cursor-agent` on PATH; `TEMMO_CURSOR_TREE` names another | `~/.config/cursor/auth.json` |
 | OpenCode | the `opencode` binary | `~/.local/share/opencode/auth.json` |
 | pi | the pi package; `TEMMO_PI_TREE` names another | pi's `auth.json` and `models.json` |
 
