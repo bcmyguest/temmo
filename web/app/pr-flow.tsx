@@ -19,8 +19,10 @@ export type PrRow = {
   task: string | null; approved: boolean; checks: string; gate: Gate; refusals?: Refusals; project: string; repo: string;
 };
 type Repo = { project: string; repo?: string; base?: string; error?: string };
-type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix };
+type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix; /** No answer came: a list already shown stays, and the page asks again. */ lost?: boolean };
 
+const LOST_RETRY_MS = 3_000;
+const keepList = (next: Flow) => (held: Flow | null) => next.lost && held && !held.error ? { ...held, lost: true } : next;
 const SECTION = "mx-auto w-full max-w-3xl space-y-3";
 const QUIET = "text-center text-sm text-muted-foreground";
 const CHECK_LABEL = { success: "Checks green", pending: "Checks pending", failure: "Checks failing", none: "No checks" } satisfies Record<string, string>;
@@ -59,13 +61,13 @@ export function PrFlow() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; failedAt?: string }>({ text: "" });
   const load = useCallback(async (): Promise<Flow> => {
+    const none = { prs: [], repos: [], enabled: false };
     try {
       const response = await fetch("/api/pr-flow?" + (project ? new URLSearchParams({ project }) : "all=1"));
+      // An answer that is not JSON comes from a proxy whose server is away, which is no connection either.
       const body = await response.json();
-      return (response.ok ? body : { prs: [], repos: [], enabled: false, error: body.error || "Could not list PRs" });
-    } catch (error) {
-      return { prs: [], repos: [], enabled: false, error: (error as Error).message };
-    }
+      return (response.ok ? body : { ...none, error: body.error || "Could not list PRs" });
+    } catch { return { ...none, error: "No connection", lost: true }; }
   }, [project]);
   // A slow answer for the project just left must not replace the one on screen.
   useEffect(() => {
@@ -78,8 +80,14 @@ export function PrFlow() {
 
   const reload = useCallback(async () => {
     const next = await load();
-    if (hashProject() === project) setFlow(next);
+    if (hashProject() === project) setFlow(keepList(next));
   }, [load, project]);
+  // The connection has its own light, so a list that got no answer asks again without an error box.
+  useEffect(() => {
+    if (!flow?.lost) return;
+    const timer = setTimeout(() => void reload(), LOST_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [flow, reload]);
   useEffect(() => {
     const changed = () => void reload();
     window.addEventListener(AUTO_MERGE_CHANGED, changed);
@@ -103,7 +111,7 @@ export function PrFlow() {
   // Home names the list and links to it; only a PR the operator can land now keeps its card there.
   const heading = <h2 className="text-sm font-medium text-muted-foreground">
     <a href="#level=pull-requests" data-home-prs={flow?.prs.length} className="flex min-h-9 items-center gap-1 rounded-md hover:text-foreground max-md:min-h-11">
-      Pull requests{flow && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5 max-md:ml-auto max-md:mr-3 max-md:size-4 max-md:text-foreground"/>
+      Pull requests{flow && !(flow.lost && flow.error) && (flow.error ? " · could not list" : ` · ${flow.prs.length} open`)}<ChevronRight aria-hidden className="size-3.5 max-md:ml-auto max-md:mr-3 max-md:size-4 max-md:text-foreground"/>
     </a>
   </h2>;
   if (!flow && home) return <section aria-label="PR flow">{heading}</section>;
@@ -113,7 +121,8 @@ export function PrFlow() {
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className={SECTION}>
     {home ? heading : <AutoMergeSetting className="border-b pb-3"/>}
-    {!home && flow.error && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
+    {!home && flow.lost && flow.error && <p role="status" className={cn(QUIET, "py-16")}>No connection yet. Trying again…</p>}
+    {!home && flow.error && !flow.lost && <Problem text={flow.error}><Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void reload()}><RotateCw aria-hidden/>Retry</Button></Problem>}
     {!home && flow.prs.length === 0 && empty && !flow.error && <p className={cn(QUIET, "py-16")}>{empty}</p>}
     {/* The PR may have left the list since the click, and its card with it. */}
     {result.failedAt && !shown.some(pr => keyOf(pr) === result.failedAt) && <Problem text={result.text}/>}
