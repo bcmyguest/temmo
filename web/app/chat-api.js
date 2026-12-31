@@ -43,8 +43,8 @@ export function streamOf(selected) {
   if (watching || inline || subagents || raw) stream.set("view", "activity");
   else if (home) stream.set("view", "home");
   else if (listing || compactions) stream.set("view", "sessions");
-  // One view for a project's three phone tabs, so switching between them keeps the stream.
-  else if (tasks || selected.level === "pull-requests" || selected.level === "threads") stream.set("view", "board");
+  // One view for a project's four phone tabs, so switching between them keeps the stream.
+  else if (tasks || ["factory", "pull-requests", "threads"].includes(selected.level)) stream.set("view", "board");
   if (compactions) stream.set("history", "1");
   if (selected.level === "progress") stream.set("progress", "1");
   return { home, watching, subagents, inline, raw, listing, tasks, compactions, threadView, requested: stream.toString() };
