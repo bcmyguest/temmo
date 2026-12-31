@@ -91,12 +91,11 @@ test("the demo shows threads, a chat and the waiting approval, and sends nothing
   await page.getByText("Checkout retry backoff").first().click();
   await page.getByText("Checkout lead").first().click();
   await page.getByText("Retries now back off").first().waitFor({ timeout: 60_000 });
-  await page.getByRole("button", { name: /^close/i }).first().click();
   assert.equal(await overflow(), 0, "the chat does not overflow at 360 px");
 
   const composer = page.locator("#composer");
   await composer.fill("Thanks, that looks right.");
-  await composer.press("Enter");
+  await page.getByRole("button", { name: /^Send ·/ }).click();
   await page.getByText("This is a demo. Nothing is sent.").first().waitFor({ timeout: 10_000 });
 
   await page.goto(base + "#home", { waitUntil: "load" });
