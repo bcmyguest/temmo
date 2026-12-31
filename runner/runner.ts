@@ -74,7 +74,7 @@ import { REPORT_PREFIX, SPAWN_MAX_CHILDREN, SPAWN_MAX_DEPTH, ownedSelfNote, spaw
 import { createGateway, gatewayClause, gatewayRefusal } from "../lib/sandbox-gateway.ts";
 import { loginClause, loginFailure, loginNeed } from "../lib/agent-login.ts";
 import { sandboxCapRefusal } from "../lib/sandbox.ts";
-import { sessionSandbox } from "../lib/session-box.ts"; import { attemptPick, rivals } from "../lib/attempts.ts";
+import { sessionSandbox } from "../lib/session-box.ts"; import { attemptPick, rivals } from "../lib/attempts.ts"; import { attemptEnv } from "../lib/attempt-mail.ts";
 import { liveBuilders, sessionsLive, sweepOrphanSandboxes } from "../lib/sandbox-sweep.ts";
 import { DELIVERY, deliveryWorkflow } from "./delivery.ts";
 import { createHandoff } from "./handoff.ts";
@@ -324,8 +324,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   let queueTimer: Json = null;
   // Session workflow id -> managed, from the workflow's durable input; the owned record file is writable by the session itself.
   const managedByWorkflow = new Map();
-  const ownedEnv = (managed: Json, harness: Json, role?: Json) => {
-    const base = childEnv(env);
+  const ownedEnv = (managed: Json, harness: Json, role?: Json, attempt?: Json) => {
+    const base = { ...childEnv(env), ...attemptEnv(attempt) };
     // The MCP server lists the tools this pattern role needs (lib/tool-sets.ts).
     if (managed && typeof role === "string" && MANAGED_ENV_HARNESSES.has(harness)) base[PATTERN_ROLE_ENV] = role;
     // A fresh ticket per open and resume: the harness binds it at SessionStart, so a grandchild that inherits it is refused.
@@ -784,7 +784,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     sessions.set(record.address, s);
     // A session restored after a restart has no handle: its adapter rebuilds the sandbox claim the restart lost.
     if (!holder.live && record.status !== "ended") {
-      try { adapters.get(record.harness)?.restore?.(record, contextFor(holder, record.harness, wf.signal), ownedEnv(record.managed, record.harness, record.patternRole)); } catch (error: Json) { log(`${record.harness}: could not restore ${record.address}: ${error.message}`); }
+      try { adapters.get(record.harness)?.restore?.(record, contextFor(holder, record.harness, wf.signal), ownedEnv(record.managed, record.harness, record.patternRole, record.attempt)); } catch (error: Json) { log(`${record.harness}: could not restore ${record.address}: ${error.message}`); }
     }
     return s;
   }
@@ -825,7 +825,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const fresh = s.freshStart === true && typeof adapter.restart === "function";
       s.live = await (fresh ? adapter.restart : adapter.resume).call(adapter,
         { ...s.record, ...(claudePermission ? { claudePermission } : {}), allowFullAccess: true },
-        contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness, s.record.patternRole), staged);
+        contextFor({ s }, s.record.harness, s.signal), ownedEnv(s.record.managed, s.record.harness, s.record.patternRole, s.record.attempt), staged);
       if (fresh) s.freshStart = false;
       // A fresh conversation (a restart, or a resume whose transcript is gone) lives under a new native id; the record keeps pointing at what the next resume must open.
       if (s.live?.nativeId && s.live.nativeId !== s.record.nativeId) {
@@ -1168,7 +1168,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
           ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...(patternRole ? { patternRole } : {}), ...codeModeField(codeMode), ...(taskId ? { taskId } : {}), ...(input.continues ? { continues: input.continues.from } : {}), ...family, status: "starting", run: null, approvals: [], createdAt: now(),
         });
       };
-      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place, env).settings, env: ownedEnv(managed, harness, patternRole), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
+      const options = { project, cwd, place, permissionMode, permission: permissionSettings(harness, permissionMode, place, env).settings, env: ownedEnv(managed, harness, patternRole, pick?.attempt), allowFullAccess: true, beforeStart, ...(model ? { model } : {}), ...(patternRun ? { patternRun } : {}), ...codeModeField(codeMode), ...(managed ? { managed: true } : {}) };
       try {
         holder.live = await adapter.open(staged ? { ...options, cwd: staged.workdir, sandboxArgv: staged.argv } : options, contextFor(holder, harness, wf.signal));
       } catch (error: Json) {

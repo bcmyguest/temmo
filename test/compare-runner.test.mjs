@@ -40,6 +40,8 @@ test("two attempts start at once on one commit, each with its own branch and san
   const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
   assert.deepEqual(opened.map((cwd) => git(cwd, "rev-parse", "HEAD")), [base, base]);
   assert.deepEqual(opened.map((cwd) => git(cwd, "branch", "--show-current")), ["compare/aa-1", "compare/aa-2"]);
+  // The stamp that keeps siblings from reading each other (test/compare-mail.test.mjs).
+  assert.deepEqual(adapters[0].calls.filter((call) => call.op === "open").map((call) => call.options.env.TEMMO_ATTEMPT), [`${OF}:1`, `${OF}:2`]);
   assert.deepEqual(listOwned(ctx.cfg).map((record) => record.attempt).sort((a, b) => a.n - b.n), [{ of: OF, n: 1 }, { of: OF, n: 2 }]);
   await assert.rejects(attempt(3, "codex", { attempt: { of: "th_00000000000000bb", n: 1 } }), /Wait 10 seconds/);
 });

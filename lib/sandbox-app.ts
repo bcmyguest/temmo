@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { APP_IN, CODE_MCP, CODEX_SANDBOX_FEATURES, sandboxBus, sandboxDefaults } from "./builder/policy.ts";
 import { APP_ROOT } from "./builder/state.ts";
+import { ATTEMPT_ENV } from "./attempt-mail.ts";
 import { piMcpJson, piMcpServer } from "./pi.ts";
 import { HOME_IN, hostTokenFile, NTFY_TOKEN_IN, TOOLS, uploadFile, uploadSecret, uploadTree, WORK } from "./sandbox.ts";
 
@@ -65,7 +66,7 @@ export function codexMcpToml(project: string) {
   return `${codexFeaturesToml()}\n` + Object.entries(servers).filter(([, s]) => s).map(([name, s]) => {
     const server = s as ReturnType<typeof busMcpServer>;
     const vars = Object.entries({ ...env, ...server.env }).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join("\n");
-    return `[mcp_servers.${JSON.stringify(name)}]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\n\n[mcp_servers.${JSON.stringify(name)}.env]\n${vars}\n`;
+    return `[mcp_servers.${JSON.stringify(name)}]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\nenv_vars = ${JSON.stringify([ATTEMPT_ENV])}\n\n[mcp_servers.${JSON.stringify(name)}.env]\n${vars}\n`;
   }).join("\n");
 }
 

@@ -5,6 +5,7 @@
  * every tool.
  */
 import { MANAGED_ENV } from "./agent-guard.ts";
+import { ATTEMPT_ENV } from "./attempt-mail.ts";
 
 export const FULL_TOOLS_ENV = "TEMMO_FULL_TOOLS";
 /** The pattern role id of a session a pattern run started; the runner sets it with the managed env. */
@@ -29,7 +30,7 @@ export function agentToolNames(names: readonly string[], env: Env): string[] {
   return names.filter((name) => keep.has(name));
 }
 
-/** The session env's pattern role and full-tools switch, for a sandboxed harness's env: its MCP server then lists the same tools. */
+/** The session env's pattern role, full-tools switch and attempt, for a sandboxed harness's env: its MCP server then lists the same tools and drops a sibling attempt's messages. */
 export function toolListEnv(env: Env = {}): Record<string, string> {
-  return Object.fromEntries([PATTERN_ROLE_ENV, FULL_TOOLS_ENV].flatMap((key) => (typeof env[key] === "string" ? [[key, env[key]]] : [])));
+  return Object.fromEntries([PATTERN_ROLE_ENV, FULL_TOOLS_ENV, ATTEMPT_ENV].flatMap((key) => (typeof env[key] === "string" ? [[key, env[key]]] : [])));
 }
