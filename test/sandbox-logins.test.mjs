@@ -1,4 +1,4 @@
-// Claude and Codex logins reach runner OpenShell sessions and sandboxed ticks as builders copy them: 0600, never in argv or logs.
+// Claude and Codex logins stay out of Cursor's sandboxes, and the Cursor login reaches them 0600, never in argv or logs.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -17,14 +17,16 @@ chmodSync(CURSOR, 0o755);
 chmodSync(OPENSHELL, 0o755);
 const CLAUDE_SECRET = '{"claudeAiOauth":"claude-never-print-me"}';
 const CODEX_SECRET = '{"tokens":"codex-never-print-me"}';
+const CURSOR_SECRET = '{"accessToken":"cursor-never-print-me"}';
 
 function lab() {
   const home = tempDir({ after }, "temmo-logins-");
   const repo = path.join(home, "repo");
   const tree = path.join(home, "cursor-agent", "versions", "2026.11.22-fake");
-  for (const dir of [repo, tree, path.join(home, ".claude"), path.join(home, ".codex"), path.join(home, ".config", "temmo")]) mkdirSync(dir, { recursive: true });
+  for (const dir of [repo, tree, path.join(home, ".claude"), path.join(home, ".codex"), path.join(home, ".config", "temmo"), path.join(home, ".config", "cursor")]) mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(home, ".claude", ".credentials.json"), CLAUDE_SECRET, { mode: 0o600 });
   writeFileSync(path.join(home, ".codex", "auth.json"), CODEX_SECRET, { mode: 0o600 });
+  writeFileSync(path.join(home, ".config", "cursor", "auth.json"), CURSOR_SECRET, { mode: 0o600 });
   execFileSync("git", ["init", "--quiet", "--template=", "-b", "main", repo]);
   execFileSync("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "init"]);
   writeFileSync(path.join(tree, "cursor-agent"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -40,12 +42,12 @@ function lab() {
   return { home, repo, env };
 }
 
-// The two login files in a fake sandbox's home, checked for content and mode.
-function assertLogins(box) {
-  for (const [file, secret] of [[path.join(box, "home", ".claude", ".credentials.json"), CLAUDE_SECRET], [path.join(box, "home", ".codex", "auth.json"), CODEX_SECRET]]) {
-    assert.equal(readFileSync(file, "utf8"), secret, file);
-    assert.equal(statSync(file).mode & 0o077, 0, `${file} stays private`);
-  }
+// A fake sandbox's home holds the Cursor login, private, and no other harness's.
+function assertCursorLogin(box) {
+  const file = path.join(box, "home", ".config", "cursor", "auth.json");
+  assert.equal(readFileSync(file, "utf8"), CURSOR_SECRET, file);
+  assert.equal(statSync(file).mode & 0o077, 0, `${file} stays private`);
+  for (const other of [".claude/.credentials.json", ".codex/auth.json"]) assert.ok(!existsSync(path.join(box, "home", other)), `${other} stays on the host`);
 }
 
 test("harnessLogins finds the files builders copy, from CLAUDE_CONFIG_DIR and CODEX_HOME", () => {
@@ -57,22 +59,22 @@ test("harnessLogins finds the files builders copy, from CLAUDE_CONFIG_DIR and CO
   assert.deepEqual(harnessLogins({ HOME: "/nonexistent" }, "/nonexistent").filter((l) => l.file.startsWith("/nonexistent")), []);
 });
 
-test("a runner OpenShell session gets the Claude and Codex logins; no secret reaches argv or a log", async () => {
+test("a Cursor OpenShell session gets the Cursor login only; no secret reaches argv or a log", async () => {
   const t = lab();
   const logs = [];
   const handle = await cursorAdapter({ env: t.env }).open({
     project: "demo", cwd: t.repo, place: "openshell", permissionMode: "full-access", permission: { force: true }, env: t.env, home: t.home,
   }, { emit() {}, log: (m) => logs.push(m), signal: new AbortController().signal });
-  assertLogins(path.join(t.home, "sandboxes", sandboxName("demo")));
+  assertCursorLogin(path.join(t.home, "sandboxes", sandboxName("demo")));
   await handle.close();
   const argv = readFileSync(t.env.FAKE_OPENSHELL_LOG, "utf8");
-  for (const secret of ["claude-never-print-me", "codex-never-print-me"]) {
+  for (const secret of ["claude-never-print-me", "codex-never-print-me", "cursor-never-print-me"]) {
     assert.ok(!argv.includes(secret));
     assert.ok(!logs.join("\n").includes(secret));
   }
 });
 
-test("a sandboxed tick gets the Claude and Codex logins", async () => {
+test("a sandboxed Cursor tick gets the Cursor login only", async () => {
   const t = lab();
   const logs = [];
   const agent = path.join(t.home, "fake-agent");
@@ -80,7 +82,6 @@ test("a sandboxed tick gets the Claude and Codex logins", async () => {
   const code = await sandboxRun({ name: "tick", cwd: t.repo, command: ["cursor-agent", "-p", "x"] }, { env: { ...t.env, FAKE_SANDBOX_CURSOR_BIN: agent }, log: (line) => logs.push(line), stdout: { write() {} }, stderr: { write() {} } });
   assert.equal(code, 0, logs.join("\n"));
   const box = readdirSync(path.join(t.home, "sandboxes")).find((name) => name.startsWith("s-tick-"));
-  assertLogins(path.join(t.home, "sandboxes", box));
+  assertCursorLogin(path.join(t.home, "sandboxes", box));
   assert.ok(!readFileSync(t.env.FAKE_OPENSHELL_LOG, "utf8").includes("never-print-me"));
-  assert.ok(existsSync(path.join(t.home, "sandboxes", box, "home", ".claude")));
 });
