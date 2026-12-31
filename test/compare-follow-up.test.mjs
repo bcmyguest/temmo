@@ -6,6 +6,7 @@ import { taskFile } from "../lib/attempt-review.ts";
 import { changeFollowUp, noteFollowUp } from "../lib/compare-follow-ups.ts";
 import { changeComparison, readComparison, writeComparison } from "../lib/comparison.ts";
 import { writeOwned } from "../lib/sessions/registry.ts";
+import { unevenLine } from "../web/lib/follow-ups.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 const THREAD = "th_00000000000000ee";
@@ -75,4 +76,18 @@ Look at this
 `);
   assert.equal(taskFile("Make it fast", undefined, [1, 2], []), "Make it fast");
   assert.equal(taskFile("Make it fast", [followUps[3]], [1, 2], []), "Make it fast");
+});
+
+test("Compare names who got a follow-up only when it was not everybody", () => {
+  const attempts = [[1, "Claude"], [2, "Codex"]].map(([n, name]) => ({ n, name, phase: "finished" }));
+  const item = (text, ...ns) => ({ at: 1, text, to: ns.map((n) => ({ n, id: "1" })) });
+  const line = (...followUps) => unevenLine(followUps, attempts);
+  assert.equal(unevenLine(undefined, attempts), "");
+  assert.equal(line(item("Keep it small", 1, 2)), "");
+  assert.equal(line(item("Keep it small", 1, 2), item("Add a\n test", 2)), "Only Codex got the follow-up “Add a test”.");
+  assert.equal(line(item("Add a test", 2), item("Use an index", 1)), "Only Codex got the follow-up “Add a test”, only Claude “Use an index”.");
+  assert.equal(line(item("a", 2), item("b", 2), item("c", 1)), "Not every agent got the same follow-ups: Claude got 1, Codex got 2.");
+  assert.equal(line(item("x".repeat(90), 1)), `Only Claude got the follow-up “${"x".repeat(59)}…”.`);
+  assert.equal(line(item("", 1)), "Only Claude got the follow-up with an image.");
+  assert.equal(line(item("For one not compared", 3)), "");
 });

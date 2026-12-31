@@ -5,7 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@/components/ui/button";
 import type { AttemptView, AttemptWork, ComparisonView } from "@/lib/compare";
-import { openOf, waitingFollowUp } from "@/lib/follow-ups";
+import { openOf, unevenLine, waitingFollowUp } from "@/lib/follow-ups";
 import { attemptsLine } from "./compare-attempts";
 import { ChecksBar, useCheckRows, useChecks } from "./compare-checks";
 import { CompareCode } from "./compare-code";
@@ -53,6 +53,7 @@ export function CompareView({ post, project, thread, tab, setTab, back, open, pr
   const tried = triedOf(finished, previews);
   // A preview that closed takes its tab with it.
   const shown = tab === "try" && !tried.length ? "compare" : tab;
+  const uneven = unevenLine(comparison?.followUps, finished);
   let body: ReactNode;
   if (!comparison) body = <Note>{loading ? "Loading the attempts…" : error ? "Could not load the attempts: " + error : "This thread holds no attempts to compare."}</Note>;
   else if (!comparison.stopped) body = <Note>{attemptsLine(comparison)}. {comparison.kept ? "The comparison is back when it stops." : `Compare ${comparison.followUps?.length ? "returns" : "opens"} when all have stopped.`}</Note>;
@@ -62,6 +63,7 @@ export function CompareView({ post, project, thread, tab, setTab, back, open, pr
     {unread && <p role="alert" className="flex flex-wrap items-center gap-2 pt-3 text-sm text-destructive">Could not read the changes: {unread} <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={retry}>Try again</Button></p>}
     <TabsPanel value="compare" className={PANEL}>
       {finished.length > 1 && (review.view || !comparison.kept) && <ReviewCard review={review} attempts={finished} kept={Boolean(comparison.kept)}/>}
+      {uneven && <p data-uneven className="text-sm text-muted-foreground wrap-anywhere">{uneven}</p>}
       <CompareTable compared={compared} rows={[...reviewRows(review), ...checkRows, { label: "Size of the change", cell: item => <SizeCell {...item}/> }]}/>
       <ChecksBar checks={checks}/>
     </TabsPanel>

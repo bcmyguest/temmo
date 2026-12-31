@@ -69,6 +69,9 @@ for (const [name, context] of SIZES) test("a follow-up from the Compare screen s
   assert.deepEqual(heldBy(world)[1], ["Keep it small", [1, 2]]);
   world.finish(2);
   await page.getByRole("button", { name: "Keep Codex" }).waitFor();
+  assert.equal(await page.locator("[data-uneven]").innerText(), "Only Codex got the follow-up “Also find misspelled words”.");
+  assert.equal(await world.overflow(), false);
+  await world.shot("uneven-" + name);
   assert.deepEqual(world.problems, []);
 });
 
