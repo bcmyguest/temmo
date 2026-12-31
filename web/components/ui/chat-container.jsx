@@ -5,6 +5,9 @@ import { StickToBottom } from "use-stick-to-bottom"
 // use-stick-to-bottom locks to the bottom again whenever short content shrinks, so stopScroll alone does not hold a view in place.
 const stay = (_, { scrollElement }) => scrollElement.scrollTop
 
+// The library keeps a gutter on both sides for a scrollbar; a phone needs the width, and its scrollbar lies over the page.
+const SCROLL = "overflow-y-auto overscroll-contain max-md:[scrollbar-gutter:auto]!"
+
 /** The scroll container; follow keeps it at its newest content, and without it the list never moves by itself. */
 function ChatContainerRoot({
   children,
@@ -33,7 +36,7 @@ function ChatContainerContent({
 }) {
   return (
     <StickToBottom.Content
-      scrollClassName="overflow-y-auto overscroll-contain"
+      scrollClassName={SCROLL}
       className={cn("flex w-full flex-col", className)}
       {...props}
     >
