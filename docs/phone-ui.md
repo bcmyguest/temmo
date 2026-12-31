@@ -46,11 +46,22 @@ Run `npm ci && npm run build` in the checkout before `systemctl --user restart t
 
 The browser reads one AG-UI SSE stream from `/api/events` using `@ag-ui/client`. A `STATE_SNAPSHOT` refreshes the chat and session view. In an Activity view (`view=activity`), the same stream replays activity events and then sends new ones as they arrive. Tasks and Pull requests read `view=board`. It and every other view list pattern runs without their handoff log and definition, patterns without their team.dot text and handoffs, and no team templates; only Teams, on the plain project stream, carries them. Every view lists all of the project's runs, patterns, threads, sessions and tasks, because the page computes its counts from them.
 
-The page asks for `rows=1`. It then gets the full `STATE_SNAPSHOT` once per connection, and after that `temmo.state-changes` events that hold only the changed fields and, for lists whose rows have ids, only the changed rows and the keys of removed ones (`web/lib/state-changes.js`). A change that these cannot express, such as `tasks` turning from null into an object, carries the full state. Each event carries a frame number, and every 25 s a `temmo.state-frame` event names the newest one. A page that finds a gap reconnects and starts from a full state, so a lost event leaves a stale row for at most 25 s plus the 3 s reconnect delay. A page without `rows=1`, such as one opened before a deploy, gets a full `STATE_SNAPSHOT` on every change.
+The page asks for `rows=1`. It then gets the full `STATE_SNAPSHOT` once per connection, and after that `temmo.state-changes` events that hold only the changed fields and, for lists whose rows have ids, only the changed rows and the keys of removed ones (`web/lib/state-changes.js`). A change that these cannot express, such as `tasks` turning from null into an object, carries the full state. Each event carries a frame number, and every 25 s a `temmo.state-frame` event names the newest one. A page that finds a gap reconnects and starts from a full state, so a lost event leaves a stale row for at most 25 s plus the 0.5 s reconnect delay. A page without `rows=1`, such as one opened before a deploy, gets a full `STATE_SNAPSHOT` on every change.
 
 The card renderer (`web/components/a2ui/surface-renderer.jsx`) is a separate script, fetched once the first state has arrived. See the [AG-UI event protocol](ag-ui.md). The server holds a single bus streaming subscription (`/<topic1>,<topic2>/json`) shared by all browsers and by every project on the same bus. It fetches stored events (`poll=1&since=all`) when it loads a project and reconnects from the last observed timestamp with a one-second overlap. The activity topic's history keeps the newest 3 MB of stored events, and the hub keeps 500 events per topic.
 
-On a phone, drag the list down from its top, or up from its bottom, past 70 px to refresh: the app reconnects its stream like **Retry** and shows the same toasts. The gesture uses touch events only and is ignored while text is selected or the focused composer holds a draft; the page keeps `overscroll-none`, so the browser's own reload never fires.
+On a phone, drag the list down from its top, or up from its bottom, past 70 px to refresh: the app reconnects its stream like **Retry**, and a failure turns the light below red. The gesture uses touch events only and is ignored while text is selected or the focused composer holds a draft; the page keeps `overscroll-none`, so the browser's own reload never fires.
+
+A small light at the top edge shows the connection (`web/lib/connection.ts`, `web/app/connection-light.tsx`). It lies over the page, so nothing moves, and the last content stays readable. The page retries a drop after 0.5 s and then every 3 s.
+
+| Light | When |
+| --- | --- |
+| None | The connection works, or it has been away for less than 1.2 s |
+| Yellow, pulsing | The page reconnects by itself |
+| Red, longer | 30 s without a connection, a failed **Retry**, or a refusal that Temmo did not word, such as a proxy's 404. The page keeps retrying, except after such a refusal |
+| Green, 1.5 s | The connection is back after yellow or red |
+
+Tap the light to read what happens, since when and how old the page is, and to retry. A page error, such as an unknown project or a signed-out account, keeps its box in the page (`web/lib/stream-link.ts` separates the two). A screen with nothing saved says in the page that there is no connection.
 
 After a deploy, an open page shows an "Update available" toast when it reconnects; tap Reload to load the new build. The page compares its build id with `GET /api/version`.
 

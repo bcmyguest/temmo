@@ -63,7 +63,8 @@ import { conversationKey, views } from "@/lib/view-memory";
 import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { Dot, StateText, WIDE, ago, peerOf, seatOf, short, useWide } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
-import { useStream } from "./chat-stream";
+import { useConnection, useStream } from "./chat-stream";
+import { ConnectionLight, PageProblem, isBlank } from "./connection-light";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
@@ -155,7 +156,8 @@ export function Console({ account }) {
   const { home, watching, subagents, inline, raw, listing, tasks, compactions, requested } = streamOf(selected);
   route.current = requested;
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
-  const { data, activity, surfaces, ready, loadError, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
+  const { data, activity, surfaces, ready, problem, freshAt, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
+  const connection = useConnection();
   const openFailures = useOpenFailures(failed, data.agents, dismiss);
   // A search result's stored messages, shown instead of the live window.
   const finding = selected.at || "";
@@ -591,7 +593,7 @@ export function Console({ account }) {
   const noticeIn = !wide && shownPanel ? "panel" : "main";
   const actionNotice = <ActionNotice notice={notice} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
   return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
-    <UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
+    <ConnectionLight connection={connection} freshAt={freshAt} now={now} retry={retry}/><UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
     {wide && <aside aria-label="Projects and threads" className="hidden w-72 shrink-0 bg-sidebar text-sidebar-foreground md:block"><ThreadSidebar {...threadProps}/></aside>}
     <Sheet open={schedulesOpen} onOpenChange={setSchedulesOpen}>
       <SheetContent side={wide ? "right" : "bottom"} className="max-h-dvh overflow-y-auto p-0 max-md:max-h-[85dvh]">
@@ -789,9 +791,7 @@ export function Console({ account }) {
           <span className="min-w-0 flex-1">Chat cleared · {new Date(cleared * 1000).toLocaleString()}</span>
           <Button size="sm" variant="outline" disabled={working} onClick={() => action("clear-history", { ...(level === "session" ? { session: selected.session } : {}), restore: true }, "Chat restored")}>Show earlier</Button>
         </div>}
-        {loadError && <div className="mx-auto mt-2 w-full max-w-3xl">
-          <Problem text={loadError}><Button size="sm" variant="outline" onClick={retry}><RotateCw/>Retry</Button></Problem>
-        </div>}
+        <PageProblem problem={problem} ready={ready} connection={connection} retry={retry}/>
         {!composing && <RunRequests requests={data.runRequests} now={now}/>}
         {!composing && <PreviewLinks previews={data.previews} now={now}/>}
       </div>
@@ -802,7 +802,7 @@ export function Console({ account }) {
       {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
-          {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
+          {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
@@ -837,7 +837,7 @@ export function Console({ account }) {
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
           {!home && !listing && !finding && !compactions && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
-            {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : loadError ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
+            {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : problem || isBlank(ready, connection) ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
           {ready && !home && !listing && <ThreadPrimitive.Messages>
               {({ message }) => {
                 const [entry] = getExternalStoreMessages(message) || [];

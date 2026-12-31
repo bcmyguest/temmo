@@ -7,7 +7,6 @@ import { RESEND_KEY_HEADER, resendKeys } from "@/lib/resend-key";
 import { SEND_CONFIRMATION, readSendConfirmation } from "@/lib/send-confirmation";
 
 export const initial = { projects: [], harnesses: [], agents: [], messages: [] };
-export const CONNECTION_TOAST = "connection";
 export const UPDATE_TOAST = "update";
 export const BUILD = process.env.TEMMO_BUILD;
 // Fired on a 401 or a closed stream; the sign-in gate asks /api/auth/me again.
