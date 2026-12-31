@@ -26,7 +26,7 @@ function CommentRow({ comment, session, picked, busy, toggle }: { comment: Liste
   const text = useId();
   return <li className="flex flex-col gap-1 py-2">
     <label className={"flex cursor-pointer items-start gap-2 " + TOUCH}>
-      <input type="checkbox" checked={picked} disabled={busy} onChange={toggle} aria-describedby={text} className={"mt-0.5 size-4 shrink-0 accent-primary max-md:size-5 " + FOCUS}/>
+      <input type="checkbox" checked={picked} disabled={busy} onChange={toggle} aria-describedby={text} className={"mt-0.5 size-4 shrink-0 accent-selected max-md:size-5 " + FOCUS}/>
       <span className="flex min-w-0 flex-col">
         <span className="font-mono text-xs break-all">{anchorOf(comment)}{comment.old && <span className="font-sans text-muted-foreground"> before the change</span>}</span>
         <span className="text-xs text-muted-foreground">{comment.reply && "reply by "}<span className="font-medium text-foreground">{comment.author}</span> · {accessOf(comment.write)}</span>
@@ -72,7 +72,7 @@ function PrSection({ pr, project, thread, agent, sent }: { pr: ListedPr; project
     } finally { setSending(false); }
   }
   return <section aria-label={"Review comments on #" + pr.number} className="flex flex-col gap-1">
-    <h3 className="text-sm font-medium">Review comments on #{pr.number}</h3>
+    <h3 className="text-lg font-bold">Review comments on #{pr.number}</h3>
     {pr.error && <p role="alert" className="text-xs text-destructive">{pr.error}{pr.comments.length > 0 && " These are the comments from the last read."}</p>}
     {pr.state && pr.state !== "open" && <p className="text-xs">GitHub says this pull request is {pr.state}.</p>}
     {pr.partial && <p className="text-xs">This pull request has more comments than Temmo reads. Open it on GitHub for the rest.</p>}

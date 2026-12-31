@@ -77,7 +77,7 @@ export function TeamAuthor({ templates, pattern = null, project, call, go, disab
   }
   return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-3 py-4 text-sm">
     <div className="flex flex-col gap-1">
-      <h2 className="font-semibold">{editing ? `Refine ${pattern.name}` : "Describe a team"}</h2>
+      <h2 className="text-lg font-bold">{editing ? `Refine ${pattern.name}` : "Describe a team"}</h2>
       <p className="text-xs text-muted-foreground">{editing
         ? "Say what should change. The agent sees the team as it is now, drafts the whole file, and nothing is saved until you approve."
         : "Say what the team should do, in your own words. Pick the agent and model that draft team.dot, confirm, and it is saved. No DOT unless you want it."}</p>
@@ -92,19 +92,19 @@ export function TeamAuthor({ templates, pattern = null, project, call, go, disab
         {editing
           ? <span className="rounded border bg-muted/40 px-2 py-1 font-mono text-xs">{pattern.name} · {scope}</span>
           : <input aria-label="Team name" placeholder="team-name (optional; the agent can propose one)" maxLength={24} value={name} disabled={disabled || Boolean(busy)}
-            onChange={event => { setName(event.target.value); setReplaceAsk(false); }} className="min-w-0 flex-1 rounded border bg-background px-2 py-1 font-mono text-xs"/>}
-        {!editing && <select aria-label="Scope" className="rounded border bg-background px-2 py-1 text-xs" value={scope} disabled={disabled || Boolean(busy)} onChange={event => setScope(event.target.value)}>
+            onChange={event => { setName(event.target.value); setReplaceAsk(false); }} className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 max-md:min-h-11 font-mono text-xs"/>}
+        {!editing && <select aria-label="Scope" className="rounded-md border bg-background px-2 py-1 max-md:min-h-11 text-xs" value={scope} disabled={disabled || Boolean(busy)} onChange={event => setScope(event.target.value)}>
           <option value="project">project</option>
           <option value="global">global</option>
         </select>}
-        {harnesses.length > 0 && <select aria-label="Writing agent" className="rounded border bg-background px-2 py-1 text-xs" value={writer.harness} disabled={disabled || Boolean(busy)} onChange={event => {
+        {harnesses.length > 0 && <select aria-label="Writing agent" className="rounded-md border bg-background px-2 py-1 max-md:min-h-11 text-xs" value={writer.harness} disabled={disabled || Boolean(busy)} onChange={event => {
           const harness = event.target.value;
           pickedWriter.current = true;
           setWriter({ harness, model: modelsOf(models, harness)[0] || "" });
         }}>
           {harnesses.map(harness => <option key={harness} value={harness}>{harness}</option>)}
         </select>}
-        {modelChoices.length > 0 && <select aria-label="Writing model" className="max-w-full rounded border bg-background px-2 py-1 font-mono text-xs" value={writer.model} disabled={disabled || Boolean(busy)} onChange={event => { pickedWriter.current = true; setWriter(current => ({ ...current, model: event.target.value })); }}>
+        {modelChoices.length > 0 && <select aria-label="Writing model" className="max-w-full rounded-md border bg-background px-2 py-1 max-md:min-h-11 font-mono text-xs" value={writer.model} disabled={disabled || Boolean(busy)} onChange={event => { pickedWriter.current = true; setWriter(current => ({ ...current, model: event.target.value })); }}>
           {modelChoices.map(model => <option key={model} value={model}>{model}</option>)}
         </select>}
         <Button type="button" size="sm" disabled={!canAsk} onClick={ask}>{busy === "draft" ? "Drafting…" : history.length ? "Ask again" : "Draft with agent"}</Button>
@@ -118,10 +118,10 @@ export function TeamAuthor({ templates, pattern = null, project, call, go, disab
     </p>}
 
     {checked && <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-medium text-muted-foreground">Draft</h3>
+      <h3 className="text-lg font-bold">Draft</h3>
       <div className="rounded-xl bg-card shadow-surface p-2"><RoleGraph graph={graph} label={`Draft graph of ${draft.pattern.name}`}/></div>
       <ul className="flex flex-col gap-1 text-xs">
-        {draft.pattern.roles.map(role => <li key={role.id} className="flex flex-wrap gap-2 rounded-lg border px-2 py-1.5">
+        {draft.pattern.roles.map(role => <li key={role.id} className="flex flex-wrap gap-2 border-b py-2.5">
           <span className="font-mono font-semibold">{role.id}</span>
           <span className="font-mono text-muted-foreground">{[role.harness, role.model].filter(Boolean).join(" · ")}</span>
           <span className="text-muted-foreground">{role.responsibility}</span>

@@ -47,7 +47,7 @@ export function LiveLine({ sidebar }: { sidebar: SidebarProps }) {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" aria-describedby={undefined} onCloseAutoFocus={(event: Event) => { event.preventDefault(); opener.current?.focus(); }}
           className="flex max-h-[75dvh] flex-col gap-2 rounded-t-2xl px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
-          <SheetTitle className="px-2 text-base font-medium">Live threads</SheetTitle>
+          <SheetTitle className="px-2 text-lg font-bold">Live threads</SheetTitle>
           {list}
         </SheetContent>
       </Sheet>

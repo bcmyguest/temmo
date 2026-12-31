@@ -11,8 +11,8 @@ import { useCoarsePointer } from "./coarse-pointer";
 
 type Props = { project: string; threads: Thread[]; agents: Agent[]; tasks?: OperatorTask[]; now: number; thread: string; set: (id: string) => void };
 
-const ROW = "flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-accent";
-const HEADING = "px-3 pb-1 pt-3 text-xs font-medium text-muted-foreground";
+const ROW = "flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-selected:picked";
+const HEADING = "px-3 pb-1 pt-3 text-sm font-semibold text-foreground";
 const STATE_CLASS = new Map(Object.entries({ "Waiting on you": STATE_TEXT.waiting, Working: STATE_TEXT.working, Failed: STATE_TEXT.failed }));
 
 /** The branch each of the project's worktrees is on, by folder; empty until read, and when it cannot be. */
@@ -44,8 +44,8 @@ function Row({ row, now, selected, pick }: { row: ThreadChoice; now: number; sel
   return <button type="button" role="option" aria-selected={selected} data-stop data-thread-choice={row.id} onClick={() => pick(row.id)} className={ROW}>
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="flex min-w-0 items-center gap-2">
-        <span className={cn("min-w-0 truncate text-sm", row.unread && "font-semibold")}>{row.title}</span>
-        {row.unread && <span className="shrink-0 rounded border px-1 text-xs text-foreground">Unread</span>}
+        <span className={cn("min-w-0 truncate text-sm font-medium", row.unread && "font-semibold")}>{row.title}</span>
+        {row.unread && <span className="shrink-0 rounded-md border px-1 text-xs text-foreground">Unread</span>}
       </span>
       <span className="text-xs text-muted-foreground"><span className={STATE_CLASS.get(row.state)}>{row.state}</span> · {ago(row.at, now)} · {row.agents}</span>
       {row.where && <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">

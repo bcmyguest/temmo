@@ -91,7 +91,7 @@ function TaskText({ text }: { text: string }) {
   }, [text, whole]);
   return <div data-task-text className="relative shrink-0 text-sm">
     <span ref={words} className={cn("whitespace-pre-wrap wrap-anywhere", whole ? "block" : "line-clamp-3")}>{text}</span>
-    {cut && <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className={cn("flex min-h-11 cursor-pointer items-center rounded-md text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8", !whole && "after:absolute after:inset-0")}>{whole ? "Show less" : "Show the whole task"}</button>}
+    {cut && <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className={cn("flex min-h-11 cursor-pointer items-center rounded-md text-xs font-medium text-foreground underline underline-offset-4 hover:no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8", !whole && "after:absolute after:inset-0")}>{whole ? "Show less" : "Show the whole task"}</button>}
   </div>;
 }
 

@@ -9,7 +9,7 @@ export function LoginNotice({ login, next, children }: { login: Login; next: str
   const id = useId();
   const { name, command } = login;
   return <section aria-labelledby={id} data-login-notice className="mx-auto mt-2 flex w-full max-w-3xl flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
-    <h3 id={id} role="status" className="font-medium">{name} is not logged in</h3>
+    <h3 id={id} role="status" className="text-base font-semibold">{name} is not logged in</h3>
     <p className="text-muted-foreground">{command ? "Run this in a terminal on the computer that runs Temmo" : `Log in with ${name}'s own CLI on the computer that runs Temmo`}, {next}</p>
     {command && <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3">
       <code className="min-w-0 flex-1 py-2 font-mono text-xs">{command.split(" ").map((word, at) => <Fragment key={at}>{at > 0 && " "}<span className="whitespace-nowrap">{word}</span></Fragment>)}</code>

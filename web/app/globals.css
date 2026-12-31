@@ -156,6 +156,17 @@
   --elevation-2: 0 0 0 1px #5661ad, 0 8px 24px rgb(5 7 28 / 0.5);
 }
 
+/* The one selected look, for a row, option, chip or tab; quiet text inside follows its colour, and a ring marks the key's place on it. */
+@utility picked {
+  background-color: var(--selected) !important;
+  color: var(--selected-foreground) !important;
+  /* Not in a phone drawer: a label that changes width there makes Chrome snap the drawer shut. */
+  &:not([data-driver] *) { font-weight: 600; }
+  & :is(.text-foreground, .text-muted-foreground, .text-primary) { color: inherit !important; }
+  & .text-muted-foreground { font-weight: 400; }
+  &[data-highlighted] { box-shadow: inset 0 0 0 2px var(--selected-foreground); }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;

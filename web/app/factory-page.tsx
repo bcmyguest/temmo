@@ -27,7 +27,7 @@ const MINUTE_MS = 60_000;
 // How soon the open page reads again while the server reads a newer PR list.
 const REFRESHING_MS = 3_000;
 const QUIET = "py-16 text-center text-sm text-muted-foreground";
-const CARD = "rounded-xl bg-card p-4 text-card-foreground shadow-surface";
+const CARD = "rounded-xl bg-card p-4 text-card-foreground max-md:py-3 shadow-surface";
 const LINK = "inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-accent focus-visible:outline-2 disabled:opacity-50";
 const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const STEPS: { step: StepName; label: string }[] = [{ step: "build", label: "Build" }, { step: "check", label: "Check" }, { step: "review", label: "Review" }, { step: "land", label: "Land" }];
@@ -59,8 +59,8 @@ async function homeOf(project: string, request: typeof fetch): Promise<Home> {
 }
 
 function Section({ title, count, link, children }: { title: string; count?: number; link?: { href: string; label: string; name?: string }; children: ReactNode }) {
-  return <section className="mt-9 first:mt-0" aria-label={title}>
-    <div className="mb-3 flex items-baseline justify-between text-sm">
+  return <section className="mt-9 first:mt-0 max-md:mt-6" aria-label={title}>
+    <div className="mb-3 flex items-baseline justify-between text-sm max-md:mb-2">
       <h2 className="text-lg font-bold" aria-label={count === undefined ? undefined : `${title}, ${count}`}>{title}{count !== undefined && <span className="ml-2 font-medium tabular-nums text-muted-foreground">{count}</span>}</h2>
       {link && <a href={link.href} aria-label={link.name} className="relative font-medium underline underline-offset-4 after:absolute after:-inset-3 hover:no-underline">{link.label}</a>}
     </div>
@@ -77,7 +77,7 @@ function Steps({ item }: { item: BoardTask }) {
   const at = STEPS.findIndex(({ step }) => step === (item.step ?? (item.status === "review" ? "review" : "build")));
   const current = item.resting ? -1 : at;
   const live = item.failure ? "before:bg-destructive" : "before:bg-live";
-  return <ol aria-label="Steps" className="mt-4 flex gap-1 text-xs text-muted-foreground">
+  return <ol aria-label="Steps" className="mt-3 flex gap-1 text-xs text-muted-foreground">
     {STEPS.map(({ step, label }, index) => <li key={step} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1.5 before:block before:h-2 before:rounded-full before:bg-foreground/15",
       index < at && "before:bg-ring", index === current && cn("font-semibold text-foreground", live))}>{label}{index < at && <span className="sr-only">, done</span>}</li>)}
   </ol>;
@@ -96,7 +96,7 @@ export function WorkingCard({ item, owner, now, children }: { item: BoardTask; o
 }
 
 function FailedCard({ project, item, note, now }: { project: string; item: BoardTask; note: string; now: number }) {
-  return <article className="py-4">
+  return <article className="py-4 max-md:py-3">
     <h3 className="text-base font-semibold">{item.title}</h3>
     <p className="mt-0.5 text-sm text-muted-foreground">{[failureText(item, now), note].join(" · ")}</p>
     <Steps item={item}/>
@@ -203,10 +203,10 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     if (!open) refresh();
   };
   return <div className="mx-auto w-full max-w-md">
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
-        <h2 className="text-2xl font-extrabold tracking-tight text-balance">{headline}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{subline}</p>
+        <h2 className="text-lg font-bold">{headline}</h2>
+        <p className="text-sm text-muted-foreground">{subline}</p>
       </div>
       {running
         ? <button type="button" disabled={busy} onClick={() => change("draining")} className={LINK}>Pause</button>
@@ -225,7 +225,7 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
           <ul><TaskQuestionCard task={task} asked={null} fullId={false} sent={sentTo(item.id)} compose={(id: string) => openTask(project, id)}
             decide={(id: string, answer: string) => action("decide", { project, id, answer, asked: askedAt(id) }, "Answer sent")}
             skip={(id: string) => action("skip", { project, taskId: id, asked: askedAt(id) }, "Skipped")}/></ul>
-          <a href={taskHref(project, item.id)} className="mt-1 inline-block text-sm font-medium underline underline-offset-4 hover:no-underline">See the changes</a>
+          <a href={taskHref(project, item.id)} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 hover:no-underline">See the changes</a>
         </div>;
       })}</div>
     </Section>}

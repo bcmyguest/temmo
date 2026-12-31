@@ -18,7 +18,7 @@ function RunItem({ run, all, homes, selected, now, open, stop }: {
   return <li className="min-w-0">
     <Collapsible data-run={run.id} data-run-waiting={run.waiting || undefined} className="group/run min-w-0">
       <CollapsibleTrigger title={run.name + " · run " + run.id}
-        className={cn("flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", current && "bg-sidebar-accent/60")}>
+        className={cn("flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", current && "picked")}>
         <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground transition-transform group-data-[open]/run:rotate-90 motion-reduce:transition-none"/>
         {run.waiting && <span role="img" aria-label="Waiting on you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
         <span className="flex min-w-0 flex-1 flex-col">

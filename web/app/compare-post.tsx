@@ -41,7 +41,7 @@ export function useComparePost(project: string, thread: string, agents: Agent[] 
 function SendTo({ names, picked, pick }: { names: { n: number; name: string }[]; picked: number; pick: (n: number) => void }) {
   return <fieldset className="mb-2 flex min-w-0 items-center gap-1 text-sm">
     <legend className="sr-only">Send to</legend>
-    {[{ n: 0, name: "All" }, ...names].map(({ n, name }) => <label key={n} className={cn("flex min-h-11 min-w-0 cursor-pointer items-center rounded-full border px-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:min-h-8", n === picked ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>
+    {[{ n: 0, name: "All" }, ...names].map(({ n, name }) => <label key={n} className={cn("flex min-h-11 min-w-0 cursor-pointer items-center rounded-full border px-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:min-h-8", n === picked ? "picked border-transparent" : "text-muted-foreground")}>
       <input type="radio" name="compare-send-to" className="sr-only" checked={n === picked} onChange={() => pick(n)}/><span className="truncate">{name}</span></label>)}
   </fieldset>;
 }

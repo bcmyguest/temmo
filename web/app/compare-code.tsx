@@ -28,7 +28,7 @@ export function CompareCode({ compared }: { compared: Item[] }) {
     {failed.map(({ attempt, work }) => <p key={attempt.n} className="text-sm text-destructive">{attempt.name}: {work?.error}</p>)}
     {!shared.length && !alone.length && !failed.length && <p className="py-12 text-center text-sm text-muted-foreground">No agent changed a file.</p>}
     {shared.length > 0 && <section aria-label="Changed by several" className="flex flex-col gap-2">
-      <h2 className="text-sm font-semibold">{compared.length === 2 ? "Changed by both" : "Changed by more than one"}</h2>
+      <h2 className="text-lg font-bold">{compared.length === 2 ? "Changed by both" : "Changed by more than one"}</h2>
       {shared.map(({ path, versions }) => <article key={path} data-shared-file={path} className="min-w-0 overflow-hidden rounded-md border bg-card text-xs">
         <h3 className="border-b px-2.5 py-2 font-mono font-medium break-all">{path}</h3>
         {versions.map(({ attempt, file }) => <div key={attempt.n} data-version={attempt.n} className="min-w-0 border-b last:border-b-0">
@@ -46,7 +46,7 @@ function Alone({ attempt, files }: { attempt: AttemptView; files: WorkFile[] }) 
   const [open, setOpen] = useState<string[]>([]);
   const left = files.length - ALONE_SHOWN;
   return <section aria-label={"Only " + attempt.name} className="flex flex-col gap-2">
-    <h2 className="flex items-center gap-1.5 text-sm font-semibold"><HarnessMark peer={attempt.harness}/>Only {attempt.name}</h2>
+    <h2 className="flex items-center gap-1.5 text-lg font-bold"><HarnessMark peer={attempt.harness}/>Only {attempt.name}</h2>
     {(all ? files : files.slice(0, ALONE_SHOWN)).map(file => <FileCard key={file.path} file={file} split={false} open={open.includes(file.path)}
       setOpen={next => setOpen(next ? [...open, file.path] : open.filter(path => path !== file.path))}/>)}
     {left > 0 && !all && <Button type="button" variant="ghost" size="sm" className="self-start max-md:min-h-11" onClick={() => setAll(true)}>Show {left} more</Button>}

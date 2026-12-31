@@ -6,7 +6,7 @@ import { ALLOW_AND_AUTO_LABEL, AUTO, cardModes, offersAllowAndAuto } from "@/lib
 import { cn } from "@/lib/utils";
 
 const TRIGGER = "inline-flex h-11 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border bg-background px-3 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-open:bg-muted sm:h-7 sm:px-2.5 dark:border-input dark:bg-input/30";
-const ITEM = "flex min-h-11 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 outline-none focus-visible:-outline-offset-2 data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-accent sm:min-h-9";
+const ITEM = "flex min-h-11 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 outline-none focus-visible:-outline-offset-2 data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-accent aria-[current]:picked aria-[current]:opacity-100 sm:min-h-9";
 
 export type ModeControl = { address: string; current: string; place: string };
 type Mode = { value: string; summary: string };

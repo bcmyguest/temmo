@@ -13,7 +13,7 @@ import type { SidebarProps } from "./thread-sidebar";
 export type Project = { id: string; waiting: number };
 
 const ORDER = "project row";
-const CHIP = "flex h-11 min-w-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-input px-3 text-sm focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:border-transparent aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:text-selected-foreground";
+const CHIP = "flex h-11 min-w-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-input px-3 text-sm focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:border-transparent aria-[current]:picked";
 
 /** A count in a filled circle; the control around it says what it counts. */
 export function CountBadge({ count, className }: { count: number; className?: string }) {

@@ -64,7 +64,7 @@ function ModePill({ mode, harness, set }) {
       <div role="listbox" aria-label="Mode">
         {options.map(option => <button type="button" role="option" aria-selected={option.id === current.id} key={option.id}
           onClick={() => { set(option.id); setOpen(false); }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent aria-selected:picked max-sm:min-h-11">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{option.label}</span>
             <span className="truncate text-xs text-muted-foreground">{MODE_HINTS[option.id] || option.id}</span>
@@ -94,7 +94,7 @@ function PermissionPill({ choice, harness, set }) {
       <div role="listbox" aria-label="Permission mode">
         {choice.modes.map(mode => <button type="button" role="option" aria-selected={mode === choice.current} key={mode}
           onClick={() => { set(mode); setOpen(false); }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent">
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent aria-selected:picked max-sm:min-h-11">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{names[mode] || mode}</span>
             <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
@@ -124,7 +124,7 @@ function ProjectPill({ projects, project, busy, switchTo }) {
         {projects.map(item => <button type="button" role="option" aria-selected={item.id === project} key={item.id} disabled={busy}
           aria-label={[item.id, item.paused && "paused", (item.waiting || 0) > 0 && item.waiting + " waiting on you"].filter(Boolean).join(", ")}
           onClick={() => { setOpen(false); if (item.id !== project) switchTo(item.id); }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50">
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent aria-selected:picked max-sm:min-h-11 disabled:pointer-events-none disabled:opacity-50">
           <span className="min-w-0 flex-1 break-all">{item.id}</span>
           {item.paused && <span className="shrink-0 text-xs text-muted-foreground">paused</span>}
           {(item.waiting || 0) > 0 && <span className="shrink-0 text-xs font-medium text-primary">{item.waiting} waiting on you</span>}
@@ -185,10 +185,10 @@ function ModelPill({ choice, startable, models, first, set }) {
             {group.models.map((model, indexInGroup) => {
               const selected = group.harness === choice.harness && model === choice.model;
               const index = offsets[groupIndex] + indexInGroup;
-              return <button type="button" role="option" aria-selected={selected} key={group.harness + ":" + model}
+              return <button type="button" role="option" aria-selected={selected} data-highlighted={index === cursor || undefined} key={group.harness + ":" + model}
                 id={"model-option-" + index} ref={index === cursor && follow.current ? reveal : undefined}
                 onMouseMove={() => { follow.current = false; setActive(index); }} onClick={() => pick({ harness: group.harness, model })}
-                className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm max-sm:min-h-11",
+                className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm aria-selected:picked max-sm:min-h-11",
                   index === cursor && "bg-accent text-accent-foreground")}>
                 <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", selected && "font-semibold")}>{model || DEFAULT_MODEL_LABEL}</span>
                 {selected && <Check className="size-3.5 shrink-0 text-foreground"/>}

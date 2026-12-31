@@ -228,10 +228,10 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
     </div>}
     {replying && <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border bg-muted px-3 py-1.5 text-sm">
       <span className="min-w-0 truncate">Replying to {short(replying.sender)}{replying.body && <span className="text-muted-foreground"> · {quoteText(replying.body)}</span>}</span>
-      <Button variant="ghost" size="icon" className="size-6" aria-label="Cancel reply" onClick={cancelReply}><X/></Button>
+      <Button variant="ghost" size="icon" className="size-6 max-md:size-11" aria-label="Cancel reply" onClick={cancelReply}><X/></Button>
     </div>}
     {commandPicking && values.length > 0 && <div role="listbox" aria-label={"Values for /" + argMatch.command.name}
-      className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl border bg-popover p-1 text-popover-foreground shadow-lg">
+      className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-raised">
       {values.map((option, i) => <button type="button" role="option" aria-selected={i === commandChosen} aria-current={option.current || undefined} key={option.value}
         title={argMatch.command.reason} onMouseDown={event => event.preventDefault()} onClick={() => insertValue(option)}
         className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === commandChosen && "bg-accent text-accent-foreground")}>
@@ -241,7 +241,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
       </button>)}
     </div>}
     {commandPicking && !values.length && <div role="listbox" aria-label="Session commands"
-      className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl border bg-popover p-1 text-popover-foreground shadow-lg">
+      className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-raised">
       {commands.map((command, i) => <button type="button" role="option" aria-selected={i === commandChosen} aria-disabled={command.status === "unsupported"} key={command.name}
         title={command.reason} onMouseDown={event => event.preventDefault()} onClick={() => command.status !== "unsupported" && insertCommand(command)}
         className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === commandChosen && "bg-accent text-accent-foreground", command.status === "unsupported" && "cursor-not-allowed")}>
@@ -253,7 +253,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
       </button>)}
     </div>}
     {picking && <div role="listbox" aria-label="Mention an agent"
-      className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl border bg-popover p-1 text-popover-foreground shadow-lg">
+      className="absolute inset-x-3 bottom-full mb-1 max-h-64 overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-raised">
       {matches.map((option, i) => <button type="button" role="option" aria-selected={i === chosen} key={option.id}
         onMouseDown={event => event.preventDefault()} onClick={() => insert(option)}
         className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm", i === chosen && "bg-accent text-accent-foreground")}>
@@ -310,8 +310,8 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
             onChange={event => change(event.target.value)}
             className="max-h-60 max-md:block min-h-[44px] w-full resize-none border-none bg-transparent px-3 text-base text-foreground shadow-none outline-none focus-visible:ring-0 focus-visible:ring-offset-0"/>
           <TooltipProvider>
-            <div className="flex items-center justify-between px-1 md:pt-1">
-              <div className="flex items-center gap-1">
+            <div className="flex items-center justify-between px-1 max-[359px]:px-0 md:pt-1">
+              <div className="flex items-center gap-1 max-[359px]:gap-0">
                 <AttachImageButton replacing={Boolean(image)}/>
                 {/* Only the attempts get a post in their thread, so there is nobody to mention. */}
                 {!routing.only && <Tooltip>
@@ -323,10 +323,10 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
                 </Tooltip>}
                 {harness && routing.session && <ComposerActions harness={harness} data={argData} target={routing.target} disabled={busy} run={runAction}/>}
               </div>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-1 max-[359px]:gap-0">
                 {urgentable && !command && <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
-                    <Button type="button" variant={urgent ? "secondary" : "ghost"} size={sendNowShown ? "sm" : "icon"} className={cn("rounded-md max-sm:h-11", !sendNowShown && "max-sm:w-11", urgent ? "text-primary" : "text-muted-foreground")} aria-label="Send now" aria-pressed={routing.session ? undefined : urgent} aria-describedby={sendNowShown ? "send-now-effect" : undefined} disabled={busy || (routing.session && !canSend)}
+                    <Button type="button" variant="ghost" size={sendNowShown ? "sm" : "icon"} className={cn("rounded-md max-sm:h-11", sendNowShown ? "max-[359px]:px-1.5" : "max-sm:w-11", urgent ? "picked" : "text-muted-foreground")} aria-label="Send now" aria-pressed={routing.session ? undefined : urgent} aria-describedby={sendNowShown ? "send-now-effect" : undefined} disabled={busy || (routing.session && !canSend)}
                       onClick={() => routing.session ? send(false, true) : setUrgent(!urgent)}><Zap/>{sendNowShown && "Send now"}</Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">{routing.session

@@ -20,7 +20,7 @@ export function UnreadCount({ count, filter }: { count: number; filter: UnreadFi
   if (!count && !filter.on) return null;
   return <button type="button" data-tap data-unread-count={count} aria-pressed={filter.on} onClick={() => filter.set(!filter.on)}
     title={filter.on ? "Show every thread" : "Show only unread threads"}
-    className={cn("shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent max-md:rounded-lg max-md:px-3 max-md:py-1", filter.on && "border-transparent bg-selected text-selected-foreground")}>
+    className={cn("shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent max-md:rounded-lg max-md:px-3 max-md:py-1", filter.on && "picked border-transparent")}>
     {bellBadge(count)} unread
   </button>;
 }
@@ -28,7 +28,7 @@ export function UnreadCount({ count, filter }: { count: number; filter: UnreadFi
 export function FleetRow({ row, now, open, current = false }: { row: FleetThread; now: number; open: Open; current?: boolean }) {
   return <li>
     <button type="button" data-fleet-thread={row.id} aria-current={current ? "page" : undefined} onClick={() => open(row)}
-      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:text-selected-foreground aria-[current]:[&_.text-muted-foreground]:text-selected-foreground">
+      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current]:picked">
       <span className="flex w-full min-w-0 items-center gap-2">
         {row.unread && <span role="img" aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
         <span className={cn("min-w-0 flex-1 truncate font-medium", row.unread && "font-bold")} title={row.title}>{row.title}</span>

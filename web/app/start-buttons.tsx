@@ -22,6 +22,6 @@ export function useOneRow(): boolean {
 export function StartButtons({ count, disabled, start }: { count: number; disabled: boolean; start: (options?: { another: boolean }) => void }) {
   return <div className="ml-auto flex shrink-0 items-center gap-1">
     {count === 1 && <Button type="button" variant="ghost" size="icon" aria-label="Start and add another" title="Start and add another (Ctrl or ⌘ + Enter)" disabled={disabled} onClick={() => start({ another: true })} className={SIZE}><ListPlus/></Button>}
-    <Button type="button" size="icon" aria-label={count > 1 ? `Start ${count} agents` : "Start session"} disabled={disabled} onClick={() => start()} className={SIZE}><ArrowUp/></Button>
+    <Button type="button" size="icon" aria-label={count > 1 ? `Start ${count} agents` : "Start session"} disabled={disabled} onClick={() => start()} className="size-11 shrink-0 rounded-full sm:size-8"><ArrowUp/></Button>
   </div>;
 }

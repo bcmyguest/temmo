@@ -42,7 +42,7 @@ export function useChecks(project: string, thread: string, enabled: boolean, cha
 }
 
 function Result({ result, children }: { result: CheckResult; children: string }) {
-  return result === "passed" ? <span className="flex items-start gap-1.5"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"/>{children}</span>
+  return result === "passed" ? <span className="flex items-start gap-1.5"><Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-added"/>{children}</span>
     : <span className="flex items-start gap-1.5 text-destructive"><X aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>{children}</span>;
 }
 
@@ -67,7 +67,7 @@ function RunCell({ run, open, toggle }: { run?: CheckRun; open: boolean; toggle:
   if (!run) return <span className="text-muted-foreground">No result</span>;
   return <>
     <Result result={run.result}>{WORD[run.result]}</Result>
-    <button type="button" aria-expanded={open} onClick={toggle} className="min-h-11 cursor-pointer rounded-md text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">{open ? "Hide output" : "Output"}</button>
+    <button type="button" aria-expanded={open} onClick={toggle} className="min-h-11 cursor-pointer rounded-md text-xs font-medium text-foreground underline underline-offset-4 hover:no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">{open ? "Hide output" : "Output"}</button>
   </>;
 }
 
@@ -86,7 +86,7 @@ export function useCheckRows({ view }: Checks): CompareRow[] {
     id: "checks", label: total === 1 ? "The same check, in a new sandbox each" : `The same ${total} checks, in a new sandbox each`,
     note: old ? ". These results are from an older list of commands." : undefined,
     cell: ({ attempt, work }) => <Summary checks={byN.get(attempt.n)} work={work}/>,
-    under: <button type="button" aria-expanded={each} onClick={() => setEach(!each)} className="min-h-11 cursor-pointer rounded-md text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">{each ? "Hide each check" : "Show each check"}</button>,
+    under: <button type="button" aria-expanded={each} onClick={() => setEach(!each)} className="min-h-11 cursor-pointer rounded-md text-xs font-medium text-foreground underline underline-offset-4 hover:no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">{each ? "Hide each check" : "Show each check"}</button>,
   }];
   if (each) for (const command of names) {
     const runOf = (attempt: AttemptView) => byN.get(attempt.n)?.runs.find(run => run.command === command);
@@ -119,8 +119,8 @@ function ChecksForm({ checks: { view, error, busy, act }, close }: { checks: Che
   const set = view?.commands ?? [];
   const [text, setText] = useState(() => (set.length ? set : view?.suggested ?? []).join("\n"));
   const save = async () => { if (await act({ commands: text.split("\n"), again: true })) close?.(); };
-  return <form aria-label="Checks" className="flex flex-col gap-2 rounded-xl border bg-card p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
-    <h2 className="text-sm font-semibold">{set.length ? "Change the checks" : "No checks set up"}</h2>
+  return <form aria-label="Checks" className="flex flex-col gap-2 py-2" onSubmit={event => { event.preventDefault(); void save(); }}>
+    <h2 className="text-lg font-bold">{set.length ? "Change the checks" : "No checks set up"}</h2>
     <label className="flex flex-col gap-1.5 text-sm text-muted-foreground">
       <span>Commands that check this project, one per line. Temmo runs them in this order on each agent&apos;s commit, in a new sandbox without your logins. Start with the one that installs what the others need.</span>
       <Textarea value={text} rows={3} spellCheck={false} autoCapitalize="off" disabled={busy} placeholder="npm ci" onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)} className="font-mono text-foreground"/>

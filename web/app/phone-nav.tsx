@@ -7,7 +7,7 @@ import { CountBadge, ProjectRow } from "./project-row";
 import { ProjectPages } from "./project-tabs";
 import { LiveLine } from "./live-line";
 
-const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:text-selected-foreground";
+const TAB = "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border-y-3 border-transparent bg-clip-padding text-[0.6875rem] text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 active:bg-sidebar-accent aria-[current]:picked";
 const TEXT_BOX = "textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file], [type=range])";
 
 // More than a browser's own toolbars take, less than any keyboard.
@@ -62,7 +62,7 @@ export function PhoneNav({ sidebar, chat = false }: { sidebar: SidebarProps; cha
     {/* Above the project's menu, so the menu and the bar keep their place with and without it. */}
     {chat && <LiveLine sidebar={sidebar}/>}
     {project && <ProjectPages project={project} selected={selected} tasks={counts.tasks} navigate={navigate}/>}
-    <nav aria-label="Sections" className="flex gap-1 p-1 shadow-[0_-1px_0_var(--sidebar-border)]">
+    <nav aria-label="Sections" className="flex gap-1 px-1 shadow-[0_-1px_0_var(--sidebar-border)]">
       <Tab label="Home" current={here === "Home"} onClick={() => navigate({ level: "home" })} icon={<House aria-hidden className="size-5"/>}/>
       <Tab label="Decisions" name={decisions > 0 ? `Decisions, ${decisions} waiting on you` : undefined} current={here === "Decisions"} onClick={() => navigate({ level: "inbox" })} icon={<Inbox aria-hidden className="size-5"/>}>
         {decisions > 0 && <CountBadge count={decisions} className="absolute -right-3 -top-1.5"/>}

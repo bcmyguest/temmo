@@ -19,7 +19,7 @@ const go = (open: OpenThread, thread: { project: string; id: string }) => open({
 
 function HelperRow({ helper, project, current, now, open }: { helper: HelperThread; project: string; current: boolean; now: number; open: OpenThread }) {
   return <li>
-    <button type="button" data-helper={helper.id} aria-label={spoken(helper) + (helper.state ? ", " + helper.state : "")} aria-current={current ? "true" : undefined} onClick={() => go(open, helper)} className={cn(ROW, current && "bg-sidebar-accent text-foreground")}>
+    <button type="button" data-helper={helper.id} aria-label={spoken(helper) + (helper.state ? ", " + helper.state : "")} aria-current={current ? "true" : undefined} onClick={() => go(open, helper)} className={cn(ROW, current && "picked")}>
       {helper.harnesses.slice(0, 1).map(peer => <HarnessMark key={peer} peer={peer} className="size-3.5 shrink-0"/>)}
       <span className="min-w-0 flex-1 truncate" title={helper.title}>{helper.title}</span>
       {helper.project !== project && <span className="max-w-24 shrink-0 truncate" title={helper.project}>{helper.project}</span>}

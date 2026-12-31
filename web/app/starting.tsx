@@ -67,18 +67,18 @@ export function StartWatch({ nonce }: { nonce?: string }) {
   return <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: watch }}/>;
 }
 
-const reloadButton = <button type="button" data-start-reload="" className="mt-4 min-h-11 rounded-md bg-primary hover:bg-primary/90 px-5 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Reload</button>;
+const reloadButton = <button type="button" data-start-reload="" className="mt-4 min-h-11 rounded-md bg-primary hover:bg-primary/90 px-5 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Reload</button>;
 
 export function Starting() {
   return <main data-starting="" className="grid min-h-dvh place-items-center px-6 text-center">
     <p role="status" data-start-part="loading" className="text-sm text-muted-foreground">Loading Temmo…</p>
     <div role="status" data-start-part="slow" hidden>
-      <h1 className="text-base font-medium">Still loading</h1>
+      <h1 className="text-xl font-extrabold tracking-tight">Still loading</h1>
       <p className="mt-1 text-sm text-balance text-muted-foreground">This is taking longer than usual. Keep waiting, or reload to start again.</p>
       {reloadButton}
     </div>
     <div role="status" data-start-part="failed" hidden>
-      <h1 className="text-base font-medium">Temmo didn’t load</h1>
+      <h1 className="text-xl font-extrabold tracking-tight">Temmo didn’t load</h1>
       <p className="mt-1 text-sm text-balance text-muted-foreground">Make sure Temmo is running on your computer and this device can reach it, then reload.</p>
       {reloadButton}
     </div>

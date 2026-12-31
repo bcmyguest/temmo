@@ -33,8 +33,8 @@ export type SettingsProps = {
   openTask: (project: string, task: string) => void;
 };
 
-const LINK = "flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm hover:bg-sidebar-accent aria-[current=location]:bg-sidebar-accent aria-[current=location]:font-semibold";
-const TITLE = "text-[0.9375rem] leading-snug font-semibold";
+const LINK = "flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm hover:bg-accent aria-[current=location]:picked";
+const TITLE = "text-base font-semibold";
 const PAD = "px-4 py-4";
 // These start as one line with their count, because their rows can fill several screens.
 const FOLDED = ["lessons", "closed"];
@@ -101,12 +101,12 @@ function Group({ id, label, shown, count, open, toggle, children }: { id: string
   if (open && !used) setUsed(true);
   const title = "settings-" + id;
   return <section data-settings-group={id} aria-labelledby={title} hidden={!shown} className="flex flex-col gap-2">
-    <h2 id={title} data-settings-heading="" tabIndex={-1} className="rounded-md px-1 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <h2 id={title} data-settings-heading="" tabIndex={-1} className="rounded-md text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {toggle ? <button type="button" aria-expanded={open} aria-controls={title + "-body"} onClick={toggle} className="flex min-h-11 w-full items-center gap-2 rounded-md text-left hover:bg-accent">
         <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-90")}/>{label}{count && <span className="min-w-0 flex-1 truncate text-sm font-normal text-muted-foreground">{count}</span>}
       </button> : label}
     </h2>
-    <div id={title + "-body"} hidden={toggle && !open} className="flex flex-col rounded-xl border">{(!toggle || used) && children}</div>
+    <div id={title + "-body"} hidden={toggle && !open} className="-mx-4 flex flex-col border-t">{(!toggle || used) && children}</div>
   </section>;
 }
 
@@ -175,7 +175,7 @@ export function SettingsPage(props: SettingsProps) {
     return settings.map(name => <Setting key={name} name={name} wide={props.wide} shown={Boolean(found[id]?.includes(name))}><Control name={name} props={props}/></Setting>);
   };
   return <div ref={scroller} data-settings-page="" data-keep-scroll={props.section ? undefined : "settings"} onScroll={look} className="min-h-0 flex-1 overflow-y-auto">
-    <div className={cn("flex items-start gap-6 px-3", props.wide && "px-6")}>
+    <div className={cn("flex items-start gap-6 px-4", props.wide && "px-6")}>
       {props.wide && <nav aria-label="Settings groups" className="sticky top-0 w-52 shrink-0 pt-3"><ul className="flex flex-col gap-0.5">
         {sections.filter(([id]) => found[id]).map(([id, label]) => <li key={id}><a href={"#level=settings&section=" + id} aria-current={id === current ? "location" : undefined} className={LINK}
           onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); location.replace(event.currentTarget.href); arrive(id); }}>{label}</a></li>)}
@@ -187,7 +187,7 @@ export function SettingsPage(props: SettingsProps) {
           {query && <button type="button" aria-label="Clear search" onClick={clear} className="absolute right-1 top-2 grid size-11 place-items-center rounded-md text-muted-foreground hover:text-foreground"><X aria-hidden className="size-4"/></button>}
           <p role="status" className="sr-only">{!searching || (reading && !total) ? "" : total === 1 ? "1 setting found" : (total || "No") + " settings found"}</p>
         </div>
-        {!total && <div className="flex flex-col items-start gap-3 px-1 py-4 text-sm">
+        {!total && <div className="flex flex-col items-start gap-3 py-4 text-sm">
           <p>{reading ? "Reading the lessons…" : `No setting matches “${asked}”.${library === null ? " The lessons could not be read, so they were not searched." : ""}`}</p>
           <Button variant="outline" onClick={clear} className="min-h-11">Clear</Button>
         </div>}

@@ -115,7 +115,7 @@ export function PendingCard({ request, density, decide, disabled, sent, open, in
   return <section data-run-card={request.id} inert={disabled || undefined} aria-label={"Run in terminal: " + request.reason}
     className={cn(CARD, "flex flex-col gap-1.5 border-primary py-2.5", disabled && "opacity-60")}>
     {!inRow && <><header className="flex min-h-5 min-w-0 items-center gap-2">
-      <h3 className="min-w-0 flex-1 truncate text-sm font-medium">Run in terminal</h3>
+      <h3 className="min-w-0 flex-1 truncate text-base font-semibold">Run in terminal</h3>
       {!density.actionsInHeader && <span className="shrink-0 text-xs text-muted-foreground">Expires {expires(request)}</span>}
       <RunChip request={request} waiting/>
       {density.actionsInHeader && actions}
@@ -174,7 +174,7 @@ export function RunSheet({ request, waiting, focus, close, decide, disabled, sen
     <DrawerContent initialFocus="content" className="flex h-[92dvh] w-full flex-col rounded-t-3xl bg-card shadow-raised">
       <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/30"/>
       <header className="flex shrink-0 items-center gap-2 border-b px-4 pt-1 pb-2">
-        <DrawerTitle className="min-w-0 flex-1 truncate text-base font-medium">Run in terminal</DrawerTitle>
+        <DrawerTitle className="min-w-0 flex-1 truncate text-lg font-bold">Run in terminal</DrawerTitle>
         <RunChip request={request} waiting={waiting}/>
         <DrawerClose aria-label="Close" className={cn("grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground", TAP)}>
           <X aria-hidden className="size-4"/>

@@ -87,12 +87,12 @@ function ProjectSwitcher({ data, current, navigate, menu }: { data: Data; curren
       <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground"/>
     </MenuTrigger>
     <MenuContent align="start" className={cn(MENU, "max-h-(--available-height) w-(--anchor-width) min-w-64 overflow-y-auto")}>
-      <MenuItem className={ITEM} onSelect={() => navigate({ level: "home" })}>
+      <MenuItem className={cn(ITEM, !current && "picked")} onSelect={() => navigate({ level: "home" })}>
         <span className="flex-1">All projects</span>{!current && <Check aria-hidden className="size-3.5"/>}
       </MenuItem>
       <MenuSeparator className={SEP}/>
       {current && <><ProjectMenuItems menu={menu} project={current}/><MenuSeparator className={SEP}/></>}
-      {rows.map(row => <MenuItem key={row.id} className={cn(ITEM, "items-start")} onSelect={() => navigate({ project: row.id, level: "project" })}>
+      {rows.map(row => <MenuItem key={row.id} className={cn(ITEM, "items-start", row.id === current && "picked")} onSelect={() => navigate({ project: row.id, level: "project" })}>
         {/* A div, not a span: a reader that takes the row's first span must get the id alone (the Home row's contract,
             tools/smoke-ui.mjs). */}
         <div className="flex min-w-0 flex-1 flex-col">
@@ -139,12 +139,14 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
   const openRun: OpenSession = (session, run) => run
     ? navigate({ project, level: "session", harness: session.split("#")[0], session, subagent: run })
     : go(session);
+  // The open agent's own row below carries the fill, so the thread takes it only when that row is out of sight.
+  const picked = open && (selected.level === "thread" || shut || !sessions.some(agent => agent.id === selected.session && !agent.gone));
   const label = row.title || row.branch || row.id;
   const helpers = helperRows(row, all, homes);
   return <li className="flex min-w-0 flex-col">
     <div className="flex min-w-0 items-start">
       <button type="button" data-thread={row.id} data-working={busy || undefined} aria-current={open ? "true" : undefined} onClick={() => navigate({ project, level: "thread", thread: row.id })}
-        className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", open && "bg-selected text-selected-foreground hover:bg-selected [&_.text-muted-foreground]:text-selected-foreground [&_.text-primary]:text-selected-foreground")}>
+        className={cn("flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent max-md:py-2.5", picked && "picked")}>
       <span className="flex min-w-0 items-center gap-2">
         {waiting && <span role="img" aria-label="Waiting on you" className="size-1.5 shrink-0 rounded-full bg-primary"/>}
         {unread && <span role="img" aria-label="Unread" data-unread className="size-1.5 shrink-0 rounded-full bg-foreground"/>}
@@ -180,7 +182,7 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
   const current = selected.level === "session" && selected.session === agent.id;
   return <li>
     <button type="button" data-session={agent.id} aria-current={current ? "page" : undefined} onClick={onOpen}
-      className={cn("flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent max-md:py-2", current && "font-medium text-foreground", !current && "text-muted-foreground")}>
+      className={cn("flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent max-md:py-2", current ? "picked" : "text-muted-foreground")}>
       <AgentName address={agent.id} name={name} className="flex-1"/>
       {isOpenGroup(state) || state === "failed" ? <StateText state={state}/>
         : agent.lastMessageAt ? <span className="shrink-0 text-xs">{ago(agent.lastMessageAt, now)}</span> : null}
@@ -196,7 +198,7 @@ function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children 
   return <section aria-label={label} data-group={id}>
     <h3>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:py-2">
+        className="flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground max-md:min-h-11">
         <ChevronRight aria-hidden className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")}/>
         <span className={cn(id === "waiting" && "text-primary")}>{label}</span>
         {count !== 0 && <span className="tabular-nums">{count ?? rows}</span>}
@@ -216,7 +218,7 @@ export function sidebarProject(data: Data, selected: Selected) {
 /** Opens the Decisions page; marked current while it is open. */
 function DecisionsButton({ count, current, navigate }: { count: number; current: boolean; navigate: Navigate }) {
   return <button type="button" onClick={() => navigate({ level: "inbox" })} aria-current={current ? "page" : undefined}
-    className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "bg-selected font-semibold text-selected-foreground hover:bg-selected [&_.text-muted-foreground]:text-selected-foreground [&_.text-primary]:text-selected-foreground")}>
+    className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-sidebar-accent max-md:hidden", current && "picked")}>
     <Inbox aria-hidden className="size-4 text-muted-foreground"/>
     <span className="flex-1">Decisions</span>
     {count > 0 && <span className="text-xs font-medium tabular-nums text-primary"><span className="sr-only">, </span>{count}<span className="sr-only"> waiting on you</span></span>}
@@ -226,7 +228,7 @@ function DecisionsButton({ count, current, navigate }: { count: number; current:
 /** The way to Settings: the desktop footer; the phone's fourth tab is its own button. */
 export function SettingsButton({ navigate, open = false }: { navigate: Navigate; open?: boolean }) {
   return <button type="button" onClick={() => navigate({ level: "settings" })} aria-current={open ? "page" : undefined}
-    className="flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:text-selected-foreground max-md:min-h-11">
+    className="flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current]:picked max-md:min-h-11">
     <Settings2 aria-hidden className="size-4"/>Settings
   </button>;
 }
@@ -315,7 +317,7 @@ export function ThreadSidebar(props: SidebarProps) {
       </ul></> : <>
         <section aria-labelledby="sidebar-mine" data-section="mine" className="flex flex-col gap-2">
         <div className="flex min-h-7 items-center gap-2 px-2">
-          <h2 id="sidebar-mine" className="flex-1 text-sm font-bold text-foreground">{filter?.on ? "Unread threads" : "My threads"}</h2>
+          <h2 id="sidebar-mine" className="flex-1 text-sm font-bold text-foreground max-md:text-lg">{filter?.on ? "Unread threads" : "My threads"}</h2>
           {filter && <UnreadCount count={unread.length} filter={filter}/>}
         </div>
         {filter?.on ? unread.length > 0 ? <ul className="flex flex-col">{unread.map(threadRow)}</ul> : <p className="px-2 text-sm text-muted-foreground">No unread threads.</p> : <>

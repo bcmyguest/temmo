@@ -25,10 +25,10 @@ function RunRow({ run, link, open }) {
     {runLabel(run) && <span className="shrink-0 text-muted-foreground">{runLabel(run)}{run.finishedAt && Number.isSafeInteger(run.startedAt) ? " · " + Math.max(0, Math.round((run.finishedAt - run.startedAt) / 1000)) + "s" : ""}</span>}
     {link && <SquareArrowOutUpRight aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground"/>}
   </span>;
-  return <li className="flex min-w-0 flex-col gap-0.5 rounded-lg border px-2 py-1.5">
+  return <li className="flex min-w-0 flex-col gap-0.5 py-1.5">
     {link ? <a href={link} onClick={event => { event.preventDefault(); open(link); }}
       aria-label={run.status + " run at " + when(run.scheduledTime) + ", open its session timeline"}
-      className="flex min-w-0 rounded-md text-xs underline-offset-2 hover:underline">{body}</a>
+      className="flex min-w-0 items-center rounded-md text-xs underline-offset-2 hover:underline max-md:min-h-11">{body}</a>
       : <span className="flex min-w-0 text-xs">{body}</span>}
     {run.error && <span className="break-words text-xs text-destructive">{run.error}</span>}
   </li>;
@@ -40,7 +40,7 @@ function RunList({ runs, project, open }) {
   if (runs.error) return <p className="text-xs text-muted-foreground">{runs.error}</p>;
   if (!runs.length) return <p className="text-xs text-muted-foreground">No runs yet.</p>;
   // Each run's window is clamped against its neighbours, so the runs link to different slices of one timeline.
-  return <ul aria-label="Recent runs" className="flex flex-col gap-2">
+  return <ul aria-label="Recent runs" className="flex flex-col divide-y border-y">
     {runs.map(run => <RunRow key={run.id} run={run} link={runLink(run, project, runs)} open={open}/>)}
   </ul>;
 }
@@ -74,8 +74,8 @@ export function ScheduledJobs({ project = "", openRun }) {
         <ul className="flex flex-col gap-1">
           {(list.schedules || []).map(item => <li key={item.name}>
             <button type="button" aria-haspopup="dialog" aria-label={"Schedule " + item.name} onClick={() => show(item.name)}
-              className={cn("flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent", open === item.name && "bg-accent")}>
-              <span className="truncate font-medium">{item.name} <span className="font-normal text-muted-foreground">· every {item.everyMs / 60_000} min</span></span>
+              className={cn("flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent", open === item.name && "picked")}>
+              <span className="truncate text-base font-semibold">{item.name} <span className="font-normal text-muted-foreground">· every {item.everyMs / 60_000} min</span></span>
               {item.command && <span className="truncate font-mono text-xs text-muted-foreground" title={item.command.join(" ")}>{commandLabel(item.command)}</span>}
               <span className="text-xs text-muted-foreground">last {item.last ? item.last.status + " " + when(item.last.scheduledTime) : "never"} · next {when(item.nextRun)}</span>
               {jobAgent(item) && <span className="truncate text-xs text-muted-foreground">resumes <span className="font-mono">{jobAgent(item)}</span></span>}
@@ -95,7 +95,7 @@ export function ScheduledJobs({ project = "", openRun }) {
               <dd className="min-w-0 break-all font-mono text-xs">{value}</dd>
             </div>)}
           </dl>
-          <h3 className="px-4 pb-2 pt-4 text-xs font-medium text-muted-foreground">Recent runs</h3>
+          <h3 className="px-4 pb-2 pt-4 text-lg font-bold">Recent runs</h3>
           <div className="px-4 pb-6"><RunList runs={runs[job.name]} project={project} open={openAt}/></div>
         </>}
       </SheetContent>

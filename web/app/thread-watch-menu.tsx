@@ -81,7 +81,7 @@ export function WatchButton({ project, thread, agents, now }: { project: string;
   return <button type="button" data-watch aria-label="Tell me when this finishes" aria-pressed={on} title={on ? "Stop waiting for this" : "Tell me when this finishes"}
     onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); toggle(project, thread.id, !on); }}
     className={cn("-mb-2 -mr-3 -mt-5 ml-auto flex h-11 min-w-11 shrink-0 cursor-pointer items-baseline justify-end gap-1 rounded-md pb-2 pl-2 pr-3 pt-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:self-center",
-      on ? "text-primary [&_svg]:fill-current" : "text-muted-foreground hover:text-foreground")}>
+      on ? "text-foreground [&_svg]:fill-current" : "text-muted-foreground hover:text-foreground")}>
     <Bell aria-hidden/><span className="max-md:group-data-drafting/line:-ml-1 max-md:group-data-drafting/line:w-0 max-md:group-data-drafting/line:overflow-hidden grid whitespace-nowrap text-left">
       {/* Both labels share one cell, so the longer one keeps the width. */}
       <span className={cn("col-start-1 row-start-1", on && "invisible")}>Tell me when done</span><span className={cn("col-start-1 row-start-1", !on && "invisible")}>Will tell you</span></span></button>;
