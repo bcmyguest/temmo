@@ -19,7 +19,7 @@ import { createRunner } from "../runner/runner.ts";
 import { createFakeAdapter } from "../runner/adapters/fake.ts";
 import { startFakeNtfy } from "./helpers/fake-ntfy.mjs";
 import { vmEnv } from "./helpers/vm-openshell.mjs";
-import { tempDir } from "./helpers/tmp.mjs";
+import { fileEnd, tempDir } from "./helpers/tmp.mjs";
 
 const NAMES = fileURLToPath(new URL("../lib/names.ts", import.meta.url));
 const launch = (env, ...args) => spawnSync(VM_LAUNCHER, args, { env, encoding: "utf8" });
@@ -167,7 +167,7 @@ test("a flush runs sync in a VM, says why it failed, and does nothing for a cont
 test("the runner flushes the session's VM when each turn ends", async (t) => {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
-  const home = tempDir(t, "temmo-driver-");
+  const home = tempDir(fileEnd, "temmo-driver-");
   const vm = vmEnv(home);
   const root = path.join(home, "demo");
   execFileSync("git", ["init", "--quiet", "-b", "main", root]);
