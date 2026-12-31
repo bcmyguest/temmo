@@ -1,17 +1,19 @@
 // Closes the threads whose pull requests merged, and reopens the closed ones a helper works for (docs/threads.md "Closing").
 import type { ThreadClient } from "./threads.ts";
 import { landRun } from "../../lib/land.ts";
+import { parseWorktreeList } from "../../lib/sessions/git-refs.ts";
 import { closedByItself } from "../../lib/thread-closing.ts";
 import { projectFleet } from "../lib/fleet-threads.ts";
 import { isHelper, linkHelpers } from "../lib/helper-threads.ts";
 import type { Agent, Thread } from "../lib/thread-groups.ts";
 
 export type FoundPr = { number: number; url: string; state: string; isDraft?: boolean; headRefName: string; baseRefName: string; isCrossRepository?: boolean; mergedAt?: string | null };
-/** One project as the pass reads it; branches holds each session's current branch, liveRuns the pattern runs not finished. */
+/** One project as the pass reads it; branches holds the branch each worktree is on, folders where each session works, liveRuns the pattern runs not finished. */
 export type ClosingProject = {
   project: string; root: string; threads: Thread[]; agents: Agent[]; items: Parameters<typeof projectFleet>[3];
-  branches: Map<string, string>; liveRuns: Set<string>; client: Pick<ThreadClient, "update" | "attachPr">; refresh: () => Promise<void>;
+  branches: Map<string, string>; folders: Map<string, string>; liveRuns: Set<string>; client: Pick<ThreadClient, "update" | "attachPr">; refresh: () => Promise<void>;
 };
+type TreeLister = (root: string) => Promise<Map<string, string>>;
 type PrLister = (root: string) => Promise<FoundPr[]>;
 export type ClosingPlan = { close: Thread[]; reopen: Thread[] };
 type PrState = "draft" | "open" | "merged" | "closed";
@@ -33,17 +35,23 @@ async function listPrs(root: string): Promise<FoundPr[]> {
   return JSON.parse(String(result.stdout));
 }
 
+/** The branch each of the project's worktrees is on, by folder; no thread or session record holds it. */
+export async function listTrees(root: string): Promise<Map<string, string>> {
+  const result = await landRun("git", ["worktree", "list", "--porcelain"], { cwd: root }, GH_TIMEOUT_MS);
+  return new Map(parseWorktreeList(String(result.stdout)).flatMap(tree => (tree.branch ? [[tree.path, tree.branch.replace(/^refs\/heads\//, "")]] : [])));
+}
+
 const open = (thread: Thread) => thread.status !== "archived";
 const closable = (thread: Thread) => open(thread) && !thread.pinned && thread.status !== "snoozed";
 const stateOf = (pr: FoundPr): PrState => (pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : pr.isDraft ? "draft" : "open");
 
-/** The branches that are this thread's alone: its own, and in a worktree the ones its sessions are on. */
-function branchesOf(thread: Thread, { root, threads, branches }: ClosingProject): string[] {
+/** The branches that are this thread's alone: its own, and the ones its worktree and its sessions' worktrees are on. */
+function branchesOf(thread: Thread, { root, threads, branches, folders }: ClosingProject): string[] {
   const inRoot = !thread.worktree || thread.worktree === root;
   const own = thread.branch || "";
   // The project folder holds many threads, so its branch names one only when no other open thread has it.
   const shared = inRoot && threads.some(other => other !== thread && open(other) && other.branch === own);
-  const current = inRoot ? [] : (thread.sessions || []).map(id => branches.get(id) || "");
+  const current = inRoot ? [] : [thread.worktree || "", ...(thread.sessions || []).map(id => folders.get(id) || "")].filter(folder => folder !== root).map(folder => branches.get(folder) || "");
   return [...new Set([...(shared ? [] : [own]), ...current])].filter(branch => !SHARED_BRANCHES.has(branch));
 }
 
@@ -89,17 +97,19 @@ export function closingPlan(projects: ClosingProject[], now: number): ClosingPla
 }
 
 /** The pass over every project, on a timer while `enabled`; one project's failure leaves the others alone. */
-export function createThreadClosing({ enabled, projects, prs = listPrs, now = Date.now, log = console.error }: {
-  enabled: () => boolean; projects: () => ClosingProject[]; prs?: PrLister; now?: () => number; log?: (line: string) => void;
+export function createThreadClosing({ enabled, projects, prs = listPrs, trees = listTrees, now = Date.now, log = console.error }: {
+  enabled: () => boolean; projects: () => ClosingProject[]; prs?: PrLister; trees?: TreeLister; now?: () => number; log?: (line: string) => void;
 }) {
   const retryAt = new Map<string, number>();
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | null = null;
 
   /** Records the pull requests found for a project's open threads; the threads then carry them. */
-  async function record(item: ClosingProject): Promise<ClosingProject> {
+  async function record(read: ClosingProject): Promise<ClosingProject> {
+    if (!read.root || !read.threads.some(open) || now() < (retryAt.get(read.project) || 0)) return read;
+    const item = { ...read, branches: await trees(read.root).catch(() => read.branches) };
     const wanted = item.threads.filter(thread => open(thread) && (thread.prs?.length || branchesOf(thread, item).length));
-    if (!item.root || !wanted.length || now() < (retryAt.get(item.project) || 0)) return item;
+    if (!wanted.length) return item;
     try {
       const found = await prs(item.root);
       const updated = new Map<string, Thread>();

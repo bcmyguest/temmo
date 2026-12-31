@@ -1832,7 +1832,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const seen = newestSeen(seenFile(item.cfg.stateDir, item.cfg.project));
       return { project: item.cfg.project, root: taskRoot(item), threads: item.threads.list().map((thread: Json) => ({ ...thread, seenAt: seen.get(thread.id) ?? null })),
         agents: sessionCards(item, list, mode, questions), items: projectWaiting(item, runs, list, questions).items, client: item.threads.client, refresh: item.threads.refresh,
-        branches: new Map(listSessions(item.cfg).map((session: Json) => [session.id, String(session.branch || "")])),
+        branches: new Map(), folders: new Map(listSessions(item.cfg).map((session: Json) => [session.id, String(session.cwd || "")])),
         liveRuns: new Set(runs.filter((run: Json) => ["running", "suspended"].includes(run.status)).map((run: Json) => String(run.id))) };
     });
   }

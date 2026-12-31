@@ -19,7 +19,10 @@ async function server(t, defaults) {
   const fake = await startFakeNtfy();
   t.after(() => fake.close());
   const root = tempDir(t, "temmo-closing-root-"), xdg = tempDir(t, "temmo-closing-xdg-"), bin = tempDir(t, "temmo-closing-bin-");
+  const git = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args]);
   execFileSync("git", ["init", "-q", root]);
+  git("commit", "-q", "--allow-empty", "-m", "first");
+  git("worktree", "add", "-q", "-b", "fix/login", join(root, ".claude", "worktrees", "login"));
   mkdirSync(join(xdg, "temmo"), { recursive: true });
   writeFileSync(join(xdg, "temmo", "projects.json"), JSON.stringify([{ project: "demo", root }]));
   writeFileSync(join(xdg, "temmo", "defaults.json"), JSON.stringify(defaults));
@@ -30,7 +33,7 @@ async function server(t, defaults) {
   t.after(() => { process.env.PATH = path; });
 
   const updates = [];
-  const thread = { id: ID, project: "demo", title: "Fix the login", worktree: join(root, ".claude", "worktrees", "login"), branch: "fix/login", status: "active", sessions: [], prs: [], createdAt: 1, updatedAt: 1 };
+  const thread = { id: ID, project: "demo", title: "Fix the login", worktree: join(root, ".claude", "worktrees", "login"), branch: "", status: "active", sessions: [], prs: [], createdAt: 1, updatedAt: 1 };
   const store = {
     list: async () => [thread], get: async () => thread, sync: async () => ({ assigned: [], created: 0 }), create: async () => thread, moveSession: async () => thread, detachPr: async () => thread,
     attachPr: async (id, { found, ...pr }) => Object.assign(thread, { prs: [{ id: 1, position: 0, ...pr }] }),

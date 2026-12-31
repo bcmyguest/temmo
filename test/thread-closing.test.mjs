@@ -10,7 +10,7 @@ const MERGED = [{ number: 7, state: "merged" }];
 const thread = (id, more = {}) => ({ id, title: id, status: "active", createdAt: NOW - 1e7, updatedAt: NOW - 1e7, worktree: TREE, branch: "fix/login", sessions: ["claude#1"], prs: [], ...more });
 const agent = (id, more = {}) => ({ id, online: true, lastActivityAt: NOW - REST_MS, ...more });
 const pr = (number, headRefName, more = {}) => ({ number, url: `https://example.invalid/pull/${number}`, state: "OPEN", headRefName, baseRefName: "main", mergedAt: null, ...more });
-const project = (threads, more = {}) => ({ project: "demo", root: ROOT, threads, agents: [agent("claude#1")], items: [], branches: new Map(), liveRuns: new Set(), client: {}, refresh: async () => {}, ...more });
+const project = (threads, more = {}) => ({ project: "demo", root: ROOT, threads, agents: [agent("claude#1")], items: [], branches: new Map(), folders: new Map(), liveRuns: new Set(), client: {}, refresh: async () => {}, ...more });
 const numbers = (one, found, more) => prsOf(one, project([one], more), found).map(item => item.number);
 const closes = (one, more) => closingPlan([project([one], more)], NOW).close.length === 1;
 
@@ -18,7 +18,8 @@ test("a pull request belongs to a thread by its exact branch, or because it is a
   assert.deepEqual(numbers(thread("t"), [pr(1, "fix/login"), pr(2, "fix/login-page"), pr(3, "main")]), [1]);
   assert.deepEqual(numbers(thread("t", { branch: "main" }), [pr(3, "main")]), []);
   assert.deepEqual(numbers(thread("t", { branch: "", prs: [{ number: 9 }] }), [pr(9, "other")]), [9]);
-  assert.deepEqual(numbers(thread("t", { branch: "old" }), [pr(4, "new")], { branches: new Map([["claude#1", "new"]]) }), [4]);
+  assert.deepEqual(numbers(thread("t", { branch: "", worktree: "/repo/gone" }), [pr(4, "new")], { branches: new Map([[TREE, "new"]]), folders: new Map([["claude#1", TREE]]) }), [4]);
+  assert.deepEqual(numbers(thread("t", { branch: "old" }), [pr(4, "new")], { branches: new Map([[TREE, "new"]]) }), [4]);
   assert.deepEqual(numbers(thread("t", { branch: "team/run-1", patternRun: "run-1" }), [pr(5, "team/run-1--login"), pr(6, "team/run-10--login")]), [5]);
 });
 
@@ -30,7 +31,7 @@ test("a branch checked out in the project folder counts only for the one thread 
   const one = thread("a", { worktree: ROOT }), two = thread("b", { worktree: ROOT });
   assert.equal(prsOf(one, project([one]), [pr(1, "fix/login")]).length, 1);
   assert.equal(prsOf(one, project([one, two]), [pr(1, "fix/login")]).length, 0);
-  assert.equal(prsOf(one, project([one], { branches: new Map([["claude#1", "other"]]) }), [pr(1, "other")]).length, 0);
+  assert.equal(prsOf(one, project([one], { branches: new Map([[ROOT, "other"]]) }), [pr(1, "other")]).length, 0);
 });
 
 test("a thread closes once every pull request is finished and one merged", () => {
@@ -90,7 +91,7 @@ function passing(options = {}) {
     update: async (id, fields) => { calls.push(["update", id, fields]); return one; },
   };
   let at = NOW;
-  const closing = createThreadClosing({ enabled: () => true, projects: () => [project([one], { client })], now: () => at, log: line => lines.push(line),
+  const closing = createThreadClosing({ enabled: () => true, trees: async () => new Map(), projects: () => [project([one], { client })], now: () => at, log: line => lines.push(line),
     prs: async () => [pr(7, "fix/login", { state: "MERGED", mergedAt: new Date(NOW).toISOString() })], ...options });
   return { closing, calls, lines, later: ms => { at += ms; } };
 }
