@@ -3,7 +3,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { ChoiceList } from "@/components/ui/choice-list";
-import { useSetting } from "./setting-switch";
+import { Saving, useSetting } from "./setting-switch";
 
 /** The fallbacks from defaults.json, in the order they are tried, and any entry in the file that is not a harness or harness:model. */
 export type FallbacksView = { file: string; fallbacks: string[]; problems: string[] };
@@ -135,6 +135,7 @@ export function LimitActionSetting({ className }: { className?: string }) {
   return <section aria-label="When a usage limit hits" className={cn("flex flex-col gap-2", className)}>
     <ChoiceList question="When a usage limit hits" options={LIMIT_ACTIONS} value={[chosen]} disabled={busy || settings === null}
       onValueChange={(next) => { const picked = LIMIT_ACTIONS.find((option) => option.label === next[0]); if (picked) void save({ limitAction: picked.action }); }}/>
+    <Saving busy={busy}/>
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
   </section>;
 }

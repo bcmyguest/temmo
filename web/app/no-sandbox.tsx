@@ -22,7 +22,7 @@ export function HostStartsSetting({ className }: { className?: string }) {
     window.addEventListener(CHANGED, changed);
     return () => window.removeEventListener(CHANGED, changed);
   }, [load]);
-  return <SettingSwitch title="Run without a sandbox" className={className} checked={settings?.hostStarts ?? false} disabled={!settings || busy} error={error} onChange={hostStarts => void save({ hostStarts })} folded="When this applies"
+  return <SettingSwitch title="Run without a sandbox" className={className} checked={settings?.hostStarts ?? false} disabled={!settings || busy} busy={busy} error={error} onChange={hostStarts => void save({ hostStarts })} folded="When this applies"
     about="When no sandbox is available, sessions start on this machine without asking. Agents started by other agents, and builders, still need the sandbox.">
     <p>{RISK}</p>
   </SettingSwitch>;

@@ -15,7 +15,7 @@ export async function ask<T>(url: string, init: RequestInit = {}): Promise<Answe
   }
 }
 
-/** One operator setting behind GET and PUT url. save resolves true once the server stored it. */
+/** One operator setting behind GET and PUT url. save shows the change at once, takes it back when refused, and resolves true once the server stored it. */
 export function useSetting<T>(url: string) {
   const [settings, setSettings] = useState<T | null>(null);
   const [error, setError] = useState("");
@@ -28,8 +28,12 @@ export function useSetting<T>(url: string) {
   const load = useCallback(async () => { take(await ask<T>(url), "Could not load this setting: "); }, [url, take]);
   useEffect(() => { void load(); }, [load]);
   const save = async (body: Partial<T>) => {
+    const before = settings;
+    setSettings(last => last && { ...last, ...body });
+    setError("");
     setBusy(true);
     const saved = take(await ask<T>(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), "Not saved: ");
+    if (!saved) setSettings(before);
     setBusy(false);
     return saved;
   };
@@ -37,7 +41,7 @@ export function useSetting<T>(url: string) {
 }
 
 /** A titled switch (id names its title; one shown twice on a page needs none) with what it does under it, any notes, and why the last load or save failed. folded puts what it does behind a disclosure with that summary. */
-export function SettingSwitch({ id: named, title, about, folded, checked, disabled, error, onChange, className, children }: { id?: string; title: string; about: string; folded?: string; checked: boolean; disabled: boolean; error: string; onChange: (on: boolean) => void; className?: string; children?: ReactNode }) {
+export function SettingSwitch({ id: named, title, about, folded, checked, disabled, busy, error, onChange, className, children }: { id?: string; title: string; about: string; folded?: string; checked: boolean; disabled: boolean; busy?: boolean; error: string; onChange: (on: boolean) => void; className?: string; children?: ReactNode }) {
   const unique = useId(), id = named ?? unique;
   return <section aria-labelledby={id} className={cn("flex flex-col gap-2 text-sm", className)}>
     <div className="flex min-h-11 items-center gap-3">
@@ -52,6 +56,10 @@ export function SettingSwitch({ id: named, title, about, folded, checked, disabl
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"/>{folded}</summary><p>{about}</p></details> : <p>{about}</p>}
       {children}
     </div>
+    <Saving busy={busy}/>
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </section>;
 }
+
+/** Says a change already on screen is still on its way to the server. */
+export const Saving = ({ busy }: { busy?: boolean }) => <p role="status" className="text-xs text-muted-foreground empty:hidden">{busy ? "Saving…" : ""}</p>;
