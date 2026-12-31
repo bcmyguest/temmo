@@ -1,7 +1,8 @@
-// GET /api/compare?project=&thread= answers a thread's comparison, or null, with part=work what git says each finished attempt changed, and with part=checks what the project's checks said; POST starts one or acts on it.
+// GET /api/compare?project=&thread= answers a thread's comparison, or null, with part=work what git says each finished attempt changed, with part=checks what the project's checks said, and with part=review what the reviewer answered; POST starts one or acts on it.
 import { allStopped, attemptViews, changeComparison, readComparison } from "../../lib/comparison.ts";
 import type { Comparison, ComparisonView } from "../lib/compare.ts";
 import { createChecks, type ChecksDeps } from "./compare-checks.ts";
+import { createReviews } from "./compare-review.ts";
 import { workReader } from "./compare-work.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
@@ -25,6 +26,7 @@ export function createCompareApi(deps: CompareDeps) {
   const starting = new Set<string>();
   const work = workReader(deps);
   const checks = createChecks(deps);
+  const reviews = createReviews({ ...deps, work });
 
   // A queued start that left the queue has a session soon, or never: note when it left.
   async function noteQueue(project: CompareProject, comparison: Comparison): Promise<Comparison> {
@@ -40,7 +42,7 @@ export function createCompareApi(deps: CompareDeps) {
   }
 
   async function view(project: CompareProject, stored: Comparison): Promise<ComparisonView> {
-    const { v: _v, ...comparison } = await noteQueue(project, stored);
+    const { v: _v, review: _review, ...comparison } = await noteQueue(project, stored);
     const attempts = attemptViews(project.cfg, comparison, starting.has(stored.thread), deps.now())
       .map((attempt) => (attempt.phase === "finished" ? { ...attempt, checking: checks.state(project, stored.thread, attempt.n) } : attempt));
     return { ...comparison, attempts, stopped: allStopped(attempts) };
@@ -58,6 +60,7 @@ export function createCompareApi(deps: CompareDeps) {
         const stored = readComparison(project.cfg, thread);
         const comparison = stored && await view(project, stored);
         if (comparison && query.get("part") === "checks") return json(200, { checks: await checks.view(project, comparison) });
+        if (comparison && query.get("part") === "review") return json(200, { review: await reviews.view(project, comparison) });
         if (query.get("part") !== "work") return json(200, { comparison });
         if (!comparison?.stopped) refuse(409, "The agents are still working");
         const read = await work(project, comparison, finishedOf(comparison));
@@ -79,6 +82,10 @@ export function createCompareApi(deps: CompareDeps) {
         if (input.commands !== undefined) checks.save(project, input.commands);
         await checks.run(project, comparison, finishedOf(comparison), input.again === true);
         return json(200, { checks: await checks.view(project, comparison) });
+      }
+      if (input.op === "review") {
+        await reviews.open(project, comparison, input.again === true);
+        return json(200, { review: await reviews.view(project, comparison) });
       }
       return refuse(400, "Unknown compare op");
     } catch (error) {

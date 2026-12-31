@@ -2,6 +2,8 @@
 import type { DiffEntry } from "../../lib/diff-files.ts";
 
 export const MAX_ATTEMPTS = 3;
+/** The attempt number of the session that reviews a comparison. */
+export const REVIEWER = 0;
 
 export type AttemptState = "waiting" | "starting" | "queued" | "started" | "refused";
 export type AttemptRow = {
@@ -17,6 +19,7 @@ export type Comparison = {
   /** The full commit every attempt starts from, and what the operator picked to name it. */
   base: string; from: string;
   createdAt: number; attempts: AttemptRow[];
+  review?: StoredReview;
 };
 
 export type AttemptPhase = "waiting" | "starting" | "queued" | "working" | "needs-you" | "saving" | "finished" | "failed" | "refused";
@@ -34,7 +37,7 @@ export type AttemptView = AttemptRow & {
 };
 
 /** What GET /api/compare answers for a thread; `stopped` once no attempt can still change its work by itself. */
-export type ComparisonView = Omit<Comparison, "attempts" | "v"> & { attempts: AttemptView[]; stopped: boolean };
+export type ComparisonView = Omit<Comparison, "attempts" | "v" | "review"> & { attempts: AttemptView[]; stopped: boolean };
 
 /** A file of an attempt's change; `folded` left its lines out because there are too many for a page. */
 export type WorkFile = DiffEntry & { folded?: boolean };
@@ -60,3 +63,10 @@ export const CHECK_MAX = 300;
 /** Results of a list the operator changed since. */
 export const olderChecks = (checks: Pick<AttemptChecks, "commands">, commands: string[]): boolean => JSON.stringify(checks.commands) !== JSON.stringify(commands);
 export const checksActive = (attempts: Pick<AttemptChecks, "state">[]): boolean => attempts.some((attempt) => attempt.state !== "done");
+
+/** A validated review: one text per attempt number for each difference, and the attempt it would keep, or null for no clear winner. All of it is untrusted plain text. */
+export type ReviewResult = { rows: { label: string; cells: { n: number; text: string }[] }[]; pick: number | null; why: string; instead: string };
+/** The review of a comparison: `reason` says why there is no result. */
+export type ReviewView = { state: "starting" | "running" | "done"; at: number; result?: ReviewResult; reason?: string; /** True when an attempt's commit changed since. */ older?: boolean };
+/** `order` holds the attempt behind each letter, A first; `past` the sessions of earlier reviews. */
+export type StoredReview = Omit<ReviewView, "older"> & { order: number[]; commits: string[]; past: string[]; session?: string; queueId?: string };

@@ -2,9 +2,9 @@
 // which comparison it belongs to. The comparison has its thread's id.
 import { newBoxSuffix } from "./session-box.ts";
 import { THREAD_ID } from "./threads.ts";
-import { MAX_ATTEMPTS } from "../web/lib/compare.ts";
+import { MAX_ATTEMPTS, REVIEWER } from "../web/lib/compare.ts";
 
-/** Attempt n (1 to MAX_ATTEMPTS) of the comparison in thread `of`. */
+/** Attempt n (1 to MAX_ATTEMPTS, or REVIEWER for the session that reviews them) of the comparison in thread `of`. */
 export type Attempt = { of: string; n: number };
 type Pick = { existing?: string; base?: string; branch?: string };
 
@@ -16,7 +16,7 @@ function bad(message: string): never {
 export function attemptField(value: unknown): Attempt | null {
   if (value === undefined || value === null) return null;
   const { of, n } = value as Partial<Attempt>;
-  if (typeof of !== "string" || !THREAD_ID.test(of) || !Number.isInteger(n) || Number(n) < 1 || Number(n) > MAX_ATTEMPTS) bad("Invalid attempt");
+  if (typeof of !== "string" || !THREAD_ID.test(of) || !Number.isInteger(n) || Number(n) < REVIEWER || Number(n) > MAX_ATTEMPTS) bad("Invalid attempt");
   return { of, n: Number(n) };
 }
 

@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { writeOwned } from "../../lib/sessions/registry.ts";
 import { phoneFixture } from "../../tools/smoke-ui.mjs";
+import { readComparison } from "../../lib/comparison.ts";
 import { gatewayCli } from "./gateway-cli.mjs";
+import { until } from "./runner-ctx.mjs";
 import { tempDir } from "./tmp.mjs";
 
 const PHONE = { isMobile: true, hasTouch: true };
@@ -22,7 +24,7 @@ export const SIZES = [
 export const DARK_PHONE = { viewport: { width: 390, height: 844 }, colorScheme: "dark", ...PHONE };
 
 /** `answer(input)` may refuse a start with `{status, body}`; `sandbox: false` leaves OpenShell off the machine, `boxes: true` puts a fake one there that runs commands. */
-export async function compareWorld(t, context, { answer = () => null, sandbox = true, boxes = false, onStart = () => ({}), extra = {} } = {}) {
+export async function compareWorld(t, context, { answer = () => null, sandbox = true, boxes = false, onStart = () => ({}), onClose = () => null, extra = {} } = {}) {
   const bin = tempDir(t, "temmo-compare-bin-");
   for (const name of ["claude", "codex"]) { writeFileSync(join(bin, name), "#!/bin/sh\necho '{\"loggedIn\":true}'\n"); chmodSync(join(bin, name), 0o755); }
   if (boxes) {
@@ -36,6 +38,12 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
   const own = (n, fields) => { records.set(n, { ...records.get(n), ...fields, updatedAt: Date.now() }); writeOwned(cfg(), records.get(n)); };
   const real = {
     health: async () => ({ status: 200, body: {} }),
+    close: async address => {
+      const refused = onClose(address);
+      if (refused) return refused;
+      for (const [n, record] of records) if (record.address === address) own(n, { status: "ended" });
+      return { status: 200, body: { status: "ended" } };
+    },
     queuedStarts: async () => ({ status: 200, body: { starts: [] } }),
     start: async input => {
       starts.push(input);
@@ -79,6 +87,16 @@ export async function compareWorld(t, context, { answer = () => null, sandbox = 
     },
     /** Ends attempt n's turn as the runner records it. */
     finish: (n, outcome = "success", text = "") => own(n, { status: "idle", lastReport: { outcome, text, at: Date.now() } }),
+    /** Ends the reviewer's turn with an answer about two attempts; `texts` and `pick` name attempts by number. */
+    review: async ({ rows, pick, why, instead }) => {
+      await until(() => records.has(0) && readComparison(cfg(), fixture.threads[0].id)?.review?.state === "running");
+      const { order } = readComparison(cfg(), fixture.threads[0].id).review;
+      const letters = order.map((n, index) => ["ABC"[index], n]);
+      const letter = Object.fromEntries(letters.map(([name, n]) => [n, name]));
+      const named = text => text.replace(/\{(\d)\}/g, (_all, n) => `{${letter[n]}}`);
+      const differences = rows.map(([what, ...cells]) => ({ what, ...Object.fromEntries(letters.map(([name, n]) => [name, cells[n - 1]])) }));
+      world.finish(0, "success", JSON.stringify({ differences, pick: letter[pick] ?? "none", why: named(why), instead: named(instead) }));
+    },
     shot: async name => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name + ".png") }); } },
     compose: async () => {
       await page.goto(fixture.url + "/#project=" + fixture.project + "&level=project");

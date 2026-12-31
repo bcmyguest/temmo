@@ -8,6 +8,7 @@ import type { AttemptView, AttemptWork, ComparisonView } from "@/lib/compare";
 import { attemptsLine, type Comparing } from "./compare-attempts";
 import { ChecksBar, useCheckRows, useChecks } from "./compare-checks";
 import { CompareCode } from "./compare-code";
+import { ReviewCard, reviewRows, useReview } from "./compare-review";
 import { CompareTable, SizeCell } from "./compare-table";
 import { ask } from "./setting-switch";
 
@@ -41,6 +42,7 @@ export function CompareView({ comparing, project, thread, tab, setTab, back }: V
   const { work, error: unread, retry } = useWork(project, thread, comparison);
   const checks = useChecks(project, thread, Boolean(comparison?.stopped && comparison.attempts.some(attempt => attempt.phase === "finished")), comparing.reload);
   const checkRows = useCheckRows(checks);
+  const review = useReview(project, thread, Boolean(comparison?.stopped && comparison.attempts.filter(attempt => attempt.phase === "finished").length > 1));
   const finished = comparison?.attempts.filter(attempt => attempt.phase === "finished") ?? [];
   const compared: Compared[] = finished.map(attempt => ({ attempt, work: work.find(item => item.n === attempt.n) }));
   let body: ReactNode;
@@ -51,7 +53,8 @@ export function CompareView({ comparing, project, thread, tab, setTab, back }: V
     {comparison.attempts.length > finished.length && <p role="status" className="pt-3 text-sm text-muted-foreground">{attemptsLine(comparison)}, so {finished.length > 1 ? "these are the ones compared" : "there is only one result"}.</p>}
     {unread && <p role="alert" className="flex flex-wrap items-center gap-2 pt-3 text-sm text-destructive">Could not read the changes: {unread} <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={retry}>Try again</Button></p>}
     <TabsPanel value="compare" className={PANEL}>
-      <CompareTable compared={compared} rows={[...checkRows, { label: "Size of the change", cell: item => <SizeCell {...item}/> }]}/>
+      {finished.length > 1 && <ReviewCard review={review} attempts={finished}/>}
+      <CompareTable compared={compared} rows={[...reviewRows(review), ...checkRows, { label: "Size of the change", cell: item => <SizeCell {...item}/> }]}/>
       <ChecksBar checks={checks}/>
     </TabsPanel>
     <TabsPanel value="code" className={PANEL}><CompareCode compared={compared}/></TabsPanel>

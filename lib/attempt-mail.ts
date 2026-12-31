@@ -3,7 +3,7 @@
 
 /** The attempt a session is, as `th_<16 hex>:<n>`; the runner sets it. */
 export const ATTEMPT_ENV = "TEMMO_ATTEMPT";
-const STAMP = /^(th_[a-f0-9]{16}):([1-9])$/;
+const STAMP = /^(th_[a-f0-9]{16}):(\d)$/;
 
 /** The env a session of this attempt gets; empty for any other session. */
 export const attemptEnv = (attempt?: { of: string; n: number }): Record<string, string> => (attempt ? { [ATTEMPT_ENV]: `${attempt.of}:${attempt.n}` } : {});

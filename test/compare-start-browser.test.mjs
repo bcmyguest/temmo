@@ -15,7 +15,7 @@ for (const [name, context] of SIZES) test("two agents start from one screen and 
   await page.getByRole("button", { name: "Add another agent" }).click();
   await page.getByRole("button", { name: "Add another agent" }).click();
   assert.equal(await page.getByRole("button", { name: "Add another agent" }).count(), 0, "three agents at most");
-  await page.getByText("3 agents get the same task, each in its own sandbox and on its own branch. They use your plan.").waitFor();
+  await page.getByText("3 agents get the same task, each in its own sandbox and on its own branch. When you compare them, one more agent reviews the results. All use your plan.").waitFor();
   assert.equal(await world.overflow(), false);
   await world.shot("start-three-" + name);
   await page.getByRole("button", { name: "Remove agent 3" }).click();

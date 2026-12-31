@@ -67,7 +67,7 @@ export function CompareAgents({ compare, disabled, onHost, picker }: { compare: 
     <div className="flex min-w-0 flex-wrap items-center gap-x-2">
       {compare.count < MAX_ATTEMPTS && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={compare.add} className="min-h-11 px-1.5 text-muted-foreground sm:min-h-8"><Plus/>Add another agent</Button>}
       {compare.on && <p className="min-w-0 px-1.5 py-1 text-xs text-muted-foreground">
-        {compare.count} agents get the same task, each {onHost ? "in its own worktree on this machine" : "in its own sandbox"} and on its own branch. They use your plan.</p>}
+        {compare.count} agents get the same task, each {onHost ? "in its own worktree on this machine" : "in its own sandbox"} and on its own branch. When you compare them, one more agent reviews the results. All use your plan.</p>}
     </div>
   </div>;
 }
