@@ -50,7 +50,6 @@ import { readReceipts } from "../../lib/receipts.ts";
 import { controlSession } from "../../lib/sessions/control.ts";
 import { interruptSession } from "../../lib/sessions/control.ts";
 import { slashCommand } from "../../lib/slash.ts";
-import { readContext } from "../../lib/usage.ts";
 import { parseCommand, ownCommands } from "../lib/slash-commands.js";
 import { startModes } from "../lib/start-mode.js";
 import { APPROVAL_ID, CLAUDE_SWITCH_MODES, cleanQuestions, closeDeadCard, glanceable, parseChoice, replyDecision, terminalCardDead } from "../../lib/approvals.ts";

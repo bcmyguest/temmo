@@ -1,11 +1,12 @@
 // The auto-compact window a Claude session runs with, from its settings files and environment. Rules and sources: docs/phone-ui.md#compaction-limit.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_LEAN_SETTINGS } from "./builder/policy.ts";
 import { claudeConfigDir } from "./claude-socket.ts";
 import { gitRoot } from "./config.ts";
 import { claudeModelName } from "./model-windows.ts";
+import { readJson } from "./store.ts";
 import { COMPACT_ENV, type ClaudeLaunch } from "./usage.ts";
 
 type Obj = Record<string, unknown>;
@@ -54,7 +55,7 @@ function cached<T>(path: string, read: (path: string) => T, fallback: T): T {
   return value;
 }
 
-const readLevel = (path: string) => cached(path, file => levelOf(JSON.parse(readFileSync(file, "utf8"))), EMPTY);
+const readLevel = (path: string) => cached(path, file => levelOf(readJson(file)), EMPTY);
 const dropIns = (dir: string) => cached(dir, path => readdirSync(path).filter(name => name.endsWith(".json") && !name.startsWith(".")).sort(), [] as string[]);
 
 // managed-settings.json, then each drop-in in name order; a later file's value replaces an earlier one's.
