@@ -32,7 +32,7 @@ export function CompareCode({ compared }: { compared: Item[] }) {
       {shared.map(({ path, versions }) => <article key={path} data-shared-file={path} className="min-w-0 overflow-hidden rounded-md border bg-card text-xs">
         <h3 className="border-b px-2.5 py-2 font-mono font-medium break-all">{path}</h3>
         {versions.map(({ attempt, file }) => <div key={attempt.n} data-version={attempt.n} className="min-w-0 border-b last:border-b-0">
-          <p className="flex items-center gap-1.5 bg-muted/50 px-2.5 py-1.5 font-medium"><HarnessMark peer={attempt.harness}/><span className="min-w-0 flex-1 truncate">{attempt.name}</span><Counts added={file.added} removed={file.removed}/></p>
+          <p className="flex items-center gap-1.5 bg-muted/50 px-2.5 py-1.5 font-medium"><HarnessMark peer={attempt.harness}/><span className="min-w-0 flex-1 wrap-anywhere">{attempt.name}</span><Counts added={file.added} removed={file.removed}/></p>
           <FileBody file={file} split={false}/>
         </div>)}
       </article>)}

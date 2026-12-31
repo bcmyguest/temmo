@@ -8,7 +8,7 @@ import { isUnread } from "./thread-unread.js";
 import { helpersApart, helpersIn, isHelper, type HelperThread, type ParentThread } from "./helper-threads.ts";
 
 export type Agent = {
-  id: string; peer?: string; name?: string; identityName?: string; generatedName?: boolean; gone?: boolean;
+  id: string; peer?: string; name?: string; identityName?: string; /** Its name in a comparison, where every run has the same task. */ runName?: string; generatedName?: boolean; gone?: boolean;
   movedTo?: string; openCallAt?: number; turnStartAt?: number; lastActivityAt?: number; lastMessageAt?: number; [key: string]: unknown;
 };
 export type ThreadPr = { id?: string; number?: number; url?: string; state?: string; head?: string; base?: string };
@@ -187,11 +187,12 @@ export function workingTime(row: ThreadRow, now: number): string {
 
 /** The session's name for its own chat; a made-up "folder: first prompt words" is no name, so the caller shows the address. */
 export function chatName(agent: Agent | undefined, threadTitle = ""): string {
-  return agent?.generatedName && !agent.identityName && agent.name?.includes(": ") ? "" : shortName(agent, threadTitle);
+  return agent?.generatedName && !agent.identityName && !agent.runName && agent.name?.includes(": ") ? "" : shortName(agent, threadTitle);
 }
 
-/** A few words for a session: its set_identity name, else its harness title or first prompt, else the thread's title. */
+/** A few words for a session: the name of its run in a comparison, else its set_identity name, else its harness title or first prompt, else the thread's title. */
 export function shortName(agent: Agent | undefined, threadTitle = ""): string {
+  if (agent?.runName) return agent.runName;
   const text = (agent?.identityName || agent?.name || threadTitle || "").trim();
   const words = text.split(/\s+/).filter(Boolean);
   const cut = words.slice(0, NAME_WORDS).join(" ");

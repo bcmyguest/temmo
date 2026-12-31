@@ -23,6 +23,7 @@ import { processStart } from "../../lib/process.ts";
 import { sessionSandbox } from "../../lib/session-box.ts";
 import { worktreeNames } from "../../lib/sessions/launch.ts";
 import { recordSession, setIdentity, writeOwned } from "../../lib/sessions/registry.ts";
+import { appendTurnUsage, turnRecords } from "../../lib/turn-usage.ts";
 import { publishEvent } from "../../runner/publish.ts";
 import { createUi } from "../../web/server/ui.ts";
 import { startFakeNtfy } from "../../test/helpers/fake-ntfy.mjs";
@@ -195,11 +196,13 @@ export async function demoWorld({ dir, home, path }) {
     /** Ends attempt n's turn as the runner does: its commit and our visual fixes on its branch, the saved ref, its last words and its record. */
     finish: async (n) => {
       const { harness, message, report } = ATTEMPTS[n - 1];
-      const { cwd, label } = records.get(n);
+      const { cwd, label, address } = records.get(n);
       commit(cwd, harness + ".patch", message);
       const sha = commit(cwd, harness + "-visual.patch", "fix: small visual fixes");
       git(cwd, "update-ref", "refs/temmo/saved/" + label, sha);
       await say(n, { type: EventType.TEXT_MESSAGE_CHUNK, messageId: "report-" + n, delta: report });
+      // The model the session ran on, which names the attempt.
+      appendTurnUsage(join(operator.stateDir, PROJECT, "turn-usage.jsonl"), turnRecords([], { harness, model: MODELS[harness][0], ts: Date.now(), run: null, node: null, pr: null, address }));
       own(n, { status: "idle", lastReport: { outcome: "success", text: report, at: Date.now() } });
     },
     /** Answers as the reviewer session, in the letters it was given; REVIEW names the attempts by number. */

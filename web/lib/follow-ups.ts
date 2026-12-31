@@ -1,8 +1,8 @@
 // What the Compare screen says about the operator's follow-ups (docs/threads.md "Compare attempts").
-import type { AttemptView, ComparisonView } from "./compare.ts";
+import { commaList, listNames, type AttemptView, type ComparisonView } from "./compare.ts";
 
 /** Whom a follow-up went to, in the words of the screen; `all` are the attempts that could take one. */
-export const sentTo = (names: string[], all: number): string => (names.length < all ? names.join(" and ") + " only" : all > 1 ? "all agents" : names.join(""));
+export const sentTo = (names: string[], all: number): string => (names.length < all ? listNames(names) + " only" : all > 1 ? "all agents" : names.join(""));
 
 type Sent = Pick<ComparisonView, "followUps" | "attempts" | "kept" | "stopped">;
 
@@ -39,7 +39,7 @@ export function unevenLine(followUps: ComparisonView["followUps"], compared: Pic
   const got = (followUps ?? []).map(({ text, to }) => ({ text, names: compared.filter(attempt => to.some(item => item.n === attempt.n)).map(attempt => attempt.name) }));
   const uneven = got.filter(({ names }) => names.length > 0 && names.length < compared.length);
   if (!uneven.length) return "";
-  if (uneven.length > 2) return `Not every agent got the same follow-ups: ${compared.map(({ name }) => `${name} got ${got.filter(item => item.names.includes(name)).length}`).join(", ")}.`;
-  const [first, second] = uneven.map(({ text, names }) => ({ who: names.join(" and "), what: quoted(text) }));
+  if (uneven.length > 2) return `Not every agent got the same follow-ups: ${commaList(compared.map(({ name }) => `${name} got ${got.filter(item => item.names.includes(name)).length}`))}.`;
+  const [first, second] = uneven.map(({ text, names }) => ({ who: listNames(names), what: quoted(text) }));
   return `Only ${first.who} got the follow-up ${first.what}${second ? `, only ${second.who} ${second.what}` : ""}.`;
 }

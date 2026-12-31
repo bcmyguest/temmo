@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@/components/ui/button";
-import type { AttemptView, ComparisonView } from "@/lib/compare";
+import { listNames, shortOf, type AttemptView, type ComparisonView } from "@/lib/compare";
 import { HarnessMark } from "./agent-mark";
 import { closingOf, type Comparing } from "./compare-attempts";
 import { ask } from "./setting-switch";
@@ -13,7 +13,6 @@ const DIALOG = "fixed inset-0 m-auto h-fit w-[min(28rem,calc(100vw-2rem))] round
 
 type Props = { comparing: Comparing; project: string; thread: string; suggested: number | null; open: (session: string) => void; /** What stands beside the choice. */ more?: ReactNode };
 
-const list = (names: string[]) => names.join(" and ");
 const theirs = (names: string[]) => (names.length > 1 ? "Their branches and saved work stay." : "Its branch and saved work stay.");
 
 /** Sends the choice; `busy` holds the attempt that is being kept and `error` why it was not. */
@@ -43,10 +42,10 @@ export function KeptLine({ comparing, project, thread }: Omit<Props, "suggested"
   const closing = closingOf(comparison);
   const closed = others.filter(attempt => !attempt.open);
   return <div data-kept={kept.n} className="flex flex-col gap-1 text-sm">
-    <p role="status"><span className="font-medium">You kept {nameOf(kept.n)}.</span> {closed.length > 0 && <>{list(closed.map(attempt => attempt.name))} {closed.length > 1 ? "are" : "is"} closed. {theirs(closed.map(attempt => attempt.name))}</>} {closing.length > 0 && <>Closing {list(closing.map(attempt => attempt.name))}…</>}</p>
+    <p role="status"><span className="font-medium">You kept {nameOf(kept.n)}.</span> {closed.length > 0 && <>{listNames(closed.map(attempt => attempt.name))} {closed.length > 1 ? "are" : "is"} closed. {theirs(closed.map(attempt => attempt.name))}</>} {closing.length > 0 && <>Closing {listNames(closing.map(attempt => attempt.name))}…</>}</p>
     {failed.map(item => <p key={item.n} role="alert" className="text-destructive wrap-anywhere">{nameOf(item.n)} is still open: {item.reason}</p>)}
     {error && <p role="alert" className="text-destructive wrap-anywhere">Not closed: {error}</p>}
-    {failed.length > 0 && <Button type="button" size="sm" variant="outline" className="self-start max-sm:min-h-11" disabled={Boolean(busy)} onClick={() => void keep(kept.n)}>{busy ? "Closing…" : "Close " + list(failed.map(item => nameOf(item.n)))}</Button>}
+    {failed.length > 0 && <Button type="button" size="sm" variant="outline" className="h-auto min-h-7 self-start whitespace-normal wrap-anywhere max-sm:min-h-11" disabled={Boolean(busy)} onClick={() => void keep(kept.n)}>{busy ? "Closing…" : "Close " + listNames(failed.map(item => nameOf(item.n)))}</Button>}
   </div>;
 }
 
@@ -56,12 +55,12 @@ function Question({ picked, others, busy, error, keep, close }: { picked: Attemp
   return <AlertDialog open onOpenChange={open => { if (!open && !busy) close(); }}>
     <AlertDialogContent className={DIALOG}>
       <AlertDialogTitle className="text-lg font-bold">Keep {picked.name}?</AlertDialogTitle>
-      <AlertDialogDescription className="mt-1 text-muted-foreground">{names.length ? `This closes ${list(names)}. ${theirs(names)}` : "No other agent is open."} You can choose only once.</AlertDialogDescription>
-      {unsaved.length > 0 && <p className="mt-2 text-destructive">The last edits of {list(unsaved)} were not saved and may be lost.</p>}
+      <AlertDialogDescription className="mt-1 text-muted-foreground">{names.length ? `This closes ${listNames(names)}. ${theirs(names)}` : "No other agent is open."} You can choose only once.</AlertDialogDescription>
+      {unsaved.length > 0 && <p className="mt-2 text-destructive">The last edits of {listNames(unsaved)} were not saved and may be lost.</p>}
       {error && <p role="alert" className="mt-2 text-destructive wrap-anywhere">Not kept: {error}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="ghost" className="max-md:min-h-11" disabled={busy} onClick={close}>Cancel</Button>
-        <Button type="button" className="max-md:min-h-11" disabled={busy} onClick={keep}>{busy ? "Keeping…" : "Yes, keep " + picked.name}</Button>
+        <Button type="button" className="h-auto min-h-8 min-w-0 shrink py-1.5 whitespace-normal wrap-anywhere max-md:min-h-11" disabled={busy} onClick={keep}>{busy ? "Keeping…" : "Yes, keep " + shortOf(picked)}</Button>
       </div>
     </AlertDialogContent>
   </AlertDialog>;
@@ -77,7 +76,7 @@ export function KeepBar({ comparing, project, thread, suggested, open, more }: P
     const own = attempts.find(attempt => attempt.n === kept.n);
     return <footer className={BAR}><div className="mx-auto flex w-full max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <KeptLine comparing={comparing} project={project} thread={thread}/>
-      {own?.session && <Button type="button" className="shrink-0 max-sm:min-h-11" onClick={() => open(own.session ?? "")}>Open the chat with {own.name}</Button>}
+      {own?.session && <Button type="button" className="h-auto min-h-8 shrink py-1.5 whitespace-normal wrap-anywhere max-sm:min-h-11" onClick={() => open(own.session ?? "")}>Open the chat with {own.name}</Button>}
     </div></footer>;
   }
   // While an agent works there is nothing to choose yet.
@@ -85,8 +84,8 @@ export function KeepBar({ comparing, project, thread, suggested, open, more }: P
   const picked = finished.find(attempt => attempt.n === asked);
   return <footer className={BAR}>
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 sm:flex-row">
-      {finished.length > 0 && <div className="flex min-w-0 flex-1 gap-2">{finished.map(attempt => <Button key={attempt.n} type="button" variant={attempt.n === suggested ? "default" : "outline"} data-keep={attempt.n} aria-label={"Keep " + attempt.name} className="min-h-11 min-w-0 flex-1 px-2 whitespace-normal" onClick={() => { clear(); setAsked(attempt.n); }}>
-        <HarnessMark peer={attempt.harness} className={finished.length > 2 ? "max-sm:hidden" : attempt.n === suggested ? "text-current" : undefined}/>Keep {attempt.name}</Button>)}</div>}
+      {finished.length > 0 && <div className="flex min-w-0 flex-1 gap-2">{finished.map(attempt => <Button key={attempt.n} type="button" variant={attempt.n === suggested ? "default" : "outline"} data-keep={attempt.n} aria-label={"Keep " + attempt.name} className="h-auto min-h-11 min-w-0 flex-1 px-2 py-1.5 whitespace-normal" onClick={() => { clear(); setAsked(attempt.n); }}>
+        <HarnessMark peer={attempt.harness} className={finished.length > 2 ? "max-sm:hidden" : attempt.n === suggested ? "text-current" : undefined}/><span className="min-w-0 text-balance wrap-anywhere">Keep {shortOf(attempt)}</span></Button>)}</div>}
       {more}
     </div>
     {picked && <Question picked={picked} others={attempts.filter(attempt => attempt !== picked && attempt.open)} busy={busy === picked.n} error={error} close={() => setAsked(0)} keep={() => void keep(picked.n).then(ok => { if (ok) setAsked(0); })}/>}

@@ -11,21 +11,22 @@ const CELL_MAX = 200;
 const TEXT_MAX = 300;
 const MASK = "[agent]";
 // Agents, their makers and their models; "Cursor" and "Opus" only as names, because code uses the plain words.
-const NAMES = /claude|anthropic|codex|openai|opencode|chatgpt|\bgpt-[\w.-]+|\bsonnet\b|\bhaiku\b/gi;
+const NAMES = /claude|anthropic|codex|openai|opencode|chatgpt|\bgpt-[\w.-]+|\bgpt ?\d[\w.-]*|\bsonnet\b|\bhaiku\b/gi;
 const PROPER = /\bCursor\b|\bOpus\b/g;
 const TRAILER = /^([+\- ]?).*\b(?:co-authored-by|assisted-by|signed-off-by|generated with|[a-z]+-session):.*$|^([+\- ]?).*\bgenerated (?:with|by)\b.*$/gim;
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Text without agent, model and branch names and without commit trailers; `own` are the names of this comparison. */
-export function blindText(text: string, own: string[]): string {
-  const mine = own.filter((name) => name.length > 2).sort((a, b) => b.length - a.length).map(escaped).join("|");
-  const bare = text.replace(TRAILER, (_line, first?: string, second?: string) => `${first ?? second ?? ""}[line left out]`);
+/** Text without agent, model and branch names and without commit trailers; `own` are the names of this comparison (`runWords`). */
+export function blindText(text: string, own: (string | RegExp)[]): string {
+  const mine = own.filter((name) => typeof name === "string").filter((name) => name.length > 2).sort((a, b) => b.length - a.length).map(escaped).join("|");
+  const bare = own.filter((name) => typeof name !== "string")
+    .reduce((left, words) => left.replace(words, MASK), text.replace(TRAILER, (_line, first?: string, second?: string) => `${first ?? second ?? ""}[line left out]`));
   return (mine ? bare.replace(new RegExp(mine, "g"), MASK) : bare).replace(NAMES, MASK).replace(PROPER, MASK);
 }
 
 /** The reviewer's task.md: the task, then the follow-ups the reviewed attempts got, each naming its changes by letter. */
-export function taskFile(prompt: string, followUps: FollowUp[] | undefined, order: number[], own: string[]): string {
+export function taskFile(prompt: string, followUps: FollowUp[] | undefined, order: number[], own: (string | RegExp)[]): string {
   const lettersOf = (got: boolean, { to }: FollowUp) => LETTERS.filter((_letter, index) => index < order.length && to.some((item) => item.n === order[index]) === got);
   const sent = (followUps ?? []).filter((item) => lettersOf(true, item).length).map((item, index) => {
     const missed = lettersOf(false, item);

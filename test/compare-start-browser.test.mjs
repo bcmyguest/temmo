@@ -31,13 +31,13 @@ for (const [name, context] of SIZES) test("two agents start from one screen and 
   assert.equal(starts[0].base, starts[1].base);
   assert.match(starts[0].base, /^[0-9a-f]{40}$/);
   assert.match(await cards.innerText(), /0 of 2 agents finished/);
-  assert.match(await cards.locator('[data-attempt="1"]').innerText(), /^Claude\s+In a sandbox · working · updated/);
+  assert.match(await cards.locator('[data-attempt="1"]').innerText(), /^Opus\s+In a sandbox · working · updated/);
   assert.equal(await world.overflow(), false);
   await world.shot("working-" + name);
 
   world.finish(1);
   world.finish(2, "error", "The build ran out of memory");
-  await cards.getByText("1 finished; Codex did not").waitFor();
+  await cards.getByText("1 finished; Codex default model did not").waitFor();
   assert.match(await cards.locator('[data-attempt="2"]').innerText(), /failed: The build ran out of memory/);
   await world.shot("stopped-" + name);
   assert.deepEqual(world.problems, []);
@@ -82,7 +82,7 @@ test("a refused start keeps the other, and a failed request reopens the screen w
   await until(() => starts.length === 2, "both asked");
 });
 
-test("two attempts by the same agent have distinct names", browserTest, async (t) => {
+test("two attempts by the same agent are named after their models", browserTest, async (t) => {
   const { page, compose, shot } = await compareWorld(t, DARK_PHONE);
   await compose();
   await page.getByRole("textbox", { name: "Prompt" }).fill("Make search fast");
@@ -90,7 +90,7 @@ test("two attempts by the same agent have distinct names", browserTest, async (t
   await page.getByRole("listitem", { name: "Agent 2" }).getByRole("button", { name: /^Model:/ }).click();
   await page.getByRole("group", { name: /Claude/ }).getByRole("option", { name: "sonnet" }).click();
   await page.getByRole("button", { name: "Start 2 agents" }).click();
-  await page.getByRole("heading", { name: "Claude 1" }).waitFor();
-  await page.getByRole("heading", { name: "Claude 2" }).waitFor();
+  await page.getByRole("heading", { name: "Opus" }).waitFor();
+  await page.getByRole("heading", { name: "Sonnet" }).waitFor();
   await shot("same-agent-390-dark");
 });

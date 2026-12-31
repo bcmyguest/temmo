@@ -1,7 +1,8 @@
 // Starts one task with several agents (docs/threads.md "Compare attempts"): one resolved commit for all, one decision about
 // the sandbox for all, one thread. The answer carries the thread; the attempts then start one after the other.
 import { acpAgent } from "../../lib/acp-agents.ts";
-import { attemptBranch, attemptNames, changeComparison, sweepComparisons, writeComparison } from "../../lib/comparison.ts";
+import { attemptBranch, changeComparison, sweepComparisons, writeComparison } from "../../lib/comparison.ts";
+import { nameOpen, runNames } from "../../lib/run-names.ts";
 import { MAX_ATTEMPTS, type AttemptRow, type Comparison } from "../lib/compare.ts";
 import { hostStartsAllowed } from "../../lib/config.ts";
 import { runnerSocket } from "../../lib/runner-request.ts";
@@ -82,10 +83,11 @@ export async function startComparison(project: CompareProject, input: Json, deps
   const purpose = promptTitle(checked.text);
   const thread = await threads.client.create({ project: cfg.project, title: purpose || "Comparison", ...(purpose ? { purpose } : {}) });
   sweepComparisons(cfg, await threads.client.list(cfg.project, { archived: true }), deps.now());
-  const names = attemptNames(agents.map((agent) => agent.harness), (harness) => acpAgent(harness, deps.env)?.label);
+  const names = runNames(agents, (harness) => acpAgent(harness, deps.env)?.label);
   const comparison: Comparison = {
     v: 1, thread: thread.id, project: cfg.project, prompt: checked.text, base: base.sha, from, createdAt: deps.now(),
-    attempts: agents.map((agent, index) => ({ n: index + 1, ...agent, name: names[index], branch: attemptBranch(thread.id, index + 1), state: "waiting" })),
+    attempts: agents.map((agent, index) => ({ n: index + 1, ...agent, ...names[index], branch: attemptBranch(thread.id, index + 1), state: "waiting" })),
+    ...(agents.some(nameOpen) ? { naming: true } : {}),
   };
   writeComparison(cfg, comparison);
   await threads.refresh();

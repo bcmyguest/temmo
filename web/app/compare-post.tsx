@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Agent } from "@/lib/thread-groups";
-import type { ComparisonView } from "@/lib/compare";
+import { commaList, shortOf, type ComparisonView } from "@/lib/compare";
 import { openOf, sentTo } from "@/lib/follow-ups";
 import { useComparison, type Comparing } from "./compare-attempts";
 
@@ -28,7 +28,7 @@ export function postTo({ attempts }: Pick<ComparisonView, "attempts">, picked: n
   const one = open.find(attempt => attempt.n === picked);
   const to = one ? [one] : open;
   return {
-    to: one ? "To " + one.name + " only" : !open.length ? "No agent can take a message now" : (open.length === 1 ? "To " : "To all agents: ") + open.map(attempt => attempt.name).join(", "),
+    to: one ? "To " + one.name + " only" : !open.length ? "No agent can take a message now" : (open.length === 1 ? "To " : "To all agents: ") + commaList(open.map(shortOf)),
     sessions: to.map(attempt => attempt.session ?? ""), one: one?.session ?? "",
   };
 }
@@ -57,17 +57,17 @@ export function useComparePost(project: string, thread: string, agents: Agent[] 
       return done;
     } finally { setSending(""); }
   };
-  const chips = open.length > 1 && <SendTo names={open.map(attempt => ({ n: attempt.n, name: attempt.name }))} picked={one ? n : 0} pick={next => setPicked({ thread, n: next })}/>;
+  const chips = open.length > 1 && <SendTo names={open.map(attempt => ({ n: attempt.n, name: attempt.name, short: shortOf(attempt) }))} picked={one ? n : 0} pick={next => setPicked({ thread, n: next })}/>;
   return {
     comparing, only, one, held: !only.sessions.length, asking, sending, ask, track,
-    picker: asking ? <div className="mb-2 flex items-center justify-between gap-2">{chips || <span/>}<Button type="button" variant="ghost" size="sm" className="shrink-0 max-sm:min-h-11" onClick={close}>Close</Button></div> : chips ? <div className="mb-2">{chips}</div> : null,
+    picker: asking ? <div className="mb-2 flex items-start justify-between gap-2">{chips || <span/>}<Button type="button" variant="ghost" size="sm" className="shrink-0 max-sm:min-h-11" onClick={close}>Close</Button></div> : chips ? <div className="mb-2">{chips}</div> : null,
   };
 }
 
-function SendTo({ names, picked, pick }: { names: { n: number; name: string }[]; picked: number; pick: (n: number) => void }) {
-  return <fieldset className="flex min-w-0 items-center gap-1 text-sm">
+function SendTo({ names, picked, pick }: { names: { n: number; name: string; short: string }[]; picked: number; pick: (n: number) => void }) {
+  return <fieldset className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
     <legend className="sr-only">Send to</legend>
-    {[{ n: 0, name: "All" }, ...names].map(({ n, name }) => <label key={n} className={cn("flex min-h-11 min-w-0 cursor-pointer items-center rounded-full border px-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:min-h-8", n === picked ? "picked border-transparent" : "text-muted-foreground")}>
-      <input type="radio" name="compare-send-to" className="sr-only" checked={n === picked} onChange={() => pick(n)}/><span className="truncate">{name}</span></label>)}
+    {[{ n: 0, name: "All", short: "All" }, ...names].map(({ n, name, short }) => <label key={n} title={name === short ? undefined : name} className={cn("flex min-h-11 min-w-0 cursor-pointer items-center rounded-full border px-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:min-h-8", n === picked ? "picked border-transparent" : "text-muted-foreground")}>
+      <input type="radio" name="compare-send-to" className="sr-only" checked={n === picked} aria-label={name} onChange={() => pick(n)}/><span className="wrap-anywhere">{short}</span></label>)}
   </fieldset>;
 }

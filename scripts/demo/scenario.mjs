@@ -3,8 +3,11 @@
  * operator tries both results, compares them, keeps one and asks it for the pull request. Selectors use roles, labels
  * and data attributes; a missing one stops the recording, so no beat is dropped unseen.
  */
+import { runNames } from "../../lib/run-names.ts";
 import { ASK_PR, MODELS, PR_URL, PROJECT, TASK } from "./story.mjs";
 
+// The names the app gives the two attempts once both have finished.
+const [OPUS, QWEN] = runNames(["claude", "opencode"].map((harness) => ({ harness, model: MODELS[harness][0] }))).map(({ name }) => name);
 const TYPE_MS = 28;
 // How long a settled screen stays before the next tap, and one with something to read.
 const HOLD_MS = 2500;
@@ -60,7 +63,7 @@ export async function scenario({ page, rec, world }) {
   };
   const ready = async (tab) => { await tab.waitForLoadState(); await rec.skip(tab, MAP_OPENING_MS); };
 
-  rec.caption("One task, two agents", "Claude, and Qwen4 on your own machine");
+  rec.caption("One task, two agents", "Opus 5.6, and Qwen4 on your own machine");
   const prompt = page.getByRole("textbox", { name: "Prompt" });
   await rec.wait(500);
   await rec.tap(prompt);
@@ -107,15 +110,15 @@ export async function scenario({ page, rec, world }) {
   await rec.cut(async () => {
     await back();
     for (const n of [1, 2]) await world.offerPreview(n);
-    await allowPreview(1, "Claude");
+    await allowPreview(1, OPUS);
   });
-  rec.caption("Open Claude's version", "A live preview from its sandbox");
+  rec.caption("Open Opus 5.6's version", "A live preview from its sandbox");
   await rec.wait(HOLD_MS);
   const opened = page.waitForEvent("popup");
   await rec.tap(link);
   const claude = await opened;
   await rec.unseen(() => ready(claude));
-  rec.caption("Claude's version", "Close the bridge: up to 3 min later");
+  rec.caption("Opus 5.6's version", "Close the bridge: up to 3 min later");
   await filmMap(rec, claude, {
     bridge: async () => { const { x, y, width, height } = await claude.getByRole("button", { name: "Close Lantern Bridge" }).boundingBox(); return { x: x + width / 2, y: y + height / 2 }; },
   });
@@ -127,7 +130,7 @@ export async function scenario({ page, rec, world }) {
   await rec.unseen(async () => {
     await claude.close();
     await leavePreview(1);
-    await allowPreview(2, "OpenCode");
+    await allowPreview(2, QWEN);
     const popup = page.waitForEvent("popup");
     await link.click();
     qwen = await popup;
@@ -152,14 +155,14 @@ export async function scenario({ page, rec, world }) {
   });
   rec.caption("Compare them", "A blind reviewer suggests one");
   await rec.wait(READ_MS + 500);
-  await rec.tap(button("Keep Claude"));
-  await button("Yes, keep Claude").waitFor();
-  rec.caption("Keep Claude's", "It keeps every stop");
+  await rec.tap(button("Keep " + OPUS));
+  await button("Yes, keep " + OPUS).waitFor();
+  rec.caption("Keep Opus 5.6's", "It keeps every stop");
   await rec.wait(HOLD_MS);
-  await rec.tap(button("Yes, keep Claude"));
-  await page.getByText("You kept Claude.").waitFor(SLOW);
+  await rec.tap(button("Yes, keep " + OPUS));
+  await page.getByText("You kept " + OPUS + ".").waitFor(SLOW);
   await rec.wait(HOLD_MS);
-  await rec.tap(button("Open the chat with Claude"));
+  await rec.tap(button("Open the chat with " + OPUS));
 
   const composer = page.getByLabel("Message", { exact: true });
   await composer.waitFor();

@@ -18,8 +18,8 @@ async function comparing(t, context, { agents = 2, ...options } = {}) {
 for (const [name, context] of SIZES) test("the suggested one is primary, and keeping it closes the other at " + name, browserTest, async (t) => {
   const world = await comparing(t, context);
   const { page } = world;
-  const claude = page.getByRole("button", { name: "Keep Claude", exact: true });
-  const codex = page.getByRole("button", { name: "Keep Codex" });
+  const claude = page.getByRole("button", { name: "Keep Opus", exact: true });
+  const codex = page.getByRole("button", { name: "Keep Codex default model" });
   const look = button => button.evaluate(node => getComputedStyle(node).backgroundColor);
   await codex.waitFor();
   assert.equal(await look(claude), await look(codex), "neither is primary without a suggestion");
@@ -30,7 +30,7 @@ for (const [name, context] of SIZES) test("the suggested one is primary, and kee
 
   await codex.click();
   const question = page.getByRole("alertdialog");
-  await question.getByText("This closes Claude. Its branch and saved work stay.").waitFor();
+  await question.getByText("This closes Opus. Its branch and saved work stay.").waitFor();
   const box = await question.boundingBox();
   assert.ok(Math.abs(box.x + box.width / 2 - context.viewport.width / 2) < 2 && box.y > 100, "the question sits in the middle");
   await world.shot("keep-ask-" + name);
@@ -38,21 +38,21 @@ for (const [name, context] of SIZES) test("the suggested one is primary, and kee
   await question.waitFor({ state: "detached" });
   assert.equal(world.closed.filter(address => address.startsWith("claude#1")).length, 0, "nothing closed before the yes");
   await codex.click();
-  await question.getByRole("button", { name: "Yes, keep Codex" }).click();
-  await page.getByText("You kept Codex.").waitFor();
-  await page.getByText("Claude is closed. Its branch and saved work stay.").waitFor();
+  await question.getByRole("button", { name: "Yes, keep Codex default model" }).click();
+  await page.getByText("You kept Codex default model.").waitFor();
+  await page.getByText("Opus is closed. Its branch and saved work stay.").waitFor();
   assert.equal(await page.getByRole("button", { name: /^Keep / }).count(), 0);
   assert.equal(world.closed.some(address => address.startsWith("codex#")), false, "the kept one stays open");
   assert.equal(await world.overflow(), false);
   await world.shot("kept-" + name);
   const again = await world.post({ n: 1 });
-  assert.deepEqual([again.status, again.body.error], [409, "You already kept Codex"]);
+  assert.deepEqual([again.status, again.body.error], [409, "You already kept Codex default model"]);
   assert.equal((await world.post({ n: 2 })).status, 409);
 
   if (context.isMobile) await page.getByRole("button", { name: /^Back/ }).click(); else await page.getByRole("button", { name: "Back to the thread" }).click();
   await page.locator('[data-attempt="1"]').getByText("closed, its work is saved").waitFor();
   await page.locator('[data-attempt="2"]').getByText("· kept ·").waitFor();
-  await page.getByText("To Codex", { exact: true }).waitFor();
+  await page.getByText("To Codex default model", { exact: true }).waitFor();
   await world.shot("kept-thread-" + name);
   assert.deepEqual(world.problems, []);
 });
@@ -61,13 +61,13 @@ test("a close the runner refuses is shown with its reason and can be tried again
   let down = true;
   const world = await comparing(t, DARK_PHONE, { onClose: address => (down && address.startsWith("codex#") ? { status: 500, body: { error: "The sandbox did not answer" } } : null) });
   const { page } = world;
-  await page.getByRole("button", { name: "Keep Claude" }).click();
-  await page.getByRole("button", { name: "Yes, keep Claude" }).click();
-  await page.getByText("Codex is still open: The sandbox did not answer").waitFor();
+  await page.getByRole("button", { name: "Keep Opus" }).click();
+  await page.getByRole("button", { name: "Yes, keep Opus" }).click();
+  await page.getByText("Codex default model is still open: The sandbox did not answer").waitFor();
   await world.shot("kept-refused-390-dark");
   down = false;
-  await page.getByRole("button", { name: "Close Codex" }).click();
-  await page.getByText("Codex is closed.").waitFor();
+  await page.getByRole("button", { name: "Close Codex default model" }).click();
+  await page.getByText("Codex default model is closed.").waitFor();
   assert.deepEqual(world.problems, []);
 });
 
@@ -78,12 +78,12 @@ test("three agents fit 360 px, and a choice ends a review that still runs", brow
   assert.equal(await page.getByRole("button", { name: /^Keep / }).count(), 3);
   assert.equal(await world.overflow(), false);
   await world.shot("keep-three-360-dark");
-  await page.getByRole("button", { name: "Keep Claude 1" }).click();
-  await page.getByRole("button", { name: "Yes, keep Claude 1" }).click();
-  await page.getByText("You kept Claude 1.").waitFor();
+  await page.getByRole("button", { name: "Keep Opus, run 1" }).click();
+  await page.getByRole("button", { name: "Yes, keep Opus, run 1" }).click();
+  await page.getByText("You kept Opus, run 1.").waitFor();
   assert.equal(world.closed.length >= 3, true, "both others and the reviewer");
   await page.reload();
-  await page.getByText("You kept Claude 1.").waitFor();
+  await page.getByText("You kept Opus, run 1.").waitFor();
   assert.equal(world.starts.length, 4, "no reviewer starts after a choice");
   assert.deepEqual(world.problems, []);
 });
@@ -110,7 +110,7 @@ test("Try it opens each agent's own preview, only when all have one", browserTes
   assert.equal(await page.getByRole("tab", { name: "Try it" }).count(), 0, "one preview is not enough");
   await withPreviews([claude, open("codex#" + "2".repeat(16), "b".repeat(12))]);
   await page.getByRole("tab", { name: "Try it" }).click();
-  assert.equal(await page.getByRole("link", { name: "Open Claude" }).getAttribute("href"), "/api/preview/" + "a".repeat(12));
-  assert.equal(await page.getByRole("link", { name: "Open Codex" }).getAttribute("href"), "/api/preview/" + "b".repeat(12));
+  assert.equal(await page.getByRole("link", { name: "Open Opus" }).getAttribute("href"), "/api/preview/" + "a".repeat(12));
+  assert.equal(await page.getByRole("link", { name: "Open Codex default model" }).getAttribute("href"), "/api/preview/" + "b".repeat(12));
   await world.shot("try-390-dark");
 });

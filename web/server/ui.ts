@@ -108,7 +108,7 @@ import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { createSearch } from "./search.ts";
 import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
-import { sendToThread } from "../../lib/thread-channels.ts"; import { attemptAddresses } from "../../lib/comparison.ts"; import { changeFollowUp, noteFollowUp } from "../../lib/compare-follow-ups.ts";
+import { sendToThread } from "../../lib/thread-channels.ts"; import { attemptAddresses, sessionRunNames } from "../../lib/comparison.ts"; import { changeFollowUp, noteFollowUp } from "../../lib/compare-follow-ups.ts";
 import { readerCopy } from "../../lib/thread-listening.ts";
 import { createPush, notice, type Notice } from "./push.ts";
 import { createDispatcher } from "./dispatch.ts";
@@ -742,7 +742,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     // The phone alert level decides which pushes go out; the message itself stays in the chat.
     const send = (id: Json, fields: Json) => {
       if (!buzzes(readAlertLevel(env), fields.kind === "message" ? "direct" : "question")) return;
-      (notifier as Push).notify(name + ":" + id, notice({ project: name, id, ...fields })).catch(() => {});
+      (notifier as Push).notify(name + ":" + id, notice({ project: name, id, run: sessionRunNames(project.cfg).get(fields.sender), ...fields })).catch(() => {});
     };
     if (topic === project.topic) {
       const { ends, replies } = outcomes(project.hub.events(topic));
@@ -811,7 +811,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         pushedTerminal.add(id);
         const text = questions ? questions[0].question : summary;
         const fields = inTerminal(approval, mode) ? { kind: "terminal", text: questions ? text : `${tool}: ${text}` } : { kind: questions ? "choice" : "approval", tool, text };
-        notifier.notify(cfg.project + ":" + id, notice({ project: cfg.project, id, sender, harness, important: true, ...fields })).catch(() => {});
+        notifier.notify(cfg.project + ":" + id, notice({ project: cfg.project, id, sender, run: sessionRunNames(cfg).get(sender), harness, important: true, ...fields })).catch(() => {});
       }
     }
   }
@@ -1080,9 +1080,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         ...(login ? { login } : {}),
       });
     }
-    const prompts = firstPrompts(project);
+    const prompts = firstPrompts(project), runNames = hosted ? null : sessionRunNames(cfg);
     for (const [id, data] of found) {
-      if (cfg.owner) data.owner = cfg.owner;
+      if (cfg.owner) data.owner = cfg.owner; if (runNames?.has(id)) data.runName = runNames.get(id);
       data.lastMessageAt = last.get(id) || 0;
       // Without a harness name: the folder and the first prompt's words, from activity in memory.
       if (!data.name) {

@@ -15,7 +15,7 @@ async function opened(t, context, options) {
   await world.begin("Make search fast");
   for (const n of [1, 2]) { world.work(n, { [`src/${n}.ts`]: "one\n" }); world.finish(n); }
   await world.page.getByRole("button", { name: "Compare", exact: true }).click();
-  await world.page.getByRole("button", { name: "Keep Codex" }).waitFor();
+  await world.page.getByRole("button", { name: "Keep Codex default model" }).waitFor();
   return world;
 }
 
@@ -49,14 +49,14 @@ for (const [name, context] of SIZES) test("a follow-up from the Compare screen s
   await world.shot("compare-" + name);
   await follow(page).click();
   await page.waitForFunction(() => document.activeElement?.id === "composer");
-  assert.equal(await page.getByRole("button", { name: "Keep Codex" }).count(), 0, "one thing to do at a time");
+  assert.equal(await page.getByRole("button", { name: "Keep Codex default model" }).count(), 0, "one thing to do at a time");
   assert.equal(await world.overflow(), false);
   await world.shot("asking-" + name);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.waitForFunction(() => document.activeElement?.textContent === "Send a follow-up");
 
-  await send(page, "Also find misspelled words", "Codex");
-  await page.getByText("Follow-up sent to Codex only. Compare returns when the agents stop.").waitFor();
+  await send(page, "Also find misspelled words", "Codex default model");
+  await page.getByText("Follow-up sent to Codex default model only. Compare returns when the agents stop.").waitFor();
   assert.deepEqual(heldBy(world), [["Also find misspelled words", [2]]]);
   assert.equal(await page.locator("#composer").count(), 0);
   await world.shot("sent-" + name);
@@ -68,8 +68,8 @@ for (const [name, context] of SIZES) test("a follow-up from the Compare screen s
   await until(() => heldBy(world).length === 2);
   assert.deepEqual(heldBy(world)[1], ["Keep it small", [1, 2]]);
   world.finish(2);
-  await page.getByRole("button", { name: "Keep Codex" }).waitFor();
-  assert.equal(await page.locator("[data-uneven]").innerText(), "Only Codex got the follow-up “Also find misspelled words”.");
+  await page.getByRole("button", { name: "Keep Codex default model" }).waitFor();
+  assert.equal(await page.locator("[data-uneven]").innerText(), "Only Codex default model got the follow-up “Also find misspelled words”.");
   assert.equal(await world.overflow(), false);
   await world.shot("uneven-" + name);
   assert.deepEqual(world.problems, []);
@@ -95,7 +95,7 @@ test("the review runs again by itself on the work a follow-up changed, and not w
   const review = (label, pick) => world.review({ rows: [[label, "one", "two"]], pick, why: "Smaller.", instead: "Choose {1} for speed." });
   const suggestion = page.getByRole("region", { name: "Suggestion" });
   await review("First", 2);
-  await suggestion.getByRole("heading", { name: "Codex" }).waitFor({ timeout: 20_000 });
+  await suggestion.getByRole("heading", { name: "Codex default model" }).waitFor({ timeout: 20_000 });
 
   await send(page, "Also find misspelled words");
   await until(() => heldBy(world).length === 1);
@@ -107,7 +107,7 @@ test("the review runs again by itself on the work a follow-up changed, and not w
   await world.shot("again-390-dark");
   await until(() => reviews() === 2);
   await review("Second", 1);
-  await suggestion.getByRole("heading", { name: "Claude" }).waitFor({ timeout: 20_000 });
+  await suggestion.getByRole("heading", { name: "Opus" }).waitFor({ timeout: 20_000 });
   assert.equal(await page.locator('[data-row="difference First"]').count(), 0);
 
   await send(page, "Is that all?");
@@ -115,9 +115,9 @@ test("the review runs again by itself on the work a follow-up changed, and not w
   own(2, { status: "running" });
   await page.getByText("1 of 2 agents finished. Compare returns when all have stopped.").waitFor();
   world.finish(2);
-  await suggestion.getByRole("heading", { name: "Claude" }).waitFor({ timeout: 20_000 });
+  await suggestion.getByRole("heading", { name: "Opus" }).waitFor({ timeout: 20_000 });
   await page.reload();
-  await suggestion.getByRole("heading", { name: "Claude" }).waitFor();
+  await suggestion.getByRole("heading", { name: "Opus" }).waitFor();
   assert.equal(reviews(), 2);
   assert.deepEqual(world.problems, []);
 });

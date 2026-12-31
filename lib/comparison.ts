@@ -3,13 +3,14 @@
 // records and never stored, so a restart of the server loses nothing.
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { HARNESS_LABELS } from "../web/lib/new-session.js";
 import { MAX_ATTEMPTS, type AttemptPhase, type AttemptRow, type AttemptView, type Comparison } from "../web/lib/compare.ts";
 import type { Attempt } from "./attempts.ts";
 import { sessionSandbox } from "./session-box.ts";
 import { listOwned, type SessionCfg } from "./sessions/registry.ts";
+import { nameOpen, runNames, type LabelOf } from "./run-names.ts";
 import { readJson, updateJson, writeJson } from "./store.ts";
 import { THREAD_ID } from "./threads.ts";
+import { readTurnUsage } from "./turn-usage.ts";
 
 const KEEP_ARCHIVED_MS = 30 * 24 * 60 * 60_000;
 // How long a start that left the queue may take to open its session (the runner's own limit is shorter).
@@ -17,7 +18,6 @@ const QUEUE_OPEN_MS = 5 * 60_000;
 // How long after a turn its work may still be on its way out of the sandbox (runner/turn-end.ts saveTurn).
 const SAVE_MS = 60_000;
 const FILE = /^(th_[a-f0-9]{16})\.json$/;
-const LABELS = new Map<string, string>(Object.entries({ ...HARNESS_LABELS, claude: "Claude" }));
 
 type Owned = ReturnType<typeof listOwned>[number];
 type Dir = Pick<SessionCfg, "stateDir" | "project">;
@@ -58,18 +58,6 @@ export function sweepComparisons(cfg: Dir, threads: { id: string; status?: strin
     if (!id || (thread && !(thread.status === "archived" && now - (thread.updatedAt ?? now) > KEEP_ARCHIVED_MS))) continue;
     rmSync(join(dirOf(cfg), file), { force: true });
   }
-}
-
-/** The names the operator tells attempts apart by: "Claude" and "Codex", or "Claude 1" and "Claude 2" for the same agent. */
-export function attemptNames(harnesses: string[], labelOf: (harness: string) => string | undefined = () => undefined): string[] {
-  const names = harnesses.map((harness) => LABELS.get(harness) ?? labelOf(harness) ?? harness);
-  const seen = new Map<string, number>();
-  return names.map((name) => {
-    if (names.filter((other) => other === name).length === 1) return name;
-    const count = (seen.get(name) ?? 0) + 1;
-    seen.set(name, count);
-    return `${name} ${count}`;
-  });
 }
 
 export const attemptBranch = (thread: string, n: number): string => `compare/${thread.slice(3, 11)}-${n}`;
@@ -144,3 +132,36 @@ const STOPPED = new Set<AttemptPhase>(["finished", "failed", "refused"]);
 
 /** True once no attempt can still change its work by itself: Compare may open. */
 export const allStopped = (attempts: { phase: AttemptPhase }[]): boolean => attempts.every((attempt) => STOPPED.has(attempt.phase));
+
+/** Names the runs once more, with the models their sessions report, and for good: called when all have stopped for the first time. */
+export function settleNames(cfg: SessionCfg, thread: string, labelOf: LabelOf): Comparison {
+  const owned = listOwned(cfg);
+  const turns = readTurnUsage(join(cfg.stateDir, cfg.project, "turn-usage.jsonl")).filter((turn) => turn.role === "main" && turn.model);
+  return changeComparison(cfg, thread, (saved) => {
+    if (!saved.naming) return;
+    for (const row of saved.attempts) {
+      const address = attemptRecord(owned, { of: thread, n: row.n })?.address;
+      const reported = nameOpen(row) && address ? turns.findLast((turn) => turn.address === address)?.model : null;
+      if (reported) row.reported = reported;
+    }
+    runNames(saved.attempts, labelOf).forEach(({ name, short }, index) => {
+      const row = saved.attempts[index];
+      row.name = name;
+      if (short) row.short = short; else delete row.short;
+    });
+    delete saved.naming;
+  });
+}
+
+/** Each session that is a run of a comparison, with the run's name as a chip or a heading shows it. */
+export function sessionRunNames(cfg: SessionCfg): Map<string, string> {
+  const names = new Map<string, string>();
+  const owned = listOwned(cfg);
+  for (const thread of new Set(owned.flatMap((record) => (record.attempt ? [(record.attempt as Attempt).of] : [])))) {
+    for (const row of (THREAD_ID.test(thread) ? readComparison(cfg, thread) : null)?.attempts ?? []) {
+      const record = attemptRecord(owned, { of: thread, n: row.n });
+      if (record) names.set(String(record.address), row.short ?? row.name);
+    }
+  }
+  return names;
+}
