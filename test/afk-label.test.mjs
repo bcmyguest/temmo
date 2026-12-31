@@ -8,4 +8,3 @@ test("the AFK label reads AFK... until the mode is known", () => {
   assert.equal(afkLabel("on"), "Away");
   assert.equal(afkLabel("auto", "risky"), "Away, auto risky");
 });
-
