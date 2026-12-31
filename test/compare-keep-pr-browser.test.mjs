@@ -81,6 +81,12 @@ for (const [name, context] of [SMALL, ...SIZES.slice(1)]) test("a kept version g
   assert.match(github.calls(), new RegExp(`pr create --base main --head ${branch}`));
   assert.equal(execFileSync("git", ["-C", origin, "show", branch + ":src/2.ts"], { encoding: "utf8" }), "one\n", "the kept work reached the remote");
   await button.waitFor({ state: "detached" });
+  await page.getByRole("link", { name: "PR #21 is open" }).waitFor();
+  thread.prs = [{ ...thread.prs[0], state: "merged" }];
+  world.fixture.releaseThreads();
+  assert.equal(await page.getByRole("link", { name: "PR #21 is merged" }).getAttribute("href"), PR);
+  assert.equal(await button.count(), 0);
+  await world.shot("pr-merged-" + name);
   assert.equal(await world.overflow(), false);
   assert.deepEqual(world.problems, []);
 });
