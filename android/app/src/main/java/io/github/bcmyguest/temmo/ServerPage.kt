@@ -29,7 +29,7 @@ object ServerPage {
     }
 
     @SuppressLint("SetJavaScriptEnabled") // Temmo is a web app; only its own origin loads here.
-    fun create(context: Context, server: String, host: Host, files: FilePicker): WebView = WebView(context).apply {
+    fun create(context: Context, server: String, host: Host, files: FilePicker, demo: Boolean = false): WebView = WebView(context).apply {
         setBackgroundColor(context.getColor(R.color.background))
         settings.apply {
             javaScriptEnabled = true
@@ -39,7 +39,7 @@ object ServerPage {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        webViewClient = Client(server, host)
+        webViewClient = Client(server, host, demo)
         webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 files.pick(callback, params)
@@ -48,10 +48,11 @@ object ServerPage {
         }
     }
 
-    private class Client(private val server: String, private val host: Host) : WebViewClient() {
+    private class Client(private val server: String, private val host: Host, private val demo: Boolean) : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
-            return when (linkTarget(request.url.toString(), server)) {
+            val url = request.url.toString()
+            return when (if (demo) demoLinkTarget(url) else linkTarget(url, server)) {
                 Link.APP -> false
                 Link.BROWSER -> { host.openInBrowser(request.url); true }
                 Link.REFUSED -> true

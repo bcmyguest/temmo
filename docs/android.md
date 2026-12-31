@@ -9,6 +9,8 @@ A small app (`android/`) that opens your own Temmo server and shows its notifica
 3. Open Temmo and type the server's https address, `TEMMO_UI_ORIGIN`. The app refuses `http`: the server takes actions from its https origin only.
 4. Open **Menu**, **Alerts**, then **Turn on**, then **Send test**. On a tablet, tap the bell instead.
 
+**Try the demo** opens a static copy of the web UI with sample data, hosted on GitHub Pages at `https://bcmyguest.github.io/temmo/demo/`. It is not saved as a server and has no push notifications; GitHub sees the request as any website host does, and nothing typed there is sent.
+
 **Cannot reach <host>** offers **Try again** and **Change server**. At any other time, long-press the app's icon and choose **Change server**. Changing the server ends the old one's subscription and sign-in.
 
 ## Notifications
