@@ -142,19 +142,19 @@ test("a refresh keeps the page's content on screen until the new sections arrive
   await page.getByRole("heading", { name: /^Working on 2 tasks$/ }).waitFor();
   let release;
   const held = new Promise(resolve => { release = resolve; });
-  let calls = 0;
   // The reload that closing the sheet makes waits until the test releases it.
   await page.unroute("**/api/factory-home?**");
   await page.route("**/api/factory-home?**", async route => {
-    calls += 1;
     await held;
     await route.fulfill({ json: home({ board: [task("w1", "Allow or deny from a notification", "building", { owner: "qwen#1", ownerRunningJobs: 1, activity: "running the tests", at: NOW - 5 * MIN })] }) });
   });
   await page.getByRole("button", { name: /^Factory settings for / }).tap();
   await page.getByRole("dialog").waitFor();
+  // A task list that arrives late may reload too, so this waits for a request sent after the close.
+  const reload = page.waitForRequest("**/api/factory-home?**");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
-  assert.equal(calls, 1, "closing the sheet reloads the sections");
+  await reload;
   assert.ok(await page.getByRole("heading", { name: /^Working on 2 tasks$/ }).isVisible(), "the old content stays while the reload is pending");
   release();
   await page.getByRole("heading", { name: /^Working on 1 task$/ }).waitFor();

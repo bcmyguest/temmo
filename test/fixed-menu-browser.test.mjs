@@ -44,7 +44,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
       await page.waitForFunction(want => (document.querySelector('nav[aria-label^="Pages of "] [aria-current]')?.innerText.replace(/\d+|not done/g, "").trim() || "") === want, mark);
       const now = await places(menu);
       first ??= now;
-      assert.deepEqual(now.map(([label]) => label), phone ? ["Threads", "Tasks", "PRs"] : ["Chat", "Tasks", "PRs"], name);
+      assert.deepEqual(now.map(([label]) => label), phone ? ["Factory", "Threads", "Tasks", "PRs"] : ["Chat", "Tasks", "PRs"], name);
       assert.deepEqual(now, first, name + " moves the project's menu");
       assert.deepEqual(await places(bar), barPlaces, name + " moves the bar");
       assert.equal(await menu.locator("[aria-current]").count(), mark ? 1 : 0, name);

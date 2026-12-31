@@ -10,7 +10,7 @@ test("Threads, Tasks and PRs are the project's pages, one tap apart, and Back re
   const { fixture, page } = await openPhone(t, { hash: "project=PROJECT&level=threads" });
   const pages = page.getByRole("navigation", { name: "Pages of " + fixture.project });
   await pages.getByRole("button", { name: "Tasks 1 not done" }).waitFor();
-  assert.equal(await pages.getByRole("button").count(), 3);
+  assert.equal(await pages.getByRole("button").count(), 4);
   await shown(page, "Threads");
   assert.equal(await page.getByRole("button", { name: /^New thread in / }).count(), 1, "the header's + is the one New thread");
   await pages.getByRole("button", { name: "PRs", exact: true }).tap();
