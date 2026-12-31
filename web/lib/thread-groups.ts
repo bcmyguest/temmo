@@ -14,7 +14,7 @@ export type Agent = {
 export type ThreadPr = { id?: string; number?: number; url?: string; state?: string; head?: string; base?: string };
 export type Thread = {
   id: string; title?: string; branch?: string; worktree?: string; baseRef?: string; status?: string; pinned?: boolean;
-  leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
+  leadSession?: string; sessions?: string[]; listeners?: { session: string; listening: boolean }[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
   place?: string; purpose?: string; closedReason?: string | null; titleSource?: string | null; patternRun?: string | null;
   // The operator's last-opened time and the newest post another peer wrote (lib/thread-seen.ts, web/server/threads.ts).
   seenAt?: number | null; lastPostAt?: number | null; ownPostAt?: number | null;

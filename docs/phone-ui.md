@@ -188,6 +188,8 @@ Use **Attach image** in the chat composer to preview and send a PNG, JPEG, GIF, 
 
 ### What came of an action
 
+A setting, a task's status, a thread's title, status, pin and bell, and the away mode change on screen when pressed, with **Saving…** until the server answers; a refusal takes the change back and shows the reason (`web/app/use-expected.ts`). A permission mode is the exception: the card says **Changing to …** and keeps naming the mode in force until the runner's own record names the new one.
+
 A done action shows a grey line above the composer for 6 seconds. A failed or refused one shows a red box there that names what failed, why, and what to do next, and a screen reader announces it. The box stays, across screens too, until **Dismiss**, **Retry**, or a newer try of the same action; read from another screen, it names the project and session it came from. **Retry** shows only where the same request can still work: a lost connection, a server error, or a `failed` result. A message, a command, an answer, an ending, a builder start and a review landing start again from their own control instead, because the first try may have gone through. A failed stop is tied to its turn: its box leaves when that turn ends (`turnEndAt` in the snapshot, the session's newest stop row), and it has no **Retry** while another project is on screen. On a phone the box shows on the screen in view: the chat, the thread list, or the panel sheet. `web/lib/action-result.ts` decides which answers are failures (`failed`, `refused`, `unsupported`, `offline`, and every HTTP error); a message the server took counts as sent even when its session cannot be woken.
 
 ### Clear chat
