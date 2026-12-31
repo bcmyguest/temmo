@@ -556,7 +556,7 @@ export function Console({ account }) {
   const phoneTabs = !wide && Boolean(selected.project) && Boolean(projectTab(level));
   const phoneList = phoneTabs || (!wide && (threadsView || projectsView));
   // One control: in the header of the screen shown, or behind a phone chat's menu, whose header has room for one icon.
-  const awayProps = { mode: data.mode || "off", scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
+  const awayProps = { mode: data.mode || undefined, scope: data.afkScope, afk: data.afk, now, disabled: !ready || working, set: (change, done) => action("afk", change, done) };
   const headerRef = useRef(null);
   const chatMenu = () => headerRef.current?.querySelector('[aria-label^="Chat actions"], [aria-label^="Session actions for "]');
   const [awayOpen, setAwayOpen] = useState(false), [alertsOpen, setAlertsOpen] = useState(false);
@@ -566,8 +566,8 @@ export function Console({ account }) {
   const alertsOpener = useRef(barMenu);
   const alertsBy = opener => { alertsOpener.current = opener; requestAnimationFrame(() => setAlertsOpen(true)); };
   const awayControl = <AfkToggle {...awayProps} compact={level === "session"} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu}/>;
-  const awayState = AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off;
-  const awayMark = awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
+  const awayState = awayProps.mode ? AWAY_STATES[awayProps.mode] ?? AWAY_STATES.off : "Loading";
+  const awayMark = awayProps.mode !== undefined && awayProps.mode !== "off", awayName = awayMark ? ", away " + awayState.toLowerCase() : "";
   const alertProps = { level: data.alerts, levelDisabled: !ready || working, setLevel: next => action("alerts", { level: next }, "Alerts set"),
     decisions: allDecisions, now, openInbox: () => navigate({ level: "inbox" }) };
   const threadProps = {
