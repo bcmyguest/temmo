@@ -35,12 +35,14 @@ export const GIF_SCALES = [1, 0.9, 0.8];
 export const GIF_MAX_BYTES = 6 * 1024 * 1024;
 export const FFMPEG_IMAGE = process.env.DEMO_FFMPEG_IMAGE || "jrottenberg/ffmpeg:7.1-ubuntu2404";
 const EASE_S = 0.8;
-const TITLE_S = 3.5;
+const TITLE_S = 2.5;
 const END_S = 3;
 const FADE_S = 0.35;
 // A tap's ring shows for TAP_S and tightens at TAP_PRESS_S, when record.mjs clicks.
-const TAP_S = 0.65;
+const TAP_S = 0.55;
 export const TAP_PRESS_S = 0.4;
+// A dragging finger has a mark per picture, so each shows only until the next.
+const HELD_S = 0.1;
 
 export const ease = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -92,8 +94,8 @@ export function plan(tl, fps = FPS) {
   const map = timeMap(tl.speeds, tl.t0);
   const camera = cameraPath(tl.cameras, map);
   const stageAt = (t) => { let c = tl.captions[0]; for (const m of tl.captions) if (m.t <= t) c = m; return c?.stage; };
-  const taps = (tl.taps ?? []).map(({ t, x, y }) => ({ o: map.out(t), x, y }));
-  const tapAt = (o) => { const tap = taps.findLast((item) => item.o <= o && o < item.o + TAP_S); return tap && { x: tap.x, y: tap.y, pressed: o >= tap.o + TAP_PRESS_S }; };
+  const taps = (tl.taps ?? []).map((tap) => ({ ...tap, o: map.out(tap.t) }));
+  const tapAt = (o) => { const tap = taps.findLast((item) => item.o <= o && o < item.o + (item.held ? HELD_S : TAP_S)); return tap && { points: tap.points, pressed: Boolean(tap.held) || o >= tap.o + TAP_PRESS_S }; };
   const length = map.out(tl.t1);
   const body = [];
   let f = 0;
@@ -124,10 +126,10 @@ async function crop(file, box, frameScale, s) {
   return sharp(moved).extract({ left: 0, top: 0, width: s.width, height: s.height }).png().toBuffer();
 }
 
-/** The ring of a tap, at its place in the cropped screen. */
-function tapRing({ x, y, pressed }, rect, s) {
-  const [cx, cy] = [(x - rect.x) * s.width / rect.w, (y - rect.y) * s.height / rect.h];
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${s.width}" height="${s.height}"><circle cx="${cx}" cy="${cy}" r="${pressed ? 17 : 25}" fill="#ffb143" fill-opacity="${pressed ? 0.6 : 0.3}" stroke="#fff" stroke-width="3"/></svg>`);
+/** A ring for each finger, at its place in the cropped screen. */
+function tapRing({ points, pressed }, rect, s) {
+  const rings = points.map(({ x, y }) => `<circle cx="${(x - rect.x) * s.width / rect.w}" cy="${(y - rect.y) * s.height / rect.h}" r="${pressed ? 17 : 25}" fill="#ffb143" fill-opacity="${pressed ? 0.6 : 0.3}" stroke="#fff" stroke-width="3"/>`);
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${s.width}" height="${s.height}">${rings.join("")}</svg>`);
 }
 
 function mix(a, b, k) {
@@ -178,7 +180,7 @@ export const MP4_ARGS = ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-p
 export const WEBM_ARGS = ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", "-pix_fmt", "yuv420p"];
 export function gifFilter(scale = 1) {
   const resize = scale === 1 ? "" : `scale=${Math.round(LAYOUT.width * scale / 2) * 2}:-2:flags=lanczos,`;
-  return `${resize}split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`;
+  return `${resize}split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`;
 }
 /** GIF attempts in order: every rate at full size first, then smaller widths at the lowest rate. */
 export const gifAttempts = () => [...GIF_FPS.map((fps) => ({ fps, scale: 1 })), ...GIF_SCALES.slice(1).map((scale) => ({ fps: GIF_FPS.at(-1), scale }))];
@@ -193,10 +195,12 @@ export async function encode(dir, out, { stills = [] } = {}) {
   ffmpeg(dir, [...input(FPS, "out-30"), ...MP4_ARGS, "out.mp4"]);
   ffmpeg(dir, [...input(FPS, "out-30"), ...WEBM_ARGS, "out.webm"]);
   await sharp(video.title, { raw: { width: LAYOUT.width, height: LAYOUT.height, channels: 4 } }).png().toFile(join(dir, "out-poster.png"));
+  // The GIF stores every changed pixel, so it leaves out the filmed maps' extra pictures.
+  const light = { ...tl, frames: tl.frames.filter((frame) => !frame.extra) };
   let gif = null;
   for (const { fps, scale } of gifAttempts()) {
     const sub = `out-${fps}`;
-    if (fps !== FPS) await renderFrames(dir, tl, join(dir, sub), fps);
+    if (fps !== FPS) await renderFrames(dir, light, join(dir, sub), fps);
     ffmpeg(dir, [...input(fps, sub), "-filter_complex", gifFilter(scale), "-loop", "0", "out.gif"]);
     gif = { fps, scale, bytes: statSync(join(dir, "out.gif")).size };
     if (gif.bytes <= GIF_MAX_BYTES) break;

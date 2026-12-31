@@ -1,150 +1,56 @@
 /**
- * The demo's invented data: a recipe app, one task, and the change each agent makes. The code is real: the app diffs
- * it and runs CHECKS on it, and every line of REVIEW is true of it.
+ * The demo's data. The project is invented; the two changes under fleet-map/ are real: each agent built its version once,
+ * from TASK and starter.patch, in its own OpenShell sandbox. The -visual patches are our small visual fixes on top; faults in
+ * how a version works stay in, because the review judges them. The app diffs them and runs CHECKS on them.
  */
-export const PROJECT = "recipe-box";
-export const TASK = "Add search to the recipe list. Find recipes by name or ingredient.";
+export const PROJECT = "fleet-map";
+export const TASK = "Build a live 3D map of our delivery vans. Show the city at night, every route and arrival time. Tap a bridge to close it and plan new routes.";
 export const ASK_PR = "Looks good. Open the pull request.";
-export const PR_URL = "https://github.com/example/recipe-box/pull/42";
-/** What the operator types into each running version. */
-export const TYPO = "tomatoe";
-export const PREVIEW = "The recipe list with search";
-export const CHECKS = ["npm test", "npm run lint"];
-export const MODELS = { claude: ["opus", "sonnet"], codex: ["gpt-5"] };
-
-// The recipe page before the task, and with the search box each agent adds.
-function html(placeholder) {
-  return `<!doctype html>
-<html lang="en">
-<meta name="viewport" content="width=device-width">
-<title>Recipe box</title>
-<style>
-  body { margin: 0; padding: 32px 20px; font: 20px/1.4 system-ui, sans-serif; color: #2b1d14; background: #fff8ee; }
-  h1 { margin: 0 0 20px; font-size: 34px; }
-  input { box-sizing: border-box; width: 100%; padding: 14px 16px; font: inherit; font-size: 24px; border: 2px solid #c8553d; border-radius: 12px; }
-  ul { margin: 20px 0; padding: 0; list-style: none; }
-  li { margin-bottom: 12px; padding: 16px; border-radius: 12px; background: #fff; box-shadow: 0 1px 4px #0002; }
-  b { display: block; font-size: 24px; }
-</style>
-<h1>Recipe box</h1>
-${placeholder ? `<input type="search" aria-label="Search recipes" placeholder="${placeholder}">\n` : ""}<ul></ul>
-<script type="module" src="src/page.js"></script>
-</html>
-`;
-}
-
-function page(empty) {
-  const show = `const show = (list) => {
-  document.querySelector("ul").innerHTML = list.map(({ name, ingredients }) =>
-    \`<li><b>\${name}</b>\${ingredients.join(", ")}</li>\`).join("")${empty ? ` || "<li>${empty}</li>"` : ""};
-};
-`;
-  const search = `import { search } from "./search.js";\n`;
-  const typing = `document.querySelector("input").addEventListener("input", (event) => show(search(event.target.value)));\n`;
-  return `import { recipes } from "./recipes.js";\n${empty ? search : ""}\n${show}${empty ? typing : ""}show(recipes);\n`;
-}
-
+export const PR_URL = "https://github.com/example/fleet-map/pull/42";
+export const PREVIEW = "The live 3D map";
+export const CHECKS = ["npm ci", "npm run build", "npm test", "npm run lint"];
+export const MODELS = { claude: ["claude-opus-5-6"], opencode: ["lemonade/Qwen4-35B-A3B-Gufo"] };
 /** The factory's limits and what it did today: statuses of its runs, newest first. */
 export const FACTORY = { atOnce: 2, perDay: 12, today: ["running", "done", "done", "done"] };
 
-export const FILES = {
-  "package.json": JSON.stringify({ name: PROJECT, private: true, type: "module", scripts: { dev: "node server.js", test: "node --test", lint: "node --check src/search.js" } }, null, 2) + "\n",
-  "src/recipes.js": `export const recipes = [
-  { name: "Tomato soup", ingredients: ["tomato", "onion", "basil"] },
-  { name: "Lentil curry", ingredients: ["lentils", "coconut milk", "ginger"] },
-  { name: "Lemon pasta", ingredients: ["pasta", "lemon", "parsley"] },
-];
-`,
-  "src/page.js": page(),
-  "index.html": html(),
-  "server.js": `import { readFile } from "node:fs/promises";
-import http from "node:http";
-
-const TYPES = { html: "text/html", js: "text/javascript" };
-
-const server = http.createServer(async (request, response) => {
-  const path = request.url === "/" ? "/index.html" : new URL(request.url, "http://localhost").pathname;
-  try {
-    const body = await readFile(new URL("." + path, import.meta.url));
-    response.writeHead(200, { "content-type": TYPES[path.split(".").pop()] ?? "text/plain" }).end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-server.listen(Number(process.env.PORT ?? 3000), "127.0.0.1", () => console.log(server.address().port));
-`,
-};
-
-const CLOSE_MATCH = `import { recipes } from "./recipes.js";
-
-const words = (text) => text.toLowerCase().split(/\\s+/).filter(Boolean);
-
-// True when a and b differ by at most one letter.
-function close(a, b) {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  const rest = (text, from) => text.slice(from);
-  return rest(a, i + 1) === rest(b, i + 1)
-    || rest(a, i) === rest(b, i + 1)
-    || rest(a, i + 1) === rest(b, i);
-}
-
-export function search(query, list = recipes) {
-  return list.filter(({ name, ingredients }) => {
-    const known = words([name, ...ingredients].join(" "));
-    return words(query).every((word) =>
-      known.some((item) => item.startsWith(word) || close(item, word)));
-  });
-}
-`;
-
-const PLAIN_MATCH = `import { recipes } from "./recipes.js";
-
-export function search(query, list = recipes) {
-  const wanted = query.trim().toLowerCase();
-  return list.filter(({ name, ingredients }) =>
-    [name, ...ingredients].some((text) => text.toLowerCase().includes(wanted)));
-}
-`;
-
-const testsOf = (cases) => `import assert from "node:assert/strict";
-import { test } from "node:test";
-import { search } from "../src/search.js";
-
-const names = (query) => search(query).map((recipe) => recipe.name);
-
-${cases.map(([title, query, found]) => `test("${title}", () => {
-  assert.deepEqual(names("${query}"), ["${found}"]);
-});
-`).join("\n")}`;
-
-/** In the order they are picked. The first is the one the demo keeps. */
+/** In the order they are picked; `message` is the agent's own commit message and `report` a passage of its own last message, word for word. */
 export const ATTEMPTS = [
   {
-    harness: "claude", name: "Recipe search", message: "feat: search recipes by name or ingredient",
-    files: {
-      "src/search.js": CLOSE_MATCH, "src/page.js": page("No recipes found"), "index.html": html("Name or ingredient"),
-      "test/search.test.js": testsOf([["finds a name", "lemon", "Lemon pasta"], ["finds an ingredient", "ginger", "Lentil curry"], ["finds a misspelled word", "tomatoe", "Tomato soup"], ["needs every word", "soup basil", "Tomato soup"]]),
-    },
-    report: "Search works by name and ingredient. It also finds words with one wrong letter.",
-    opened: "Pull request #42 is open. All 4 tests pass.",
+    harness: "claude", name: "Live 3D delivery map", message: "feat: live 3D night map of the vans",
+    report: `**What you see**
+- **City:** it is night, with lit windows, street lamps, a moving river and four lit bridges. The camera flies in, then sways slowly over the whole city.
+- **Vans:** all 12 drive their streets with headlights on, each on a glowing route in its own colour. Vans that share a street get lanes side by side.
+- **Arrival times:** all 12 stay on screen in a board at the bottom. I checked widths from 320 to 1440 px and no time was cut off.`,
+    opened: "Pull request #42 is open. All 18 tests pass.",
   },
   {
-    harness: "codex", name: "Search recipes", message: "feat: recipe search",
-    files: {
-      "src/search.js": PLAIN_MATCH, "src/page.js": page("No matching recipes"), "index.html": html("Search recipes"),
-      "test/search.test.js": testsOf([["finds a name", "lemon", "Lemon pasta"], ["finds an ingredient", "ginger", "Lentil curry"]]),
-    },
-    report: "Search matches the typed text in names and ingredients.",
+    harness: "opencode", name: "Live 3D delivery map", message: "Night-city delivery map: 3D scene, routing/sim core, tests, HUD",
+    report: `- 16 unit tests covering routing, schedules, re-routing, drive-off-bridge, stuck states, and clock wrapping
+
+Verified in headless Chromium at 390×844: page boots clean (no JS errors), clock ticks, cards render ETAs 21:48–21:51, and screenshots confirm the lit night city, glowing routes, and window textures render correctly.`,
   },
 ];
 
-/** The reviewer's answer; {1} and {2} name the attempts. */
+/** The answer of a real blind reviewer (Claude Opus 5.6, which saw no names) on both versions with their visual fixes, word for word; {1} and {2} name the attempts. */
 export const REVIEW = {
   rows: [
-    ["A misspelled word", "Still finds the recipe", "Finds nothing"],
-    ["Two words", "Matches both, in any order", "Matches the exact phrase"],
+    ["Closing a bridge while vans are under way",
+      "Only affected vans get a new route, and they keep their remaining stops. In my run one van changed and showed 4 min later.",
+      "Vans lose stops they have not served. In my run, a tap at about 21:46 threw an error and froze the clock, vans and map for good."],
+    ["Arrival times on a 390 x 844 phone",
+      "All 12 vans and their times fit on one board without scrolling. Tapping a van also lists the time at each stop.",
+      "About six full cards show at once; the list must be scrolled for the rest. There are no times for single stops."],
+    ["Finding and tapping a bridge",
+      "Each bridge has a named button on the map that turns red and says closed. A message says how many vans change route or have no way left.",
+      "Bridges have no names or labels. You tap the bridge itself in the 3D view; it turns red and a short message appears."],
+    ["Look and camera on a phone",
+      "Opens on the whole city with lit streets, numbered vans and coloured routes. Drag moves the map, pinch zooms, and it can follow a van.",
+      "Opens on part of a darker city with tiny van tags. Drag only orbits; there is no pinch zoom or way to move the map, but it can follow a van."],
+    ["Code to maintain",
+      "Many modules with custom shaders, its own camera control and a bundled font, so more to learn; the README explains the parts.",
+      "One main file for scene, input and panel, plus small routing and fleet files. Easier to read, but the rerouting needs a fix."],
   ],
-  pick: 1, why: "It finds recipes even with a typo.", instead: "Choose {2} if you want the simplest code.",
+  pick: 1,
+  why: "{1} does the central job, closing a bridge and replanning mid-trip, while {2} drops stops and can freeze the whole page when a bridge is tapped after the vans have set off.",
+  instead: "Choose {2} if you want a much smaller base to build on and will first fix its rerouting and add touch zoom.",
 };

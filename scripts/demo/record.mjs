@@ -37,6 +37,7 @@ const { chromium } = await import("playwright-core");
 const { installUi } = await import(join(ROOT, "web/server/ui.ts"));
 const { demoWorld } = await import("./world.mjs");
 const { compose, scenario } = await import("./scenario.mjs");
+const { installClock, skip, step } = await import("./stepped.mjs");
 const { encode, summary, LAYOUT, TAP_PRESS_S, VIEWPORT } = await import("./encode.mjs");
 
 // The app's own typeface, inlined because the cards render from a string.
@@ -70,7 +71,14 @@ async function startNext(instance) {
 async function recorder(page, dir) {
   const frames = [], cameras = [], captions = [], speeds = [], taps = [];
   const writes = [];
-  let count = 0, cdp;
+  let count = 0, cdp, late = 0, pace = 1;
+  // Recording time: wall-clock time without what stepping a page took beyond the time it shows.
+  const now = () => Date.now() - late;
+  const save = (picture, t, extra) => {
+    const file = `f${String(count++).padStart(5, "0")}.png`;
+    writes.push(writeFile(join(dir, file), picture));
+    frames.push({ t, file, ...(extra && { extra }) });
+  };
   const stopCast = () => cdp?.send("Page.stopScreencast").catch(() => {});
   // Records this browser tab from now on; the phone shows one tab at a time.
   const show = async (tab) => {
@@ -79,9 +87,7 @@ async function recorder(page, dir) {
     own.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
       own.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
       if (own !== cdp) return;
-      const file = `f${String(count++).padStart(5, "0")}.png`;
-      writes.push(writeFile(join(dir, file), Buffer.from(data, "base64")));
-      frames.push({ t: metadata.timestamp ? Math.round(metadata.timestamp * 1000) : Date.now(), file });
+      save(Buffer.from(data, "base64"), metadata.timestamp ? Math.round(metadata.timestamp * 1000) - late : now());
     });
     await tab.bringToFront();
     await own.send("Page.startScreencast", { format: "png", maxWidth: VIEWPORT.width * 2, maxHeight: VIEWPORT.height * 2, everyNthFrame: 1 });
@@ -91,19 +97,50 @@ async function recorder(page, dir) {
   await show(page);
   const wait = (ms) => page.waitForTimeout(ms);
   return {
-    frames, cameras, captions, speeds, taps, show, t0: Date.now(),
-    caption(title, sub) { captions.push({ t: Date.now(), title, sub, step: captions.length + 1 }); },
+    frames, cameras, captions, speeds, taps, show, now, t0: now(),
+    caption(title, sub) { captions.push({ t: now(), title, sub, step: captions.length + 1 }); },
     // Taps an element; the ring drawn at that point is the one thing the encoder adds to the screen.
     async tap(target) {
       await target.scrollIntoViewIfNeeded();
       const { x, y, width, height } = await target.boundingBox();
-      taps.push({ t: Date.now(), x: x + width / 2, y: y + height / 2 });
-      await wait(TAP_PRESS_S * 1000);
+      taps.push({ t: now(), points: [{ x: x + width / 2, y: y + height / 2 }] });
+      await wait(TAP_PRESS_S * 1000 * pace);
       await target.click();
     },
     // Plays a stretch (typing, waiting for checks) speed× faster in the output.
-    async fast(fn, speed) { speeds.push({ t: Date.now(), speed }); try { return await fn(); } finally { speeds.push({ t: Date.now(), speed: 1 }); } },
+    async fast(fn, speed) {
+      const before = pace;
+      speeds.push({ t: now(), speed: pace = speed });
+      try { return await fn(); } finally { speeds.push({ t: now(), speed: pace = before }); }
+    },
     wait,
+    // Runs fn off the recording: no pictures, and its time does not count.
+    async unseen(fn) { await stopCast(); cdp = null; const from = Date.now(); await fn(); late += Date.now() - from; },
+    skip,
+    // Films ms of a page's own time picture by picture. touch.tap {x, y} is shown, then tapped first; touch.drag [[fromX, fromY, toX, toY], ...] moves one finger per item meanwhile.
+    async step(tab, ms, touch = {}) {
+      await stopCast();
+      cdp = null;
+      const film = async (length, act) => {
+        const from = now();
+        await step(tab, length, (picture, at) => save(picture, from + at, at % (act ? 100 : 200) !== 0), act);
+        late = Date.now() - from - length;
+      };
+      if (touch.tap) {
+        taps.push({ t: now(), points: [touch.tap] });
+        await film(TAP_PRESS_S * 1000);
+        await tab.touchscreen.tap(touch.tap.x, touch.tap.y);
+      }
+      if (!touch.drag) return film(ms);
+      const fingers = await tab.context().newCDPSession(tab);
+      const send = (type, touchPoints) => fingers.send("Input.dispatchTouchEvent", { type, touchPoints });
+      const at = (k) => touch.drag.map(([x, y, toX, toY], id) => ({ x: x + (toX - x) * k, y: y + (toY - y) * k, id }));
+      const from = now();
+      await send("touchStart", at(0));
+      await film(ms, async (k) => { taps.push({ t: from + k * ms, held: true, points: at(k) }); await send("touchMove", at(k)); });
+      await send("touchEnd", []);
+      await fingers.detach();
+    },
     async stop() { await wait(200); await stopCast(); await Promise.all(writes); },
   };
 }
@@ -142,16 +179,17 @@ let exit = 0;
 try {
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: "dark" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
+  await page.context().addInitScript(installClock, server.url);
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
   await compose(page, server.url);
   await page.waitForLoadState("networkidle").catch(() => {});
   // Spinners repaint every frame and the GIF stores each changed pixel; a still spinner keeps the file small.
   await page.addStyleTag({ content: ".animate-spin{animation:none!important}" });
   const rec = await recorder(page, frameDir);
-  rec.t0 = Date.now();
+  rec.t0 = rec.now();
   await scenario({ page, rec, world });
   await rec.stop();
-  const t1 = Date.now();
+  const t1 = rec.now();
   const cards = await renderCards(browser, frameDir, rec.captions);
   writeFileSync(join(frameDir, "timeline.json"), JSON.stringify({ t0: rec.t0, t1, frames: rec.frames, cameras: rec.cameras, captions: rec.captions, speeds: rec.speeds, taps: rec.taps, ...cards }));
   console.log(`recorded ${rec.frames.length} frames in ${((rec.frames.at(-1).t - rec.t0) / 1000).toFixed(1)} s`);

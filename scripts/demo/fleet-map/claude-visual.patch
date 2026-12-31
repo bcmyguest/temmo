@@ -1,0 +1,80 @@
+diff --git a/src/main.js b/src/main.js
+index ff05dab..01e7e73 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -169,7 +169,7 @@ const ui = createUi({
+     drawRoutes(0);
+     camera.showAll();
+     ui.showBridges(fleet.closed);
+-  measureLabels();
++    measureLabels();
+     ui.news("Tap a bridge to close it.");
+     showFleet();
+   },
+diff --git a/src/scene/buildings.js b/src/scene/buildings.js
+index d96f65c..add8137 100644
+--- a/src/scene/buildings.js
++++ b/src/scene/buildings.js
+@@ -115,6 +115,8 @@ export function createBuildings() {
+           float shop = step(.5, hash(vec2(floor(vWall.x / 9.), vHouse.x * 97.))) * step(vAt.z, 4.) * step(.8, vAt.z) * step(.12, fract(vWall.x / 9.));
+           c += shop * mix(vec3(1., .72, .4), vec3(.5, .85, 1.), step(.75, hash(vec2(vHouse.x * 13., floor(vWall.x / 9.))))) * .7 * smoothstep(2.5, .6, size.y);
+         }
++        // From high up the buildings are small, so they are drawn brighter to stand out from the streets.
++        c *= 1. + 1.1 * smoothstep(1800., 5000., vDepth);
+         gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
+       }
+     `,
+diff --git a/src/scene/ground.js b/src/scene/ground.js
+index ca92f85..d7758e9 100644
+--- a/src/scene/ground.js
++++ b/src/scene/ground.js
+@@ -201,11 +201,11 @@ export function createGround(bridgeLights) {
+   junctions.forEach(([x, y], junction) => {
+     const half = Math.max(...streets.filter(({ from, to }) => from === junction || to === junction).map(({ kind }) => halfWidth[kind] ?? 0));
+     const first = roads.position.length / 3;
+-    const corners = 14;
++    const corners = 28;
+     for (let i = 0; i < corners; i++) {
+       const angle = (i / corners) * Math.PI * 2;
+       roads.position.push(x + Math.cos(angle) * half, y + Math.sin(angle) * half, 0);
+-      roads.across.push(0, 11, halfWidth.street, 0);
++      roads.across.push(0, 0, half, 0);
+       if (i > 1) roads.index.push(first, first + i - 1, first + i);
+     }
+   });
+@@ -222,12 +222,14 @@ export function createGround(bridgeLights) {
+         vec2 one = vec2((fract(s / P + .5) - .5) * P, m - vAcross.z);
+         vec2 two = vec2((fract(s / P) - .5) * P, m + vAcross.z);
+         float pool = exp(-dot(one, one) / 95.) + exp(-dot(two, two) / 95.);
++        // Near a junction the light is even, so the streets and the round patch join without a seam.
++        float end = min(s, vAcross.w - s);
++        pool = mix(.42, pool, smoothstep(10., 20., end));
+         float near = smoothstep(2.2, .6, fwidth(m));
+         c += vec3(1., .7, .42) * (mix(.36, .1 + pool * .62, near) * mix(.7, 1.1, wide));
+         float w = fwidth(m) + .12;
+         float dash = smoothstep(w, 0., abs(m) - .08) * step(.5, fract(s / 9.));
+         float edge = smoothstep(w, 0., abs(abs(m) - vAcross.z + .5) - .1);
+-        float end = min(s, vAcross.w - s);
+         c += near * smoothstep(9., 15., end) * vec3(.5, .5, .48) * (dash * .5 + edge * .22);
+         gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
+       }
+diff --git a/src/scene/routes.js b/src/scene/routes.js
+index afc185f..ea3e462 100644
+--- a/src/scene/routes.js
++++ b/src/scene/routes.js
+@@ -72,12 +72,13 @@ export function createRoutes() {
+     void main() {
+       float x = abs(vSide), w = fwidth(vSide);
+       float core = smoothstep(.3 + w * .7, .3 - w * .7, x);
+-      float glow = max(0., exp(-x * x * 3.2) - .007) * .34;
++      float glow = max(0., exp(-x * x * 3.2) - .007) * .16;
+       float behind = vAhead < 0. ? exp(vAhead / (vUnit * 9.)) * .8 : 1.;
+       float gap = max(130., vUnit * 11.);
+       float run = fract((vWay - uTime * gap * 1.5) / gap);
+       float pulse = smoothstep(.62, .98, run) * smoothstep(1., .98, run);
+-      vec3 c = vColour * (.74 + .1 * vFlash) + vec3(1.) * (pulse * .38 + vFlash * .3);
++      // The pulse is a brighter shade of the van's own colour, so lanes side by side do not blend to white.
++      vec3 c = vColour * (.74 + .1 * vFlash + pulse * .3) + vec3(1.) * vFlash * .3;
+       float a = vStrong * behind * ${strength} * mix(.35, 1., clearAir(vDepth));
+       if (a < .004) discard;
+       gl_FragColor = vec4((c * core + vColour * glow * (1. + vFlash * 2.)) * a, core * a);

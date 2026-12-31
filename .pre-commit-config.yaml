@@ -10,7 +10,7 @@ default_install_hook_types:
 default_stages:
   - pre-commit
 
-exclude: ^(node_modules/|web/\.next(-demo)?/)
+exclude: ^(node_modules/|web/\.next(-demo)?/|scripts/demo/fleet-map/)
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

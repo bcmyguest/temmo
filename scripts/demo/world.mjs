@@ -5,13 +5,13 @@
  * card, diff, check result and review on screen is computed by the app. Import it only after record.mjs scrubbed the env.
  */
 import { EventType } from "@ag-ui/core";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { saveCheckCommands } from "../../lib/attempt-checks.ts";
 import { readComparison } from "../../lib/comparison.ts";
 import { loadConfig, loadProjects, sessionLabel } from "../../lib/config.ts";
@@ -26,15 +26,19 @@ import { recordSession, setIdentity, writeOwned } from "../../lib/sessions/regis
 import { publishEvent } from "../../runner/publish.ts";
 import { createUi } from "../../web/server/ui.ts";
 import { startFakeNtfy } from "../../test/helpers/fake-ntfy.mjs";
-import { ATTEMPTS, CHECKS, FACTORY, FILES, MODELS, PREVIEW, PR_URL, PROJECT, REVIEW } from "./story.mjs";
+import { ATTEMPTS, CHECKS, FACTORY, MODELS, PREVIEW, PR_URL, PROJECT, REVIEW } from "./story.mjs";
 
 const FAKE_OPENSHELL = fileURLToPath(new URL("../../test/helpers/fake-openshell-forward.mjs", import.meta.url));
+const CHANGES = fileURLToPath(new URL("fleet-map", import.meta.url));
 const AUTHOR = ["-c", "user.name=demo", "-c", "user.email=demo@example.invalid"];
 const OK = { status: 200, body: {} };
 const LETTERS = "ABC";
+// Next sets NODE_ENV=production in this process; a sandbox does not have it, and npm would leave out the build tools.
+const { NODE_ENV: _production, ...BOX_ENV } = process.env;
 // A new sandbox takes seconds to start; the stand-in keeps that, so each check run can be seen.
 const BOX_START_S = 4;
 
+const run = promisify(execFile);
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...AUTHOR, ...args], { encoding: "utf8" }).trim();
 
 function writeFiles(root, files) {
@@ -44,9 +48,9 @@ function writeFiles(root, files) {
   }
 }
 
-function commit(cwd, files, message) {
-  writeFiles(cwd, files);
-  git(cwd, "add", "-A");
+/** Commits one of the saved changes under fleet-map/ in cwd. */
+function commit(cwd, patch, message) {
+  git(cwd, "apply", "--whitespace=nowarn", "--index", join(CHANGES, patch));
   git(cwd, "commit", "-q", "-m", message);
   return git(cwd, "rev-parse", "HEAD");
 }
@@ -115,11 +119,11 @@ export async function demoWorld({ dir, home, path }) {
   const configHome = join(home, ".config");
   for (const folder of [bin, root, join(configHome, "temmo")]) mkdirSync(folder, { recursive: true });
   for (const { harness } of ATTEMPTS) executable(join(bin, harness), `echo '{"loggedIn":true}'`);
-  executable(join(bin, "openshell"), `case "$1 $2" in "status "*) exit 0;; "sandbox create") sleep ${BOX_START_S};; esac\nFAKE_OPENSHELL_STATE='${join(bin, "boxes.json")}' exec '${process.execPath}' '${FAKE_OPENSHELL}' "$@"`);
+  executable(join(bin, "openshell"), `unset NODE_ENV; case "$1 $2" in "status "*) exit 0;; "sandbox create") sleep ${BOX_START_S};; esac\nFAKE_OPENSHELL_STATE='${join(bin, "boxes.json")}' exec '${process.execPath}' '${FAKE_OPENSHELL}' "$@"`);
   const socket = join(bin, "runner.sock");
   writeFileSync(socket, "");
   execFileSync("git", ["init", "-q", "-b", "main", root]);
-  commit(root, FILES, "feat: recipe list");
+  commit(root, "starter.patch", "feat: fleet map starter");
 
   // The UI posts with an operator token, so the bus marks its messages operator-verified.
   const operatorToken = "op_demo_" + randomBytes(12).toString("hex");
@@ -144,12 +148,17 @@ export async function demoWorld({ dir, home, path }) {
   const comparison = () => readComparison(operator, records.get(1).attempt.of);
 
   const servers = [];
-  /** Attempt n runs its own code as a dev server and offers it; the fake CLI forwards to the port written in its sandbox's home. */
+  /** Attempt n builds and serves its own code and offers it; the fake CLI forwards to the port written in its sandbox's home. */
   const offerPreview = async (n) => {
     const { harness, cwd } = records.get(n);
-    const server = spawn(process.execPath, ["server.js"], { cwd, env: { PORT: "0" }, stdio: ["ignore", "pipe", "inherit"] });
+    await run("npm", ["ci", "--no-audit", "--no-fund"], { cwd, env: BOX_ENV });
+    const vite = (...args) => [join(cwd, "node_modules/vite/bin/vite.js"), ...args];
+    await run(process.execPath, vite("build"), { cwd, env: BOX_ENV });
+    const server = spawn(process.execPath, vite("preview", "--host", "127.0.0.1", "--port", "0"), { cwd, env: { NO_COLOR: "1" }, stdio: ["ignore", "pipe", "inherit"] });
     servers.push(server);
-    const port = Number(String((await once(server.stdout, "data"))[0]));
+    let said = "";
+    server.stdout.on("data", (text) => { said += text; });
+    const port = Number(await until(() => said.match(/127\.0\.0\.1:(\d+)/)?.[1], "the preview server"));
     const sandbox = sessionSandbox({ harness, project: PROJECT, cwd });
     writeFiles(join(bin, "sandboxes", sandbox, "home"), { ".fake-opencode-port": String(port) });
     await proposePreview(sessionCfg(n), { port, reason: PREVIEW }, { env: { ...env, OPENSHELL_SANDBOX: sandbox }, harness });
@@ -183,11 +192,12 @@ export async function demoWorld({ dir, home, path }) {
 
   return {
     ui, operator, records, comparison,
-    /** Ends attempt n's turn as the runner does: its preview, its commit on its branch, the saved ref, its last words and its record. */
+    /** Ends attempt n's turn as the runner does: its preview, its commit and our visual fixes on its branch, the saved ref, its last words and its record. */
     finish: async (n) => {
-      const { files, message, report } = ATTEMPTS[n - 1];
+      const { harness, message, report } = ATTEMPTS[n - 1];
       const { cwd, label } = records.get(n);
-      const sha = commit(cwd, files, message);
+      commit(cwd, harness + ".patch", message);
+      const sha = commit(cwd, harness + "-visual.patch", "fix: small visual fixes");
       git(cwd, "update-ref", "refs/temmo/saved/" + label, sha);
       await say(n, { type: EventType.TEXT_MESSAGE_CHUNK, messageId: "report-" + n, delta: report });
       await offerPreview(n);
