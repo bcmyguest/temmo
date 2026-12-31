@@ -1,0 +1,46 @@
+diff --git a/index.html b/index.html
+index c626194..b2f59a9 100644
+--- a/index.html
++++ b/index.html
+@@ -65,9 +65,10 @@
+         bottom: calc(216px + env(safe-area-inset-bottom));
+         text-align: center;
+         font-size: 12px;
+-        color: var(--dim);
++        color: var(--text);
++        background: rgba(5, 7, 15, 0.85);
++        padding: 5px 0;
+         pointer-events: none;
+-        text-shadow: 0 1px 4px #000;
+       }
+ 
+       #vanlist {
+diff --git a/src/main.js b/src/main.js
+index e4c3a7d..946bd36 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -28,11 +28,11 @@ scene.fog = new THREE.Fog(0x05070f, 2600, 5600);
+ const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 10, 9000);
+ 
+ // Night lighting: everything "lit" is emissive, so cheap lights still read.
+-const moonLight = new THREE.DirectionalLight(0x9db4ff, 0.55);
++const moonLight = new THREE.DirectionalLight(0x9db4ff, 8);
+ moonLight.position.set(-1200, 2200, 800);
+ scene.add(moonLight);
+-scene.add(new THREE.AmbientLight(0x2a3352, 0.9));
+-scene.add(new THREE.HemisphereLight(0x1b2440, 0x0a0d18, 0.5));
++scene.add(new THREE.AmbientLight(0x2a3352, 16));
++scene.add(new THREE.HemisphereLight(0x1b2440, 0x0a0d18, 8));
+ 
+ // ---------------------------------------------------------------------------
+ // Ground + river
+@@ -177,6 +177,9 @@ function makeWindowTexture() {
+ 
+   for (const b of buildings) {
+     const quad = b.outline.map(([x, y]) => [px(x), pz(y)]);
++    // Half the outlines run the other way round, which turned their walls and roofs inside out.
++    const turn = quad.reduce((sum, [x, z], i) => sum + x * quad[(i + 1) % 4][1] - quad[(i + 1) % 4][0] * z, 0);
++    if (turn > 0) quad.reverse();
+     const [p0, p1, p2, p3] = quad;
+     const height = b.height;
+     const shade = 0.75 + Math.random() * 0.5;

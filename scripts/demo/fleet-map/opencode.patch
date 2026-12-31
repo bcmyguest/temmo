@@ -1,0 +1,1519 @@
+diff --git a/README.md b/README.md
+index 18481f2..bd2e2b0 100644
+--- a/README.md
++++ b/README.md
+@@ -1,21 +1,41 @@
+-# Fleet map
++# Van Routes — night-city delivery map
+ 
+-Dispatchers and customers open this page on a phone. `src/city.js` holds the city, the streets, the bridges and the vans. The page is still blank.
++A phone-first, live 3D map of a fictional night city. Twelve delivery vans run
++their depot → stop routes while a simulated clock (starting **21:40**, running
++at **10× real time**) ticks by. Tap a bridge to close it and every van on a
++dependent route re-plans instantly — or declares itself stranded if there is
++no way left.
+ 
+-Run `npm ci` first. `npm run dev` serves the page; `npm run build`, `npm test` and `npm run lint` check it. `three` is installed.
++```bash
++npm install
++npm run dev      # then open the printed URL (phone-sized window looks best)
++npm test         # unit tests for the routing + simulation core (no browser)
++npm run build    # production build into dist/
++npm run lint     # oxlint
++```
+ 
+-## Rules
++## Architecture
+ 
+-- Made for a phone first, 390 x 844.
+-- At least 30 frames per second on a phone.
+-- The page's clock starts at 21:40 and runs 10 times faster than real time.
+-- Every van drives its route: from its depot to each stop in order, along the streets.
+-- A van's arrival time is when it reaches its last stop. All arrival times are readable.
+-- Tap a bridge to close it, tap it again to open it. New routes and arrival times show at once.
+-- A van that is already on a bridge when it closes drives off it first. A van with no way left says so.
+-- Routing has tests.
+-- No network at run time: every font, picture and model is in this repository or made by the code.
++The simulation core is deliberately plain JavaScript with no three.js or DOM
++dependencies so it can be unit-tested with `node --test`:
+ 
+-## Quality
++- `src/city.js` — static city data: junctions, streets (with speeds and
++  bridges), buildings, parks, depots and van routes.
++- `src/routing.js` — street graph + Dijkstra shortest paths with closed
++  bridges excluded.
++- `src/fleet.js` — schedules, per-van simulation, clock, bridge toggling and
++  re-routing (including the stuck-state model).
++- `src/main.js` — three.js scene, camera, input, HUD. Pure rendering of the
++  state produced by `fleet.js`.
+ 
+-Quality counts. Make it look like a product someone would show a customer: lit buildings, moving vans with headlights, glowing routes, a camera that moves.
++## Behaviour notes
++
++- A van drives its depot → each stop in order at street speeds; arrival times
++  are the scheduled times the simulation reports.
++- Tapping a closed bridge reopens it; tapping an open bridge closes it.
++- When a bridge closes, any van whose *current* street segment is that bridge
++  finishes crossing it first, then re-plans from the far junction (so it never
++  teleports off a bridge).
++- A van with no remaining route shows **no route** in the status bar.
++- No network access is required at runtime; all geometry is generated from
++  `src/city.js` at load.
+\ No newline at end of file
+diff --git a/index.html b/index.html
+index ab13338..c626194 100644
+--- a/index.html
++++ b/index.html
+@@ -2,10 +2,147 @@
+ <html lang="en">
+   <head>
+     <meta charset="utf-8">
+-    <meta name="viewport" content="width=device-width, initial-scale=1">
+-    <title>Fleet map</title>
++    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
++    <meta name="theme-color" content="#05070f">
++    <title>Night Fleet — delivery map</title>
++    <style>
++      :root {
++        color-scheme: dark;
++        --panel: rgba(12, 16, 30, 0.88);
++        --line: rgba(255, 255, 255, 0.12);
++        --text: #e8ecf8;
++        --dim: #8b93ad;
++      }
++      * { box-sizing: border-box; margin: 0; padding: 0; }
++      html, body { height: 100%; overflow: hidden; }
++      body {
++        background: #05070f;
++        color: var(--text);
++        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
++        -webkit-tap-highlight-color: transparent;
++        touch-action: none;
++      }
++      #app, #app canvas { position: fixed; inset: 0; }
++
++      #topbar {
++        position: fixed;
++        top: 0; left: 0; right: 0;
++        display: flex;
++        align-items: center;
++        gap: 10px;
++        padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
++        background: linear-gradient(rgba(5, 7, 15, 0.9), rgba(5, 7, 15, 0));
++        pointer-events: none;
++      }
++      #clock {
++        font-size: 28px;
++        font-weight: 700;
++        font-variant-numeric: tabular-nums;
++        letter-spacing: 1px;
++      }
++      #speed-badge {
++        font-size: 11px;
++        font-weight: 600;
++        color: #ffd166;
++        border: 1px solid rgba(255, 209, 102, 0.5);
++        border-radius: 999px;
++        padding: 2px 8px;
++      }
++      #status {
++        margin-left: auto;
++        font-size: 12px;
++        color: var(--dim);
++        background: var(--panel);
++        border: 1px solid var(--line);
++        border-radius: 999px;
++        padding: 5px 10px;
++      }
++      #status.alert { color: #ff8fa3; border-color: rgba(255, 100, 130, 0.5); }
++
++      #hint {
++        position: fixed;
++        left: 0; right: 0;
++        bottom: calc(216px + env(safe-area-inset-bottom));
++        text-align: center;
++        font-size: 12px;
++        color: var(--dim);
++        pointer-events: none;
++        text-shadow: 0 1px 4px #000;
++      }
++
++      #vanlist {
++        position: fixed;
++        left: 0; right: 0; bottom: 0;
++        max-height: 216px;
++        overflow-y: auto;
++        display: grid;
++        grid-template-columns: 1fr 1fr;
++        gap: 6px;
++        padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
++        background: linear-gradient(rgba(5, 7, 15, 0), rgba(5, 7, 15, 0.92) 26%);
++      }
++      .card {
++        display: grid;
++        grid-template-columns: 12px 1fr auto;
++        grid-template-rows: auto auto;
++        align-items: center;
++        gap: 2px 8px;
++        text-align: left;
++        font: inherit;
++        color: var(--text);
++        background: var(--panel);
++        border: 1px solid var(--line);
++        border-radius: 12px;
++        padding: 8px 10px;
++        cursor: pointer;
++      }
++      .card.active { border-color: rgba(140, 180, 255, 0.8); background: rgba(24, 34, 62, 0.92); }
++      .dot { grid-row: 1 / 3; width: 12px; height: 12px; border-radius: 50%; }
++      .card-name { font-size: 13px; font-weight: 600; }
++      .card-status { grid-column: 2; font-size: 11px; color: var(--dim); }
++      .card-status.stuck { color: #ff8fa3; font-weight: 600; }
++      .card-status.done { color: #7ee8a2; }
++      .card-eta {
++        grid-column: 3;
++        grid-row: 1 / 3;
++        font-size: 16px;
++        font-weight: 700;
++        font-variant-numeric: tabular-nums;
++      }
++
++      #toast {
++        position: fixed;
++        top: calc(64px + env(safe-area-inset-top));
++        left: 50%;
++        transform: translate(-50%, -8px);
++        background: var(--panel);
++        border: 1px solid var(--line);
++        border-radius: 999px;
++        padding: 8px 16px;
++        font-size: 13px;
++        opacity: 0;
++        pointer-events: none;
++        transition: opacity 0.25s, transform 0.25s;
++        white-space: nowrap;
++      }
++      #toast.show { opacity: 1; transform: translate(-50%, 0); }
++
++      @media (min-width: 700px) {
++        #vanlist { grid-template-columns: repeat(3, 1fr); }
++        #hint { bottom: calc(160px + env(safe-area-inset-bottom)); }
++      }
++    </style>
+   </head>
+   <body>
++    <div id="app"></div>
++    <header id="topbar">
++      <div id="clock">21:40</div>
++      <div id="speed-badge">10× time</div>
++      <div id="status">All vans on route</div>
++    </header>
++    <div id="hint">Tap a bridge to close or reopen it · drag to orbit · tap a van to follow</div>
++    <div id="vanlist" aria-label="Vans"></div>
++    <div id="toast" role="status"></div>
+     <script type="module" src="/src/main.js"></script>
+   </body>
+-</html>
++</html>
+\ No newline at end of file
+diff --git a/src/fleet.js b/src/fleet.js
+new file mode 100644
+index 0000000..a8a34b0
+--- /dev/null
++++ b/src/fleet.js
+@@ -0,0 +1,254 @@
++/** The delivery simulation: routes, schedules and re-routing. No rendering in here. */
++import { depots, junctions, speeds, streets, stopSeconds, startsAt, vans } from "./city.js";
++import { orientedPoints, shortestPath, streetLengths } from "./routing.js";
++
++/** Seconds after midnight for a "HH:MM" string. */
++export function clockSeconds(hhmm) {
++  const [h, m] = hhmm.split(":").map(Number);
++  return h * 3600 + m * 60;
++}
++
++export const startClock = clockSeconds(startsAt);
++
++/** Wall-clock "HH:MM" for a number of simulation seconds after the page opens. */
++export function formatClock(secondsAfterStart) {
++  const s = Math.floor(startClock + secondsAfterStart);
++  const hh = String(Math.floor(s / 3600) % 24).padStart(2, "0");
++  const mm = String(Math.floor(s / 60) % 60).padStart(2, "0");
++  return `${hh}:${mm}`;
++}
++
++/**
++ * A plan for one van: it leaves `start` at time `t0` and visits every
++ * junction of `stopJunctions` in order. Returns
++ * { legs, stops, start, stuck, stuckJunction, remainingStops, done }.
++ * Each leg is { street, dir, points, length, speed, t0, t1 }; each stop is
++ * { junction, arrive, depart }. When a hop has no way, the plan stops where
++ * the van can still reach and `stuck` is true.
++ */
++export function planRoute(start, stopJunctions, t0, closed = new Set()) {
++  const legs = [];
++  const stops = [];
++  let cur = start;
++  let t = t0;
++  for (const j of stopJunctions) {
++    const route = shortestPath(cur, j, closed);
++    if (!route) {
++      return {
++        legs,
++        stops,
++        start,
++        stuck: true,
++        stuckJunction: cur,
++        remainingStops: stopJunctions.slice(stops.length),
++        done: false,
++      };
++    }
++    for (const hop of route.path) {
++      const len = streetLengths[hop.street];
++      const speed = speeds[streets[hop.street].kind];
++      legs.push({
++        street: hop.street,
++        dir: hop.dir,
++        from: hop.from,
++        to: hop.to,
++        points: orientedPoints(hop.street, hop.dir),
++        length: len,
++        speed,
++        t0: t,
++        t1: t + len / speed,
++      });
++      t += len / speed;
++    }
++    stops.push({ junction: j, arrive: t, depart: t + stopSeconds });
++    t += stopSeconds;
++    cur = j;
++  }
++  return { legs, stops, start, stuck: false, done: false };
++}
++
++/** The part of a polyline from distance `d` along it to its end. */
++function tailOf(points, d) {
++  const out = [];
++  let left = d;
++  for (let i = 1; i < points.length; i++) {
++    const [x0, y0] = points[i - 1];
++    const [x1, y1] = points[i];
++    const seg = Math.hypot(x1 - x0, y1 - y0);
++    if (left < seg) {
++      const f = seg === 0 ? 0 : left / seg;
++      out.push([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]);
++      left = 0;
++    } else if (left > 0) {
++      left -= seg;
++    }
++    if (left > 0) out.push([x1, y1]);
++  }
++  const last = points[points.length - 1];
++  if (!out.length || out.at(-1)[0] !== last[0] || out.at(-1)[1] !== last[1]) out.push([...last]);
++  return out;
++}
++
++function lengthOf(points) {
++  let d = 0;
++  for (let i = 1; i < points.length; i++) {
++    d += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
++  }
++  return d;
++}
++
++/** The point and heading at distance `d` along a polyline. */
++export function pointAt(points, d) {
++  let left = d;
++  for (let i = 1; i < points.length; i++) {
++    const [x0, y0] = points[i - 1];
++    const [x1, y1] = points[i];
++    const seg = Math.hypot(x1 - x0, y1 - y0);
++    if (seg === 0) continue;
++    if (left <= seg) {
++      const f = left / seg;
++      return {
++        x: x0 + (x1 - x0) * f,
++        y: y0 + (y1 - y0) * f,
++        heading: Math.atan2(x1 - x0, y1 - y0),
++      };
++    }
++    left -= seg;
++  }
++  const [x, y] = points.at(-1);
++  const [px, py] = points.length > 1 ? points[points.length - 2] : [x, y - 1];
++  return { x, y, heading: Math.atan2(x - px, y - py) };
++}
++
++/**
++ * Where a van is at simulation time `T` (seconds after the page opened).
++ * Returns { x, y, heading, phase } with phase one of
++ * "atDepot", "driving", "waiting", "arrived" or "stuck".
++ */
++export function vanPosition(plan, T) {
++  const { legs } = plan;
++  if (!legs.length) {
++    const [x, y] = junctions[plan.start];
++    return { x, y, heading: 0, phase: plan.stuck ? "stuck" : "waiting" };
++  }
++  const last = legs[legs.length - 1];
++  if (T >= last.t1) {
++    const p = pointAt(last.points, last.length);
++    return { ...p, phase: plan.stuck ? "stuck" : "arrived" };
++  }
++  for (let i = 0; i < legs.length; i++) {
++    const leg = legs[i];
++    if (T >= leg.t1) continue;
++    if (T <= leg.t0) {
++      const p = pointAt(leg.points, 0);
++      return { ...p, phase: i === 0 && T <= 0 ? "atDepot" : "waiting" };
++    }
++    const p = pointAt(leg.points, (T - leg.t0) * leg.speed);
++    return { ...p, phase: "driving" };
++  }
++  const p = pointAt(last.points, last.length);
++  return { ...p, phase: plan.stuck ? "stuck" : "arrived" };
++}
++
++/** Re-plan one van at time `T` around the current bridge state. */
++function replanVan(v, T, closed) {
++  const p = v.plan;
++  if (!p || p.done) return;
++  if (p.stuck) {
++    v.plan = withTail(planRoute(p.stuckJunction, p.remainingStops, T, closed), null);
++    return;
++  }
++  const lastArrive = p.stops[p.stops.length - 1].arrive;
++  if (T >= lastArrive) {
++    p.done = true;
++    return;
++  }
++  let i = 0;
++  while (i < p.legs.length && T >= p.legs[i].t1) i++;
++  if (i >= p.legs.length) {
++    p.done = true;
++    return;
++  }
++  const leg = p.legs[i];
++  const remaining = p.stops.slice(i).map((s) => s.junction);
++  let partial = null;
++  let J;
++  let tReplan;
++  if (T <= leg.t0) {
++    J = leg.from;
++    tReplan = T;
++  } else {
++    // The van is mid-street (possibly on the bridge that just closed):
++    // it drives off the street first, then follows the new plan.
++    const d = (T - leg.t0) * leg.speed;
++    const points = tailOf(leg.points, d);
++    const length = lengthOf(points);
++    partial = {
++      street: leg.street,
++      dir: leg.dir,
++      from: leg.from,
++      to: leg.to,
++      points,
++      length,
++      speed: leg.speed,
++      t0: T,
++      t1: T + length / leg.speed,
++    };
++    J = leg.to;
++    tReplan = partial.t1;
++  }
++  v.plan = withTail(planRoute(J, remaining, tReplan, closed), partial);
++}
++
++function withTail(plan, partial) {
++  if (partial) plan.legs.unshift(partial);
++  return plan;
++}
++
++/** Create the fleet simulation. All vans leave their depots at time 0. */
++export function createSimulation() {
++  const sim = {
++    time: 0,
++    closed: new Set(),
++    vans: vans.map((data) => ({
++      data,
++      plan: planRoute(depots[data.depot].junction, data.stops, 0, new Set()),
++    })),
++    step(dt) {
++      sim.time += dt;
++    },
++    /** Close or open a bridge; every unfinished van re-routes at once. */
++    toggleBridge(streetId) {
++      const wasClosed = sim.closed.has(streetId);
++      if (wasClosed) sim.closed.delete(streetId);
++      else sim.closed.add(streetId);
++      let rerouted = 0;
++      let stuck = 0;
++      const signature = (plan) => plan.legs.map((l) => l.street * 2 + l.dir).join(",");
++      for (const v of sim.vans) {
++        if (v.plan.done) continue;
++        const before = v.plan.stuck;
++        const was = signature(v.plan);
++        replanVan(v, sim.time, sim.closed);
++        if (signature(v.plan) !== was) rerouted++;
++        if (v.plan.stuck && !before) stuck++;
++      }
++      return { closed: !wasClosed, rerouted, stuck };
++    },
++    /** Everything the UI needs about one van at time `T`. */
++    status(v, T = sim.time) {
++      const pos = vanPosition(v.plan, T);
++      const stops = v.plan.stops;
++      let next = -1;
++      for (let k = 0; k < stops.length; k++) {
++        if (stops[k].arrive > T || (stops[k].arrive <= T && T < stops[k].depart)) {
++          next = k;
++          break;
++        }
++      }
++      const arrival = v.plan.stuck ? null : formatClock(stops[stops.length - 1].arrive);
++      return { ...pos, next, arrival, total: stops.length };
++    },
++  };
++  return sim;
++}
+\ No newline at end of file
+diff --git a/src/main.js b/src/main.js
+index 2c61b95..e4c3a7d 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,3 +1,704 @@
+-import { buildings, junctions, streets, vans } from "./city.js";
++import * as THREE from "three";
++import { size, river, junctions, streets, buildings, parks, depots, vans } from "./city.js";
++import { createSimulation, formatClock, vanPosition } from "./fleet.js";
+ 
+-console.log(`${junctions.length} junctions, ${streets.length} streets, ${buildings.length} buildings, ${vans.length} vans`);
++// ---------------------------------------------------------------------------
++// Coordinate mapping: city space (x right, y down) → three space (x, up, z)
++// ---------------------------------------------------------------------------
++const W = size[0];
++const H = size[1];
++const px = (x) => x - W / 2;
++const pz = (y) => y - H / 2;
++
++const sim = createSimulation();
++
++// ---------------------------------------------------------------------------
++// Renderer / scene
++// ---------------------------------------------------------------------------
++const app = document.getElementById("app");
++const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
++renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
++renderer.setSize(window.innerWidth, window.innerHeight);
++app.appendChild(renderer.domElement);
++
++const scene = new THREE.Scene();
++scene.background = new THREE.Color(0x05070f);
++scene.fog = new THREE.Fog(0x05070f, 2600, 5600);
++
++const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 10, 9000);
++
++// Night lighting: everything "lit" is emissive, so cheap lights still read.
++const moonLight = new THREE.DirectionalLight(0x9db4ff, 0.55);
++moonLight.position.set(-1200, 2200, 800);
++scene.add(moonLight);
++scene.add(new THREE.AmbientLight(0x2a3352, 0.9));
++scene.add(new THREE.HemisphereLight(0x1b2440, 0x0a0d18, 0.5));
++
++// ---------------------------------------------------------------------------
++// Ground + river
++// ---------------------------------------------------------------------------
++{
++  const ground = new THREE.Mesh(
++    new THREE.PlaneGeometry(W * 1.6, H * 1.6),
++    new THREE.MeshLambertMaterial({ color: 0x0a0e1c })
++  );
++  ground.rotation.x = -Math.PI / 2;
++  ground.position.y = -2;
++  scene.add(ground);
++
++  const half = river.width / 2;
++  // ShapeGeometry lies in XY facing +z; rotating -π/2 about X maps (x,y)→(x,0,−y),
++  // so feed it −pz(y) to land city points at (px(x), pz(y)).
++  const pts = river.points.map(([x, y]) => new THREE.Vector2(px(x), -pz(y)));
++  const left = [];
++  const right = [];
++  for (let i = 0; i < pts.length; i++) {
++    const p = pts[i];
++    const prev = pts[Math.max(0, i - 1)];
++    const next = pts[Math.min(pts.length - 1, i + 1)];
++    const dx = next.x - prev.x;
++    const dy = next.y - prev.y;
++    const len = Math.hypot(dx, dy) || 1;
++    const nx = (-dy / len) * half;
++    const ny = (dx / len) * half;
++    left.push(new THREE.Vector2(p.x + nx, p.y + ny));
++    right.push(new THREE.Vector2(p.x - nx, p.y - ny));
++  }
++  const shape = new THREE.Shape();
++  shape.moveTo(left[0].x, left[0].y);
++  for (const p of left.slice(1)) shape.lineTo(p.x, p.y);
++  for (const p of right.slice().reverse()) shape.lineTo(p.x, p.y);
++  shape.closePath();
++  const riverMesh = new THREE.Mesh(
++    new THREE.ShapeGeometry(shape),
++    new THREE.MeshPhongMaterial({ color: 0x10264a, emissive: 0x061226, shininess: 90, specular: 0x335588 })
++  );
++  riverMesh.rotation.x = -Math.PI / 2;
++  riverMesh.position.y = 0.5;
++  scene.add(riverMesh);
++}
++
++// ---------------------------------------------------------------------------
++// Streets: one merged ribbon mesh per road class + lamp points.
++// ---------------------------------------------------------------------------
++{
++  const widths = { avenue: 18, street: 12, bridge: 15 };
++  const colors = { avenue: 0x2c3550, street: 0x242c44, bridge: 0x39445f };
++  const lifts = { avenue: 2, street: 1.4, bridge: 4 };
++
++  for (const cls of Object.keys(widths)) {
++    const pos = [];
++    const idx = [];
++    const half = widths[cls] / 2;
++    const y = lifts[cls];
++    for (const s of streets) {
++      if (s.kind !== cls) continue;
++      const a = junctions[s.from];
++      const b = junctions[s.to];
++      const ax = px(a[0]);
++      const az = pz(a[1]);
++      const bx = px(b[0]);
++      const bz = pz(b[1]);
++      const dx = bx - ax;
++      const dz = bz - az;
++      const len = Math.hypot(dx, dz) || 1;
++      const nx = (-dz / len) * half;
++      const nz = (dx / len) * half;
++      const base = pos.length / 3;
++      pos.push(
++        ax + nx, y, az + nz,
++        ax - nx, y, az - nz,
++        bx + nx, y, bz + nz,
++        bx - nx, y, bz - nz
++      );
++      idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
++    }
++    const geo = new THREE.BufferGeometry();
++    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
++    geo.setIndex(idx);
++    geo.computeVertexNormals();
++    scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: colors[cls], side: THREE.DoubleSide })));
++  }
++
++  // Warm street lamps at every junction (one cheap Points cloud).
++  const lampPos = [];
++  for (const [x, y] of junctions) lampPos.push(px(x), 6, pz(y));
++  const lampGeo = new THREE.BufferGeometry();
++  lampGeo.setAttribute("position", new THREE.Float32BufferAttribute(lampPos, 3));
++  scene.add(new THREE.Points(
++    lampGeo,
++    new THREE.PointsMaterial({
++      color: 0xffc873,
++      size: 13,
++      sizeAttenuation: true,
++      transparent: true,
++      opacity: 0.85,
++      depthWrite: false,
++    })
++  ));
++}
++
++// ---------------------------------------------------------------------------
++// Buildings: one merged mesh with a shared canvas window texture.
++// ---------------------------------------------------------------------------
++function makeWindowTexture() {
++  const c = document.createElement("canvas");
++  c.width = 64;
++  c.height = 128;
++  const g = c.getContext("2d");
++  g.fillStyle = "#0b0f1e";
++  g.fillRect(0, 0, 64, 128);
++  for (let i = 0; i < 4; i++) {
++    for (let j = 0; j < 10; j++) {
++      if (Math.random() < 0.45) {
++        const warm = Math.random() < 0.8;
++        g.fillStyle = warm
++          ? `rgba(255, ${190 + Math.floor(Math.random() * 40)}, 120, ${0.75 + Math.random() * 0.25})`
++          : `rgba(140, 200, 255, ${0.6 + Math.random() * 0.3})`;
++        g.fillRect(6 + i * 14, 6 + j * 12, 9, 7);
++      }
++    }
++  }
++  const tex = new THREE.CanvasTexture(c);
++  tex.colorSpace = THREE.SRGBColorSpace;
++  tex.wrapS = THREE.RepeatWrapping;
++  tex.wrapT = THREE.RepeatWrapping;
++  return tex;
++}
++
++{
++  const tex = makeWindowTexture();
++  const positions = [];
++  const normals = [];
++  const uvs = [];
++  const indices = [];
++  const shades = [];
++  let vBase = 0;
++
++  for (const b of buildings) {
++    const quad = b.outline.map(([x, y]) => [px(x), pz(y)]);
++    const [p0, p1, p2, p3] = quad;
++    const height = b.height;
++    const shade = 0.75 + Math.random() * 0.5;
++    const cx = (p0[0] + p1[0] + p2[0] + p3[0]) / 4;
++    const cz = (p0[1] + p1[1] + p2[1] + p3[1]) / 4;
++
++    for (let e = 0; e < 4; e++) {
++      const a = quad[e];
++      const c = quad[(e + 1) % 4];
++      const dx = c[0] - a[0];
++      const dz = c[1] - a[1];
++      const len = Math.hypot(dx, dz) || 1;
++      let nx = dz / len;
++      let nz = -dx / len;
++      // Point the normal away from the footprint centre.
++      const mx = (a[0] + c[0]) / 2 - cx;
++      const mz = (a[1] + c[1]) / 2 - cz;
++      if (mx * nx + mz * nz < 0) {
++        nx = -nx;
++        nz = -nz;
++      }
++      const base = vBase;
++      positions.push(a[0], 0, a[1], c[0], 0, c[1], c[0], height, c[1], a[0], height, a[1]);
++      for (let k = 0; k < 4; k++) normals.push(nx, 0, nz);
++      const uScale = len / 40;
++      uvs.push(0, 0, uScale, 0, uScale, 1, 0, 1);
++      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
++      shades.push(shade, shade, shade, shade);
++      vBase += 4;
++    }
++
++    // Roof.
++    positions.push(p0[0], height, p0[1], p1[0], height, p1[1], p2[0], height, p2[1], p3[0], height, p3[1]);
++    for (let k = 0; k < 4; k++) normals.push(0, 1, 0);
++    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
++    indices.push(vBase, vBase + 1, vBase + 2, vBase, vBase + 2, vBase + 3);
++    shades.push(shade * 0.4, shade * 0.4, shade * 0.4, shade * 0.4);
++    vBase += 4;
++  }
++
++  const geo = new THREE.BufferGeometry();
++  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
++  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
++  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
++  geo.setAttribute("shade", new THREE.Float32BufferAttribute(shades, 1));
++  geo.setIndex(indices);
++
++  const mat = new THREE.MeshPhongMaterial({
++    color: 0x141a2e,
++    emissive: 0xffffff,
++    emissiveMap: tex,
++    emissiveIntensity: 0.9,
++    shininess: 8,
++  });
++  // Per-vertex shade for variety without extra draw calls.
++  mat.onBeforeCompile = (shader) => {
++    shader.vertexShader = shader.vertexShader
++      .replace("#include <common>", "#include <common>\nattribute float shade;\nvarying float vShade;")
++      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShade = shade;");
++    shader.fragmentShader = shader.fragmentShader
++      .replace("#include <common>", "#include <common>\nvarying float vShade;")
++      .replace(
++        "#include <emissivemap_fragment>",
++        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vShade;"
++      );
++  };
++  scene.add(new THREE.Mesh(geo, mat));
++}
++
++// ---------------------------------------------------------------------------
++// Parks
++// ---------------------------------------------------------------------------
++for (const park of parks) {
++  const shape = new THREE.Shape();
++  park.outline.forEach(([x, y], i) => {
++    const X = px(x);
++    const Y = -pz(y);
++    if (i === 0) shape.moveTo(X, Y);
++    else shape.lineTo(X, Y);
++  });
++  shape.closePath();
++  const mesh = new THREE.Mesh(
++    new THREE.ShapeGeometry(shape),
++    new THREE.MeshLambertMaterial({ color: 0x0e2a1c })
++  );
++  mesh.rotation.x = -Math.PI / 2;
++  mesh.position.y = 1;
++  scene.add(mesh);
++}
++
++// ---------------------------------------------------------------------------
++// Depots + stop markers
++// ---------------------------------------------------------------------------
++{
++  const colors = [0xff8c42, 0x42b0ff, 0xc07bff, 0x67e8a5];
++  depots.forEach((d, i) => {
++    const [x, y] = junctions[d.junction];
++    const group = new THREE.Group();
++    const pad = new THREE.Mesh(
++      new THREE.CylinderGeometry(26, 26, 3, 24),
++      new THREE.MeshLambertMaterial({ color: 0x1a2138, emissive: colors[i % colors.length], emissiveIntensity: 0.25 })
++    );
++    const beacon = new THREE.Mesh(
++      new THREE.CylinderGeometry(3, 3, 46, 8),
++      new THREE.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, opacity: 0.75 })
++    );
++    beacon.position.y = 23;
++    group.add(pad, beacon);
++    group.position.set(px(x), 3, pz(y));
++    scene.add(group);
++  });
++
++  // Amber dots for every stop in every van route (deduped by junction).
++  const seen = new Set();
++  const dotPos = [];
++  for (const v of vans) {
++    for (const j of v.stops) {
++      if (seen.has(j)) continue;
++      seen.add(j);
++      const [x, y] = junctions[j];
++      dotPos.push(px(x), 3.5, pz(y));
++    }
++  }
++  const dotGeo = new THREE.BufferGeometry();
++  dotGeo.setAttribute("position", new THREE.Float32BufferAttribute(dotPos, 3));
++  scene.add(new THREE.Points(
++    dotGeo,
++    new THREE.PointsMaterial({
++      color: 0xffd166,
++      size: 12,
++      sizeAttenuation: true,
++      transparent: true,
++      opacity: 0.9,
++      depthWrite: false,
++    })
++  ));
++}
++
++// ---------------------------------------------------------------------------
++// Bridges: visual groups + generous invisible tap targets.
++// ---------------------------------------------------------------------------
++const bridgeVisuals = new Map();
++const tapTargets = [];
++{
++  for (const s of streets) {
++    if (s.kind !== "bridge") continue;
++    const a = junctions[s.from];
++    const b = junctions[s.to];
++    const ax = px(a[0]);
++    const az = pz(a[1]);
++    const bx = px(b[0]);
++    const bz = pz(b[1]);
++    const mx = (ax + bx) / 2;
++    const mz = (az + bz) / 2;
++    const len = Math.hypot(bx - ax, bz - az);
++    const angle = Math.atan2(bx - ax, bz - az);
++
++    const group = new THREE.Group();
++    const deckMat = new THREE.MeshLambertMaterial({ color: 0x39415c, emissive: 0x11162a, emissiveIntensity: 0.6 });
++    const railMat = new THREE.MeshBasicMaterial({ color: 0x8fa3cc, transparent: true, opacity: 0.9 });
++    const deck = new THREE.Mesh(new THREE.BoxGeometry(16, 3, len), deckMat);
++    deck.position.y = 4;
++    const railL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6, len), railMat);
++    railL.position.set(-8, 8, 0);
++    const railR = railL.clone();
++    railR.position.x = 8;
++    group.add(deck, railL, railR);
++    group.position.set(mx, 0, mz);
++    group.rotation.y = angle;
++    scene.add(group);
++
++    // Invisible but generous tap target covering bridge + approaches.
++    const tap = new THREE.Mesh(
++      new THREE.BoxGeometry(70, 60, len + 80),
++      new THREE.MeshBasicMaterial({ visible: false })
++    );
++    tap.position.set(mx, 20, mz);
++    tap.rotation.y = angle;
++    tap.userData.streetId = s.id;
++    scene.add(tap);
++    tapTargets.push(tap);
++
++    bridgeVisuals.set(s.id, { deckMat, railMat });
++  }
++}
++
++function paintBridges() {
++  for (const [id, v] of bridgeVisuals) {
++    if (sim.closed.has(id)) {
++      v.deckMat.color.setHex(0x5c2233);
++      v.deckMat.emissive.setHex(0x991133);
++      v.deckMat.emissiveIntensity = 0.8;
++      v.railMat.color.setHex(0xff5577);
++    } else {
++      v.deckMat.color.setHex(0x39415c);
++      v.deckMat.emissive.setHex(0x11162a);
++      v.deckMat.emissiveIntensity = 0.6;
++      v.railMat.color.setHex(0x8fa3cc);
++    }
++  }
++}
++
++// ---------------------------------------------------------------------------
++// Vans: body + headlight cone + coloured glow + floating number tag.
++// ---------------------------------------------------------------------------
++const VAN_COLORS = [0xff6b6b, 0x4ecdc4, 0xffe66d, 0x6a8cff, 0xff9f43, 0xa29bfe,
++  0x55efc4, 0xfd79a8, 0x74b9ff, 0xfab1a0, 0x00cec9, 0xe17055];
++const vanColor = (i) => VAN_COLORS[i % VAN_COLORS.length];
++const hex = (i) => `#${vanColor(i).toString(16).padStart(6, "0")}`;
++
++function makeTagSprite(num) {
++  const c = document.createElement("canvas");
++  c.width = 128;
++  c.height = 64;
++  const g = c.getContext("2d");
++  g.fillStyle = "rgba(10, 14, 26, 0.85)";
++  g.beginPath();
++  g.roundRect(4, 4, 120, 56, 18);
++  g.fill();
++  g.strokeStyle = "rgba(255,255,255,0.35)";
++  g.lineWidth = 3;
++  g.stroke();
++  g.fillStyle = "#ffffff";
++  g.font = "bold 34px system-ui, sans-serif";
++  g.textAlign = "center";
++  g.textBaseline = "middle";
++  g.fillText(`V${num}`, 64, 34);
++  const tex = new THREE.CanvasTexture(c);
++  tex.colorSpace = THREE.SRGBColorSpace;
++  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
++  sprite.scale.set(46, 23, 1);
++  return sprite;
++}
++
++const vanObjects = vans.map((v, i) => {
++  const color = vanColor(i);
++  const group = new THREE.Group();
++  const body = new THREE.Mesh(
++    new THREE.BoxGeometry(9, 7, 16),
++    new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.35, shininess: 60 })
++  );
++  body.position.y = 5;
++  const cab = new THREE.Mesh(
++    new THREE.BoxGeometry(8, 5, 6),
++    new THREE.MeshPhongMaterial({ color: 0x1a2138, emissive: 0x334466, emissiveIntensity: 0.4 })
++  );
++  cab.position.set(0, 8.5, 4.5);
++  const glow = new THREE.Mesh(
++    new THREE.PlaneGeometry(26, 34),
++    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending })
++  );
++  glow.rotation.x = -Math.PI / 2;
++  glow.position.y = 0.6;
++  const head = new THREE.Mesh(
++    new THREE.ConeGeometry(5, 26, 12, 1, true),
++    new THREE.MeshBasicMaterial({
++      color: 0xfff2c4,
++      transparent: true,
++      opacity: 0.22,
++      depthWrite: false,
++      blending: THREE.AdditiveBlending,
++      side: THREE.DoubleSide,
++    })
++  );
++  head.rotation.x = Math.PI / 2 + 0.18;
++  head.position.set(0, 4, 20);
++  const tag = makeTagSprite(i + 1);
++  tag.position.y = 34;
++  group.add(body, cab, glow, head, tag);
++  scene.add(group);
++  return { group, body, glow, head };
++});
++
++// Route glow ribbons per van, rebuilt only when a plan changes.
++const routeMeshes = vans.map((v, i) => {
++  const mesh = new THREE.Mesh(
++    new THREE.BufferGeometry(),
++    new THREE.MeshBasicMaterial({
++      color: vanColor(i),
++      transparent: true,
++      opacity: 0.5,
++      depthWrite: false,
++      blending: THREE.AdditiveBlending,
++      side: THREE.DoubleSide,
++    })
++  );
++  scene.add(mesh);
++  return mesh;
++});
++
++function rebuildRouteMesh(vanIndex) {
++  const plan = sim.vans[vanIndex].plan;
++  const mesh = routeMeshes[vanIndex];
++  const pos = [];
++  const idx = [];
++  const half = 3.2;
++  let vBase = 0;
++  for (const leg of plan.legs) {
++    for (let i = 0; i < leg.points.length - 1; i++) {
++      const [ax, ay] = leg.points[i];
++      const [bx, by] = leg.points[i + 1];
++      const dx = bx - ax;
++      const dy = by - ay;
++      const len = Math.hypot(dx, dy);
++      if (len < 0.001) continue;
++      const nx = (-dy / len) * half;
++      const ny = (dx / len) * half;
++      const az = pz(ay);
++      const bz = pz(by);
++      const AX = px(ax);
++      const BX = px(bx);
++      pos.push(AX + nx, 2.6, az + ny, AX - nx, 2.6, az - ny, BX + nx, 2.6, bz + ny, BX - nx, 2.6, bz - ny);
++      idx.push(vBase, vBase + 1, vBase + 2, vBase + 1, vBase + 3, vBase + 2);
++      vBase += 4;
++    }
++  }
++  mesh.geometry.dispose();
++  const geo = new THREE.BufferGeometry();
++  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
++  geo.setIndex(idx);
++  mesh.geometry = geo;
++  mesh.visible = pos.length > 0;
++}
++
++// ---------------------------------------------------------------------------
++// Camera: slow auto-orbit; drag to rotate, wheel to zoom, tap a van card to
++// follow it.
++// ---------------------------------------------------------------------------
++const cam = {
++  target: new THREE.Vector3(0, 0, 0),
++  distance: 2800,
++  azimuth: 0.6,
++  polar: 0.8,
++  auto: true,
++  followVan: -1,
++};
++
++const followPoint = new THREE.Vector3();
++function applyCamera(dt) {
++  if (cam.followVan >= 0) {
++    const st = vanPosition(sim.vans[cam.followVan].plan, sim.time);
++    followPoint.set(px(st.x), 0, pz(st.y));
++    cam.target.lerp(followPoint, Math.min(1, dt * 3));
++  }
++  if (cam.auto && cam.followVan < 0) cam.azimuth += dt * 0.03;
++  const sp = Math.sin(cam.polar);
++  camera.position.set(
++    cam.target.x + cam.distance * sp * Math.sin(cam.azimuth),
++    cam.target.y + cam.distance * Math.cos(cam.polar),
++    cam.target.z + cam.distance * sp * Math.cos(cam.azimuth)
++  );
++  camera.lookAt(cam.target);
++}
++
++// ---------------------------------------------------------------------------
++// HUD
++// ---------------------------------------------------------------------------
++const clockEl = document.getElementById("clock");
++const statusEl = document.getElementById("status");
++const vanListEl = document.getElementById("vanlist");
++const toastEl = document.getElementById("toast");
++let toastTimer = 0;
++
++function toast(msg) {
++  toastEl.textContent = msg;
++  toastEl.classList.add("show");
++  clearTimeout(toastTimer);
++  toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
++}
++
++const cardEls = vans.map((v, i) => {
++  const card = document.createElement("button");
++  card.className = "card";
++  card.innerHTML = `
++    <span class="dot" style="background:${hex(i)}"></span>
++    <span class="card-name">Van ${i + 1}</span>
++    <span class="card-status"></span>
++    <span class="card-eta"></span>`;
++  card.addEventListener("click", () => {
++    if (cam.followVan === i) {
++      cam.followVan = -1;
++      cam.auto = true;
++      card.classList.remove("active");
++    } else {
++      cam.followVan = i;
++      cam.auto = false;
++      cam.distance = Math.min(cam.distance, 900);
++      for (const c of cardEls) c.classList.remove("active");
++      card.classList.add("active");
++    }
++  });
++  vanListEl.appendChild(card);
++  return card;
++});
++
++function updateHUD() {
++  const T = sim.time;
++  clockEl.textContent = formatClock(T);
++  let stuckCount = 0;
++  for (let i = 0; i < vans.length; i++) {
++    const st = sim.status(sim.vans[i], T);
++    const card = cardEls[i];
++    const statusSpan = card.querySelector(".card-status");
++    const etaSpan = card.querySelector(".card-eta");
++    if (st.arrival === null) {
++      statusSpan.textContent = "no route";
++      statusSpan.className = "card-status stuck";
++      etaSpan.textContent = "—";
++      stuckCount++;
++    } else if (st.phase === "arrived") {
++      statusSpan.textContent = "arrived";
++      statusSpan.className = "card-status done";
++      etaSpan.textContent = st.arrival;
++    } else if (st.phase === "waiting") {
++      statusSpan.textContent = `stop ${st.next + 1}/${st.total}`;
++      statusSpan.className = "card-status";
++      etaSpan.textContent = st.arrival;
++    } else {
++      statusSpan.textContent = `→ stop ${st.next + 1}/${st.total}`;
++      statusSpan.className = "card-status";
++      etaSpan.textContent = st.arrival;
++    }
++  }
++  statusEl.textContent = stuckCount > 0
++    ? `${stuckCount} van${stuckCount > 1 ? "s" : ""} with no route`
++    : "All vans on route";
++  statusEl.classList.toggle("alert", stuckCount > 0);
++}
++
++// ---------------------------------------------------------------------------
++// Input
++// ---------------------------------------------------------------------------
++const raycaster = new THREE.Raycaster();
++let dragging = false;
++let moved = 0;
++let lastX = 0;
++let lastY = 0;
++
++renderer.domElement.addEventListener("pointerdown", (e) => {
++  dragging = true;
++  moved = 0;
++  lastX = e.clientX;
++  lastY = e.clientY;
++});
++renderer.domElement.addEventListener("pointermove", (e) => {
++  if (!dragging) return;
++  const dx = e.clientX - lastX;
++  const dy = e.clientY - lastY;
++  moved += Math.abs(dx) + Math.abs(dy);
++  lastX = e.clientX;
++  lastY = e.clientY;
++  if (moved > 8) {
++    cam.auto = false;
++    cam.azimuth -= dx * 0.005;
++    cam.polar = Math.min(1.35, Math.max(0.35, cam.polar - dy * 0.004));
++  }
++});
++renderer.domElement.addEventListener("pointerup", (e) => {
++  dragging = false;
++  if (moved > 8) return;
++  const ndc = new THREE.Vector2(
++    (e.clientX / window.innerWidth) * 2 - 1,
++    -(e.clientY / window.innerHeight) * 2 + 1
++  );
++  raycaster.setFromCamera(ndc, camera);
++  const hits = raycaster.intersectObjects(tapTargets, false);
++  if (hits.length > 0) {
++    const res = sim.toggleBridge(hits[0].object.userData.streetId);
++    if (res.closed) {
++      toast(`Bridge closed — ${res.rerouted} van${res.rerouted === 1 ? "" : "s"} re-routed`);
++      if (res.stuck > 0) toast(`No route left for ${res.stuck} van${res.stuck === 1 ? "" : "s"}`);
++    } else {
++      toast("Bridge reopened");
++    }
++    for (let i = 0; i < vans.length; i++) rebuildRouteMesh(i);
++  }
++});
++renderer.domElement.addEventListener("wheel", (e) => {
++  cam.distance = Math.min(4200, Math.max(500, cam.distance + e.deltaY * 1.6));
++}, { passive: true });
++
++// ---------------------------------------------------------------------------
++// Main loop: simulation runs at 10× real time.
++// ---------------------------------------------------------------------------
++let last = performance.now();
++let hudAccum = 0;
++
++for (let i = 0; i < vans.length; i++) rebuildRouteMesh(i);
++
++function frame(now) {
++  const dtReal = Math.min(0.05, (now - last) / 1000);
++  last = now;
++  sim.step(dtReal * 10);
++
++  for (let i = 0; i < vans.length; i++) {
++    const st = vanPosition(sim.vans[i].plan, sim.time);
++    const obj = vanObjects[i];
++    obj.group.position.set(px(st.x), 0, pz(st.y));
++    obj.group.rotation.y = st.heading;
++    const driving = st.phase === "driving";
++    obj.head.visible = driving;
++    obj.glow.material.opacity = driving ? 0.3 : 0.12;
++    obj.body.material.emissiveIntensity = driving ? 0.45 : 0.2;
++  }
++
++  paintBridges();
++  applyCamera(dtReal);
++  renderer.render(scene, camera);
++
++  hudAccum += dtReal;
++  if (hudAccum > 0.25) {
++    hudAccum = 0;
++    updateHUD();
++  }
++  requestAnimationFrame(frame);
++}
++
++window.addEventListener("resize", () => {
++  camera.aspect = window.innerWidth / window.innerHeight;
++  camera.updateProjectionMatrix();
++  renderer.setSize(window.innerWidth, window.innerHeight);
++});
++
++updateHUD();
++requestAnimationFrame(frame);
+\ No newline at end of file
+diff --git a/src/routing.js b/src/routing.js
+new file mode 100644
+index 0000000..2647399
+--- /dev/null
++++ b/src/routing.js
+@@ -0,0 +1,80 @@
++/** Street-network routing. Pure data in, pure data out; no rendering in here. */
++import { junctions, streets, speeds } from "./city.js";
++
++/** Length of each street's polyline, in metres, indexed by street id. */
++export const streetLengths = streets.map((s) => {
++  let d = 0;
++  for (let i = 1; i < s.points.length; i++) {
++    d += Math.hypot(s.points[i][0] - s.points[i - 1][0], s.points[i][1] - s.points[i - 1][1]);
++  }
++  return d;
++});
++
++/** Adjacency list: for every junction, the edges that touch it. */
++export function buildGraph() {
++  const graph = junctions.map(() => []);
++  for (const s of streets) {
++    const len = streetLengths[s.id];
++    const speed = speeds[s.kind];
++    graph[s.from].push({ to: s.to, street: s.id, dir: 1, len, speed });
++    graph[s.to].push({ to: s.from, street: s.id, dir: -1, len, speed });
++  }
++  return graph;
++}
++
++export const graph = buildGraph();
++
++/**
++ * Fastest time between two junctions, ignoring any street in `closed`.
++ * Returns { path, time, length } where path is a list of
++ * { street, dir, from, to } hops, or null when there is no way.
++ */
++export function shortestPath(from, to, closed = new Set()) {
++  if (from === to) return { path: [], time: 0, length: 0 };
++  const n = junctions.length;
++  const dist = new Float64Array(n).fill(Infinity);
++  const prev = new Int32Array(n).fill(-1);
++  const prevStreet = new Int32Array(n).fill(-1);
++  const prevDir = new Int8Array(n);
++  const done = new Uint8Array(n);
++  dist[from] = 0;
++  for (;;) {
++    let u = -1;
++    let best = Infinity;
++    for (let i = 0; i < n; i++) {
++      if (!done[i] && dist[i] < best) {
++        best = dist[i];
++        u = i;
++      }
++    }
++    if (u === -1 || u === to) break;
++    done[u] = 1;
++    for (const e of graph[u]) {
++      if (closed.has(e.street)) continue;
++      const nd = dist[u] + e.len / e.speed;
++      if (nd < dist[e.to]) {
++        dist[e.to] = nd;
++        prev[e.to] = u;
++        prevStreet[e.to] = e.street;
++        prevDir[e.to] = e.dir;
++      }
++    }
++  }
++  if (!isFinite(dist[to])) return null;
++  const path = [];
++  let cur = to;
++  while (cur !== from) {
++    path.push({ street: prevStreet[cur], dir: prevDir[cur], from: prev[cur], to: cur });
++    cur = prev[cur];
++  }
++  path.reverse();
++  let length = 0;
++  for (const hop of path) length += streetLengths[hop.street];
++  return { path, time: dist[to], length };
++}
++
++/** A street's polyline oriented for travel in direction `dir` (1 or -1). */
++export function orientedPoints(streetId, dir) {
++  const points = streets[streetId].points;
++  return dir === 1 ? points : points.slice().reverse();
++}
+\ No newline at end of file
+diff --git a/test/fleet.test.js b/test/fleet.test.js
+new file mode 100644
+index 0000000..f9e2d19
+--- /dev/null
++++ b/test/fleet.test.js
+@@ -0,0 +1,124 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { depots, junctions, streets } from "../src/city.js";
++import { createSimulation, formatClock, vanPosition } from "../src/fleet.js";
++
++const isBridge = (streetId) => streets[streetId].kind === "bridge";
++
++test("the clock starts at 21:40 and wraps past midnight", () => {
++  assert.equal(formatClock(0), "21:40");
++  assert.equal(formatClock(20 * 60), "22:00");
++  assert.equal(formatClock(2 * 3600 + 20 * 60), "00:00");
++});
++
++test("every van starts at its depot", () => {
++  const sim = createSimulation();
++  for (const v of sim.vans) {
++    const [x, y] = junctions[depots[v.data.depot].junction];
++    const pos = vanPosition(v.plan, 0);
++    assert.equal(pos.phase, "atDepot");
++    assert.equal(pos.x, x);
++    assert.equal(pos.y, y);
++    assert.equal(v.plan.stuck, false);
++  }
++});
++
++test("a van drives its stops in order and arrives readable", () => {
++  const sim = createSimulation();
++  for (const v of sim.vans) {
++    assert.deepEqual(v.plan.stops.map((s) => s.junction), v.data.stops, "stops in order");
++    const last = v.plan.stops.at(-1);
++    const status = sim.status(v, last.arrive);
++    assert.equal(status.phase, "arrived");
++    assert.match(status.arrival, /^\d{2}:\d{2}$/);
++    // it really is at its last stop then
++    const [x, y] = junctions[last.junction];
++    assert.ok(Math.abs(status.x - x) < 1e-6 && Math.abs(status.y - y) < 1e-6);
++  }
++});
++
++test("arrivals happen after the 21:40 start and stops take a minute", () => {
++  const sim = createSimulation();
++  for (const v of sim.vans) {
++    for (let k = 1; k < v.plan.stops.length; k++) {
++      assert.ok(v.plan.stops[k].arrive > v.plan.stops[k - 1].depart, "one stop at a time");
++    }
++    assert.ok(v.plan.stops[0].arrive > 0);
++  }
++});
++
++test("closing a bridge re-routes the vans that used it", () => {
++  const sim = createSimulation();
++  // find a van whose initial plan crosses a bridge
++  let target = null;
++  for (const v of sim.vans) {
++    const leg = v.plan.legs.find((l) => isBridge(l.street));
++    if (leg) {
++      target = { v, street: leg.street };
++      break;
++    }
++  }
++  assert.ok(target, "some van crosses a bridge");
++  const { closed, rerouted } = sim.toggleBridge(target.street);
++  assert.equal(closed, true);
++  assert.ok(rerouted >= 1);
++  const plan = target.v.plan;
++  if (!plan.stuck) {
++    assert.ok(!plan.legs.some((l) => l.street === target.street), "the closed bridge is avoided");
++  }
++});
++
++test("a van on a bridge when it closes drives off it first", () => {
++  const sim = createSimulation();
++  let target = null;
++  for (const v of sim.vans) {
++    for (const leg of v.plan.legs) {
++      if (isBridge(leg.street) && leg.t1 - leg.t0 > 4) {
++        target = { v, leg, t: (leg.t0 + leg.t1) / 2 };
++        break;
++      }
++    }
++    if (target) break;
++  }
++  assert.ok(target, "some van spends time on a bridge");
++  sim.time = target.t;
++  const posBefore = vanPosition(target.v.plan, target.t + 0.5);
++  assert.equal(posBefore.phase, "driving");
++  sim.toggleBridge(target.leg.street);
++  // the first leg of the new plan is still the bridge: it drives off
++  assert.equal(target.v.plan.legs[0].street, target.leg.street);
++  const posAfter = vanPosition(target.v.plan, target.t + 0.5);
++  assert.equal(posAfter.phase, "driving");
++  assert.ok(
++    Math.hypot(posAfter.x - posBefore.x, posAfter.y - posBefore.y) < 20,
++    "the van keeps going along the bridge"
++  );
++  // ...and once off, the bridge is not used again
++  const rest = target.v.plan.legs.slice(1);
++  assert.ok(!rest.some((l) => l.street === target.leg.street), "no crossing back");
++});
++
++test("with every bridge closed some vans say they have no way", () => {
++  const sim = createSimulation();
++  for (const id of streets.filter((s) => isBridge(s.id)).map((s) => s.id)) {
++    sim.toggleBridge(id);
++  }
++  const stuck = sim.vans.filter((v) => v.plan.stuck);
++  assert.ok(stuck.length >= 1, "at least one van has no way left");
++  for (const v of stuck) {
++    assert.equal(sim.status(v).arrival, null, "no arrival time to show");
++  }
++});
++
++test("reopening the bridges sends the stuck vans on their way", () => {
++  const sim = createSimulation();
++  const bridgeIds = streets.filter((s) => isBridge(s.id)).map((s) => s.id);
++  for (const id of bridgeIds) sim.toggleBridge(id);
++  sim.time = 120;
++  for (const id of bridgeIds) sim.toggleBridge(id);
++  sim.time = 7200;
++  for (const v of sim.vans) {
++    assert.equal(v.plan.stuck, false, "every van finds a way again");
++    assert.equal(vanPosition(v.plan, sim.time).phase, "arrived");
++  }
++});
+\ No newline at end of file
+diff --git a/test/routing.test.js b/test/routing.test.js
+new file mode 100644
+index 0000000..8bb7991
+--- /dev/null
++++ b/test/routing.test.js
+@@ -0,0 +1,103 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { junctions, streets, speeds } from "../src/city.js";
++import { graph, shortestPath, streetLengths } from "../src/routing.js";
++
++const bridgeIds = streets.filter((s) => s.kind === "bridge").map((s) => s.id);
++
++/** Connected components of the street network with `closed` streets removed. */
++function components(closed) {
++  const seen = new Set();
++  const comps = [];
++  for (let i = 0; i < junctions.length; i++) {
++    if (seen.has(i)) continue;
++    const stack = [i];
++    const comp = [];
++    seen.add(i);
++    while (stack.length) {
++      const u = stack.pop();
++      comp.push(u);
++      for (const e of graph[u]) {
++        if (closed.has(e.street) || seen.has(e.to)) continue;
++        seen.add(e.to);
++        stack.push(e.to);
++      }
++    }
++    comps.push(comp);
++  }
++  return comps;
++}
++
++test("a path is continuous from start to end", () => {
++  for (const [from, to] of [
++    [0, 121],
++    [42, 108],
++    [84, 3],
++    [113, 19],
++  ]) {
++    const route = shortestPath(from, to);
++    assert.ok(route, `path ${from} -> ${to} exists`);
++    assert.equal(route.path[0].from, from);
++    assert.equal(route.path.at(-1).to, to);
++    for (let i = 1; i < route.path.length; i++) {
++      assert.equal(route.path[i].from, route.path[i - 1].to, "hops connect");
++    }
++  }
++});
++
++test("the same junction is an empty path", () => {
++  const route = shortestPath(50, 50);
++  assert.deepEqual(route.path, []);
++  assert.equal(route.time, 0);
++});
++
++test("travel time and length add up along the path", () => {
++  const route = shortestPath(0, 108);
++  let time = 0;
++  let length = 0;
++  for (const hop of route.path) {
++    const s = streets[hop.street];
++    length += streetLengths[s.id];
++    time += streetLengths[s.id] / speeds[s.kind];
++  }
++  assert.ok(Math.abs(time - route.time) < 1e-6);
++  assert.ok(Math.abs(length - route.length) < 1e-6);
++});
++
++test("a closed bridge is never used", () => {
++  for (const id of bridgeIds) {
++    const closed = new Set([id]);
++    for (const [from, to] of [
++      [15, 17],
++      [54, 56],
++      [89, 90],
++      [107, 108],
++      [0, 121],
++      [42, 108],
++    ]) {
++      const route = shortestPath(from, to, closed);
++      if (route) {
++        assert.ok(
++          !route.path.some((hop) => hop.street === id),
++          `street ${id} stays out of the way`
++        );
++      }
++    }
++  }
++});
++
++test("with every bridge closed the city falls into two halves", () => {
++  const closed = new Set(bridgeIds);
++  const comps = components(closed);
++  assert.equal(comps.length, 2, "two halves");
++  const [a, b] = comps;
++  assert.ok(shortestPath(a[0], b[0], closed) === null, "no way across");
++  assert.ok(shortestPath(a[0], a[1], new Set()) !== null, "within a half there is a way");
++});
++
++test("with one bridge closed the city is still connected", () => {
++  for (const id of bridgeIds) {
++    const comps = components(new Set([id]));
++    assert.equal(comps.length, 1, `closing ${id} alone keeps the city in one piece`);
++  }
++});
+\ No newline at end of file

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Turns a recording (screencast frames + timeline.json from record.mjs) into the demo videos and README GIF.
- * Speed marks compress waits, camera marks ease the crop toward the element of interest, and each frame sits in a
- * phone frame under its caption. Frames are resampled from their paint timestamps to a steady rate, composed with
+ * Speed marks compress waits, camera marks ease the crop toward the element of interest, a ring marks each tap, and
+ * each frame sits in a phone frame under its caption. Frames are resampled from their paint timestamps to a steady rate, composed with
  * sharp, and encoded by ffmpeg in Docker (never a host install): an H.264 MP4 and a VP9 WebM at 30 fps, and a
  * palettegen/paletteuse GIF at 20 fps or fewer, cut until it fits GIF_MAX_BYTES.
  * Usage: node scripts/demo/encode.mjs <recording-dir> [out.gif] [--stills 4,9.5]
@@ -19,7 +19,7 @@ const SCALE = 1;
 const SCREEN_W = Math.round(VIEWPORT.width * SCALE);
 const SCREEN_H = Math.round(VIEWPORT.height * SCALE);
 const BEZEL = 8;
-const SIDE = 40;
+const SIDE = 16;
 const BAND = 124;
 // Output canvas and where the phone screen sits on it, in output pixels. Both sides are even, as yuv420p needs.
 export const LAYOUT = {
@@ -35,9 +35,14 @@ export const GIF_SCALES = [1, 0.9, 0.8];
 export const GIF_MAX_BYTES = 6 * 1024 * 1024;
 export const FFMPEG_IMAGE = process.env.DEMO_FFMPEG_IMAGE || "jrottenberg/ffmpeg:7.1-ubuntu2404";
 const EASE_S = 0.8;
-const TITLE_S = 2.0;
-const END_S = 1.8;
+const TITLE_S = 2.5;
+const END_S = 3;
 const FADE_S = 0.35;
+// A tap's ring shows for TAP_S and tightens at TAP_PRESS_S, when record.mjs clicks.
+const TAP_S = 0.7;
+export const TAP_PRESS_S = 0.6;
+// A dragging finger has a mark per picture, so each shows only until the next.
+const HELD_S = 0.1;
 
 export const ease = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -89,6 +94,8 @@ export function plan(tl, fps = FPS) {
   const map = timeMap(tl.speeds, tl.t0);
   const camera = cameraPath(tl.cameras, map);
   const stageAt = (t) => { let c = tl.captions[0]; for (const m of tl.captions) if (m.t <= t) c = m; return c?.stage; };
+  const taps = (tl.taps ?? []).map((tap) => ({ ...tap, o: map.out(tap.t) }));
+  const tapAt = (o) => { const tap = taps.findLast((item) => item.o <= o && o < item.o + (item.held ? HELD_S : TAP_S)); return tap && { points: tap.points, pressed: Boolean(tap.held) || o >= tap.o + TAP_PRESS_S }; };
   const length = map.out(tl.t1);
   const body = [];
   let f = 0;
@@ -96,7 +103,7 @@ export function plan(tl, fps = FPS) {
     const o = i / fps;
     const t = map.back(o);
     while (f + 1 < frames.length && frames[f + 1].t <= t) f++;
-    body.push({ kind: "body", file: frames[f].file, rect: camera(o), stage: stageAt(t) });
+    body.push({ kind: "body", file: frames[f].file, rect: camera(o), stage: stageAt(t), tap: tapAt(o) });
   }
   const fade = Math.round(FADE_S * fps);
   const out = [];
@@ -119,6 +126,12 @@ async function crop(file, box, frameScale, s) {
   return sharp(moved).extract({ left: 0, top: 0, width: s.width, height: s.height }).png().toBuffer();
 }
 
+/** A ring for each finger, at its place in the cropped screen. */
+function tapRing({ points, pressed }, rect, s) {
+  const rings = points.map(({ x, y }) => `<circle cx="${(x - rect.x) * s.width / rect.w}" cy="${(y - rect.y) * s.height / rect.h}" r="${pressed ? 17 : 25}" fill="#ffb143" fill-opacity="${pressed ? 0.6 : 0.3}" stroke="#fff" stroke-width="3"/>`);
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${s.width}" height="${s.height}">${rings.join("")}</svg>`);
+}
+
 function mix(a, b, k) {
   const out = Buffer.alloc(a.length);
   for (let i = 0; i < a.length; i++) out[i] = a[i] + (b[i] - a[i]) * k;
@@ -138,13 +151,13 @@ export async function renderFrames(dir, tl, outDir, fps) {
   const end = await raw(sharp(join(dir, tl.end)));
   const firstBody = p.frames[p.bodyStart], lastBody = p.frames[p.frames.length - 1 - Math.round(END_S * fps) - Math.round(FADE_S * fps)];
   const compose = async (fr) => {
-    const screen = await sharp(await crop(join(dir, fr.file), fr.rect, frameScale, s)).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+    const screen = await sharp(await crop(join(dir, fr.file), fr.rect, frameScale, s)).composite([...(fr.tap ? [{ input: tapRing(fr.tap, fr.rect, s) }] : []), { input: mask, blend: "dest-in" }]).png().toBuffer();
     return raw(sharp(join(dir, fr.stage)).composite([{ input: screen, left: s.left, top: s.top }]));
   };
   const first = await compose(firstBody), last = await compose(lastBody);
   let prevKey = null, prevPng = null;
   for (const [i, fr] of p.frames.entries()) {
-    const key = fr.kind === "body" ? `${fr.file}|${fr.stage}|${fr.rect.x},${fr.rect.y},${fr.rect.w},${fr.rect.h}` : fr.kind + (fr.k ?? "");
+    const key = fr.kind === "body" ? `${fr.file}|${fr.stage}|${fr.rect.x},${fr.rect.y},${fr.rect.w},${fr.rect.h}|${JSON.stringify(fr.tap)}` : fr.kind + (fr.k ?? "");
     if (key !== prevKey) {
       const rgba = fr.kind === "title" ? title : fr.kind === "end" ? end : fr.kind === "fade-in" ? mix(title, first, fr.k) : fr.kind === "fade-out" ? mix(last, end, fr.k) : await compose(fr);
       prevPng = await sharp(rgba, size).png({ compressionLevel: 1 }).toBuffer();
@@ -167,7 +180,7 @@ export const MP4_ARGS = ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-p
 export const WEBM_ARGS = ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", "-pix_fmt", "yuv420p"];
 export function gifFilter(scale = 1) {
   const resize = scale === 1 ? "" : `scale=${Math.round(LAYOUT.width * scale / 2) * 2}:-2:flags=lanczos,`;
-  return `${resize}split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`;
+  return `${resize}split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`;
 }
 /** GIF attempts in order: every rate at full size first, then smaller widths at the lowest rate. */
 export const gifAttempts = () => [...GIF_FPS.map((fps) => ({ fps, scale: 1 })), ...GIF_SCALES.slice(1).map((scale) => ({ fps: GIF_FPS.at(-1), scale }))];
@@ -182,10 +195,12 @@ export async function encode(dir, out, { stills = [] } = {}) {
   ffmpeg(dir, [...input(FPS, "out-30"), ...MP4_ARGS, "out.mp4"]);
   ffmpeg(dir, [...input(FPS, "out-30"), ...WEBM_ARGS, "out.webm"]);
   await sharp(video.title, { raw: { width: LAYOUT.width, height: LAYOUT.height, channels: 4 } }).png().toFile(join(dir, "out-poster.png"));
+  // The GIF stores every changed pixel, so it leaves out the filmed maps' extra pictures.
+  const light = { ...tl, frames: tl.frames.filter((frame) => !frame.extra) };
   let gif = null;
   for (const { fps, scale } of gifAttempts()) {
     const sub = `out-${fps}`;
-    if (fps !== FPS) await renderFrames(dir, tl, join(dir, sub), fps);
+    if (fps !== FPS) await renderFrames(dir, light, join(dir, sub), fps);
     ffmpeg(dir, [...input(fps, sub), "-filter_complex", gifFilter(scale), "-loop", "0", "out.gif"]);
     gif = { fps, scale, bytes: statSync(join(dir, "out.gif")).size };
     if (gif.bytes <= GIF_MAX_BYTES) break;

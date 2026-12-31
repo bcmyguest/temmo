@@ -219,7 +219,7 @@ export function demoVideo(md) {
   return md.replace(/^<img src="(?:\.\/)?demo\.gif" alt="([^"]*)"[^>]*?\/?>$/m, (_m, alt) =>
     [
       '<p align="center">',
-      `<video autoplay muted loop playsinline width="390" height="815" poster="demo-poster.png" aria-label="${alt}">`,
+      `<video autoplay muted loop playsinline width="390" height="905" poster="demo-poster.png" aria-label="${alt}">`,
       '<source src="demo.webm" type="video/webm" />',
       '<source src="demo.mp4" type="video/mp4" />',
       `<img src="demo.gif" alt="${alt}" width="390" />`,

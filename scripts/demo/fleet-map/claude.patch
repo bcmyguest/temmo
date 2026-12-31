@@ -1,0 +1,3675 @@
+diff --git a/README.md b/README.md
+index 18481f2..2dd623b 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # Fleet map
+ 
+-Dispatchers and customers open this page on a phone. `src/city.js` holds the city, the streets, the bridges and the vans. The page is still blank.
++Dispatchers and customers open this page on a phone. `src/city.js` holds the city, the streets, the bridges and the vans.
+ 
+ Run `npm ci` first. `npm run dev` serves the page; `npm run build`, `npm test` and `npm run lint` check it. `three` is installed.
+ 
+@@ -19,3 +19,15 @@ Run `npm ci` first. `npm run dev` serves the page; `npm run build`, `npm test` a
+ ## Quality
+ 
+ Quality counts. Make it look like a product someone would show a customer: lit buildings, moving vans with headlights, glowing routes, a camera that moves.
++
++## How it works
++
++- `src/routing.js` finds the fastest way between two junctions. `src/fleet.js` makes each van's timetable from it, and a new one when a bridge changes. Both run without a browser and hold no drawing code.
++- A van finishes the street it is in before it takes a new route. This also gets it off a bridge that closes. A van with no way to its last stop still serves the stops it can reach, then waits until a bridge opens.
++- A van's place comes from its timetable and the clock, not from frame to frame, so a slow phone shows the same times.
++- `src/path.js` turns a timetable into the line that the van and its glowing route share. Vans in the same street get lanes beside each other.
++- `src/scene/` draws the city. The buildings are one mesh and every material is a small shader, so a frame takes under 20 draw calls. There are no shadows and no second pass.
++- `src/camera.js` flies in, follows a van and obeys fingers and mouse. `src/ui.js` writes the board and the labels.
++- `src/main.js` joins the parts. It lowers the number of pixels when frames take too long.
++
++The font is Barlow Semi Condensed, in `src/fonts` with its licence.
+diff --git a/index.html b/index.html
+index ab13338..94460cb 100644
+--- a/index.html
++++ b/index.html
+@@ -2,10 +2,30 @@
+ <html lang="en">
+   <head>
+     <meta charset="utf-8">
+-    <meta name="viewport" content="width=device-width, initial-scale=1">
++    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
++    <meta name="theme-color" content="#080c16">
+     <title>Fleet map</title>
++    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101828'/%3E%3Cpath d='M5 10h14v11H5zM20 13h4l3 4v4h-7z' fill='%23ffab40'/%3E%3Ccircle cx='10' cy='22' r='2.5' fill='%23f1ede2'/%3E%3Ccircle cx='22' cy='22' r='2.5' fill='%23f1ede2'/%3E%3C/svg%3E">
++    <link rel="stylesheet" href="/src/style.css">
+   </head>
+   <body>
++    <main>
++      <div id="stage">
++        <canvas id="map" role="img" aria-label="3D map of the city at night with the vans and their routes"></canvas>
++        <div id="labels"></div>
++      </div>
++      <header>
++        <h1 class="unseen">Fleet map</h1>
++        <p id="clock"><time></time><span>10× speed</span></p>
++        <p id="news" role="status"></p>
++      </header>
++      <button id="whole" type="button" hidden>Whole city</button>
++      <section id="board" aria-label="Arrival times">
++        <div id="trip" hidden></div>
++        <div class="head"><h2>Arrival times</h2><p id="count"></p><button id="again" type="button" hidden>Run again</button></div>
++        <ul id="vans"></ul>
++      </section>
++    </main>
+     <script type="module" src="/src/main.js"></script>
+   </body>
+ </html>
+diff --git a/src/camera.js b/src/camera.js
+new file mode 100644
+index 0000000..ea0f2b2
+--- /dev/null
++++ b/src/camera.js
+@@ -0,0 +1,238 @@
++import * as THREE from "three";
++
++const degrees = Math.PI / 180;
++const nearest = 160;
++const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
++
++/**
++ * The camera looks at a place on the ground from a distance. It flies in at the
++ * start, sways slowly over the city, follows a van, and obeys fingers and mouse.
++ */
++export function createCamera(element, { bounds, calm }) {
++  const lens = new THREE.PerspectiveCamera(38, 1, 1, 60000);
++  lens.up.set(0, 0, 1);
++  const [west, south, east, north] = bounds;
++  const now = { x: 1900, y: 1500, far: 900, turn: -38, tilt: 24 };
++  const goal = { x: 1500, y: 2050, far: 6000, turn: 0, tilt: 60 };
++  const whole = { ...goal };
++  const view = { width: 1, height: 1, top: 0, bottom: 0, left: 0 };
++  let mode = "whole";
++  let haste = 1.15;
++  let clock = 0;
++  let drift = { x: 0, y: 0 };
++  /** While zooming: a place on the ground and the point of the screen it stays under. */
++  let anchor = null;
++  let changed = () => {};
++
++  if (calm) Object.assign(now, goal);
++
++  /** From high up the camera looks down on the plan; close to the ground it looks ahead. */
++  const tiltAt = (far) => 36 + 24 * clamp(Math.log(far / 400) / Math.log(whole.far / 400), 0, 1);
++
++  function aim(at) {
++    const across = Math.cos(at.tilt * degrees) * at.far;
++    lens.position.set(at.x - Math.sin(at.turn * degrees) * across, at.y - Math.cos(at.turn * degrees) * across, Math.sin(at.tilt * degrees) * at.far);
++    lens.lookAt(at.x, at.y, 0);
++    lens.updateMatrixWorld();
++  }
++
++  function setMode(next) {
++    if (mode === next) return;
++    mode = next;
++    changed(mode);
++  }
++
++  /** Finds the distance and place that show the whole city between the panels. */
++  function fit() {
++    const free = { width: view.width - view.left - 12, height: view.height - view.top - view.bottom - 8 };
++    whole.turn = 0;
++    for (let i = 0; i < 14; i++) {
++      whole.tilt = 60;
++      aim(whole);
++      const seen = [[west, south], [east, south], [west, north], [east, north]].map(([x, y]) => new THREE.Vector3(x, y, 0).project(lens));
++      const xs = seen.map((p) => (p.x * view.width) / 2);
++      const ys = seen.map((p) => (p.y * view.height) / 2);
++      const grow = Math.max((Math.max(...xs) - Math.min(...xs)) / free.width, (Math.max(...ys) - Math.min(...ys)) / free.height);
++      whole.far *= grow;
++      const metres = (2 * whole.far * Math.tan((lens.fov / 2) * degrees)) / view.height;
++      const middleX = (Math.max(...xs) + Math.min(...xs)) / 2 - view.left / 2;
++      const middleY = (Math.max(...ys) + Math.min(...ys)) / 2 - (view.bottom - view.top) / 2;
++      whole.x += middleX * metres;
++      whole.y += (middleY * metres) / Math.sin(whole.tilt * degrees);
++    }
++    if (mode === "whole") Object.assign(goal, whole);
++  }
++
++  const ray = new THREE.Raycaster();
++  function groundAt(x, y) {
++    ray.setFromCamera(new THREE.Vector2((x / view.width) * 2 - 1, 1 - (y / view.height) * 2), lens);
++    const { origin, direction } = ray.ray;
++    if (direction.z > -0.05) return null;
++    return { x: origin.x - (direction.x * origin.z) / direction.z, y: origin.y - (direction.y * origin.z) / direction.z };
++  }
++
++  function drag(from, to) {
++    const a = groundAt(from.x, from.y);
++    const b = groundAt(to.x, to.y);
++    if (!a || !b) return;
++    for (const [k, low, high] of [["x", west, east], ["y", south, north]]) {
++      const next = clamp(now[k] + a[k] - b[k], low, high);
++      drift[k] = next - now[k];
++      now[k] = next;
++      goal[k] = next;
++    }
++  }
++
++  function zoom(factor) {
++    goal.far = clamp(goal.far * factor, nearest, whole.far * 1.15);
++    goal.tilt = tiltAt(goal.far);
++  }
++
++  /** A finger that moves the map takes over from every flight. */
++  function takeOver() {
++    haste = 9;
++    anchor = null;
++    if (mode === "whole") Object.assign(goal, now);
++    setMode("free");
++  }
++
++  const fingers = new Map();
++  let moved = 0;
++  let tapped = () => {};
++  const spot = (event) => {
++    const box = element.getBoundingClientRect();
++    return { x: event.clientX - box.left, y: event.clientY - box.top };
++  };
++  element.addEventListener("pointerdown", (event) => {
++    if (fingers.size === 0) moved = 0;
++    fingers.set(event.pointerId, { ...spot(event), turns: event.button === 2 || event.shiftKey });
++    if (fingers.size > 1) {
++      moved = 99;
++      const [a, b] = [...fingers.values()];
++      const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
++      if (mode === "whole") takeOver();
++      anchor = { ...middle, ground: groundAt(middle.x, middle.y), until: Infinity };
++    }
++    drift = { x: 0, y: 0 };
++  });
++  element.addEventListener("pointermove", (event) => {
++    const last = fingers.get(event.pointerId);
++    if (!last) return;
++    const next = { ...spot(event), turns: last.turns };
++    const step = { x: next.x - last.x, y: next.y - last.y };
++    moved += Math.hypot(step.x, step.y);
++    if (fingers.size === 1 && moved < 8) return;
++    // From here on it is a drag, also when it leaves the map or began on a label.
++    if (!element.hasPointerCapture(event.pointerId)) element.setPointerCapture(event.pointerId);
++    const other = [...fingers].find(([id]) => id !== event.pointerId)?.[1];
++    fingers.set(event.pointerId, next);
++    if (other) {
++      haste = 14;
++      const before = { x: last.x - other.x, y: last.y - other.y };
++      const after = { x: next.x - other.x, y: next.y - other.y };
++      zoom(clamp(Math.hypot(before.x, before.y) / Math.max(20, Math.hypot(after.x, after.y)), 0.7, 1.4));
++      let turn = (Math.atan2(after.y, after.x) - Math.atan2(before.y, before.x)) / degrees;
++      if (turn > 180) turn -= 360;
++      if (turn < -180) turn += 360;
++      goal.turn -= turn;
++      if (anchor) Object.assign(anchor, { x: (next.x + other.x) / 2, y: (next.y + other.y) / 2 });
++      drift = { x: 0, y: 0 };
++    } else if (next.turns) {
++      if (mode === "whole") takeOver();
++      goal.turn += step.x * 0.3;
++      goal.tilt = clamp(goal.tilt + step.y * 0.2, 14, 80);
++    } else {
++      takeOver();
++      drag(last, next);
++    }
++  });
++  const lift = (event) => {
++    if (!fingers.delete(event.pointerId)) return;
++    if (anchor) anchor.until = clock;
++    if (event.type === "pointerup" && fingers.size === 0 && moved < 8 && !event.target.closest("button")) tapped(spot(event));
++  };
++  element.addEventListener("pointerup", lift);
++  element.addEventListener("pointercancel", lift);
++  element.addEventListener("contextmenu", (event) => event.preventDefault());
++  element.addEventListener("wheel", (event) => {
++    event.preventDefault();
++    if (mode === "whole") takeOver();
++    haste = 7;
++    const at = spot(event);
++    if (!anchor || clock > anchor.until || Math.hypot(at.x - anchor.x, at.y - anchor.y) > 4) anchor = { ...at, ground: groundAt(at.x, at.y) };
++    anchor.until = clock + 0.7;
++    zoom(Math.exp(clamp(event.deltaY, -120, 120) * 0.0022));
++  }, { passive: false });
++
++  return {
++    lens,
++    now,
++    /** Whether the last touch moved the map, so that it was no tap. */
++    dragged: () => moved >= 8,
++    onTap(listener) {
++      tapped = listener;
++    },
++    onMode(listener) {
++      changed = listener;
++    },
++    /** `panels` says how many pixels the page's panels cover at the top, bottom and left. */
++    resize(width, height, panels) {
++      Object.assign(view, { width, height }, panels);
++      lens.aspect = width / height;
++      lens.setViewOffset(width, height, -view.left / 2, (view.bottom - view.top) / 2, width, height);
++      fit();
++      if (calm && clock === 0) Object.assign(now, goal);
++    },
++    showAll() {
++      haste = 2.2;
++      anchor = null;
++      now.turn = ((((now.turn + 180) % 360) + 360) % 360) - 180;
++      Object.assign(goal, whole);
++      setMode("whole");
++    },
++    follow() {
++      haste = 2.6;
++      anchor = null;
++      goal.far = 600;
++      goal.tilt = 50;
++      setMode("follow");
++    },
++    /** Moves the camera on by a frame; `target` is the place of the followed van. */
++    update(seconds, target) {
++      clock += seconds;
++      if (mode === "whole" && !calm) goal.turn = whole.turn + Math.sin(clock * 0.16) * 5;
++      if (mode === "follow" && target) {
++        goal.x = target.x;
++        goal.y = target.y;
++        if (!calm && fingers.size === 0) goal.turn += seconds * 3;
++      }
++      if (mode === "free" && fingers.size === 0) {
++        const fade = Math.exp(-seconds * 9);
++        for (const [k, low, high] of [["x", west, east], ["y", south, north]]) {
++          goal[k] = clamp(goal[k] + drift[k] * Math.min(2, seconds * 60), low, high);
++          now[k] = goal[k];
++          drift[k] *= fade;
++        }
++      }
++      const step = 1 - Math.exp(-seconds * haste);
++      const move = mode === "follow" ? 1 - Math.exp(-seconds * Math.max(haste, 4)) : step;
++      now.x += (goal.x - now.x) * move;
++      now.y += (goal.y - now.y) * move;
++      now.far *= (goal.far / now.far) ** step;
++      now.turn += (goal.turn - now.turn) * step;
++      now.tilt += (goal.tilt - now.tilt) * step;
++      lens.near = now.far * 0.06;
++      lens.far = now.far * 8 + 14000;
++      lens.updateProjectionMatrix();
++      aim(now);
++      if (anchor && clock > anchor.until) anchor = null;
++      const under = mode === "free" && anchor?.ground ? groundAt(anchor.x, anchor.y) : null;
++      if (!under) return;
++      for (const [k, low, high] of [["x", west, east], ["y", south, north]]) {
++        now[k] = clamp(now[k] + anchor.ground[k] - under[k], low, high);
++        goal[k] = now[k];
++      }
++      aim(now);
++    },
++  };
++}
+diff --git a/src/fleet.js b/src/fleet.js
+new file mode 100644
+index 0000000..85f30d9
+--- /dev/null
++++ b/src/fleet.js
+@@ -0,0 +1,125 @@
++import { depots, startsAt, stopSeconds, streets, vans } from "./city.js";
++import { fastestWay, streetLength, streetSeconds } from "./routing.js";
++
++/** The page's clock runs this many times faster than real time. */
++export const clockRate = 10;
++
++const [startHour, startMinute] = startsAt.split(":").map(Number);
++
++/** Seconds since the start as a clock time, for example "21:47". */
++export function clockTime(seconds) {
++  const minutes = (startHour * 60 + startMinute + Math.floor(seconds / 60)) % 1440;
++  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
++}
++
++/**
++ * A plan is a timetable. Its entries follow each other without gaps:
++ * a "drive" along one street, or a "stop" at a junction. `t0` and `t1` are
++ * seconds since the start, `d0` and `d1` metres since the plan's first entry.
++ * `goal` is the place in the van's stop list that the entry serves.
++ *
++ * `stopTimes` holds the arrival at each stop, null for a stop with no way to it.
++ * `arrival` is the time at the last stop, null when the van cannot get there.
++ */
++function makePlan({ stops, first, stopTimes, junction, time, closed, stopSeconds: pause = stopSeconds }) {
++  const entries = first ? [first] : [];
++  const times = [...stopTimes];
++  let distance = first ? first.d1 : 0;
++  while (times.length < stops.length) {
++    const goal = times.length;
++    const way = fastestWay(junction, stops[goal], closed);
++    if (!way) break;
++    for (const { street, reverse } of way.steps) {
++      const entry = { kind: "drive", street, reverse, goal, t0: time, t1: time + streetSeconds[street], d0: distance, d1: distance + streetLength[street] };
++      entries.push(entry);
++      time = entry.t1;
++      distance = entry.d1;
++    }
++    junction = stops[goal];
++    times.push(time);
++    if (times.length < stops.length) {
++      entries.push({ kind: "stop", junction, goal, t0: time, t1: time + pause, d0: distance, d1: distance });
++      time += pause;
++    }
++  }
++  const complete = times.length === stops.length;
++  return {
++    entries,
++    stops,
++    stopTimes: [...times, ...Array.from({ length: stops.length - times.length }, () => null)],
++    arrival: complete ? times.at(-1) : null,
++    blockedStop: complete ? null : times.length,
++    end: { junction, time, distance },
++  };
++}
++
++/** The plan of a van that leaves its depot at the start. */
++export function firstPlan(van, closed = new Set()) {
++  return makePlan({ stops: van.stops, stopTimes: [], junction: depots[van.depot].junction, time: 0, closed });
++}
++
++/** What a van is doing at a time: "driving", "stopped", "waiting" (no way left) or "arrived". */
++export function whereIs(plan, time) {
++  const entry = plan.entries.find(({ t1 }) => time < t1);
++  if (!entry) {
++    return { state: plan.arrival === null ? "waiting" : "arrived", entry: null, distance: plan.end.distance, goal: plan.blockedStop ?? plan.stops.length - 1 };
++  }
++  const part = Math.max(0, (time - entry.t0) / (entry.t1 - entry.t0));
++  return {
++    state: entry.kind === "drive" ? "driving" : "stopped",
++    entry,
++    distance: entry.d0 + (entry.d1 - entry.d0) * part,
++    goal: entry.goal,
++  };
++}
++
++/**
++ * A new plan from where the van is now. A van in a street drives to the end of
++ * that street first, also when the street is a bridge that has just closed.
++ */
++export function replan(plan, time, closed) {
++  const { state, entry } = whereIs(plan, time);
++  if (state === "arrived") return plan;
++  const stopTimes = plan.stopTimes.filter((at) => at !== null && at <= time);
++  if (state === "waiting") return makePlan({ stops: plan.stops, stopTimes, junction: plan.end.junction, time, closed });
++  if (entry.kind === "stop") {
++    return makePlan({ stops: plan.stops, stopTimes, first: { ...entry, d0: 0, d1: 0 }, junction: entry.junction, time: entry.t1, closed });
++  }
++  const { from, to } = streets[entry.street];
++  if (time <= entry.t0) return makePlan({ stops: plan.stops, stopTimes, junction: entry.reverse ? to : from, time, closed });
++  return makePlan({
++    stops: plan.stops,
++    stopTimes,
++    first: { ...entry, d0: 0, d1: entry.d1 - entry.d0 },
++    junction: entry.reverse ? from : to,
++    time: entry.t1,
++    closed,
++  });
++}
++
++const streetsAhead = (plan, time) => plan.entries.filter(({ kind, t1 }) => kind === "drive" && t1 > time).map(({ street, reverse }) => (reverse ? -1 - street : street)).join();
++
++/** All vans, and the bridges that are closed. */
++export function createFleet() {
++  const closed = new Set();
++  const plans = vans.map((van) => firstPlan(van));
++  return {
++    closed,
++    plans,
++    /** Closes an open bridge or opens a closed one. Returns what changed for each van. */
++    toggleBridge(id, time) {
++      if (streets[id]?.kind !== "bridge") throw new Error(`Street ${id} is not a bridge`);
++      if (!closed.delete(id)) closed.add(id);
++      return plans.map((before, index) => {
++        const after = replan(before, time, closed);
++        plans[index] = after;
++        return {
++          newRoute: after !== before && streetsAhead(before, time) !== streetsAhead(after, time),
++          lostWay: before.arrival !== null && after.arrival === null,
++          foundWay: before.arrival === null && after.arrival !== null,
++          delay: before.arrival === null || after.arrival === null ? null : after.arrival - before.arrival,
++        };
++      });
++    },
++  };
++}
+diff --git a/src/fonts/LICENSE b/src/fonts/LICENSE
+new file mode 100644
+index 0000000..2f22ba6
+--- /dev/null
++++ b/src/fonts/LICENSE
+@@ -0,0 +1,93 @@
++Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
++
++This Font Software is licensed under the SIL Open Font License, Version 1.1.
++This license is copied below, and is also available with a FAQ at:
++http://scripts.sil.org/OFL
++
++
++-----------------------------------------------------------
++SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
++-----------------------------------------------------------
++
++PREAMBLE
++The goals of the Open Font License (OFL) are to stimulate worldwide
++development of collaborative font projects, to support the font creation
++efforts of academic and linguistic communities, and to provide a free and
++open framework in which fonts may be shared and improved in partnership
++with others.
++
++The OFL allows the licensed fonts to be used, studied, modified and
++redistributed freely as long as they are not sold by themselves. The
++fonts, including any derivative works, can be bundled, embedded, 
++redistributed and/or sold with any software provided that any reserved
++names are not used by derivative works. The fonts and derivatives,
++however, cannot be released under any other type of license. The
++requirement for fonts to remain under this license does not apply
++to any document created using the fonts or their derivatives.
++
++DEFINITIONS
++"Font Software" refers to the set of files released by the Copyright
++Holder(s) under this license and clearly marked as such. This may
++include source files, build scripts and documentation.
++
++"Reserved Font Name" refers to any names specified as such after the
++copyright statement(s).
++
++"Original Version" refers to the collection of Font Software components as
++distributed by the Copyright Holder(s).
++
++"Modified Version" refers to any derivative made by adding to, deleting,
++or substituting -- in part or in whole -- any of the components of the
++Original Version, by changing formats or by porting the Font Software to a
++new environment.
++
++"Author" refers to any designer, engineer, programmer, technical
++writer or other person who contributed to the Font Software.
++
++PERMISSION & CONDITIONS
++Permission is hereby granted, free of charge, to any person obtaining
++a copy of the Font Software, to use, study, copy, merge, embed, modify,
++redistribute, and sell modified and unmodified copies of the Font
++Software, subject to the following conditions:
++
++1) Neither the Font Software nor any of its individual components,
++in Original or Modified Versions, may be sold by itself.
++
++2) Original or Modified Versions of the Font Software may be bundled,
++redistributed and/or sold with any software, provided that each copy
++contains the above copyright notice and this license. These can be
++included either as stand-alone text files, human-readable headers or
++in the appropriate machine-readable metadata fields within text or
++binary files as long as those fields can be easily viewed by the user.
++
++3) No Modified Version of the Font Software may use the Reserved Font
++Name(s) unless explicit written permission is granted by the corresponding
++Copyright Holder. This restriction only applies to the primary font name as
++presented to the users.
++
++4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
++Software shall not be used to promote, endorse or advertise any
++Modified Version, except to acknowledge the contribution(s) of the
++Copyright Holder(s) and the Author(s) or with their explicit written
++permission.
++
++5) The Font Software, modified or unmodified, in part or in whole,
++must be distributed entirely under this license, and must not be
++distributed under any other license. The requirement for fonts to
++remain under this license does not apply to any document created
++using the Font Software.
++
++TERMINATION
++This license becomes null and void if any of the above conditions are
++not met.
++
++DISCLAIMER
++THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
++EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
++MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
++OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
++COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
++INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
++DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
++OTHER DEALINGS IN THE FONT SOFTWARE.
+diff --git a/src/fonts/barlow-500.woff2 b/src/fonts/barlow-500.woff2
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a5ac390ff392187097be8d58d6ba85bae88fc6c
+GIT binary patch
+literal 22356
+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
+L@$1ad)*c)H92q=w
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/fonts/barlow-600.woff2 b/src/fonts/barlow-600.woff2
+new file mode 100644
+index 0000000000000000000000000000000000000000..71710e51dc350d54475a1406e0cfe4af88d95f33
+GIT binary patch
+literal 23000
+zcmV(@K-Rx^Pew8T0RR9109n`o5dZ)H0Myg~09kVY0RR9100000000000000000000
+z0000Qfk+#+XdH)n24Db&2nc~737i!X2nvF&NP>cK3xsk20X7081BqG$AO(X~2OtcA
+zRvX{DHO#Z_jN5_CBEEjuQ3M+Y35J=6G8-9#^FZnRWEZmk|D2>Ehe`J*Ed~65LMgIg
+z*)R)f&aA0sp&N6SFfEHw6Ped7X<8uftUxTq$7#;%=OpQmT<e}zJXGh+y-UwgNaWFb
+zp=<6SAtXPIJV#buu*J>Y{r4r@tb;sIp|;2lHL$)=aN>mc!VU#VVzERi!Et`Z{2Q&2
+ziu^V8wGTgm!dJ4`ki~CsQ5mV=@aQ72aTz12b@KB3^Zph6+ULHi8c>nd(<3WLzz=0K
+zQ@ZOM(VWff-R0ue5MqQRK!O(yQbn{TP%)s?oVIU5<-IPvSQRQF)c>JocrAxI?X;d(
+zfkR4($@y*V+^mL&tpFG*!3S-}|6I$<q?lw|BPwjG8~_<}uXX=Vg&`h~a%F{CoE&hr
+z2!1)g<^49zw!tuS9GH_XLMqPRPv>Ve$1hWpcJY(GsRO<O;p@M`ea2Blx4nBvFmMUN
+zKx3MFb$&@B2gry?tQpA=ApiW`1HEgn=&I$P-`|(oWLPUD_<p;T`E|D*jLdf50*vGz
+z?Dh_tClpXEEp7|Ac_s%aAD-uR>Yw{SY#`aK!nPpH4uMiY^%JhJZ0WZAVeIhyHbee@
+z#0LWq6;!hPM5;)XgoKI;1{TKb+g!FT(pcV3w_UB$UG;9axLrlUf7?7hV#o%|V!wmg
+z+AHOPIn1TOKv<c5UuxRj@4X)e*pxEC1Y+ZeR7jL;kB2H37S4eM#glJ`J?>9!`~L&p
+zW*CPS#3BY1EX2YZ<3{r$dbRz3wU6?9ZK*>=1*E`NCe``v2FQSOl(5a3pyXR$QD0H3
+ztG;B0i01Mp7vyKyFM<S2gsFEGs@_!9_uczTKWnJ9atNttu5p*KM*H9&4@TnDgaX#J
+zQ~NnI@I}x+auf4!5LgsEjBc&1<^TUulj_dhCa3A8O3X^@0?Y-Fbc8j<9(`SneWXbn
+zO<L1BeXDlUByVXb>8w=(wlt*`WEfb{@`MKkHo(xb5P<UcrD|RO>qb+6WKRL212vnZ
+zjg!LRB5+dThL8@okN>;T-T!x!Km#zrCMjkMf+z_=Qc<9_g>FE01EgIfo#-$*X|y4O
+z$p+~J$t5R^CrD$}o?=SpkPfH09QSmd`yP(>tvxL~YT16Ct({O>XcmghVk~PE+AsZB
+zkL-q3o6O_h-(e`uSBjJ%BEb_0BEk83&$4Ee3Bgil1_2vQh<<nXUUxsH{zL7YcG0SU
+z2`J<6&Y86O|1y?2d$|AaoqwxB3kpggLD20#n*jR)Y=B^5i3N!*4kXUFkhtT9iB24X
+z(4k2og<#0a1BFY5(sYM<>Ir2V01Y+-Dpdwmm<7%8B~)z@w8W3l&whrMSqZJO0r9~H
+zB!D0xNCAdH1~Br-VJxwrVv7S6XWXbnCk_RH^*HrLR!`0@2JxNOO|Aej8qfh05CnC{
+zO%p4?@f*4eOn2R}t_MnB{123Y5@nAi5bU-qi`w~tc*B8wQk((^E_6vaw1E)KNKJ|l
+zm*<Wmxcu1|2$!E9QLrNiA4u+Y1YcV!A0xjGPl|YvJRHpQ;}qqoZLfp2zV<ZB$MW*C
+z^{~?=u3`_U!^Pg3P4HriJ&tmXh$rFkCW-*ee|>_V;`{g}zKqY}<9PSVw?2jhu>^3T
+z?J&`aNo?Y9!q|+AP=9Yk!>;iO!TekZ<3=OZ%*$pTWcH!=$xJ^}UO^0Qm(cHQdujzQ
+z-Q#^Ip)53n_>esB!PnpmauIL@9Dz^O*G8@Qf?fC{-vQs>9BvI*rtdRt%6rxD7`(3D
+zn+q?3M-+WYdbm`S^@nS2T&~Z2u;Zj!MjL1pG6-@OU0{w1$iihR$j33%8{PZ_>N{`*
+zdZ_#U2)YSffzClEphM6;#Xre!!)?>v2IyXBpSV5J`v%$stpUpd$VZ_ebG^6@)SPK3
+zPwHzA#h@VMxw;T|7V<-uRq*v9q{~&5#2lVx0Y<1@!afq5wAkQ_-%2$3(5`my8c&zE
+z<Gy#dQ}v{FU7~lUj@1F{?Ww=225iB)d`10;TMWL!C$456HPxz`S(8Us)aWX$fz`Y6
+zt7m0a3fPjwkN&FJk%}x&Ie^(Y{1f%i=>%@9qiRdHi>l-!P|T}T(>JwV=XMoz7u5of
+zB1U&2`@aJn5LW2@4~<?aU+LJ4W@}xJW&T*kcC-k$lGB6VY+g<yE~#ak*OCS&v4d|p
+zOXI~lfF>nMP>qE1H7e3nG)47x=rC$Rjtl2<l(qFMPqbbwhiL8Xv)Nv^r#419h<X`<
+zvp7O8Qu2<j3NM&-iZd2L^Es4b8Pn5nuf_%N=2bi%Go;3r55i??3Ee=T9EUE$K)Wbx
+zZ6p;(l_#r24)lK<lTA`vHt9;Aj2CI79PQyaBFRRsjU;}av=Yx)VAk5F&_MPYSP&?E
+zQhPgcIHqQdT&kI%naiFwjS$7pobIM1F&F;G1r)MDf@L{I69T9+BMHG1r2=U;jj5&{
+zkfaL7Rs4cVKBa=;QiNDj2^5K*5-6gP4#qNtsmx;m2XZWDa2Dt9u%H>2)f-$?_Q{NF
+zUHK)57S73{UV)&B3Ft<m^qLn~dL0r3QOC9WzCAIHRllObE)!5{f0bMrG+Om9iUvZx
+zmERX!6lDU(zAqk%Jl?%LJAvk1es|XdgP+yMz(E|q={(~Nc|JnTns*yVPDU{saySQS
+zn@m!KQmSBo`UL{|DT<@`8r-GWJYTtIJzTs;C6-=O$0r+0)qet~=E{|2(Vn-xWWTVF
+z_?>;wkV)Wfj(px#CFo{0-;unrji=?|;m&(#BstWDpc{GQz;l4qIGTmNVT{nL*&;k&
+zw;0zR-Ifsq+@$MV?B%^87BN0?-uErks`7Aezlvm?sQ5dd!rS9wi07K??rPMmRhxI-
+zBb;b50&;Q+3QAHcDhe7F3RYH9E-pfDZaf|yeBmM}cqNcZl1wT^3I#tusdVXNGGstK
+z^h9LKLCG_a$Y5nS%9UePsKA(Q4oQ*wIllG{iEq0xs!d{%i7hsTC8JnN{fO%)KcoG!
+z)XFWh0&Qij(pu}V){BwMt(<hCjE=pA2*GjJh(_aRHcG3}+Qek#-w%-*i3a2OIz&VR
+zx`oV_&>2*DHJeK5mt;@e`@44@M;Y4v_7IKvV`e!AF%;yZqKNIDl}8k1II;PZ!5Um9
+z^*iJkpU(w*8xrH>v|;MDM=_sCcGBXWen5{l*3UZ~_z|(2vHUQLn($Q(nRtc%7v*X0
+z!Oq*IT37_GnAm)N?C^859lp;7UZg!N&b3v?0TUM|rfnZgqBNFgfL&#XE9nQ8DpyHn
+zhM81#0gZi0moMUwzudx?NAe1nIem;|6rvSef#TF2*-UIumkP-zHxn9<sZ^TUG*g-(
+zRZWUtjS|+OMA69=)*g983dqfbYPzINr=M2u28BDAOrs=hGrkt0>YLbtFGzxd`kDuM
+z&DR)n*i}2ohNj9n6aL*b%pFZ`D-@eirNUb?iKua~xktC4m*h8<0j#QzCtIrpX6{&p
+z##Jh;S}w`>18!T?gv2I@O^o_)@?Acz{RbvguOt*=)B>_3_iEP(+<EE$S~|D7P#=pE
+zVg+)8JamR?G$(0BIE4!}ia2K|N<E0{w6*bhiyG7>C8d))V6itcg5+XE=XT4doo9-b
+zEGqCJKdsOP8`li8AmuHoP@Y7y8{W+jg<aK{_O7jw79CcVT5~tLw@NkTD!rn)ni~(!
+z5QH^RiE9IGxCc9g{6;y@{Wf`N3zNXK?#4Pbn(}ok9a`T<pRF$<&<rzgYR;VdiNy4)
+zy=<5vtf_4JZ_Wg!Q+aKg73HQE^k|5Y&`{bi)g&&>^q}{gk=48x;rYzQOenhrq^HX7
+z%{zrzZCHOSU~X~^&+99_Zo>`Uk=>VWP$GDYu+1{QjwLUpR&jcrvdreambUD=t=HNi
+zJNgYvYc8Y*hj6z;W1BG*W5!ez_BqLzii&Y2tY9ZOH^W%or!lgGb+kt<v|lG!I8bh}
+zI^I@s__Y7K_~ztW&A;_(u3^u{hnwHr{N=5w7Sw35Ou{4CIzfjk*3i|_EKy)BM(WMg
+zTRw*}k64^%)YmegreOp2v?FZhV5ys6*#aw;v1$e5H7nM5Nt3;7fH&9>Khus<atC)c
+zFhZ3d4;(a21S^|HqO390g4bi=boeG(-p6R2ipR@5P6Le#+Lu#4SX*oNn)M&{RvAUD
+zDIFkgy!Z(c_IRr$Ns}`)Bcor-%`d7~zobEF!$yspG%ai1vQ@0ByQjCWzuD4$Y2`!3
+z|A9lfy*wUiA|y{oWr|^0En$t}it0Yjjq~FCxF9Z!i{j$ABrc81;_|p6u8gaZ79@qV
+zB5g=J(t&g$X`~D3MtYE5WFFFo46w~ZRw1jAHON|I9kL$TfNVrIA)ApgWE|OoY-d{}
+zww|q?=LXL+G%%3biqPE&U!y<^No{0ttrMCbZ5YEbtl=7-;TwSw8j%qjiIEzakwYQ5
+zLWc%g=%9xIMs$J+K`<j27Fb2*pzsSv1iYdajc7$DdNGJmOkx&`lu5Z*;rCz{OD70J
+z5hx19plYZFs)gcE9aIlBKnW-bHA2lm3y=a@fi|EW=m0u_G|&Zf13f@5Fc0Vh`f&yn
+z&9=7O+Dc#*uo_qctOeEq>wyixMqm@L85je`fi1vRYul`CS5$3nr-xl^OK|pJ_F^V5
+zlb9*Yw4;5F_PaUY=%AxRjt-N|;LPG2Rdh|-b!qjOw=tiZ_!f-HInX7eEGWM{FyMd%
+z7d-GGfDj^xA%PS!WC--2>q(bI7KB338xq$g?hqJope!_G>kpwu2xWB`%4#7ZvxBk_
+z1Q+e5YQ@9|Ga5LS6G4N1{ZJP^0PiClWPzY;?IkLldjZ4Fn|KYDQ^o*xFxvzw?UM`L
+z?P{Wi4I&{A*0-Y?KbmcY2lU*_&MxJZ1?kA+j?K7AdxDV##vs8#kztN6TX?QPy-QBG
+z<d9wdu)`*6Ec3l;Uzo1KXoDf8&9>NTo9%Yksm8B<v)@t2oO0S3m)y}97Kp7KRMSSN
+z1}H7K+HleKwpm>#9iVlX0J_wN&?RuCOAj>F<~85a;#iU*LBY~aO+DihovEg~&;!i3
+zb#PvY+6tYCyT*3L%~UPlwbvS)6E5#!_Wg-z#cEY27M91Jk=DOceBrE|a^d+|>pMXQ
+zaM$5tT^Qn+o;y7|J!g7m86B?&u3%@?X^A)7P+kekZmbwz4&UEAv1Ay0b?2B-CGg3e
+z<A;?&)ySEg%nFX~E4_P4`9v6a@2(5I9|YwGmKZ1^mmE^0Nyw0eWQI{V1ur73sVG-o
+z=k`H=jnx&Y&g{>Njxl2R*;giV!f2Zl7GfK1`u=V9+GoF7bq+Y_ki(AfTa)IMXPy8b
+zIqrm$GJMrp=UyJ)n8Ef4XtNOapcA)aO2L5`#lqR>Nnzmw;@KG+IF0LXr<qnxwff=t
+zqN@;<*12-0wN{l>tdT26&c5#|+78d6zux!wlS6a5H3I!^4_MQ!b>O2Qxxz^~*o<I%
+z9SPhpPL|tI=a8K*g|-*rj*auzC@B{!Oo(mvTQYZvVj(>VdVy*S^Y~gc(|3;P+Tyuf
+zHePGqEU`#jiCd*d^r7vEL1Ke2j)ZAD5Qr3nlE);Qtksfg+AwzQf_;(RfyD@lw2xe=
+zzGzTS+v(tpHFCAcMBXtio9}9u*LC0c!t>MnK`q#AOX^{NgXx4YX801Qq)EhfL7_0*
+z7B@m`bTw<W`#pAPU_%i)n=62gDXKknr0VPDpeY_@-D$Nvl6UgGK3!kmE6sYd$!sw@
+z%u(h9bLK8@FD$aiEvi5OU_)kJ30B3I!rC3cfLiC%SIJFzD`WDfKDSqxwPxeT)g#TF
+zg^$Re{urSBfaR@A?NW2zX&p#^{qynLeERNR?D1~h-D);c{y+Wm^p__D9RJiSHGsT2
+zYs~1pG8;hNm`&N0JvkGy{5tt!!w)^&@=iktDx&h<0}uTl7Os2dnnv|*M1%qq!ksA5
+zeRr*jhJ}^Qx!Th`!i4im>9g|;nGY08$&xMC6Zbuh%&U0i8Dy}bN^4K!1rfY14EFW4
+z`n7LW*H<mw<Co9m|39wuC?=016@c3ToDh-0plA{it&Q3vf#=c17emBw!NqtYkJ`P2
+zId78=S6p`0U1AIlDIp0NrC?e*K|(o%a8iqqz$a3Y`0yZ6cU^SVO^#HH^^>o_0Dbf~
+z&=6&Y8E&kpCYofj5_5g7%6wn?G<^8NkG}K0A1wEc6_S0G;FzmIx3qtgCejzH5Kl3_
+zUIcpMDq=Q{-UvpcbTXRB7zQJC_L(RP#P~?8kHz^!w1rx=d97KCCWEofF0T%OG@kPu
+zH(Ai|ucOjHo!b7Cm^c;*%FTV<1M1@m0CYwjYHu$V8))|xestty^P4_(oR3nL^h3sn
+zFf`!nCH3>KbS{4dZY{I8k5l9icT}FPJn`hWi5xlaNkuMXP!YL^+EBomI&G*RUVK9h
+zbSHY|?wt17A!5{`X8Kyvfh`sHW?*Dg?5B?AY*tmT$Ecj`KlW*Ut<PTDJjRhHT02Qe
+zW9D>ThhwX8;*BAbr-MBP!h94fl`T7T;J2J6|Efh2Ih+jXYzNQW<F@lVP`=Bbm9Niy
+zeT)|O-Y56&4TX)Qj)hP-oD<gAniBe!gDLWJJ5Zp<fX$S%;9b~3JLzavwgHth;)J{n
+z<l#*BuI7X=RXBB+E}JqDHoUa*t67(f5>~Mu**RoPQEO;{A!s~xpv$d5*OZ>A^WG@6
+zp%ZFMD6+-v6cxl(!?m5fq-kq6LR<XJgD3LL*Z(QX+K^9^w?o`=X~%+?H*kCzh&f1<
+zcC6OW1%1v}RE&|A>zfM5_*99in^NA=bW3OZfTg*0PA-l7+Ubxzu2!9hgY@<SRDW77
+zhT8L}L7@{xMx>!nLQ=yt9-V!8*w6*qB8dh*vFRBHD^2ZLW3d0()au4LdI40-P@Oo_
+z?4&j+dV4E)C*FEqPHCX1-Zp>dj5KVb(*SmZUus9Tw5cTs2XA?^t56H?G$2iIY2>#&
+zY-}+i|FFfkNSe0sbuSe2KCl<8^<@^I&iHotx_c3Kz7so-*+rqveXXraC{5W4b0@1@
+zOXCunQz&x+Y9Cn%T_KHYepZts&En-r^wV%6q#}x5XN(PwTa1x}OQfoa-yIg{*nmQE
+z@+&D_HSb}rptkn{+ol+@t~0C|Z5j)`8#IZOb}?AE1}(WQ`XL}_-B+Z%h0-03_%)WF
+zTf-QIURcx@1Pug*UI-e!6bwoPizWmIO$siW5<E05_`4P%QCOBv{kj(fE#<k-;MTiT
+zu_^X_?7X}w^L?I>8O*T}&Qd>pXXM=B8_dEC%z?rX6h@$sf<gugIVcpMFb@g~pkph*
+z3Te@5e&nE{FIV30R!t_hg51~|GFo(6*-ywifH7h^DrrF`_v(erd5$*Z^U+ct-p1WZ
+zTrb6@*<pBP9vYjWsa`y`1-!R<a2s=MhVABTO4w1kY(wII04~>Lp=>41&l9o(tYB<=
+znp`xv&FrGRzhbV|o?MKQjFe8@M^O?x+S(?=K9l*JpLgw>O$bMB?44>__YyaIrzi3c
+zK;rNI95?=>GR;dQ=L|W2oL3B3$$M2Nhe@=$VswJ2q7D8$vP>PHhZCc>>P~0#Ez5Mg
+z-5U^js2r0~zo5e*%i@?P&rJ;sV<)ssT@$&)lOq<#J6H9-Bw((SWt0}2FyM&F4Q=3B
+zBQhpTmn4gk=(C=btAtIHTOhcuwKATTHKW<weFTG!M9OBCmX(G0rsD(ykv0NikaS@8
+zNjY^y1{nuW@jkRz5%1Is2AfP%8F$>N`FsE)N3bH%m5ySD_wLg>3cPa7;!%#PyV3Y&
+z#}KptV%5CQu;q3vV8z<9mel!7_}M4kaa%K=?^d<)TYLc?gt6R9@G$bsK<ITH^PU{e
+zjj-h!8(k%cscB@;(}__pyG?F1DW5<q3%ZN1QG!8Nb|vHagJMiz;t!d^-f%@0oTp04
+zn~msZ7Y6}|e(T^N<>f^2M0FqTj9#C&DuY|Qo$~LLXXZZhfP!4&+$HTXukRaF-WKt;
+zpv5Q;8&K90&>UxZ<h??L>l$7Qa)SKL2m%2VhNK&a1W>#gK_ZZ!;zZ&?LMDRpEeHxC
+zsJK-UD2br*76cU$R&5Thgc?aueKUfF0BVM$TWATO_GSbf0p7I<F2x>6QGW}9fe0Tm
+z!eAtV##<0fL=H?*WJHh8xHz5GHwTw30!|a~v}M#pj8+ojS^{l)Wom@2&xD=N<a<VM
+z;h@~2qXarh=;wKp1s9(MSDytpp9Ob?p@#%|O6V`xWW(EM!^daC*Jr~|VdyV`K%XTU
+z`-<Q2@U|(P<!X8Z+d;hZW;!13^{F?vW;6A9Zqfi@2S@-p98mXyYz(mT;{bcy1LmIu
+z)Ba%J-?94_raBKnK?!7L6dK3}=TtFOgxri$H<djJR?Fy83VCJ-5GP+XjtsLU%p^+0
+z%7&P7COX{_<)D)*nO!Mnc0J64=Q&93)HLei0aMOW0S7h0%;4pt%8O_)0-&QwhcSq8
+zQff$Cch-pf;CxvVO$1F8JEsI!?bsj1q}DdNRK^iP441^3Sizn+uhxyIRrMlqTNFK#
+z-nnF_(&DhKhKLZPX&u5s8mejs<DOddh%dRsn`VR1h(eE|=j1s-ZB0dpXiY=}k;c|w
+zGu+0c9x6&K>vw%jJK3b0NbS&+NX<8U+jJQznJH={VT44Y{3Ko{#+R=VCZ?GTs#Wp<
+zF@%tT@JZg?pvP~{ALE#e5kaMr<(LV<NAo9Yii=(@5fTvMh}Eu$yoo%`6cNFuJPArX
+zWE0=~-Q>X4go>yDy^gT3qM4bZKouFsu*LP1j%okP9frX2x?!**D$yh9Zj%UT7&k?L
+z8GFC(BNAl2lchFkhxW7su*R7JpT6N7L6(g4Rc@j$blo@ce4fW0{qaE}l+C6=WaP0-
+zC__!Z=C+MaG<5~oGC-Sd>)bLDDa;W3KAt}pZNS5pO%XP#SQ(j;#o_i?`b%W{@l0R2
+zkhF+od`Q6^9J=$>`xZFbB;_lralMvHxWPgNu2+us(Eudz>BB6l3rgq(ja}-F5(ZUu
+zZs_iZ?!8+|lhBiEmG3u%;bSGL1*Ss)6(J}oz)pwWascW*S!S3tdR1Iax`hXr3WdfK
+zDgpXV#vAL<BI6*@cCxtLYI21?PyuYb{H|z<)@Uj4n<O;MCw6K$iK2qp4JTn?NU(t`
+zJFw;%>kq=Q_lvYij~dmE{j+Eh5y{%DHTIL^pxHexj$z@D2s3J~k{T2K%Tc0YzIKQ%
+zuV$O;i4L@x?uj^hO1+g3!tEqKMR1&)I*82#Waj?>NB<`kAViD?O1<;6<CS?@B{`$e
+zHqOnV=wKs!{pzR@u*g{%B_Y=mFoF?>s!}q!Bi2ykZ+C2RDTQ>BAr&bi?-LLnj<RXp
+zEuv0{KY^c0Dl~v4jnqhqw3!&vt(r!|G12J<(iBISZZ@if3URI`0_tcbiotwTYX`75
+z3~T-`n?LxNsnDQpHj?Wl+K0^6?Sr>PzEQ+q>zDf;bwB~(Z>f)T3Sr2sDy+%HFDG&e
+znt;H#JFQu9LoEcs!IUUOFN;M4@gQ%|PGn-uQ8^m-#jqVgXwqExxTQ9GWE76?2>CYX
+zi{5dI_Nw-JCzP^9m{@PW$|MA`1G^hqtbGFJcT%={xHCV_jaFHd;Vn&M4k%JfZerq^
+zn_8*r;B?$DYhs$1tu!gBmR<q2?gT*wuve{XNB<}2z@v#><B}!ln325=>jXYWinNDI
+zWgU#E=>y&ZHEv3;G?(aN=+UMT`}z=e>v6Ovplu~1FmjGlQ*tJ|4x1D(LG{&pofO4x
+zIRWbISUE;m7jhJcU_ni;h~nJIJ5u&P*Y4&xnV!^Nt!;;7f!i`6Xy^p2UOh8v!q@xr
+zVV03gCyKub|JPzzjOG;xI+3voh&%?*C(-yYwpEH-hYMK!dcpFL*4-j)m(jL~p(b^}
+z(EchDu_KN*o%4!Xusz{ef1oN$ZA1&_p<x11(OfnnYa6XMS)>=N8M-8=#J+?eG6Pa9
+zjt74cQ47T)y39PrS}|=*dYYq3gl)$l!#owW;tm-rs?WH?q=(QR;WO0{@6grGo#LiS
+zRU_p5n)%efrIo_sZ>2~Dz;GStR0p6<N9;WnilT?X`?hT6U?_%eA7}5Xb=rAk_q|Yg
+z5yHyneV4jg^*ii+YWq9D&ru^t4LdB5+$;Z})Bp8d*SgA&{9U>6PULWfD2kq6iMc-7
+z&n1W0r{P#wsC%W;{UOal>S%_<JXI89p#aCN+})f6c|2SiGs=(R0wey-n5f=ZTEPFx
+z8}A=j%sfbMud@Uwy0VHT^&WuwVB8p^&aI&}?f1ni)b7f#*EJeo?7vS&?Bz@md^@1l
+z%YW)+cWZ_=H>{mmg#W1=BkfY))g)T=opOZwSaKC4!v}nTZj(yTS#4rlSMp3dHViZa
+zYLkueLDAR+y$$<p*Dt0$^?Pp|n+`d2kQdL*g23N($};5e#%VGP^gc2g%3(}A3hB!7
+zMEFr?J*J}v)<j>;C!ogpGO49DOpn^q5588)dMA)d0G(Ze(}gr_q{QSGO=kkGSu!L<
+zBQGVzn4N333|;g$@X!bRvFh*Ui^_%HBR3U{z*GAlHpJjJ^g4~*-&|943mMOPA^<Bi
+zq6yZZXnh>s=z%FL%x}-g2$b-u3dwC6A!r`$p5g;lyH!6rLcDf7liybXY`*sGe;nc2
+zQ_u7#I~!rVuAIm*85q`RHy}0RdM%H@f|)ENxr+RTTv&x3h>2(L#NpoMch4?QTk5DX
+zuNpJ>)GIemB_^ppFB$PzUL$jn=fj({S%g?yLPn%*4e}V*Tu>8)`sZ4x>ui_?6wY^s
+z{H0Fj4Da-y_8H*hEUPtxmI4%EB|mk@$_)}r5^>1;2;jNadck1{nn^_MMvkYMNO)Ag
+z*;17b-59+gFtD`Zb1YT2Q^h|>SxH_!=tx$-Ckv8AqJVEY%Wu<PEbESX-uaZM>0F?C
+ztYQp5JSiK9JR)M?c&549+F=i{u<kq@Lmll}dva3lSZ&5-Zv@t}0K>h2ifnD&b-<@V
+zyDw(lo_d+^B%l{HmNW11LOV)X{{uC9>q;I10`r5MwODvv*<@Sa0~I&>2@DQMS=6i8
+z_ui4-X`fv7V$uHHlleE4R3Xw9_4)}_mKeR(!=)0lP}z=~<Ad<ixs*5J<!_vxD9%e7
+z)<mqf0~hh?#rQHJn{J|iveq2$X{4g>5UjtQU4Lk>HobEZO;@9k<nBq|$-xsT493YP
+z!=5DZgVxJ3p=rM2BCaM=lmy3Rbiwc~(HOHLd_hore<A2`Fd_Jtk+_g2=II0cq+alk
+zN@(29C>5j^tAFHidC*GknZgL26)+n0(9ARk$o(cInl>w#u}Ip0qlIsYGPA%+8hH3o
+zo}i~4tT2l}c-ex{cUNzYd!q1>31Iuib5ztb^gxt3I?epx;_|y-nYO%Cr&(8bmd2`e
+zI+v5TNU5f};1(e5F;ZSlqa2c}IhT4D>fyQ?tD!agSE6iuH|W7}s@ZB$&J<aL+JVbw
+zp%gtck7RnU#<-{{F*HIp{3Hn;V5?{D<=&OZO)mtD$f+7RlG00tP4;@Q?Z{2+T@A83
+z9I)Hwf7D%~b4XouM)+p;Qm(tu%%`}*+=N(6z{)3OISdcO8xBOTvPd@U=%#c)U$s%m
+z+F#tdMkqH$2DabC(gf*}Om{z{?oGL6vjtS>1hB+@UH`h4M+M8wVzIx@qMTmhCOy9~
+zxKc-P^;1=IUf)V<I&E<!`cqx#TF<To?xx9D)j4!qiR-8nO^uRHF@0x*EndwXz^@lv
+z&tZ`bp9qXOnA=+<n9b;H>pOTvOEHT+;ZRI&V}4HIIHl*+>etkBjZ_2tYFL!LD#g1k
+zpGK1`+R)T%%|IH1BY>_VRG*<NLZSxk%o?CdQg3QwqUw~*?czkJUbB@qE@yvFDakbY
+za8`kA*buEg>N8P^A_hzdjE-}@xN(W#dbAF3mP}8zXJK=i&E0J%meZ4if_*6&!F_UP
+z`J1+J#@oH}a}gvWN^+hdU*Tzm8DPs=UW(EBXj5!$z_nCgSCG~lT8qyvR!`a1-S~yh
+z65f(+SXng<6fx>qQleLukCt`EYZV2JX#~gjT?<JsNsYC0k+>kQIOhiG&iFq$|5>>V
+z)C{%2DpQ(et8pHoD~wW3+}Ewjm3k;DA^My}UW(;h%LLd@XiG&j5wr%_&qNPlOuAOR
+z^cwr(5@2P<GQXTw5WTg5BUr1o&my?v<+7?$74_>z#>ILne<w<L9nJQc;W#}}m2Ror
+zjS97%O)}I?lEI3LQT&ki<w7+|PgO58?<EbzAJ0gcGySXK6WPcJ8^EiRDIgkcl%lV1
+zOclUSMQDB1F`&^tUb?ALdt~7p|JOtBri%CV!I#<pz-~oaWNx<P*bI*+^n+UAy8HO(
+zqV6lO^)mD1S+Hg`A7>x<*unuRqZfj2z*NClDXAq>@#m}wj*z6kIS`SQ`r<VW_7GM>
+zqFyYF4SN-Y`*k&zmNdu$;2HoAf;0$r*!F?PK`3+jQf%4{z+*7YJI{o)<2|CXS<B7{
+zPO4;_hTQ{zABL&lRaXDp&2MYIo6={;??f+j4mCG-MPv?50v)ZG1XlrQDsiYvoFz>=
+zfAVTH^{RFNUII*q^CkQ+ouQ>dRAFdt*V^sv8bhNM2f9EbL?)9<K3Dx7qeNS>sYI2|
+zB#|R~KpMc-vJ<Sa8@~9WQ{k^-ZO1@0G38pKB+D!RQJrTu;v(JNNf!-(@O)jYGP|}f
+zVsL=y^xB>KO6&Z22{f_Zzt&f}+Cdw}oj}dg1{Cc8d?mYot~|mTF)*OW^l6y1OaSI?
+zBe%7s%Cd<^0Pq$gZ=*K>(~fZ`V5{D02A&7BbXGho<-uBWHt!8OI!J%>NvCwZxHTJ9
+zg*6RKFXBtJhGwhGx*BaR4JJ$T6&mD+Z7NZXp(^x2lkQN3pF$EU;rXxQK>Na>4$so_
+zdovpS;g5RfED;$gh7TyUm@!*<$VU7<{Yg*J5niQ7p%_*E&_nX;{Ju<|XjNBeYMl)Z
+zrIue8dWoHQpZ;0_7J6|74NE}Mi0_~j3sd5PH0)ia9-ce}(xmzS4p#}DnBzCK>zDQx
+z?3MSNG$J&<am)!S3cqO^4!_O?H|@ezH^Zh}+|x?*z4;hxE@szBHiek#pD1X!=Pcnm
+zVYuGVW@p+~yu}>OK4WaNG3|))7v)6TPilDDlWO#kmZv#{4yffYe*~5u;=^Khl*?(I
+zZ<@OLF*Lr~yZ-j~ePvZp#_ANZp^j7bG~1!OiHYO2Ct;Yn-H^+DLx!HzzE;XDXN0K#
+z$kit`dICB;MMOF#9+MDQc=~ioEmH(^alNM1%Cl-xalI~}ps1ld(Ne+Z3CmC!dQhd@
+zYEEyN>VJ9nwR$buTwaDI>ow-308reAqpf_-EcdH50Ywi0Hv!XQYmwFQP!m!I)u!Qk
+zs}X@#J?LSE#jDX&Dp~-z4wx3V^Ql&YzRk`IM+ZC<6pmNWl!?P=*BrljglX5er3|+A
+zTk1ZgqE9U`eueTIpja!N$D%=T%$>#0&2^fR#xi?pi`JgIK$rm&kkp%X;5oqb$V?@u
+zN!DY396wBDh?|F>o=^`f*L^`-!WI`^<OE)+RBJ+}_(*%Ry&cszSm@QQ)7+D4d6A@W
+zuRY<FIF%}&zJ5VhyY1b%xE_MR{QyunVh6xpP?9|<c@;kl4d#30M}4B%T2gXQ^U2rP
+zdv?G%%OSx)i?^hwXJI0#9g$A?ZGeVGel7ggOhs5IC3SGGN)M)wks>h%p2ucu&mrWx
+zPXslrJI^FFW+|4=FiDBUKj6s_HvZ%kG2bIP9>ikRFO7yJkXjMbgfIB~p)Y*I6uxky
+z6wx>Ixj-=dxe00Iyowpwt%tXOb;oTa$+%3Bqc>9`XvZ5>C$^05cabb6h(>~Hf<gPS
+z5T8jUSnvA%tI9>VIvE;JSC0Yz=SHbzhr^DfCsNZJZ4Lv#u#X9f{T>-91wa~V=?#Zz
+zrw<5q05}yw0Vl=2vK-&+h(<fBnyUd|g)9@Z_IVUXlK3-7e{U#I;unPY{GeZ`tn8^K
+zx*|<vG9CcBm>VKw??0B<?P1t_xxWo|c=Qp;KQV+oNK*cd7VHNgo8dps;T}gJ;m-GG
+z2ulEP$+=wCFn8C}iKXQ;lt3V0^|nye5R<ImukS)$xx%xSH97B;-G0%p)BU|>=h&5{
+zk7qBM#iwJ4caghdIpXe$MM6DQr=UU}mUtvVz!I5ke$QDh_qffiGskQbT;8!#B0Oqq
+zz@H)IaGgETh|Y6Aug!S(=cTWr+UXLqyz+0=rq>`Y(v!m=Q<;nff=96zLg8@(3)wvr
+z^A8m!rIxpNmvARfI344x$u+)Wsv5eB`B2w=f9ql_&p67Du}%7{wksM(X*c3bN5bLG
+zFyd;n+uQ1bmGh6}t8a0+)N{8nSXz^Z5~NiSVb{$xLDiTR#v@5${N`P%mK&xg(ZnBH
+zYgR;gu&@la4<10#3flySeLP%&iYsjsY|dm@`-oPKkjZ2K3XQhc`8UTm`FBNg&RNP+
+z4o`J^ILqUgYjl31uPYv@>um+$&qK#-!Xf|;13)pMm$()pQT$;faDg<40<deTz;*zj
+zObJ3u@=|%8Aj^j7yWn0e$A4Rv4M4QQ^*a>bSKgSvd}v|Tt<yqmnEdz-W#Hd!BBYil
+zo%V(x;%Ta?UO{wLhaK)^6coz0s?BJ{B!@E@uF<RA;Y%Fu#)|GVE}D#10s9TIhHmEz
+z?v<7k=Ja2OeDakZL#?Ze&F*4z(j4|ew#JnPUx;WPtI|o~a}%&MGv+EW*pGLyk%egG
+z<N!IxyI+Z+E`KVJn;U5m*I<UA*NdelNX)S(TX1jE5GvbnDo*S~@Q`5AJ}PZ}#dNqV
+zN!tHAEJaC;(6Ezt3rb6u=R=8oxL`6C0(V-uYbBSzU23g%eubp@dH$=LL7}p39>p&*
+z84R_%IO66YNuP_%zelOQIGC#k*y?W<8o&9ri1MOb&HRL5xbKEx?Wwfs?SBHY9)`pG
+z6n<&9w(qzNGx)AJQn}J-UWxd6Y9isT8pJznEbB%5UGXTV{UxWC!__)p;PS3GH5x7I
+zoZ~6>oyD?yiSJq2k5aECCf+KBVSbZB-j>wUL|cJUKj>Ni_NRSi8Sg=7(a7U``)jn@
+zkrQkVEBNl!e@S4UrEp(z>Pr(RF8OzR3udK~Cab4O@8WCqu7;{~4DobS2HFsJI#yM0
+zaBKKRS3KNZLv#&PlF38>m^S<8qIY^NmI@p7ifpJE^`q~9V$c6O*%K51Z~%Z}lkGUC
+z`uS3;Wesa;tw%vcp}Sz<pD$}LkQ3-RZMW~D*i4517pwEWe{|9Qw#PzMkw${2rrPPQ
+zp{k+qnSHtb=EFZ0T#u_dLU0buXf%~olN|Pj@a2k)9M18I0nhJd;O?r$zBR0=al7kb
+z&g9au^sgm|&2a4ce=<>QN3D)$EPCBPB`P>@4>Ko0dirS!{ucE)8ME`2meU-$)gB%P
+zU7-qs%j&TGU9sQ-kGs8~VDrf-Cq3$Lc-kYe+K!kz1EfI>NCTKr&Eu{ppj}oz`n{j~
+zw#uEZsw=yh1|OumhMF4(Ix)T5y<&%>R#so08tUmT0%;JSC3&@_2L0djs~`=W)pEu5
+zdu7V=Qt_wg_t_XGF66{Gv*Yjd%m>sZgQPPuf2GzZ20(SyZAw!eFaq^x1fm1B(u!1d
+z=C%qcRL-h&HAJeCv^|@y0ike*tSoR`I{pR4BXuIuTt5Uup-LIjnUSgZ^0QD<cj1I|
+z=@&3>ZjWc0Z!&H(lN2iobhr3D<{b?gS&G?OV;JZrf3OZ2lav%P>h$B^$*JStstBYu
+zlCfxqP#E3eMY`~*^tXhhBk+{%h&Q%NAc*Zcl{8!atO5AQB-^2Vi!z`c-%<R-kU(Co
+zKU{N$DGaA8*q2G~s&H2oSK`E60(T^+#d~kEDSYUONthh<M8Y7!bN6BzbaOB)zdn)a
+zUHTB#FMa^3;X>6g0gY&)_9SO2#YmaYFRJ!5V`&XD9fOT}k4cz{Ze_<s^<I=bUOcYe
+zs*`^}rk;JLpW*4=GZUnj^JKy_%FEOC*TB3!6v}57n$&v*(!Y}+CqGs#uEYq1*h(@<
+zSgv^EgBj>1|BsEvw5PiiXEewQ(Oe6P(YH+4<4TxQFVCnNGw&H4093=xLfRRtf9UoZ
+zzT1JSP405_+rfD7X@G}N*@LL+F^$2kE6drllF0!;6(nIO)uZ#$;3o-knzuTxzsF%%
+z(Ik~OEqCa38oPdZ2VdSdcsAD3Y*+LqzQCxzlABxmje<$x3%P5~Yft@W(}w4Vk)fex
+zUGvajbBiKZzsW-_(hj=PrlQNFbd^m>mnz2QkQCs*xkjRuCJIo5gmobIw5ga^x@gef
+zN2PZi!h8GHCKvnDX6a3l@O=q)k^H_Rr^17+@v;UKtu?4bEu+rbF6j5oUkh!vu(!U{
+z73zwRoxwaZxsgmRjB44#E?&88M5;MtHs&xiFwkDq0>E2*)J^!X8R%U)LUgS?Ah7Ly
+zvVHgi)-{5L;18IukxU%FC_7HF=CFj+mK~bjl))!^ej8zXZh;`-T9HG)n__SC`28J~
+z*{+66EJAKVn1;~OrXtqJV5dOP+rOMuxM@-v0vI#X=Fj7wmbnU{GBjFT8a3sH9?7+o
+zyp-)vx&7{@3OW7fct|MdOV!u(q{5Uu=b6G49R3aQJV-5z8LhRpg4T_E>1l!9AUvQF
+zFC|$LGRww$@*a26ai;;0FzF476y~E<p8qmMi1a#-6lsrK#aZJl?Tr?@wZ%MNsW;i^
+zkVE@ab|0ht+tIkpV62gD_|Y1>IP)p32Fj(rWb@zHZOca!m-yTZYrTwo!`|s}vHWU_
+zhEcg;PAa~-$<JW;r}Rf`IDKMtUaG-b;6mSKtz~y%nf8){r<&R+=MFC$C@RfdDps7(
+z=?epk%MKxfc>0LJ!KUU-&G7420wkV{Is8dzh(<cA%Yk4wh#_n5w=*A?5=I<*OwZ89
+z#DZYgXZj(;@jVQ;Cs1{(3s^1p+|@pnXVG2AvUOGlg59Ak$IAQ)HMPi2Te*wF+BUvJ
+zVR+PI&S~ZXpu57W{Mw}#;y;6X)~+GcZrZQM|8#D?VZVFg<NFf6ELe$BlM|Z&*u{K_
+zR`?08Al|60WM_A<DwwX!aoX}LKdHHS<n|pb&XE;$LVkDuVK)2ig#ub&t2BTz{_<e<
+zI7~^qhwVuC$o9}H6r*%Omb)_;4yG%!ol_!AV!>c45$|h>B!A7F<%xa>nFXP;<sN(7
+zmu>GE;E2ZhcCa}+`#Yt=ME`vp&XH8v)_C4cCmr`3sf68IaguZIqv-P)ojV6wo6WY0
+zlySbPwA3PY$6^38%1}19sX=A7)G0Q<n^^s$QGM*xI3>uJMeG-LcV#f@W(VtX3a{+#
+zW-@vvj%*OJc1$lTD(ag)$Q539=nE5*swe9QQ;E8HE%uW|NEn<6sn6K$sPknxrj5$g
+zneNVDB$)PPyY|S+9y-5zdAEq49BBJ`{T%7SWjol81m5McoHwsKEN++id_zl~<7LJ*
+z#w+=Gk20I3PUOpMGXyh}23uOtKin|Rehy0_artZCc5~7|#d>a5HSW61&mW`H_vK|P
+zY@8=^nGHsV)u12Cs>r6$AXq^5{`^c$Im+d3JocbM_2XwzKAEf&lG#c}4W;;6E1Ns?
+za51r6jm@E8?U(v>Uw)k%zkDZhM7X+&Tk8z*?H$yyKHljG*T~-31D%#U;LvFZIFdo%
+zOGrjZsP;X;1Oaf0kn@~mTR3M>P0^Qr)jQKZ0u~_|_)Iq%%VBSAVlqMxvx+YWtLI1l
+zX=8GukH~faS|PP;6_<7W1#i|#rSioatDTCMj*lps%WztZI-3P0`FsSNJCl+-mS-zH
+zD``Ia+bc=k#f8lWSUI+kmBB0v+j6oiax8XF-av?sYXabS4a5v{*u~y=?tROnPl!kn
+zQ}#P=YPRniW9Bb8^QKF3>8VeQ#q0NPcQ^(g+{4J9czkWB^xWegYxk3RaBz7eg2=ov
+zDm8{mNF?cE9yM*alO@%vJ1Eo+Zb43_G8k6L=|HuFQsY&P!&V6yhUjCcT|CbUfd$+a
+zP~m?2{b7mXrTdGQohoA%1}fmEz&bEc$c#M9vJvm6uJRbBj~bCu*22_-DN_(7{mI35
+z5Md-s5%YnRWHeDbT-UkmZ`hN@9U9sXrUAX4i9|CMVfE1@gKO~XG(aw)mywcTH|Eha
+zCLevoxL9%SDK0MmAxEXCGO3pi-Fvq_ds54A#)UE~UwlI-{xL*FA}1lx1+vXi^-XA5
+zLvOlPajNc%KkNbTbZ+Kr+6KyKzi^O#S+dlx>1jAfShRa5ffw!d>b2_qs^bw>b6NLo
+zPJ=c`Evwb2v3Nr_8WvYwuW>l)QB6UvSFpxWtD&f&)|a{hdND(l_Vl4apoXDonD#_{
+z{T*mICS5x<Jd*}a9LSjlVC~WVFN*^Q=+y{0i4h8OzXtHoS5v2eoJq<wCI($=K<>_s
+zW0<VBww@Zprq&v|P~^#be<l=Z#N`><CK5!X7$SAL@#Y~aMp}%TK-t|@^UL4V_>D*d
+z-Yb+u^>>ym*58su*65}rSQmdc`uyehz6Fr*OC$cJOEycxr<r6Q+<dL{j_kpwSM%NE
+z)9L7q(rcEW)pyC%p5>fKCLE4r;~CD`0_N7_M9?hT{Gl_l!847?P$GH4WYjwKfaO~0
+z4e5hV)d=0lk*9aL?v!4$7=)YCATwW-IJ60X8-QunGV+opyhbZrPjk5t)WNF(jo_~Y
+z7&IRU5`1}<ss>E`A@S4vph5yWjM1bOF_G|LJkRxn6meuJ!k?6q>L*8VB0CB@fYj&j
+zpGzP-SvMo=vv04<|0v}3lU%wNUqvJ1;klD0U?c;NL=j`@K{^(uY0Wt2;ys4;16b^M
+z9cMuKb(Q>8%jWocKm1gxPG_LlW0xGH-~hFxX^bO$XA~e$kp=Z6GVv)eOjfKJ1w>v%
+z`b>iN8}uYJ!;|~n41x!{d3e<5s?b$CoZ*JOB*P2Pue_nnYlhj4-oSD+Rf<o%8@5k}
+z{Cidqm$iQKQ&P(VQ2^FfJ-2$2YX7Fp{1(cc*1}NrDh&YI-8|Y){-T??T!r9nF1p>C
+zZKM2W18rrpZibTrpE9_W4u`75ZZA<;zsj+O{pP&7c0b7uXD$6D*|6Q8S=&}gO<uPp
+zA3Ca0KISn_>0@3sy3b$T;w5<}cr_3E@hZvjt^l2^(RXY_W&b?IdbPzZwyTsa2HTR)
+zJ4k05vLYUU_`0hjiN5|uYYS!&V>=&6xpQGp_Vp!V-L;4xOFWW9un5t9nJc^__W*Da
+zS4Y1nMUKm7CUEh*XM40^4Ug=Ou<zY22ofWeET2b*37vz!C;(-@im`oopu4?ypwZV{
+zMe{<0BXKfBkgT;8NoMtZ03238hwmcd015h>N3=JdK_i{BCt4OaFk0ozrE6{2nqY3n
+zK*TC{oM|i#_r%xn8w86zBI~S=7{QAxl+T)wDCObyIbm`O0OQ~;d|cX!whnI53C_A#
+zq^HSV@-Tq4C9M>gQqro&!Y+yy##ZxK^Z~vsqHDp{wzXx<@)KiORSxdu*-R$m7i78^
+zH^+Q(LigO6Q-W3;l!FkF6i3!l7sO)J(RIW)e#>2PdMy$quB&a_IW>n9TJ#np%TdBH
+z%!r`2AiGu^N7>ev27Y`-D$FR^Eo$JOiviP}fo)qesqS?>>)Gq2e|Fc(3;IiA*cY-D
+zYfks<Z97(Pbf_h$ND<FlGb%;Gi1ee;42VebBhq3Bf}v_i%J&z#R(lThQ>i(8?70)q
+zsZF0I0^t#9+2Iqr-4d}|CRNy4Qt9Uwsca4LZliGcs23?^S+k70Seq?_Z_N<cGx$00
+z-RqJkol55N?05e|TAaOl+!xx=P#`0xQoTWkS;H$R*V;^MN*%6c^Hb@@64{gs2N04`
+zRHT^$WKIK9P~u!F&Y!n@ac^i{WqcE%o<a6o`qE~bDwH?O1^C<z0tn}*>}8kMt_%9N
+zH5Eum^9GMSkZ9F>{C6n7u~M72KQFJ)y-eRj$L-JiA7&63kEDt50ACX;>uBh!t8qG-
+zCV4cqon;sK+Zv;WT3Ja*Yqd8_@My5s544eAI(ybTMHBV15gxC$ui5Wr(~O0Djj5H*
+zs$muXH{GEv{7}i)nCEl(UrM{)pIfH{r^RH}cz_A6(>x2?W5kZdNt-sEGFQmAzC5%6
+z(*u9|NRhB+Q*kAW`N``;uXg>n5n(#EuABo?rm8AYl`>E*H$>W-Fg>&X)P0-dc|D7Z
+z{TzYJeYVMnFN^6q(Z_+fz0{5B5`T?EFCDFzDdv2d;L$$XzPh;hoK<v0i=S<3nn`yw
+z-8b8q?o!ysI?^r<8+ApzYyJMU(Xf9trlZj{XL?m6Dlk5<sA_1hYL{w{8l6#+$irkZ
+zM4d{@9i{H4ZlKYKZ0_SoD<s7_^nC8KNv*ElXx1f@I+ICZ8#5bS9Ij`QCY&OXOD+*P
+zTq3FLOgkiU#E6gV)OIvCK~_YY-h&3=05CG?|KGyl7EQVzv_*8lXFv}B8WFjM<OF~%
+z1mM6sz|s5*<bhPnJ9c>AHX<_9`@O*@uvf0|8HtEdk5Ezg6Npx6ilK%0Mk<Uo5A=?`
+z(^D=Fs8n*l?NBNM^2q5A1TumkUnu$og?!O6LetD#JkNJsiY&tL^1-yzbDlis^+i2%
+zok?n#x%%8%L~a_=kS_|S0otWXZnH(3mIC@iPGayIQm8cnYp8-wK}1p`N$PzPw#fBH
+z-JTHT%-g1HEF$`_1jNeodONAGI6FbaYf6hAwHk${v=<5BeR@x)muNLB%1wG_+Dq&q
+zdOc~Wj2AJ6*g(Us4ULFbGHrCZG#Zza1SdWl4E!*!{a=&+zcycdAmiuzr-?E19fHxm
+zcwy#3-`D>J6juXk*)LoJ#{(ekGc5qr`XZL$$NpQ6sSiQ^J{HGS$p>p6+>u2>McHNN
+zg*d=l?7#tP&I3G|N}R9cQI`95-1YR`jTaZ!vVK_OT|cx%*t6@28}FnjkyPH%YJfvD
+zyjq1W^RHdrq&Dr*_~xGkfuLLO6;9PYv^|r=5oMLt>JOXDcfl|}X^JZ?7SW6N%UfKx
+z>O9i<_U}<ez*v9=5H>@I2QX3BRfLx>(UGg~5<`?@N4{83o*~>2ZXDv_`AI&l#)}2$
+zDJ>S`GHsXOoT+)O;vPvOo{==-SxHm3F{gMR)o??bQ9(Q*X~afJBU(-S>k+Y%-OG}$
+zJY=>DV4E5KL4{t#_>wm?g^5UB^E@)<MP%xxa*Fo}4L5`vFXG{81u-Rgy^d151TXPS
+zLP9(o)vh9(>&nAR?E<Vcvk`Zoyf~Um7h<5R2=`p1BYTw(aVBey@gC7|L%6Xk4|mW>
+zDqRK0?JCB)b_q_1rCo)%q*fGPsv}e1z#Qf1`9CCItS2)PZU{GC!oyujVJE5DE<gdF
+zAYFy<qN@nWU3rM_%7;JN1@Kef%uGyS&pq&n9CO}>C@z=gnbXLa`;osSbzM2ddrZR(
+z0k0WQ=HbS!JlsnssdN>fs9k~w%%!hRTo%4mrV9`Es1wX(-+Dt`7+TtSxRRAa2UKQ+
+zRHT`r-F9W$G?DXQFUa-=`(PV$zc*_!>moP++rmNEQ91;NVLS1NJVSbm^p@;fSscsk
+zqg`@!oBjFQHE6HPpS}|p#GNSKhm~)2cr7QyKDx1=2^(Llp7LwOt=EEBp!``Z*>2Yn
+z&wy%VKD`C3eV)bJQs}KU>&@XM5l6T%A{^wRJLt;{dvYW+1w<Q=kaa=rwRR!u+ta-9
+zB{H+VIJ}p&+Z-MY(e&ko?CkDwER#56Xn)O|Gt6Hiuh>@8{69_SQdPYORH^^-vd)iM
+zyW4-Hfpga<zs`Yl+j~6mu8@OQufG>;0cx``!-7YSqjTF8885kT>ST&BmQ)t1Ju}Sz
+zG&q+(o}W=pM;$nh&h5`gcsZW`Or3mc5@Rf>^wyrOC^hCc=5INW0ULcgnIypbv!7CJ
+zNLBH5+q@XlW!uJ%BVJb|ycnN%lTlNX2xBn|)u9>RusIUCeVWD$>sg|Ef?!@(^&oCi
+zQ+ssVss_Ku#nxRTYJ6^vp?cvcFt1cZmO?Yh-dD$izAq}bZL1x8kDbJbV(|7D>dk_x
+zd8Hz<lwshT7U(_vg;b-y&=NE7j=I>5RDTT+v*)v;TId#3>#%KW7<`W_N{lE5?~S3}
+zEU21SD)rbI`E`8VF@LCw^<3dld3VmXs^w|x=|HVZE<T9-qxSQ+x4+jO>L{YBLln{a
+zh8>z1qM2%lD)QP#5(VPYWGCChlHK~$kz_ho0G?VCMMUHvIp@tln*$>UZ4Qh=v@YWJ
+zC_sG^V&PZFa7yE#+Q-))+UF|;7`Jm91H1qI?R3?j8NuXj@-jqdukUxuL2sB;RWgms
+zUpdO8t@>pEJ2vHy97DX8t1HNFZLdAcSak>WL)uEUivs#eiI)S80_g<?*qyJe_#kE1
+z^|I2v>ehyp(p885{<F4SH=@=u|5%q|&-ywaH|yMDiv!|#i?q<}Ymp-kn0Uzs#GB7>
+z-bdsc!FPN4-h9MM`RbV&`H*Y!F*ov}9V2#792IcsTnUO}*is9jLQN?MD=`JQ9XT&F
+zVCJ2J`^Y?fU&a(sbXfH%G3*fIp&Dqrv99eQ?k$3ce2N)6$c5&B2y}pBp5~n6`FKKk
+znhuLTCT0L47kv&kxosn%2b`BSX+>Y}4#u_xEVDF1IjJ4K2eKWfcz+C$S|CQ)93+~y
+zQBbiBnR-%MEg{0Ua9=U)a&VC-Z;L)5CMdvgVghJtF|%#jQ3(<|x@7&-!I#xX#ax@5
+z?ZPsJ^K(51=-&B8nciBI$Sh8Ax6Z?Cp@E#;e0Ra__VujQanB}6vKUu=M9eB`VMGeW
+z0PVLV@Wl`eVWJ}fbWX;z^F!u+T)ts+)!Z%WfYmb*kH-wX5{6q*;}+0nDJvc6llc@K
+zW`X~s-ilCHahyYLEmVjxhrlg-+IdftdY6>O&bi)ZD~pgwE&I5bPSj&%1qZs$bV@A&
+zF*G#*M`eKsq+^Od>hdzi5F~;vRU9%*w+{MnFjOZKUD+RtK+1MSfeC64r((UqY^+<r
+z6q708EJAD7LOjG9C4sHjGF=)OXEEy#5xjAIV6Tv}reD8AVl>lHXqeLSQd`1tNqy@R
+z*woJ1-ktE1_JEeu{6p^BGu?4r-Nswf!5nc#*zakAo4=14dsBqQ_o6K`+S7iWC9Fj=
+zpZ6g;2z%7rN4ykYJri+#lX#qbc5@jrt4zBnSUXIhr%|S@`N>|eK3=Bx_Apw8e;NM&
+z!^)pCd-X9rtdXc@pBn(~wWP1kKl4?nO4SR#a<Y0cMz^EA;~s$St+HC4crx?eS}<j#
+z8C$K?<%ao1)EYg|vnydq!$C^1Dk?Zu(;-v6U^4p@-?E!lp!C{h8^H80lsnUzDcA;$
+z2x}dD0(pO!I*X*;O$Q~$V3f9X$@=tC0(98glyCXK<qgC;|KbcD=2MpdBrxTbf4WvM
+zz1Z~F8aF13mRW97UN3{Seyl^|8)Pjyf2*nmMRsV|1j*8@4~bb49$j34;{?M?7U3=8
+z`Xd;u=fIgQySCD6He_}O!^J=cEgUZQ#rGKIa0BW1OW`)|>XBAUAZ`8A9deM-NL1jP
+zf-qr8_qYOfcbM6Lq>c+R<SQ0ut^3jrPBR5`jMn1jt2|bHDIli1`?TaA^xPG<QJC`n
+zeNz^43Sfa^^P_~#MLF(@o7(d0jAa>piuwkYnFv*JU=sy>3l3q=iYC-{1W#$2>`Xv9
+z+Aw9EUB=~H_0^=<hklcphAw0*eE37ppR>TN2F?Fmgp`$L&%wK!NqJ1p=mp@IC1He3
+zub<}mb!Blg9rE-<;lUcqQaCj|8W@Ya!*sv01?Gn+HLWLiL&@UM3(o*QTWpFr-+<5D
+zKLQ$hz-K<BdW|$G#Xu3Mj~w}xTamC{8xK6k{6!1~?A@-I{qP~+?T-)Nym)qdeY%5H
+zRu(8yhtlp7B8MO@`KcVoR*0}Rc?2}7CPsOs6}wxH*^sh?go`@08fva`HHVE>?07wU
+z96ek?zsp5BRAk5$J0E!xwO(kv0$`Jk0z0i^D=ZHXcE%@TZJ|JcvQr3?vx6<b8S4+1
+z>s9u?oT?)9=Y3F2agK0OY`e1VDaxK7B-uM8n!P}vLnX#4)Ay1evisOu4yv@E{fKHI
+z%xS+?N>mP|A0Ay_cH2G9*4OQgyFEBE30WEf4P|3RhuI*b^rT1Db<{5Un9u2ZANZH*
+z&!4QBH+lTd1QZ}*d5a67$32CUbnhUgCA&AGSCl5Mak3>iBubJCug~3x0VqwR#19%N
+z&XB!O4S48O>3tTHCM6X+*@{+#gyF>9S=@FO_+CxWT6mKuolgX$sIr8dEJMPnw|{Gj
+zW^%gi!yiumoauWY(E~0^kd}zsPdZ^LU`T<pqF}{vY4RfQScvAlrFUSg@YDUjlpJk{
+z=eGAFe=su65#Bqvzc3P6+bn7B6?arI6+J+7I{b8F&lyy3_BclXDL^K{`sFXI?#FcL
+zr0q|I7C>Cdj>#sZ%d<qy#Lw!9qWzw@HDYCach(8SnOq2*RiZj5Oo`rel10>mdxl`n
+zvf!N5K-#U8Cd{rFQB;<bg76bt&0_(Y_W|}&?UyUw$hM}`(al>>Zpg<u!%B~};)lq5
+z8*gLY%8z&8c!uavP^M-+^os^NYvev~mGe?_Kz3xLQ?E3NWJya@E~k_U`@^l6MTwD>
+z^k%o2XRpU;U@4;o>^FS`dv<cQQCDSj^N{M2b!ZpQerYCYOCVQIlCvcp3W*uRCLK4Y
+z<Dt-<2b0@e>4RI|O;?EziSU*JkK)tNQ%bgd@u4q}J>|<C;PUP6!S&U8HGZ*GR#K^D
+zxAiT*h~l6CD-$swVcn9(`|&JUV=@cI$^$7=GuK+0eauFalHG<^_-%RX7~+M9A&F=o
+z{^;b-;lJWY)l|r|ik<?it%xOfjIoQdjWxOzz!reMc4W^DuC;DZy^JufVQ41_BLm9i
+z_1JH;6rwnQgbrsh0GAnZ($5M=fgy95PPS4fXj<iRBEL>2Pq)Wzh6CXh(qKdL2i*Y5
+za>NKeZbk$`66J6`=1pH?fa{V;)E<T7?)FwVu$r}m$Bz^OmWbX$Qd@-UpxCE~&;}Qv
+zO&1J57;u3zC>J2RUT(QRt`{g??<3r`)%QR3Yr3JcN?dhi`Z(n9c>YYC&b1rlu;=u3
+z`;^`Z?-(wTGB^do7JqS#!-mY}Z%K7US|^s^$$)NmawdGK-J<NNtFO;^zkc$xXv*oX
+zBBVd8h3c4R3rj^Yzle^Arm1~ItqTqD3ihF;&CF;$C}tvqMO#2L9s^BB<hZDsrtyl2
+zGy3nJUq3#)eg5=8etofFv+3hL_9*KziJUM0A!Lu>vu}A;xblnhJ{Xj14vB7L7qPvw
+z=xs<TxsQD1oO&BW=i91BB9&{i-#)y0@#Nvn)#+~JQ;c7md^=z(J-MTGi42SZN^?5s
+z9@Ee?we8ws{V*5=e+2oGg~q+fh$8E&H@Tn(*ejJ#>!slAJWm{QQLt$eaYe^`Idu9m
+zpm`l9aQ5~FVUvy~?8wqn$_uZpJ_W1_{PY9CyREa`V)pSm4f0qL4~P!`<8=!WCm31(
+zMAcp-6*n7jr`N|YR{D@$ixTGYKr`+lRc>)66|0AO`vAp}{`$P128B(v{Rv;WJ2Zs<
+z%QfG5g4dbpL<P!gNBk<@LIfCdQ1)y-2Ld9@0s<*VnuTO|$v&ghTE3u^+EGj0m~S%1
+zCzGjrc8}|s732lV5V!X+F{{A<akc<u(9FdW>Bboz;a}h$9pSOjRT;b6my=@+EbppP
+zKzCS=f%>uduL@WV!wWW{TNoD>5~Kptv$+IwG%ybdqEsz{G`)dD!A|`n`4;U|Sf6t&
+zY(Rb%*ltL->xhUS4LPNxFQXjBE`ae^;mdgyjr*MzCgP&YF%V14;n!?o_M*dH9{bUo
+zhTqv$(t?V|%=851!Ml%fqq$%|0~zMoW~9Wy`79{48Yf)#NikEE)6NlBi_A?v2P2Zl
+z470@6qf$C33lyQ|;tE2>P%Uzgps!|tz`#EPT(*k5jZ*1?HqVQy|3Zop$R3`!4qZ&0
+zI|jcXLJr&flPOtbb9&I!<VsBf(xTmYa1Iq<Qo@d!)od~gwIU^6wWjkNsShuwH;|*3
+zP|E6?(3RiwBBv(|pJqL+b_xUiCOmo$J#LerJe$r^wHqq??}K_7<g<@V<|`<#cbjYy
+zSZU$uI<uG;E=I#Y!{6rzen{PS2UhFY%%(6ToJhoO`|F5rqTs|Ve0_gT_sQ~tj>Lg$
+z<W7zdAgH$1u@f?85{`NlBH0~{3Ve4!5eLJu(Xd74pPB2v1Wn1*IQFV?14@Te#{^fE
+z4GwpU!hU=~PS2nZ?K%|h!-M)}Y_bpOo*G^G=+kmaEy+om+A|tI24JEoCg*r729;n6
+zEJ;%o+dX~TrmKanZ`*r8pbo2;T)Cl*K3;7YK(#kj7g&_SYm{5n;9Sh?(O-uzy&#YH
+z27Hf(-<S<S(yC7?6^lB=PC6lVuCKrO1Y71B0&{`Xqvf05=TLb}h%by6sg=Qx03qr<
+z-G`b40zv#6a)qilh`fxN=?jvL`mam&5g5dQ`>w4yhun`O8!I{mTJtklxcLFq;BSKx
+z^%44m0Lgn5#nY3mfEvZ~O`So?=QH$s&Q45&sG~adary7^Z9r=N0(Ughmd28gal%o_
+zG28zuic^SC?1P0Nj$#3HNO0sBP-=_#P(8Oz<o+<g60=t{O|+H_>~42zU+3v_s@gg4
+zuFpXDCbc<&z6<<xF&gN7<B3HOUXh?+XA-=5NoNKttp2-r@f=8pu8F=6`B85~6a^?H
+zAwpAY^G8qDpIm!EE7x5Cepd@r>yi&85?7+`r0w-=eq_;Bj9D17`{{wH^m!}Rx33@G
+zKYRM{{`%@{yIMpPKELl0MF)5NF<0_9Af)jmYdgsthAVck@#q0@VHrD{gnXgUzxjfy
+zz(~)Y7V-wCuh0TaTG+HYQwST&tg||=iqv;!(mZld=Fm=pIUSFX0uTbi79gT%gY}(p
+zN*Wm5Bi1)+0eNIFaVmbnU?g;>(6nY(<FuVSM4fOFsKpRXQ*NmnMp}yp(_U}oGGQ<p
+zExanLUb}Cc;g{7GtbtMBedBVY7O>eVK9VyWwombFl}8s+F=s&)A)U13uyXjpQF&%*
+zQ|D=QzqL<;6%xo+&$6g3MLt$Uy6si36bR-jGn@-SAAWUYDSM4UZ1tCoRi<8<2sbzy
+zN|DjA3UG3<nc7$Doro3AV%ZAOt-hlJ(PMD)cj`Zt41zmTjxz={T@EYH+b&B-OMH=Y
+zlARfcb_HbZX&><Vg+RPQfWohk(y~kXe0X$!I~@m}rKwMGIqsfCY_weLgWM5r5Kg=(
+z7(zUTA>5*0faViHG71}a=TtDb(WvJ7yX=oXS9xg<PUnf2d^=Wbi*^v`%Z4#zYDw91
+z@;Mj1(&RP`(109@Q*w@;h}BYLICPF10>0<#kB{%~F3&ZW@K||sZ{OLoQ3DjC0no->
+zexP#X8$_}cHfPZag@uqx3E|B-hMwPBtyWH_@5k*tl5DCZ-Yh)VFM%@7=0YIxaNGAR
+z@>UO|%hN{Ky!AjP1-^Aq&|JckXpT(Oir+oBzMvW<*LZyR-3%)TegytK^`H)Wtly6%
+z$5m~Xuq>D&!xU0XwnV6OB7()LUQnnqKSD9?7MQD@kzK&?y&T-p09)AX>s{pSeKcV+
+zCi0Sw`=b!kbu{J(KOPADWPV71cXfb|q@pbov~7gS!kH=J4<}p~ZSS8DX{(5UNZ-JO
+zX@KCTGQ0YhT3O?W)!@G04sOB;P0VnBOd0Z+WhT`%X_tVtwwy>66_ykE@F|Lw_~qXI
+z5rV_Lf}_1yh`X5{tzh^dWR(8@k5RQYjomHv$d7C|dR9_MX1U6_>ldxYnF?hIbgeP+
+z>bTQXk!Bf<-kV53G-L|SNGLUxU#GG`5yK}5sKLmQvz%ej(z%n!&x0e{1?4O`kKGjF
+z`z8C*_jS!UxXN~H+4}6?_iNqNS{|z+4p{>`FUFO8>%Udnmsg%-xi*9^i;amm$=jr?
+ztx?tWfo=;Z2$h&=gzBoZ$d{8yj$e~<PMf5ZdveMjC292;k`ASK1K*5jF8ZV!%x;HG
+zL95E@{M9u9dnnZlW<GfW`0)3WZ|~l~r+l&;61_U9b|J>yN*CK{Pwl;hEmQDtft9d|
+zLIg?by!@X4ymqk;A+1w){qLB`n@yVjmv8RVb;@GD{fCf4L(BKJj^jS+`3>8J9k^kA
+z@1Q-6DImv7pQP-$sB9#>2UL=P_T=_w`}xb0^0rTgXKVu@{`h|-fh`Zc7)V&!VWBk7
+z)dPu&ZyrX)%sdCY{yBg5{3&d(zBjs_J4Lv5@caLrbF*N~Mj6;tQv8{cEzblRIoY6f
+zr0}#}9<o}lvk)U~(`+|x1x)hegv~nM&}E*VS;d_C-gOx>*Y(rQDtkX}r(U7kxOEzv
+zHbg2^oQ{(5mDetKx1J&8E)J);r#%6$MlCUic#S_gxK;mSz+U4d8MO?50Z@P*Xy`LY
+zGfpqP-nO03XW3;plyB!Gy-aSs!PDc#*=jyLuV*S}Qh0X9yS1Q=c(9avR`JQw7fjZY
+zC??HWM$!*lS|G9cL&jaD;Koka(IMX9P1Y%R?rBFs<f%|oA-3@&KFDTGft7B1XoI*a
+znZ^;+QxV-AGc6S(8U)T#xLBkzuQyXZL|;N5`e-YmoDqj6QuGJCpmLZ+{bP;RrJE@q
+zgDeVt=%XwtYf)DlcYf;C&94Z;sR2rFPQBT&N!=fX<&k}_EntvEbx^f#HJCCA!(*8Q
+zwMl<N;p`O%{)7pI{*^x}T+RKlOH?5c^!4690;R@<Y70RhZxg;s0e_4zuft%B;-!;P
+zLoTr}?f6a9<2L>dZrtMjuXp(Pu$=y@+wMP-q56!N0La^aKQs^jha``GB^$o=5b)#0
+zyI0tKUx)p3?Xq7c&y)x(5P*R9;S@>G?@ghLkIf-j!}#*y=V|Rjx#H+SQzrgW@hv-o
+z`77_)g#J8=mu?#hOK1Y623kg&Bai~vqU;rTRy;{cWlQDL#>{7z&_iH2_lO~>X!i0T
+ztaQ(>JN%mtsxS%C*r?N>Kv#OElI8>gxeK?Sjkn^}MCi3R?go!gSf0Ht8hG+Q4Rh%7
+zm@7}jT6RP@Eev@Az1N$7IalpLk9)|{b6cz%qP2*rdUyD;cq}vzg}blVH+_QvcUmQG
+zbJ6x^3rlY?*~gam;?kWakNEOL$4}AJ`nz+1qBbw5b{T!e)0Oj~CjL>P?NKyFpXSOL
+z5%G~GlP2$%QJop`kR!KQiVsGzu-ws6|4^ktXzsG+t%wEP5e65uh(j#gi0pU9MQs}e
+ze{W6P3`r)5mMj+9aDf{eO)TV<X><em<J|4PYV;SWR*KQ%p4WVG_i0`Q;X`~i@g-dD
+zl^vrWWptA>(M*|5TMNim(=Z+rR|hVkYjOp#;+*o7F%>qnYpRVpPFa10rYpz_iqpY6
+zD*3(mCuSy1Sc-XaB88tQe1cjJ<hP^>p-c-$#qgDnzlP|R4%(b&y6P?$Y!?SD?(gi!
+zcqw*R_=k$CX0cZ&L+XT#7{2^VS$#-SNtp*Aw^90ondmh>M1$ogDRvopyJU}VxnRSW
+z!QzI|<u23u9u+fv#!&Ee3@PM^k}~}%!P+<0YW?TPK#;>t##n_#SY-Jccyc2Z8VxM;
+zN5P2);Kd$~^H7o<=MiG7&ZFci+>y@DW9Y>@&dJvWD@sgMX1r;Nj8JZj3}+RF*KaVX
+zF7shA(oyDmH%!!++HW=U2^Y;PUay>}SfO<Nw$F2*aP=rtl=%)$m^ZiGncI}+FwZK@
+z(7)0cql`A0StKu?IA+C08^Ju?<&XO6#)cYJ&C*P<e6;Z&c5ddJQE#r&WeFmBKFXN1
+zUg?zzH>|nxz{aXfv3W};kA<RKe6js!kybzB!*J~U(O(h2xvU1?_00zN{tE2M2cgR$
+zf@k2mxr^h4J*R|q!sm`jyI}bDSIDjOdGzF}pxLs%aOIQogk8IS?YgydKZan3WGV1>
+znGHVz6j*(ajeK@q-x~jCeWz%+;2ije3%deXz0B~Qa+9-*TLq`eWy6XeBty%7VRj|W
+fy_2)_Ge+$CFbRD8`Rn)avBLK;!{?B>3IG5A*VvM~
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/main.js b/src/main.js
+index 2c61b95..ff05dab 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,3 +1,367 @@
+-import { buildings, junctions, streets, vans } from "./city.js";
++import * as THREE from "three";
++import { vans } from "./city.js";
++import { createCamera } from "./camera.js";
++import { clockRate, clockTime, createFleet, whereIs } from "./fleet.js";
++import { alongPath, buildPath, shareLanes } from "./path.js";
++import { bridges } from "./routing.js";
++import { createBridges } from "./scene/bridges.js";
++import { createBuildings, createTrees } from "./scene/buildings.js";
++import { createGround, createLamps } from "./scene/ground.js";
++import { createRoutes, laneAt, vanColours } from "./scene/routes.js";
++import { shared } from "./scene/shaders.js";
++import { createSky } from "./scene/sky.js";
++import { createVans } from "./scene/vans.js";
++import { createUi, newsOf } from "./ui.js";
+ 
+-console.log(`${junctions.length} junctions, ${streets.length} streets, ${buildings.length} buildings, ${vans.length} vans`);
++const bounds = [190, 110, 2930, 3960];
++/** Seconds that the board shows how much later or sooner a van arrives. */
++const shiftSeconds = 9;
++/** Pixels between the middles of two routes in one street. */
++const lanePixels = 3.6;
++
++const canvas = document.querySelector("#map");
++const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
++function createRenderer() {
++  try {
++    return new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
++  } catch (error) {
++    document.querySelector("#news").textContent = "This browser cannot draw the 3D map. Turn on WebGL 2, or open the page in another browser.";
++    throw error;
++  }
++}
++const renderer = createRenderer();
++const scene = new THREE.Scene();
++const bridgeScene = createBridges();
++const { mesh: buildingMesh, towers } = createBuildings();
++const routes = createRoutes();
++const vanScene = createVans();
++scene.add(createSky(), createGround(bridgeScene.lights), bridgeScene.group, buildingMesh, createTrees(), createLamps(towers), routes.group, vanScene.group);
++
++const camera = createCamera(document.querySelector("#stage"), { bounds, calm });
++
++let fleet = createFleet();
++let paths = [];
++let startedAt = null;
++let picked = -1;
++let shifts = vans.map(() => null);
++let shiftsUntil = 0;
++let view = { width: 1, height: 1 };
++let panels = { top: 0, bottom: 0, left: 0 };
++const heading = vans.map(() => null);
++const places = vans.map(() => new THREE.Vector3());
++/** When a van changes lanes because of a new plan it glides over; this is what is left of the way. */
++const glide = vans.map(() => new THREE.Vector2());
++
++const secondsNow = () => (startedAt === null ? 0 : ((performance.now() - startedAt) / 1000) * clockRate);
++
++/** Draws the routes of the current plans. */
++function drawRoutes(time) {
++  const moving = fleet.plans.map((plan) => (whereIs(plan, time).state === "arrived" ? { entries: [] } : plan));
++  const laneOf = shareLanes(moving);
++  paths = fleet.plans.map((plan, van) => {
++    if (moving[van] !== plan && paths[van]) return paths[van];
++    const path = buildPath(plan.entries, (street) => laneOf(van, street));
++    return path.length > 1 ? path : (paths[van] ?? path);
++  });
++  routes.show(fleet.plans.map((plan, van) => {
++    const stops = plan.entries.filter(({ kind }) => kind === "stop").map(({ d0 }) => ({ distance: d0, last: false }));
++    if (plan.arrival !== null) stops.push({ distance: plan.end.distance, last: true });
++    const path = plan.entries.some(({ kind }) => kind === "drive") ? paths[van] : [];
++    return { van, path, stops: path.length ? stops.map((stop) => ({ ...stop, point: alongPath(path, stop.distance) })) : [] };
++  }));
++}
++
++const point = new THREE.Vector3();
++/** Where a point on the ground, or above it, is on the screen; null when it is behind the eye. */
++function onScreen(x, y, z) {
++  point.set(x, y, z).project(camera.lens);
++  return point.z > 1 ? null : { x: ((point.x + 1) / 2) * view.width, y: ((1 - point.y) / 2) * view.height };
++}
++
++const depthOf = ({ x, y, z }) => -point.set(x, y, z).applyMatrix4(camera.lens.matrixWorldInverse).z;
++
++const smooth = (low, high, x) => {
++  const t = Math.min(1, Math.max(0, (x - low) / (high - low)));
++  return t * t * (3 - 2 * t);
++};
++
++function placeVans(time, seconds) {
++  const close = 1 - smooth(500, 3200, camera.now.far);
++  fleet.plans.forEach((plan, van) => {
++    const { distance, state } = whereIs(plan, time);
++    routes.uniforms.uDone.value[van] = distance;
++    const path = paths[van];
++    if (path.length < 2) return;
++    const at = alongPath(path, distance);
++    const depth = depthOf(at);
++    const lane = laneAt(depth);
++    glide[van].multiplyScalar(Math.exp(-seconds * 5));
++    const place = places[van].set(at.x + at.ox * lane + glide[van].x, at.y + at.oy * lane + glide[van].y, at.z);
++    const aim = Math.atan2(at.dy, at.dx);
++    if (heading[van] === null || seconds === 0) heading[van] = aim;
++    const turn = Math.atan2(Math.sin(aim - heading[van]), Math.cos(aim - heading[van]));
++    heading[van] += turn * (1 - Math.exp(-seconds * 12));
++    const pixels = 17 + 19 * close + (van === picked ? 4 : 0);
++    const metres = (pixels * depth) / shared.uPixel.value * renderer.getPixelRatio();
++    vanScene.place(van, place, heading[van], Math.max(6, metres), (state === "arrived" ? 0.3 : 1) * (picked < 0 || picked === van ? 1 : 0.4));
++  });
++  vanScene.commit(camera.now.far * 0.3);
++}
++
++/** Before a new plan: remembers where the vans are drawn, so that none of them jumps. */
++function keepPlaces(change) {
++  const before = places.map(({ x, y }) => ({ x, y }));
++  change();
++  glide.forEach((left) => left.set(0, 0));
++  placeVans(secondsNow(), 1e-6);
++  places.forEach(({ x, y }, van) => {
++    const [dx, dy] = [before[van].x - x, before[van].y - y];
++    if (Math.hypot(dx, dy) < 400) glide[van].set(dx, dy);
++  });
++}
++
++function toggleBridge(id) {
++  const time = secondsNow();
++  const before = fleet.plans.map(({ arrival }) => arrival);
++  const changes = fleet.toggleBridge(id, time);
++  keepPlaces(() => drawRoutes(time));
++  shifts = changes.map(({ delay, newRoute }, van) => {
++    if (!newRoute || delay === null) return null;
++    return Math.floor(fleet.plans[van].arrival / 60) - Math.floor(before[van] / 60);
++  });
++  changes.forEach(({ newRoute }, van) => {
++    if (newRoute) routes.uniforms.uFlash.value[van] = 1;
++  });
++  shiftsUntil = performance.now() + shiftSeconds * 1000;
++  ui.showBridges(fleet.closed);
++  measureLabels();
++  ui.news(newsOf(bridges.find((bridge) => bridge.id === id).name, fleet.closed.has(id), changes));
++  showFleet();
++}
++
++function pick(van) {
++  picked = van === picked ? -1 : van;
++  routes.uniforms.uPicked.value = picked;
++  if (picked < 0) camera.showAll();
++  else camera.follow();
++  showFleet();
++}
++
++const ui = createUi({
++  onVan: pick,
++  onBridge(id, event) {
++    // A click from the keyboard has detail 0; a drag that began on the label is no click.
++    if (event.detail === 0 || !camera.dragged()) toggleBridge(id);
++  },
++  onWhole() {
++    if (picked >= 0) pick(picked);
++    else camera.showAll();
++  },
++  onAgain() {
++    fleet = createFleet();
++    paths = [];
++    startedAt = performance.now();
++    picked = -1;
++    shifts = vans.map(() => null);
++    routes.uniforms.uPicked.value = -1;
++    heading.fill(null);
++    glide.forEach((left) => left.set(0, 0));
++    drawRoutes(0);
++    camera.showAll();
++    ui.showBridges(fleet.closed);
++  measureLabels();
++    ui.news("Tap a bridge to close it.");
++    showFleet();
++  },
++});
++camera.onMode((mode) => ui.showWhole(mode === "whole"));
++
++function showFleet() {
++  ui.showFleet({ plans: fleet.plans, time: secondsNow(), picked, shifts });
++}
++
++/** A tap on the map: the nearest bridge or van within a finger's reach. */
++camera.onTap(({ x, y }) => {
++  let best = { reach: 30 };
++  bridges.forEach(({ id, points }) => {
++    const a = onScreen(...points[0], 0);
++    const b = onScreen(...points.at(-1), 0);
++    if (!a || !b) return;
++    const [dx, dy] = [b.x - a.x, b.y - a.y];
++    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
++    const reach = Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
++    if (reach < best.reach) best = { reach, act: () => toggleBridge(id) };
++  });
++  spots.forEach((spot, van) => {
++    if (!spot) return;
++    const reach = Math.hypot(x - spot.x, y - spot.y);
++    if (reach < Math.min(best.reach, 24)) best = { reach, act: () => pick(van) };
++  });
++  best.act?.();
++});
++
++/** The middle of each van's badge on the screen, or null. */
++const spots = vans.map(() => null);
++const nudges = vans.map(() => ({ x: 0, y: 0 }));
++const move = (node, x, y) => {
++  node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
++};
++
++/** Widths of the bridge labels, measured only when their text changes. */
++let labelWidths = [];
++const measureLabels = () => (labelWidths = ui.bridgeLabels.map((label) => label.offsetWidth));
++
++function placeLabels(time) {
++  const { top } = panels;
++  const taken = [];
++  bridges.forEach(({ points }, i) => {
++    const [[ax, ay], [bx, by]] = [points[0], points.at(-1)];
++    const at = onScreen((ax + bx) / 2, (ay + by) / 2, 60);
++    const label = ui.bridgeLabels[i];
++    const shown = at && at.y > top;
++    label.style.visibility = shown ? "visible" : "hidden";
++    if (!shown) return;
++    const half = labelWidths[i] / 2;
++    const y = Math.max(at.y - 20, top + 24);
++    // Keeps the label whole at the edge of the screen while its bridge is in view.
++    const x = at.x > 0 && at.x < view.width ? Math.min(view.width - half - 4, Math.max(half + 4, at.x)) : at.x;
++    move(label, x, y);
++    taken.push({ x, y, wide: half + 13, high: 25 });
++  });
++
++  const plan = fleet.plans[picked];
++  ui.stopLabels.forEach((label, i) => {
++    const arrival = plan?.stopTimes[i];
++    const entry = plan?.entries.find(({ kind, goal }) => kind === "stop" && goal === i);
++    const last = plan && i === plan.stops.length - 1;
++    const shown = arrival !== undefined && arrival !== null && arrival > time && (entry || last);
++    label.hidden = !shown;
++    if (!shown) return;
++    const p = alongPath(paths[picked], last ? plan.end.distance : entry.d0);
++    const at = onScreen(p.x, p.y, 0);
++    label.style.visibility = at ? "visible" : "hidden";
++    if (!at) return;
++    const text = `${i + 1}  ${clockTime(arrival)}`;
++    if (label.textContent !== text) label.textContent = text;
++    label.style.setProperty("--van", vanColours[picked]);
++    move(label, at.x, at.y + 20);
++  });
++
++  // Badges sit above their vans and push each other aside where vans meet.
++  const wanted = places.map(({ x, y, z }) => {
++    const at = onScreen(x, y, z);
++    return at && { x: at.x, y: at.y - 21 };
++  });
++  const free = wanted.map((at, van) => at && { x: at.x + (van % 3 - 1) * 0.5, y: at.y });
++  for (let round = 0; round < 8; round++) {
++    for (let a = 0; a < free.length; a++) {
++      if (!free[a]) continue;
++      for (let b = a + 1; b < free.length; b++) {
++        if (!free[b]) continue;
++        const [dx, dy] = [free[b].x - free[a].x || 0.01, free[b].y - free[a].y];
++        const far = Math.hypot(dx, dy);
++        if (far >= 25) continue;
++        const push = (25 - far) / 2 / far;
++        free[a].x -= dx * push;
++        free[a].y -= dy * push;
++        free[b].x += dx * push;
++        free[b].y += dy * push;
++      }
++      for (const box of taken) {
++        const [dx, dy] = [free[a].x - box.x, free[a].y - box.y];
++        if (Math.abs(dx) >= box.wide || Math.abs(dy) >= box.high) continue;
++        if (box.high - Math.abs(dy) < box.wide - Math.abs(dx)) free[a].y = box.y + Math.sign(dy || 1) * box.high;
++        else free[a].x = box.x + Math.sign(dx || 1) * box.wide;
++      }
++    }
++  }
++  free.forEach((at, van) => {
++    const badge = ui.badges[van];
++    const shown = at && at.y > top;
++    badge.style.visibility = shown ? "visible" : "hidden";
++    spots[van] = null;
++    if (!shown) return;
++    const nudge = nudges[van];
++    nudge.x += (at.x - wanted[van].x - nudge.x) * 0.18;
++    nudge.y += (at.y - wanted[van].y - nudge.y) * 0.18;
++    spots[van] = { x: wanted[van].x + nudge.x, y: wanted[van].y + nudge.y };
++    move(badge, spots[van].x, spots[van].y);
++    badge.style.zIndex = van === picked ? 2 : 1;
++  });
++}
++
++/**
++ * Fewer pixels when a phone cannot keep up. When that does not help, for example
++ * because the phone saves power and shows 30 frames a second, it goes back.
++ */
++const ratios = [2, 1.6, 1.3, 1].filter((ratio, i, all) => ratio <= devicePixelRatio || i === all.length - 1);
++const pace = { level: 0, frames: 0, time: 0, slow: 0, before: null, settled: false };
++
++function keepPace(seconds) {
++  if (pace.settled || seconds > 0.3) return;
++  pace.frames++;
++  pace.time += seconds;
++  if (pace.frames < 40) return;
++  const mean = pace.time / pace.frames;
++  pace.frames = 0;
++  pace.time = 0;
++  if (pace.before !== null && mean > pace.before * 0.92) {
++    pace.level--;
++    pace.settled = true;
++    resize();
++    return;
++  }
++  pace.before = null;
++  pace.slow = mean > 1 / 42 ? pace.slow + 1 : 0;
++  if (pace.slow < 2 || pace.level === ratios.length - 1) return;
++  pace.slow = 0;
++  pace.before = mean;
++  pace.level++;
++  resize();
++}
++
++function resize() {
++  view = { width: canvas.clientWidth, height: canvas.clientHeight };
++  renderer.setPixelRatio(ratios[pace.level]);
++  renderer.setSize(view.width, view.height, false);
++  panels = ui.panels();
++  measureLabels();
++  camera.resize(view.width, view.height, panels);
++  const spread = 2 * Math.tan((camera.lens.fov * Math.PI) / 360);
++  shared.uPixel.value = (view.height * renderer.getPixelRatio()) / spread;
++  shared.uLane.value.y = (lanePixels * spread) / view.height;
++}
++ui.onPanels(resize);
++addEventListener("resize", resize);
++
++let lastFrame = null;
++function frame(now) {
++  const seconds = lastFrame === null ? 0 : (now - lastFrame) / 1000;
++  lastFrame = now;
++  startedAt ??= performance.now();
++  keepPace(seconds);
++  const step = Math.min(seconds, 0.1);
++  const time = secondsNow();
++  shared.uTime.value = calm ? 0 : (now / 1000) % 3600;
++  routes.uniforms.uFlash.value.forEach((flash, i, all) => (all[i] = flash * Math.exp(-step * 1.6)));
++  camera.update(step, picked < 0 ? null : places[picked]);
++  shared.uNear.value = camera.lens.near;
++  shared.uFog.value = camera.now.far * 2.4 + 2600;
++  bridgeScene.update(fleet.closed, step);
++  placeVans(time, step);
++  placeLabels(time);
++  if (now > shiftsUntil) shifts.fill(null);
++  showFleet();
++  renderer.render(scene, camera.lens);
++  requestAnimationFrame(frame);
++}
++
++resize();
++drawRoutes(0);
++ui.news("Tap a bridge to close it.");
++showFleet();
++requestAnimationFrame(frame);
++// The labels get their final width with the page's own font.
++document.fonts.ready.then(measureLabels);
++
++if (import.meta.env.DEV) Object.assign(window, { fleetMap: { renderer, camera, get fleet() { return fleet; } } });
+diff --git a/src/path.js b/src/path.js
+new file mode 100644
+index 0000000..0b102bc
+--- /dev/null
++++ b/src/path.js
+@@ -0,0 +1,104 @@
++import { streets } from "./city.js";
++import { streetLength } from "./routing.js";
++
++/** Height of a bridge's deck in metres, `part` 0 to 1 of the way across. */
++export const deckHeight = (part) => 9 * Math.sin(Math.PI * Math.min(1, Math.max(0, part))) ** 0.8;
++
++const bridgeParts = 14;
++
++/**
++ * Each street as points with x, y, z, the distance `d` from its start, and the
++ * unit vector (nx, ny) to its left. Bridges have extra points for their arch.
++ */
++const lines = streets.map(({ points, kind }, id) => {
++  const total = streetLength[id];
++  let corners = points;
++  if (kind === "bridge") {
++    const [[ax, ay], [bx, by]] = [points[0], points.at(-1)];
++    corners = Array.from({ length: bridgeParts + 1 }, (_, i) => [ax + ((bx - ax) * i) / bridgeParts, ay + ((by - ay) * i) / bridgeParts]);
++  }
++  let d = 0;
++  return corners.map(([x, y], i) => {
++    const [px, py] = corners[Math.max(0, i - 1)];
++    const [qx, qy] = corners[Math.min(corners.length - 1, i + 1)];
++    if (i > 0) d += Math.hypot(x - px, y - py);
++    const length = Math.hypot(qx - px, qy - py);
++    return { x, y, z: kind === "bridge" ? deckHeight(d / total) : 0, d, nx: (py - qy) / length, ny: (qx - px) / length };
++  });
++});
++
++const mix = (a, b, t) => a + (b - a) * t;
++
++function pointOn(line, d) {
++  let i = 1;
++  while (i < line.length - 1 && line[i].d < d) i++;
++  const [a, b] = [line[i - 1], line[i]];
++  const t = Math.min(1, Math.max(0, (d - a.d) / (b.d - a.d)));
++  return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z: mix(a.z, b.z, t), d, nx: mix(a.nx, b.nx, t), ny: mix(a.ny, b.ny, t) };
++}
++
++/**
++ * The line a van drives for the entries of its plan, with rounded corners.
++ * Vans that share a street get lanes beside each other: `laneOf(street)` is the
++ * van's place, 0 for the middle. A point's (ox, oy) is that place as a vector;
++ * the drawing decides how many metres one lane is.
++ */
++export function buildPath(entries, laneOf) {
++  const drives = entries.filter(({ kind }) => kind === "drive");
++  const path = [];
++  const place = ({ street, reverse, d0 }, d) => {
++    const lane = laneOf(street);
++    const p = pointOn(lines[street], reverse ? streetLength[street] - d : d);
++    return { x: p.x, y: p.y, z: p.z, ox: p.nx * lane, oy: p.ny * lane, d: d0 + d };
++  };
++  drives.forEach((drive, i) => {
++    const total = streetLength[drive.street];
++    const trim = Math.min(26, total * 0.3);
++    const start = i > 0 ? trim : 0;
++    const end = i < drives.length - 1 ? total - trim : total;
++    path.push(place(drive, start));
++    const inner = lines[drive.street].map(({ d }) => (drive.reverse ? total - d : d)).filter((d) => d > start + 1 && d < end - 1);
++    for (const d of inner.sort((a, b) => a - b)) path.push(place(drive, d));
++    path.push(place(drive, end));
++    if (i === drives.length - 1) return;
++    const next = drives[i + 1];
++    const a = path.at(-1);
++    const b = place(next, Math.min(26, streetLength[next.street] * 0.3));
++    const corner = place(drive, total);
++    for (let step = 1; step < 6; step++) {
++      const t = step / 6;
++      const bend = (k) => mix(mix(a[k], corner[k], t), mix(corner[k], b[k], t), t);
++      path.push({ x: bend("x"), y: bend("y"), z: bend("z"), ox: mix(a.ox, b.ox, t), oy: mix(a.oy, b.oy, t), d: mix(a.d, b.d, t) });
++    }
++  });
++  return path;
++}
++
++/** The point of a path at a distance from its start, with its direction (dx, dy). */
++export function alongPath(path, distance) {
++  let low = 1;
++  let high = path.length - 1;
++  while (low < high) {
++    const middle = (low + high) >> 1;
++    if (path[middle].d < distance) low = middle + 1;
++    else high = middle;
++  }
++  const [a, b] = [path[low - 1], path[low]];
++  const t = b.d > a.d ? Math.min(1, Math.max(0, (distance - a.d) / (b.d - a.d))) : 0;
++  const at = (k) => mix(a[k], b[k], t);
++  return { x: at("x"), y: at("y"), z: at("z"), ox: at("ox"), oy: at("oy"), dx: b.x - a.x, dy: b.y - a.y };
++}
++
++/** Gives the vans that share a street a lane each. Returns the lane of a van in a street. */
++export function shareLanes(plans) {
++  const users = new Map();
++  plans.forEach(({ entries }, van) => {
++    for (const { kind, street } of entries) {
++      if (kind !== "drive") continue;
++      if (!users.has(street)) users.set(street, new Set());
++      users.get(street).add(van);
++    }
++  });
++  const order = new Map([...users].map(([street, set]) => [street, [...set].sort((a, b) => a - b)]));
++  return (van, street) => order.get(street).indexOf(van) - (order.get(street).length - 1) / 2;
++}
+diff --git a/src/routing.js b/src/routing.js
+new file mode 100644
+index 0000000..24db4a9
+--- /dev/null
++++ b/src/routing.js
+@@ -0,0 +1,55 @@
++import { junctions, speeds, streets } from "./city.js";
++
++/** Length of each street in metres, by street id. */
++export const streetLength = streets.map(({ points }) => {
++  let length = 0;
++  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
++  return length;
++});
++
++/** Driving time of each street in seconds, by street id. */
++export const streetSeconds = streets.map(({ kind }, id) => streetLength[id] / speeds[kind]);
++
++export const bridges = streets.filter(({ kind }) => kind === "bridge");
++
++const exits = junctions.map(() => []);
++for (const { id, from, to } of streets) {
++  exits[from].push({ street: id, reverse: false, to });
++  exits[to].push({ street: id, reverse: true, to: from });
++}
++
++/**
++ * The fastest way between two junctions that uses no street in `closed`.
++ * Returns the streets in driving order, or null when there is no way.
++ */
++export function fastestWay(from, to, closed = new Set()) {
++  const best = junctions.map(() => Infinity);
++  const cameBy = junctions.map(() => null);
++  const open = new Set([from]);
++  best[from] = 0;
++  while (open.size > 0) {
++    let here = -1;
++    for (const at of open) if (here < 0 || best[at] < best[here]) here = at;
++    if (here === to) break;
++    open.delete(here);
++    for (const exit of exits[here]) {
++      if (closed.has(exit.street)) continue;
++      const seconds = best[here] + streetSeconds[exit.street];
++      if (seconds >= best[exit.to]) continue;
++      best[exit.to] = seconds;
++      cameBy[exit.to] = { street: exit.street, reverse: exit.reverse, from: here };
++      open.add(exit.to);
++    }
++  }
++  if (best[to] === Infinity) return null;
++  const steps = [];
++  for (let at = to; at !== from; at = cameBy[at].from) steps.unshift({ street: cameBy[at].street, reverse: cameBy[at].reverse });
++  return { seconds: best[to], steps };
++}
++
++/** The names of the streets that meet at a junction, avenues first. */
++export function junctionNames(junction) {
++  const rank = { avenue: 0, street: 1, bridge: 2 };
++  const meeting = exits[junction].map(({ street }) => streets[street]).sort((a, b) => rank[a.kind] - rank[b.kind]);
++  return [...new Set(meeting.map(({ name }) => name))];
++}
+diff --git a/src/scene/bridges.js b/src/scene/bridges.js
+new file mode 100644
+index 0000000..0a4bb81
+--- /dev/null
++++ b/src/scene/bridges.js
+@@ -0,0 +1,155 @@
++import * as THREE from "three";
++import { bridges, streetLength } from "../routing.js";
++import { deckHeight } from "../path.js";
++import { toGeometry } from "./ground.js";
++import { material } from "./shaders.js";
++
++/** What a face of a bridge is made of; the shader reads the number. */
++const steel = 0;
++const light = 1;
++const road = 2;
++const barrier = 3;
++
++function builder() {
++  const data = { position: [], normal: [], part: [] };
++  const quad = (a, b, c, d, part) => {
++    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize();
++    for (const p of [a, b, c, a, c, d]) {
++      data.position.push(p.x, p.y, p.z);
++      data.normal.push(n.x, n.y, n.z);
++      data.part.push(part);
++    }
++  };
++  /** A straight beam from p to q with a rectangular section. */
++  const beam = (p, q, wide, high, part) => {
++    const from = new THREE.Vector3(...p);
++    const to = new THREE.Vector3(...q);
++    const along = to.clone().sub(from).normalize();
++    const side = (Math.abs(along.z) > 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-along.y, along.x, 0)).normalize().multiplyScalar(wide / 2);
++    const up = along.clone().cross(side).normalize().multiplyScalar(high / 2);
++    const ring = (at) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, u]) => at.clone().addScaledVector(side, s).addScaledVector(up, u));
++    const [a, b] = [ring(from), ring(to)];
++    for (let i = 0; i < 4; i++) quad(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], part);
++    quad(a[3], a[2], a[1], a[0], part);
++    quad(...b, part);
++  };
++  return { data, beam };
++}
++
++const halfDeck = 10;
++
++/** One bridge along the x axis, `length` metres long, with its deck, lights and barriers. */
++function buildBridge(length, arched) {
++  const { data, beam } = builder();
++  const parts = 20;
++  const deck = (part) => deckHeight(Math.min(1, Math.max(0, part)));
++  for (let i = 0; i < parts; i++) {
++    const [a, b] = [i / parts, (i + 1) / parts];
++    beam([a * length, 0, deck(a) - 1], [b * length, 0, deck(b) - 1], halfDeck * 2, 2.2, road);
++    for (const side of [-1, 1]) beam([a * length, side * halfDeck, deck(a) + 0.6], [b * length, side * halfDeck, deck(b) + 0.6], 1.3, 1.3, light);
++  }
++  for (const side of [-1, 1]) {
++    const y = side * (halfDeck + 1.2);
++    // The height of the main cable or arch above the ground at each part of the way.
++    const line = arched
++      ? (part) => deck(part) + 46 * Math.max(0, 1 - ((part - 0.5) / 0.4) ** 2)
++      : (part) => {
++        const top = 62;
++        if (part < 0.22) return deck(part) + (top - 6) * (part / 0.22) ** 1.6;
++        if (part > 0.78) return deck(part) + (top - 6) * ((1 - part) / 0.22) ** 1.6;
++        return deck(part) + 5 + (top - 11) * ((part - 0.5) / 0.28) ** 2;
++      };
++    const [first, last] = arched ? [0.1, 0.9] : [0, 1];
++    const steps = 26;
++    for (let i = 0; i < steps; i++) {
++      const a = first + ((last - first) * i) / steps;
++      const b = first + ((last - first) * (i + 1)) / steps;
++      beam([a * length, y, line(a)], [b * length, y, line(b)], arched ? 2.6 : 1.7, arched ? 2.6 : 1.7, light);
++      if (i > 0) beam([a * length, y, deck(a)], [a * length, y, line(a)], 0.5, 0.5, steel);
++    }
++    if (!arched) for (const at of [0.22, 0.78]) beam([at * length, y, -2], [at * length, y, 66], 4.5, 4.5, steel);
++  }
++  if (!arched) {
++    for (const at of [0.22, 0.78]) {
++      for (const z of [40, 63]) beam([at * length, -halfDeck - 1, z], [at * length, halfDeck + 1, z], 3, 3.5, z === 63 ? light : steel);
++    }
++  }
++  for (const at of [0.035, 0.965]) {
++    for (let i = 0; i < 8; i++) {
++      const y = -halfDeck + (i + 0.5) * (halfDeck / 4);
++      beam([at * length, y - halfDeck / 8, deck(at) + 2.2], [at * length, y + halfDeck / 8, deck(at) + 2.2], 1, 2.6, barrier + (i % 2) * 0.4);
++    }
++  }
++  return toGeometry(data, { part: 1 });
++}
++
++export function createBridges() {
++  const group = new THREE.Group();
++  /** The bridges' ends and how far each one is closed, 0 to 1, for the water's reflections. */
++  const lights = {
++    uBridge: { value: bridges.map(({ points }) => new THREE.Vector4(...points[0], ...points.at(-1))) },
++    uShut: { value: bridges.map(() => 0) },
++  };
++  bridges.forEach(({ id, points: [[ax, ay], ...rest] }, i) => {
++    const [bx, by] = rest.at(-1);
++    const shut = { value: 0 };
++    const mesh = new THREE.Mesh(buildBridge(streetLength[id], i % 2 === 1), material({
++      uniforms: { uShutHere: shut },
++      side: THREE.DoubleSide,
++      vertex: /* glsl */ `
++        attribute float part;
++        uniform float uShutHere;
++        varying float vPart;
++        varying vec3 vNormal;
++        varying vec3 vAt;
++        varying float vDepth;
++        void main() {
++          vPart = part;
++          vAt = position;
++          vNormal = normal;
++          vec3 p = position;
++          if (part > 2.5) p.z += (uShutHere - 1.) * 7.;
++          vec4 view = modelViewMatrix * vec4(p, 1.);
++          vDepth = -view.z;
++          gl_Position = projectionMatrix * view;
++        }
++      `,
++      fragment: /* glsl */ `
++        uniform float uShutHere;
++        varying float vPart;
++        varying vec3 vNormal;
++        varying vec3 vAt;
++        varying float vDepth;
++        void main() {
++          float pulse = .82 + .18 * sin(uTime * 4.);
++          vec3 lamp = mix(vec3(.72, .9, 1.), vec3(1., .2, .17) * pulse, uShutHere);
++          vec3 c = vec3(.13, .16, .22) * (.55 + .45 * abs(vNormal.y) + .4 * max(vNormal.z, 0.)) + lamp * .13;
++          if (vPart > .5 && vPart < 1.5) c = lamp;
++          else if (vPart > 1.5 && vPart < 2.5) c = vec3(.1, .11, .14) + lamp * mix(.16, .34, uShutHere) * max(vNormal.z, 0.);
++          else if (vPart > 2.5) {
++            if (uShutHere < .02) discard;
++            c = vPart > 3.2 ? vec3(1., .95, .9) : vec3(1., .15, .12);
++          }
++          gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++        }
++      `,
++    }));
++    mesh.position.set(ax, ay, 0);
++    mesh.rotation.z = Math.atan2(by - ay, bx - ax);
++    mesh.userData.shut = shut;
++    group.add(mesh);
++  });
++  return {
++    group,
++    lights,
++    update(closed, seconds) {
++      bridges.forEach(({ id }, i) => {
++        const { shut } = group.children[i].userData;
++        const goal = closed.has(id) ? 1 : 0;
++        shut.value += (goal - shut.value) * (1 - Math.exp(-seconds * 9));
++        if (Math.abs(goal - shut.value) < 0.004) shut.value = goal;
++        lights.uShut.value[i] = shut.value;
++      });
++    },
++  };
++}
+diff --git a/src/scene/buildings.js b/src/scene/buildings.js
+new file mode 100644
+index 0000000..d96f65c
+--- /dev/null
++++ b/src/scene/buildings.js
+@@ -0,0 +1,186 @@
++import * as THREE from "three";
++import { buildings, parks, streets } from "../city.js";
++import { toGeometry } from "./ground.js";
++import { material } from "./shaders.js";
++
++const area = (outline) => outline.reduce((sum, [x, y], i) => {
++  const [nx, ny] = outline[(i + 1) % outline.length];
++  return sum + x * ny - nx * y;
++}, 0) / 2;
++
++export const centre = (outline) => outline.reduce(([sx, sy], [x, y]) => [sx + x / outline.length, sy + y / outline.length], [0, 0]);
++
++/** All buildings as one mesh, so the phone draws them in one call. */
++export function createBuildings() {
++  const position = [];
++  const normal = [];
++  const wall = [];
++  const house = [];
++  const index = [];
++  buildings.forEach(({ height, outline: given }, id) => {
++    const outline = area(given) > 0 ? given : given.toReversed();
++    const seed = (id * 0.61803) % 1;
++    const face = (corners, n, us) => {
++      const first = position.length / 3;
++      corners.forEach((corner, i) => {
++        position.push(...corner);
++        normal.push(...n);
++        wall.push(...us[i]);
++        house.push(seed, height);
++      });
++      index.push(first, first + 1, first + 2, first, first + 2, first + 3);
++    };
++    const prism = (ring, low, high) => {
++      ring.forEach(([ax, ay], i) => {
++        const [bx, by] = ring[(i + 1) % ring.length];
++        const length = Math.hypot(bx - ax, by - ay);
++        const shift = i * 37;
++        face([[ax, ay, low], [bx, by, low], [bx, by, high], [ax, ay, high]], [(by - ay) / length, (ax - bx) / length, 0], [[shift, length], [shift + length, length], [shift + length, length], [shift, length]]);
++      });
++      face(ring.map(([x, y]) => [x, y, high]), [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]]);
++    };
++    const [cx, cy] = centre(outline);
++    const inset = (part) => outline.map(([x, y]) => [cx + (x - cx) * part, cy + (y - cy) * part]);
++    // Tall buildings step in towards the top; low ones carry a small roof house.
++    if (height > 58) {
++      prism(outline, 0, height * 0.72);
++      prism(inset(0.76), height * 0.72, height);
++    } else {
++      prism(outline, 0, height);
++      if (seed > 0.45) prism(inset(0.36), height, height + 3.5);
++    }
++  });
++  const mesh = new THREE.Mesh(toGeometry({ position, normal, wall, house, index }, { wall: 2, house: 2 }), material({
++    vertex: /* glsl */ `
++      attribute vec2 wall;
++      attribute vec2 house;
++      varying vec3 vAt;
++      varying vec3 vNormal;
++      varying vec2 vWall;
++      flat varying vec2 vHouse;
++      varying float vDepth;
++      void main() {
++        vAt = position;
++        vNormal = normal;
++        vWall = wall;
++        vHouse = house;
++        vec4 view = modelViewMatrix * vec4(position, 1.);
++        vDepth = -view.z;
++        gl_Position = projectionMatrix * view;
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec3 vAt;
++      varying vec3 vNormal;
++      varying vec2 vWall;
++      flat varying vec2 vHouse;
++      varying float vDepth;
++
++      // Lit windows. From far away several windows become one, so the walls sparkle and do not flicker.
++      vec3 windows(vec2 p, vec2 size, float level, float office) {
++        vec2 cell = vec2(3.3, 3.5) * exp2(level);
++        vec2 q = p / cell;
++        vec2 id = floor(q), f = fract(q), w = clamp(size / cell, .001, .5);
++        float h = hash(id + vHouse.x * 911. + level * 17.);
++        float lit = step(1. - mix(.34, .5, office), h);
++        lit *= mix(1., step(.25, hash(vec2(id.y, vHouse.x * 731.))) * 1.15, office);
++        vec2 low = smoothstep(vec2(.2, .24) - w, vec2(.2, .24) + w, f);
++        vec2 high = smoothstep(vec2(.8, .82) + w, vec2(.8, .82) - w, f);
++        float tone = hash(id.yx + vHouse.x * 577.);
++        vec3 warm = mix(vec3(1., .64, .3), vec3(1., .84, .58), tone);
++        vec3 cool = mix(vec3(.7, .85, 1.), vec3(1., .93, .8), step(.55, tone));
++        return mix(warm, cool, office) * lit * low.x * low.y * high.x * high.y * (.45 + .75 * hash(id + 3.7));
++      }
++
++      void main() {
++        float office = step(44., vHouse.y) * step(.3, vHouse.x);
++        vec3 glow = glowAt(vAt.xy);
++        vec3 stone = mix(vec3(.07, .092, .155), vec3(.112, .106, .15), vHouse.x);
++        vec3 c;
++        if (vNormal.z > .5) {
++          c = stone * 1.35 + glow * .22;
++          vec2 e = min(vWall, 1. - vWall);
++          float w = max(fwidth(vWall.x), fwidth(vWall.y));
++          c += vec3(.1, .13, .19) * smoothstep(.03 + w, .03, min(e.x, e.y)) * smoothstep(.2, .02, w);
++        } else {
++          float moon = max(dot(vNormal, normalize(vec3(-.75, -.55, 0.))), 0.);
++          c = stone * (.62 + .75 * moon);
++          c += glow * (1.15 * exp(-vAt.z / 13.) + .16);
++          vec2 p = vec2(vWall.x, vAt.z);
++          vec2 size = max(abs(dFdx(p)), abs(dFdy(p)));
++          float level = max(0., log2(max(size.x, size.y) * 1.9 / 3.3));
++          float whole = floor(level);
++          vec3 lights = mix(windows(p, size, whole, office), windows(p, size, whole + 1., office), level - whole);
++          c += lights * (.95 + .8 * min(level, 2.5)) * step(1.2, vAt.z) * step(vAt.z, vHouse.y);
++          float shop = step(.5, hash(vec2(floor(vWall.x / 9.), vHouse.x * 97.))) * step(vAt.z, 4.) * step(.8, vAt.z) * step(.12, fract(vWall.x / 9.));
++          c += shop * mix(vec3(1., .72, .4), vec3(.5, .85, 1.), step(.75, hash(vec2(vHouse.x * 13., floor(vWall.x / 9.))))) * .7 * smoothstep(2.5, .6, size.y);
++        }
++        gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++      }
++    `,
++  }));
++  mesh.frustumCulled = false;
++  const towers = buildings.filter(({ height }) => height > 78).map(({ outline, height }) => ({ x: centre(outline)[0], y: centre(outline)[1], z: height }));
++  return { mesh, towers };
++}
++
++function inside(x, y, outline) {
++  let odd = false;
++  outline.forEach(([ax, ay], i) => {
++    const [bx, by] = outline[(i + 1) % outline.length];
++    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
++  });
++  return odd;
++}
++
++/** Trees in the parks, away from the streets. */
++export function createTrees() {
++  let seed = 11;
++  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
++  const corners = streets.flatMap(({ points }) => points.slice(1).map((b, i) => [points[i], b]));
++  const free = (x, y) => corners.every(([[ax, ay], [bx, by]]) => {
++    const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
++    return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) > 16;
++  });
++  const places = [];
++  for (const { outline } of parks) {
++    const xs = outline.map(([x]) => x);
++    const ys = outline.map(([, y]) => y);
++    const [west, east, south, north] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
++    const count = Math.min(170, Math.abs(area(outline)) / 420);
++    for (let i = 0; i < count; i++) {
++      const x = west + random() * (east - west);
++      const y = south + random() * (north - south);
++      if (inside(x, y, outline) && free(x, y)) places.push([x, y, 5 + random() * 4.5]);
++    }
++  }
++  const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), material({
++    vertex: /* glsl */ `
++      varying vec3 vAt;
++      varying vec3 vNormal;
++      varying float vDepth;
++      void main() {
++        vec4 world = instanceMatrix * vec4(position, 1.);
++        vAt = world.xyz;
++        vNormal = normalize(position);
++        vec4 view = modelViewMatrix * world;
++        vDepth = -view.z;
++        gl_Position = projectionMatrix * view;
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec3 vAt;
++      varying vec3 vNormal;
++      varying float vDepth;
++      void main() {
++        float moon = .5 + .5 * dot(vNormal, normalize(vec3(-.5, -.4, .8)));
++        vec3 c = mix(vec3(.018, .05, .048), vec3(.07, .16, .125), moon) + glowAt(vAt.xy) * vec3(.5, .6, .28) * (1.1 - vNormal.z);
++        gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++      }
++    `,
++  }), places.length);
++  const matrix = new THREE.Matrix4();
++  places.forEach(([x, y, r], i) => mesh.setMatrixAt(i, matrix.makeScale(r, r, r * 1.25).setPosition(x, y, r * 1.2)));
++  mesh.frustumCulled = false;
++  return mesh;
++}
+diff --git a/src/scene/ground.js b/src/scene/ground.js
+new file mode 100644
+index 0000000..ca92f85
+--- /dev/null
++++ b/src/scene/ground.js
+@@ -0,0 +1,304 @@
++import * as THREE from "three";
++import { junctions, parks, river, size, streets } from "../city.js";
++import { streetLength } from "../routing.js";
++import { glowArea, material, shared } from "./shaders.js";
++
++const halfWidth = { avenue: 9.5, street: 6 };
++
++/** Softens one colour channel in place: three box blurs come close to a round glow. */
++function blur(values, width, height, radius) {
++  const line = new Float32Array(Math.max(width, height));
++  const run = (start, step, count) => {
++    let sum = 0;
++    for (let i = -radius; i <= radius; i++) sum += values[start + Math.min(count - 1, Math.max(0, i)) * step];
++    for (let i = 0; i < count; i++) {
++      line[i] = sum / (radius * 2 + 1);
++      sum += values[start + Math.min(count - 1, i + radius + 1) * step] - values[start + Math.max(0, i - radius) * step];
++    }
++    for (let i = 0; i < count; i++) values[start + i * step] = line[i];
++  };
++  for (let pass = 0; pass < 3; pass++) {
++    for (let y = 0; y < height; y++) run(y * width, 1, width);
++    for (let x = 0; x < width; x++) run(x, width, height);
++  }
++}
++
++/** The light that the street lamps throw on their surroundings, as a small picture. */
++function drawGlow() {
++  const scale = 1 / 8;
++  const width = glowArea[2] * scale;
++  const height = glowArea[3] * scale;
++  const canvas = document.createElement("canvas");
++  Object.assign(canvas, { width, height });
++  const pen = canvas.getContext("2d", { willReadFrequently: true });
++  pen.fillStyle = "#000";
++  pen.fillRect(0, 0, width, height);
++  // Row 0 is the south edge, as the shaders expect.
++  pen.setTransform(scale, 0, 0, scale, -glowArea[0] * scale, -glowArea[1] * scale);
++  pen.lineCap = "round";
++  pen.lineJoin = "round";
++  for (const [type, colour, wide] of [["street", "rgb(168,112,78)", 20], ["avenue", "rgb(255,178,108)", 32]]) {
++    pen.strokeStyle = colour;
++    pen.lineWidth = wide;
++    for (const { points } of streets.filter(({ kind }) => kind === type)) {
++      pen.beginPath();
++      points.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
++      pen.stroke();
++    }
++  }
++  const drawn = pen.getImageData(0, 0, width, height).data;
++  const data = new Uint8Array(width * height * 4).fill(255);
++  for (let channel = 0; channel < 3; channel++) {
++    const tight = Float32Array.from({ length: width * height }, (_, i) => drawn[i * 4 + channel]);
++    const wide = tight.slice();
++    blur(tight, width, height, 1);
++    blur(wide, width, height, 5);
++    for (let i = 0; i < tight.length; i++) data[i * 4 + channel] = Math.min(255, tight[i] * 0.42 + wide[i] * 0.62);
++  }
++  const texture = new THREE.DataTexture(data, width, height);
++  texture.magFilter = THREE.LinearFilter;
++  texture.minFilter = THREE.LinearFilter;
++  texture.needsUpdate = true;
++  return texture;
++}
++
++/** A flat band along a line of points; `across` holds the side (-1 to 1), the metres from the start, half the width, and the length. */
++export function band(points, half, target) {
++  let along = 0;
++  const first = target.position.length / 3;
++  points.forEach(([x, y], i) => {
++    const [px, py] = points[Math.max(0, i - 1)];
++    const [qx, qy] = points[Math.min(points.length - 1, i + 1)];
++    if (i > 0) along += Math.hypot(x - px, y - py);
++    const length = Math.hypot(qx - px, qy - py);
++    const nx = (py - qy) / length;
++    const ny = (qx - px) / length;
++    for (const side of [-1, 1]) {
++      target.position.push(x + nx * half * side, y + ny * half * side, 0);
++      target.across.push(side, along, half, 0);
++    }
++    if (i > 0) {
++      const at = first + i * 2;
++      target.index.push(at - 2, at - 1, at, at, at - 1, at + 1);
++    }
++  });
++  for (let i = first * 4 + 3; i < target.across.length; i += 4) target.across[i] = along;
++}
++
++export function toGeometry({ index, ...attributes }, sizes = {}) {
++  const geometry = new THREE.BufferGeometry();
++  for (const [name, values] of Object.entries(attributes)) geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, sizes[name] ?? (name === "across" ? 4 : 3)));
++  if (index) geometry.setIndex(index);
++  return geometry;
++}
++
++/** The ground lies in one plane, so it is painted in order and not depth-tested. */
++const flat = { depthTest: false, depthWrite: false, side: THREE.DoubleSide };
++
++function layer(geometry, order, options) {
++  const mesh = new THREE.Mesh(geometry, material({ ...flat, ...options }));
++  mesh.renderOrder = order;
++  mesh.frustumCulled = false;
++  return mesh;
++}
++
++const flatVertex = /* glsl */ `
++  attribute vec4 across;
++  varying vec4 vAcross;
++  varying vec2 vAt;
++  varying float vDepth;
++  void main() {
++    vAcross = across;
++    vAt = position.xy;
++    vec4 view = modelViewMatrix * vec4(position, 1.);
++    vDepth = -view.z;
++    gl_Position = projectionMatrix * view;
++  }
++`;
++
++export function createGround(bridgeLights) {
++  shared.uGlow.value = drawGlow();
++  const group = new THREE.Group();
++
++  const land = new THREE.PlaneGeometry(40000, 40000);
++  land.translate(size[0] / 2, size[1] / 2, 0);
++  land.setAttribute("across", new THREE.Float32BufferAttribute(new Float32Array(16), 4));
++  group.add(layer(land, -10, {
++    vertex: flatVertex,
++    fragment: /* glsl */ `
++      varying vec2 vAt;
++      varying float vDepth;
++      void main() {
++        vec3 c = vec3(.04, .052, .085) + .014 * noise(vAt / 90.) * vec3(.8, .9, 1.2);
++        c += glowAt(vAt) * .8 + (hash(gl_FragCoord.xy) - .5) / 160.;
++        gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++      }
++    `,
++  }));
++
++  const park = { position: [], across: [], index: [] };
++  for (const { outline } of parks) {
++    const first = park.position.length / 3;
++    for (const [x, y] of outline) {
++      park.position.push(x, y, 0);
++      park.across.push(0, 0, 0, 0);
++    }
++    for (const face of THREE.ShapeUtils.triangulateShape(outline.map(([x, y]) => new THREE.Vector2(x, y)), [])) park.index.push(...face.map((i) => first + i));
++  }
++  group.add(layer(toGeometry(park), -9, {
++    vertex: flatVertex,
++    fragment: /* glsl */ `
++      varying vec2 vAt;
++      varying float vDepth;
++      void main() {
++        vec3 c = mix(vec3(.024, .072, .062), vec3(.04, .105, .076), noise(vAt / 22.));
++        c += glowAt(vAt) * vec3(.42, .5, .3);
++        gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++      }
++    `,
++  }));
++
++  // The river runs on past both ends of the city.
++  const line = river.points;
++  const beyond = ([ax, ay], [bx, by]) => [ax + (ax - bx) * 60, ay + (ay - by) * 60];
++  const water = { position: [], across: [], index: [] };
++  band([beyond(line[0], line[1]), ...line, beyond(line.at(-1), line.at(-2))], river.width / 2, water);
++  group.add(layer(toGeometry(water), -8, {
++    uniforms: bridgeLights,
++    vertex: flatVertex,
++    fragment: /* glsl */ `
++      uniform vec4 uBridge[4];
++      uniform float uShut[4];
++      varying vec4 vAcross;
++      varying vec2 vAt;
++      varying float vDepth;
++      void main() {
++        float t = uTime;
++        float a = noise(vAt / vec2(17., 11.) + vec2(t * .35, t * .22));
++        float b = noise(vAt / vec2(6., 5.) - vec2(t * .5, -t * .4));
++        float ripple = a * .65 + b * .35;
++        vec3 c = mix(vec3(.02, .055, .11), vec3(.05, .115, .2), ripple);
++        vec2 shift = (vec2(a, b) - .5) * vec2(46., 70.);
++        c += glowAt(vAt + shift) * vec3(1.25, .95, .7) * (.35 + ripple);
++        c += vec3(.3, .42, .62) * smoothstep(.66, .92, ripple) * .3;
++        for (int i = 0; i < 4; i++) {
++          vec2 from = uBridge[i].xy, line = uBridge[i].zw - from, p = vAt + shift * .8 - from;
++          float along = clamp(dot(p, line) / dot(line, line), 0., 1.);
++          float off = length(p - line * along);
++          vec3 light = mix(vec3(.4, .62, .8), vec3(1., .12, .1), uShut[i]);
++          c += light * exp(-off / 34.) * (.18 + .7 * smoothstep(.35, .8, ripple)) * (.75 + uShut[i] * .5);
++        }
++        float quay = smoothstep(.95, .965, abs(vAcross.x));
++        c = mix(c, vec3(.11, .1, .11) + glowAt(vAt) * .7, quay);
++        gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++      }
++    `,
++  }));
++
++  const roads = { position: [], across: [], index: [] };
++  for (const { kind, points } of streets) if (kind !== "bridge") band(points, halfWidth[kind], roads);
++  // A round patch at each junction joins the streets that meet there.
++  junctions.forEach(([x, y], junction) => {
++    const half = Math.max(...streets.filter(({ from, to }) => from === junction || to === junction).map(({ kind }) => halfWidth[kind] ?? 0));
++    const first = roads.position.length / 3;
++    const corners = 14;
++    for (let i = 0; i < corners; i++) {
++      const angle = (i / corners) * Math.PI * 2;
++      roads.position.push(x + Math.cos(angle) * half, y + Math.sin(angle) * half, 0);
++      roads.across.push(0, 11, halfWidth.street, 0);
++      if (i > 1) roads.index.push(first, first + i - 1, first + i);
++    }
++  });
++  group.add(layer(toGeometry(roads), -7, {
++    vertex: flatVertex,
++    fragment: /* glsl */ `
++      varying vec4 vAcross;
++      varying vec2 vAt;
++      varying float vDepth;
++      const float P = 44.;
++      void main() {
++        float m = vAcross.x * vAcross.z, s = vAcross.y, wide = step(8., vAcross.z);
++        vec3 c = vec3(.075, .08, .105) + glowAt(vAt) * .55;
++        vec2 one = vec2((fract(s / P + .5) - .5) * P, m - vAcross.z);
++        vec2 two = vec2((fract(s / P) - .5) * P, m + vAcross.z);
++        float pool = exp(-dot(one, one) / 95.) + exp(-dot(two, two) / 95.);
++        float near = smoothstep(2.2, .6, fwidth(m));
++        c += vec3(1., .7, .42) * (mix(.36, .1 + pool * .62, near) * mix(.7, 1.1, wide));
++        float w = fwidth(m) + .12;
++        float dash = smoothstep(w, 0., abs(m) - .08) * step(.5, fract(s / 9.));
++        float edge = smoothstep(w, 0., abs(abs(m) - vAcross.z + .5) - .1);
++        float end = min(s, vAcross.w - s);
++        c += near * smoothstep(9., 15., end) * vec3(.5, .5, .48) * (dash * .5 + edge * .22);
++        gl_FragColor = vec4(mix(uAir, c, clearAir(vDepth)), 1.);
++      }
++    `,
++  }));
++  return group;
++}
++
++/** Street lamps, red lights on the towers, and the lights of the suburbs, all as points. */
++export function createLamps(towers) {
++  const position = [];
++  const tint = [];
++  const kind = [];
++  const add = (x, y, z, colour, blink = 0, wide = 7) => {
++    position.push(x, y, z);
++    tint.push(...colour);
++    kind.push(blink, wide);
++  };
++  for (const { id, kind: type, points } of streets) {
++    if (type === "bridge") continue;
++    const half = halfWidth[type] + 0.8;
++    const line = { position: [], across: [], index: [] };
++    band(points, half, line);
++    for (let s = 22, left = false; s < streetLength[id] - 10; s += 22, left = !left) {
++      let i = 0;
++      while (line.across[(i + 1) * 8 + 1] < s) i++;
++      const [from, to] = [line.across[i * 8 + 1], line.across[(i + 1) * 8 + 1]];
++      const t = (s - from) / (to - from);
++      const at = (k) => line.position[i * 6 + k] * (1 - t) + line.position[(i + 1) * 6 + k] * t;
++      const side = left ? 3 : 0;
++      add(at(side), at(side + 1), 8, type === "avenue" ? [1, 0.78, 0.5] : [0.95, 0.66, 0.42]);
++    }
++  }
++  for (const { x, y, z } of towers) add(x, y, z + 3, [1, 0.16, 0.12], 1 + ((x * 7) % 5), 9);
++  let seed = 7;
++  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
++  for (let i = 0; i < 5200; i++) {
++    const angle = random() * Math.PI * 2;
++    const far = 1 + random() ** 1.6 * 2.2;
++    const x = size[0] / 2 + Math.cos(angle) * size[0] * 0.62 * far;
++    const y = size[1] / 2 + Math.sin(angle) * size[1] * 0.6 * far;
++    const light = 0.45 + random() * 0.5;
++    add(x, y, 5, random() < 0.8 ? [light, light * 0.7, light * 0.42] : [light * 0.7, light * 0.85, light], 0, 10);
++  }
++  const lamps = new THREE.Points(toGeometry({ position, tint, kind }, { kind: 2 }), material({
++    transparent: true,
++    depthWrite: false,
++    blending: THREE.AdditiveBlending,
++    vertex: /* glsl */ `
++      attribute vec3 tint;
++      attribute vec2 kind;
++      uniform float uPixel;
++      varying vec3 vTint;
++      void main() {
++        vec4 view = modelViewMatrix * vec4(position, 1.);
++        float full = kind.y * uPixel / -view.z;
++        gl_PointSize = clamp(full, 1.8, 64.);
++        float blink = kind.x > 0. ? .25 + .75 * smoothstep(-.1, .5, sin(uTime * 2.2 + kind.x * 2.)) : 1.;
++        vTint = tint * blink * clearAir(-view.z) * mix(.68, .95, smoothstep(1.5, 8., full));
++        gl_Position = projectionMatrix * view;
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec3 vTint;
++      void main() {
++        float r = length(gl_PointCoord - .5) * 2.;
++        gl_FragColor = vec4(vTint * (exp(-r * r * 5.) + smoothstep(.3, .1, r)) * step(r, 1.), 1.);
++      }
++    `,
++  }));
++  lamps.renderOrder = 2;
++  lamps.frustumCulled = false;
++  return lamps;
++}
+diff --git a/src/scene/routes.js b/src/scene/routes.js
+new file mode 100644
+index 0000000..afc185f
+--- /dev/null
++++ b/src/scene/routes.js
+@@ -0,0 +1,185 @@
++import * as THREE from "three";
++import { vans } from "../city.js";
++import { toGeometry } from "./ground.js";
++import { glowBlend, material, shared } from "./shaders.js";
++
++/** A bright colour for each van, all readable under dark text. */
++export const vanColours = ["#ffab40", "#4fc8ff", "#ff74ae", "#7df083", "#bd93ff", "#ffe14d", "#35e6c4", "#ff8061", "#7d9dff", "#c9f24b", "#f59bff", "#f1ede2"];
++
++export const colourOf = (van) => {
++  const c = new THREE.Color().setStyle(vanColours[van], THREE.LinearSRGBColorSpace);
++  return new THREE.Vector3(c.r, c.g, c.b);
++};
++
++const halo = 1.25;
++
++/** The glowing lines of all routes, and a dot at each stop. */
++export function createRoutes() {
++  const group = new THREE.Group();
++  const uniforms = {
++    uColour: { value: vans.map((_, i) => colourOf(i)) },
++    /** How far each van is along its route, in metres. */
++    uDone: { value: vans.map(() => 0) },
++    uPicked: { value: -1 },
++    uFlash: { value: vans.map(() => 0) },
++  };
++  const count = vans.length;
++  const vertex = /* glsl */ `
++    attribute vec2 lane;
++    attribute vec3 side;
++    attribute vec2 way;
++    uniform vec2 uLane;
++    uniform vec3 uColour[${count}];
++    uniform float uDone[${count}];
++    uniform float uFlash[${count}];
++    uniform float uPicked;
++    varying vec3 vColour;
++    varying float vSide;
++    varying float vAhead;
++    varying float vWay;
++    varying float vStrong;
++    varying float vUnit;
++    varying float vDepth;
++    varying float vFlash;
++    void main() {
++      int van = int(way.y + .5);
++      float depth = -(modelViewMatrix * vec4(position, 1.)).z;
++      float unit = max(uLane.x, uLane.y * depth);
++      float picked = abs(uPicked - way.y) < .5 ? 1. : 0.;
++      float wide = 1. + picked * .7;
++      vec3 p = position + vec3((lane + side.xy * side.z * ${halo} * wide) * unit, 1.4 + picked);
++      vColour = uColour[van];
++      vSide = side.z * ${halo};
++      vAhead = way.x - uDone[van];
++      vWay = way.x;
++      vUnit = unit;
++      vFlash = uFlash[van];
++      vStrong = uPicked < -.5 ? 1. : mix(.2, 1.15, picked);
++      vec4 view = modelViewMatrix * vec4(p, 1.);
++      vDepth = -view.z;
++      gl_Position = projectionMatrix * view;
++    }
++  `;
++  const fragment = (strength) => /* glsl */ `
++    varying vec3 vColour;
++    varying float vSide;
++    varying float vAhead;
++    varying float vWay;
++    varying float vStrong;
++    varying float vUnit;
++    varying float vDepth;
++    varying float vFlash;
++    void main() {
++      float x = abs(vSide), w = fwidth(vSide);
++      float core = smoothstep(.3 + w * .7, .3 - w * .7, x);
++      float glow = max(0., exp(-x * x * 3.2) - .007) * .34;
++      float behind = vAhead < 0. ? exp(vAhead / (vUnit * 9.)) * .8 : 1.;
++      float gap = max(130., vUnit * 11.);
++      float run = fract((vWay - uTime * gap * 1.5) / gap);
++      float pulse = smoothstep(.62, .98, run) * smoothstep(1., .98, run);
++      vec3 c = vColour * (.74 + .1 * vFlash) + vec3(1.) * (pulse * .38 + vFlash * .3);
++      float a = vStrong * behind * ${strength} * mix(.35, 1., clearAir(vDepth));
++      if (a < .004) discard;
++      gl_FragColor = vec4((c * core + vColour * glow * (1. + vFlash * 2.)) * a, core * a);
++    }
++  `;
++  const options = { uniforms, vertex, side: THREE.DoubleSide, ...glowBlend };
++  let geometry = new THREE.BufferGeometry();
++  // First faintly through the buildings, then in full where the street is in view.
++  const through = new THREE.Mesh(geometry, material({ ...options, fragment: fragment("0.42"), depthTest: false }));
++  const lines = new THREE.Mesh(geometry, material({ ...options, fragment: fragment("0.95") }));
++  through.renderOrder = 3;
++  lines.renderOrder = 4;
++
++  let dots = new THREE.BufferGeometry();
++  const stops = new THREE.Points(dots, material({
++    uniforms,
++    ...glowBlend,
++    depthTest: false,
++    vertex: /* glsl */ `
++      attribute vec2 lane;
++      attribute vec3 way;
++      uniform vec2 uLane;
++      uniform float uPixel;
++      uniform vec3 uColour[${count}];
++      uniform float uDone[${count}];
++      uniform float uPicked;
++      varying vec3 vColour;
++      varying float vLast;
++      varying float vStrong;
++      void main() {
++        int van = int(way.y + .5);
++        float depth = -(modelViewMatrix * vec4(position, 1.)).z;
++        float unit = max(uLane.x, uLane.y * depth);
++        float picked = abs(uPicked - way.y) < .5 ? 1. : 0.;
++        vec4 view = modelViewMatrix * vec4(position + vec3(lane * unit, 1.6), 1.);
++        vColour = uColour[van];
++        vLast = way.z;
++        vStrong = (uPicked < -.5 ? 1. : mix(.16, 1., picked)) * (way.x < uDone[van] - 1. ? .3 : 1.);
++        gl_PointSize = unit * mix(2.5, 4., way.z) * (1. + picked * .5) * uPixel / depth;
++        gl_Position = projectionMatrix * view;
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec3 vColour;
++      varying float vLast;
++      varying float vStrong;
++      void main() {
++        float r = length(gl_PointCoord - .5) * 2., w = fwidth(r);
++        float disc = smoothstep(1., 1. - w * 1.5, r);
++        float ring = smoothstep(.62 - w, .62 + w, r);
++        float heart = vLast * smoothstep(.36 + w, .36 - w, r);
++        vec3 c = mix(vec3(.03, .04, .07), mix(vColour, vec3(1.), .25), max(ring, heart));
++        gl_FragColor = vec4(c, 1.) * disc * vStrong;
++      }
++    `,
++  }));
++  stops.renderOrder = 5;
++  for (const mesh of [through, lines, stops]) {
++    mesh.frustumCulled = false;
++    group.add(mesh);
++  }
++
++  return {
++    group,
++    uniforms,
++    /** `list` has a { van, path, stops } for each van; `stops` are { point, distance, last }. */
++    show(list) {
++      const strip = { position: [], lane: [], side: [], way: [], index: [] };
++      const marks = { position: [], lane: [], way: [] };
++      for (const { van, path, stops: places } of list) {
++        const first = strip.position.length / 3;
++        path.forEach((p, i) => {
++          const a = path[Math.max(0, i - 1)];
++          const b = path[Math.min(path.length - 1, i + 1)];
++          const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
++          for (const s of [-1, 1]) {
++            strip.position.push(p.x, p.y, p.z);
++            strip.lane.push(p.ox, p.oy);
++            strip.side.push((a.y - b.y) / length, (b.x - a.x) / length, s);
++            strip.way.push(p.d, van);
++          }
++          if (i > 0) {
++            const at = first + i * 2;
++            strip.index.push(at - 2, at - 1, at, at, at - 1, at + 1);
++          }
++        });
++        for (const { point, distance, last } of places) {
++          marks.position.push(point.x, point.y, point.z);
++          marks.lane.push(point.ox, point.oy);
++          marks.way.push(distance, van, last ? 1 : 0);
++        }
++      }
++      geometry.dispose();
++      dots.dispose();
++      geometry = toGeometry(strip, { lane: 2, way: 2 });
++      dots = toGeometry(marks, { lane: 2 });
++      through.geometry = geometry;
++      lines.geometry = geometry;
++      stops.geometry = dots;
++    },
++  };
++}
++
++/** The size of one lane in metres at a depth, as the shaders compute it. */
++export const laneAt = (depth) => Math.max(shared.uLane.value.x, shared.uLane.value.y * depth);
+diff --git a/src/scene/shaders.js b/src/scene/shaders.js
+new file mode 100644
+index 0000000..e0074c1
+--- /dev/null
++++ b/src/scene/shaders.js
+@@ -0,0 +1,76 @@
++import * as THREE from "three";
++
++/**
++ * Every material here is a small shader that writes display colours directly.
++ * That keeps the page fast on a phone: no lights, no shadows, no second pass.
++ */
++
++/** The night air: far things fade into it. */
++export const air = new THREE.Vector3(0.03, 0.045, 0.085);
++
++/** Shared by all materials; the camera and the clock change them each frame. */
++export const shared = {
++  uTime: { value: 0 },
++  uFog: { value: 9000 },
++  uAir: { value: air },
++  uGlow: { value: null },
++  /** Smallest size of one route lane, in metres and as a part of the depth. */
++  uLane: { value: new THREE.Vector2(2.4, 0.003) },
++  /** Device pixels of one metre at one metre from the eye. */
++  uPixel: { value: 1 },
++  uNear: { value: 1 },
++};
++
++/** The area that the street glow texture covers: west, south, width, height. */
++export const glowArea = [-300, -300, 3600, 4800];
++
++export const common = /* glsl */ `
++  uniform float uTime;
++  uniform float uFog;
++  uniform vec3 uAir;
++  uniform sampler2D uGlow;
++  float hash(vec2 p) {
++    vec3 q = fract(vec3(p.xyx) * .1031);
++    q += dot(q, q.yzx + 33.33);
++    return fract((q.x + q.y) * q.z);
++  }
++  float noise(vec2 p) {
++    vec2 i = floor(p), f = fract(p);
++    f = f * f * (3. - 2. * f);
++    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
++  }
++  vec3 glowAt(vec2 p) {
++    return texture2D(uGlow, (p - vec2(${glowArea[0]}., ${glowArea[1]}.)) / vec2(${glowArea[2]}., ${glowArea[3]}.)).rgb;
++  }
++  float clearAir(float depth) { float f = depth / uFog; return exp(-f * f); }
++`;
++
++/** Moves a point towards the eye for the depth test only, so big vans stay in front of buildings. */
++export const towardsEye = /* glsl */ `
++  uniform float uNear;
++  vec4 towardsEye(vec4 view, float metres) {
++    vec4 clip = projectionMatrix * view;
++    float z = min(view.z + metres, -uNear * 1.05);
++    vec4 near = projectionMatrix * vec4(view.xy, z, 1.);
++    clip.z = near.z / near.w * clip.w;
++    return clip;
++  }
++`;
++
++export function material({ vertex, fragment, uniforms = {}, ...options }) {
++  return new THREE.ShaderMaterial({
++    uniforms: { ...shared, ...uniforms },
++    vertexShader: common + vertex,
++    fragmentShader: common + fragment,
++    ...options,
++  });
++}
++
++/** Colour adds light; alpha covers what is behind. */
++export const glowBlend = {
++  transparent: true,
++  depthWrite: false,
++  blending: THREE.CustomBlending,
++  blendSrc: THREE.OneFactor,
++  blendDst: THREE.OneMinusSrcAlphaFactor,
++};
+diff --git a/src/scene/sky.js b/src/scene/sky.js
+new file mode 100644
+index 0000000..a6f0b9a
+--- /dev/null
++++ b/src/scene/sky.js
+@@ -0,0 +1,34 @@
++import * as THREE from "three";
++import { material } from "./shaders.js";
++
++/** The night sky: city haze at the horizon and a few stars. It shows when the camera looks low. */
++export function createSky() {
++  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), material({
++    side: THREE.BackSide,
++    depthTest: false,
++    depthWrite: false,
++    vertex: /* glsl */ `
++      varying vec3 vDir;
++      void main() {
++        vDir = position;
++        gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position * 10. * 1., 1.);
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec3 vDir;
++      void main() {
++        vec3 d = normalize(vDir);
++        float up = max(d.z, 0.);
++        vec3 c = mix(uAir * 1.0, vec3(.012, .018, .045), smoothstep(0., .5, up));
++        c += vec3(.2, .13, .1) * exp(-up * 14.) * .45 * step(0., d.z);
++        vec2 p = vec2(atan(d.y, d.x) * 90., d.z * 110.);
++        vec2 f = fract(p) - .5;
++        float star = step(.965, hash(floor(p))) * smoothstep(.22, 0., length(f)) * smoothstep(.05, .3, up);
++        gl_FragColor = vec4(c + star * .6, 1.);
++      }
++    `,
++  }));
++  mesh.renderOrder = -20;
++  mesh.frustumCulled = false;
++  return mesh;
++}
+diff --git a/src/scene/vans.js b/src/scene/vans.js
+new file mode 100644
+index 0000000..5d2cd4e
+--- /dev/null
++++ b/src/scene/vans.js
+@@ -0,0 +1,154 @@
++import * as THREE from "three";
++import { vans } from "../city.js";
++import { colourOf } from "./routes.js";
++import { material, towardsEye } from "./shaders.js";
++
++const vanLength = 6;
++
++/** A delivery van that looks along x, 6 m long, from a few boxes and wedges. */
++function vanGeometry() {
++  const position = [];
++  const normal = [];
++  const paint = [];
++  const shine = [];
++  const quad = (points, colour, own, light) => {
++    const [a, b, , d] = points.map((p) => new THREE.Vector3(...p));
++    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
++    for (const i of [0, 1, 2, 0, 2, 3]) {
++      position.push(...points[i]);
++      normal.push(n.x, n.y, n.z);
++      paint.push(...colour);
++      shine.push(own, light);
++    }
++  };
++  /** A box whose top may be shorter than its foot at the front. */
++  const box = ([x0, x1, y, z0, z1], colour, own = 0, light = 0, topFront = x1, topY = y) => {
++    const f = [[x0, -y, z0], [x1, -y, z0], [x1, y, z0], [x0, y, z0], [x0, -topY, z1], [topFront, -topY, z1], [topFront, topY, z1], [x0, topY, z1]];
++    for (const [a, b, c, d] of [[4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) quad([f[a], f[b], f[c], f[d]], colour, own, light);
++  };
++  const white = [1, 1, 1];
++  box([-3, 1.2, 1.1, 0.5, 2.9], white, 1, 0, 1.1, 1.02);
++  box([1.2, 3, 1.08, 0.5, 1.6], white, 1, 0, 2.85, 1.05);
++  box([1.1, 2.75, 1.02, 1.6, 2.7], [0.05, 0.08, 0.13], 0, 0, 1.75, 0.92);
++  box([1.05, 1.75, 0.96, 2.66, 2.82], white, 1);
++  box([-2.9, 1, 1.12, 1.15, 1.45], [0.96, 0.97, 1], 0, 0.25);
++  box([-2.4, 0.5, 0.6, 2.9, 2.98], [0.96, 0.97, 1], 0, 0.2);
++  for (const x of [-1.9, 1.9]) box([x - 0.45, x + 0.45, 1.13, 0, 0.9], [0.03, 0.03, 0.04], 0, 0, x + 0.3);
++  const lamp = (x0, x1, y, z0, z1, colour) => {
++    for (const s of [-1, 1]) {
++      const [a, b] = s < 0 ? [-y, -y + 0.45] : [y - 0.45, y];
++      const x = x1 > 0 ? x1 : x0;
++      const points = [[x, a, z0], [x, b, z0], [x, b, z1], [x, a, z1]];
++      quad(x1 > 0 ? points : points.toReversed(), colour, 0, 1);
++      quad([[x0, a, z1], [x1, a, z1], [x1, b, z1], [x0, b, z1]], colour, 0, 1);
++    }
++  };
++  lamp(2.8, 3.04, 1.05, 0.8, 1.2, [1, 0.97, 0.86]);
++  lamp(-3.04, -2.9, 1.08, 1.5, 2, [1, 0.14, 0.1]);
++  const geometry = new THREE.BufferGeometry();
++  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
++  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
++  geometry.setAttribute("paint", new THREE.Float32BufferAttribute(paint, 3));
++  geometry.setAttribute("shine", new THREE.Float32BufferAttribute(shine, 2));
++  return geometry;
++}
++
++export function createVans() {
++  const group = new THREE.Group();
++  const own = new Float32Array(vans.flatMap((_, i) => colourOf(i).toArray()));
++  const strong = new THREE.InstancedBufferAttribute(new Float32Array(vans.length).fill(1), 1);
++  const make = (geometry, options) => {
++    geometry.setAttribute("own", new THREE.InstancedBufferAttribute(own, 3));
++    geometry.setAttribute("strong", strong);
++    const mesh = new THREE.InstancedMesh(geometry, material(options), vans.length);
++    mesh.frustumCulled = false;
++    group.add(mesh);
++    return mesh;
++  };
++  const uLift = { value: 0 };
++
++  const bodies = make(vanGeometry(), {
++    uniforms: { uLift },
++    // Solid, but drawn with the see-through things so that it covers the routes and stops.
++    transparent: true,
++    blending: THREE.NoBlending,
++    vertex: towardsEye + /* glsl */ `
++      attribute vec3 paint;
++      attribute vec3 own;
++      attribute vec2 shine;
++      uniform float uLift;
++      varying vec3 vColour;
++      void main() {
++        vec3 n = normalize(mat3(instanceMatrix) * normal);
++        float day = .5 + .32 * max(n.z, 0.) + .2 * max(dot(n, normalize(vec3(-.6, -.7, .2))), 0.);
++        vec3 c = shine.x > .5 ? mix(own, vec3(1.), .12) : paint;
++        vColour = mix(c * day, c, shine.y);
++        gl_Position = towardsEye(modelViewMatrix * instanceMatrix * vec4(position, 1.), uLift);
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec3 vColour;
++      void main() { gl_FragColor = vec4(vColour, 1.); }
++    `,
++  });
++  bodies.renderOrder = 7;
++
++  const beam = new THREE.PlaneGeometry(46, 26);
++  beam.translate(12, 0, 0.12);
++  const beams = make(beam, {
++    uniforms: { uLift },
++    transparent: true,
++    depthWrite: false,
++    blending: THREE.AdditiveBlending,
++    vertex: towardsEye + /* glsl */ `
++      attribute vec3 own;
++      attribute float strong;
++      uniform float uLift;
++      varying vec2 vAt;
++      varying vec3 vOwn;
++      varying float vStrong;
++      void main() {
++        vAt = position.xy;
++        vOwn = own;
++        vStrong = strong;
++        gl_Position = towardsEye(modelViewMatrix * instanceMatrix * vec4(position, 1.), uLift);
++      }
++    `,
++    fragment: /* glsl */ `
++      varying vec2 vAt;
++      varying vec3 vOwn;
++      varying float vStrong;
++      void main() {
++        float x = vAt.x - 2.6, y = abs(vAt.y);
++        float cone = x > 0. ? smoothstep(1., .25, y / (1.1 + x * .36)) * exp(-x / 9.) * smoothstep(0., .8, x) * smoothstep(32., 20., x) : 0.;
++        float tail = exp(-dot(vec2(vAt.x + 4., vAt.y), vec2(vAt.x + 4., vAt.y)) / 3.5);
++        float under = max(0., exp(-dot(vAt / vec2(4.6, 3.2), vAt / vec2(4.6, 3.2))) - .02);
++        vec3 c = vec3(1., .93, .76) * cone * .78 + vec3(1., .1, .06) * tail * .6 + vOwn * under * .5;
++        gl_FragColor = vec4(c * vStrong, 1.);
++      }
++    `,
++  });
++  beams.renderOrder = 6;
++
++  const matrix = new THREE.Matrix4();
++  const turn = new THREE.Matrix4();
++  return {
++    group,
++    /** Places a van: `heading` in radians from east, `length` in metres as drawn. */
++    place(van, { x, y, z }, heading, length, lit) {
++      const scale = length / vanLength;
++      matrix.makeScale(scale, scale, scale);
++      turn.makeRotationZ(heading).setPosition(x, y, z + 0.8);
++      matrix.premultiply(turn);
++      bodies.setMatrixAt(van, matrix);
++      beams.setMatrixAt(van, matrix);
++      strong.array[van] = lit;
++    },
++    commit(lift) {
++      uLift.value = lift;
++      bodies.instanceMatrix.needsUpdate = true;
++      beams.instanceMatrix.needsUpdate = true;
++      strong.needsUpdate = true;
++    },
++  };
++}
+diff --git a/src/style.css b/src/style.css
+new file mode 100644
+index 0000000..b0f39b4
+--- /dev/null
++++ b/src/style.css
+@@ -0,0 +1,118 @@
++@font-face {
++  font-family: "Barlow";
++  src: url("./fonts/barlow-500.woff2") format("woff2");
++  font-weight: 500;
++}
++@font-face {
++  font-family: "Barlow";
++  src: url("./fonts/barlow-600.woff2") format("woff2");
++  font-weight: 600;
++}
++
++:root {
++  color-scheme: dark;
++  --night: #080c16;
++  --panel: #0d1322;
++  --cell: #18213a;
++  --cell-on: #26345a;
++  --text: #eef2fb;
++  --quiet: #a3b0cb;
++  --late: #ffc266;
++  --shut: #ff6257;
++  --edge: max(10px, env(safe-area-inset-left));
++}
++
++* { box-sizing: border-box; margin: 0; padding: 0; }
++[hidden] { display: none !important; }
++html, body { height: 100%; overflow: hidden; background: var(--night); overscroll-behavior: none; }
++body { font: 500 14px/1.25 "Barlow", system-ui, sans-serif; color: var(--text); -webkit-text-size-adjust: 100%; }
++/* Not on the body: the build would put its font shorthand after this and so undo it. */
++main { font-variant-numeric: tabular-nums; position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
++button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
++button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
++ul, ol { list-style: none; }
++.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
++
++/* Its own layer, so that no label covers the panels. */
++#stage { position: absolute; inset: 0; isolation: isolate; touch-action: none; }
++#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
++
++header { position: absolute; inset: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) 14px 26px; pointer-events: none; background: linear-gradient(rgb(8 12 22 / .88), rgb(8 12 22 / .6) 60%, transparent); }
++#clock { display: flex; align-items: baseline; gap: 8px; }
++#clock time { font-size: 34px; font-weight: 600; line-height: 1; }
++#clock span { color: var(--quiet); }
++#news { margin-top: 5px; font-size: 15px; min-height: 19px; max-width: 34em; text-wrap: balance; }
++
++#whole { position: absolute; top: calc(8px + env(safe-area-inset-top)); right: 10px; min-height: 44px; padding: 0 16px; border-radius: 8px; background: var(--cell-on); font-weight: 600; }
++
++/* Labels on the map */
++#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
++#labels > * { position: absolute; left: 0; top: 0; will-change: transform; }
++.badge { width: 24px; height: 24px; border-radius: 50%; background: var(--van); color: #0a0f1c; font-weight: 600; font-size: 14px; line-height: 21px; text-align: center; border: 1.5px solid #0a0f1c; }
++.badge.dim { opacity: .35; }
++.badge.lost { box-shadow: 0 0 0 2.5px var(--shut); }
++.bridge { pointer-events: auto; touch-action: none; display: grid; place-items: center; min-height: 44px; min-width: 44px; }
++.bridge span { display: flex; align-items: center; gap: 6px; padding: 4px 9px 5px 8px; border-radius: 6px; background: rgb(10 16 30 / .9); box-shadow: 0 0 0 1px rgb(160 205 235 / .5); font-size: 13px; font-weight: 600; line-height: 1.15; white-space: nowrap; }
++.bridge span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #b8e4ff; }
++.bridge[aria-pressed="true"] span { background: #c3271f; box-shadow: 0 0 0 1px #ff9a92; }
++.bridge[aria-pressed="true"] span::before { width: 11px; height: 3px; border-radius: 1px; background: #fff; }
++.stop { padding: 2px 7px 3px; border-radius: 5px; background: rgb(10 16 30 / .92); box-shadow: 0 0 0 1.5px var(--van); font-size: 13px; font-weight: 600; white-space: nowrap; }
++
++/* The board */
++#board { position: absolute; inset: auto 0 0; padding: 8px var(--edge) calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid #25304d; }
++.head { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-bottom: 6px; }
++.head h2 { font-size: 15px; font-weight: 600; }
++.head p { color: var(--quiet); margin-left: auto; }
++#again { min-height: 44px; margin: -8px 0 -4px; padding: 0 14px; border-radius: 8px; background: var(--text); color: #0a0f1c; font-weight: 600; }
++#vans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
++#vans button { display: grid; grid-template-columns: 22px 1fr; align-items: center; column-gap: 6px; width: 100%; min-height: 48px; padding: 4px 6px 5px; border-radius: 7px; background: var(--cell); text-align: left; }
++#vans button[aria-pressed="true"] { background: var(--cell-on); box-shadow: inset 0 0 0 2px var(--van); }
++#vans i { width: 22px; height: 22px; border-radius: 50%; background: var(--van); color: #0a0f1c; font-style: normal; font-weight: 600; font-size: 13.5px; line-height: 21px; text-align: center; }
++#vans b { font-size: 19px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
++#vans small { grid-column: 1 / -1; font-size: 12.5px; line-height: 1.2; color: var(--quiet); white-space: nowrap; overflow: hidden; }
++#vans .later small { color: var(--late); }
++#vans .sooner small { color: #8df0a8; }
++#vans .lost b { color: #ff8d84; font-size: 16px; line-height: 21px; }
++#vans .arrived b { color: var(--quiet); }
++
++#trip { padding: 2px 0 10px; margin-bottom: 8px; border-bottom: 1px solid #25304d; }
++#trip h3 { display: flex; gap: 8px; align-items: baseline; font-size: 15px; font-weight: 600; margin-bottom: 8px; }
++#trip h3 span { font-weight: 500; font-size: 14px; color: var(--quiet); }
++#trip ol { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
++#trip li { position: relative; padding: 15px 6px 0 0; font-size: 12.5px; line-height: 1.15; color: var(--quiet); }
++#trip li b { display: block; font-size: 15px; color: var(--text); font-weight: 600; margin-bottom: 1px; }
++#trip li::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 2px; background: var(--van); opacity: .35; }
++#trip li:last-child::before { display: none; }
++#trip li::after { content: ""; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); border: 2.5px solid var(--van); }
++#trip li.done::before { opacity: 1; }
++#trip li.done::after { background: var(--van); }
++#trip li.cut b { color: #ff8d84; }
++#trip li.cut::after { border-color: var(--shut); }
++
++@media (min-width: 800px) {
++  #board { inset: 0 auto 0 0; width: 340px; padding: 118px 18px 18px; border: 0; border-right: 1px solid #25304d; overflow-y: auto; display: flex; flex-direction: column; }
++  #trip { order: 3; margin: 18px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid #25304d; }
++  #trip ol { grid-auto-flow: row; }
++  #trip li { padding: 0 0 16px 24px; font-size: 14px; }
++  #trip li::before { top: 4px; bottom: -4px; left: 5px; right: auto; width: 2px; height: auto; }
++  #trip li::after { top: 3px; }
++  #vans { grid-template-columns: repeat(3, 1fr); gap: 6px; }
++  header { z-index: 1; width: 340px; padding: 20px 18px; background: none; }
++  #whole { top: 16px; right: 16px; }
++}
++@media (max-height: 500px) and (min-width: 800px) {
++  #board { padding-top: 96px; }
++}
++@media (max-width: 380px) {
++  #vans { gap: 4px; }
++  #vans button { grid-template-columns: 20px 1fr; padding-inline: 5px; column-gap: 4px; }
++  #vans i { width: 20px; height: 20px; line-height: 19px; font-size: 13px; }
++  #vans b { font-size: 18px; }
++  #vans .lost b { font-size: 15px; }
++}
++@media (max-width: 340px) {
++  #vans button { padding-inline: 4px; column-gap: 3px; }
++  #vans b { font-size: 16px; }
++  #vans .lost b { font-size: 13.5px; }
++  #vans small { font-size: 12px; }
++}
+diff --git a/src/ui.js b/src/ui.js
+new file mode 100644
+index 0000000..799b48d
+--- /dev/null
++++ b/src/ui.js
+@@ -0,0 +1,172 @@
++import { depots, vans } from "./city.js";
++import { clockTime, whereIs } from "./fleet.js";
++import { bridges, junctionNames } from "./routing.js";
++import { vanColours } from "./scene/routes.js";
++
++const $ = (selector) => document.querySelector(selector);
++
++function make(tag, className, text) {
++  const node = document.createElement(tag);
++  if (className) node.className = className;
++  if (text !== undefined) node.textContent = text;
++  return node;
++}
++
++/** Writes only what changed, so the page does no needless layout. */
++function setText(node, text) {
++  if (node.textContent !== text) node.textContent = text;
++}
++
++const vansCount = (n) => `${n} ${n === 1 ? "van" : "vans"}`;
++
++/** One sentence or two about what a bridge's change did to the vans. */
++export function newsOf(name, shut, changes) {
++  const lost = changes.filter(({ lostWay }) => lostWay).length;
++  const found = changes.filter(({ foundWay }) => foundWay).length;
++  const moved = changes.filter(({ newRoute, lostWay, foundWay }) => newRoute && !lostWay && !foundWay).length;
++  const parts = [`${name} is ${shut ? "closed" : "open"}.`];
++  if (moved) parts.push(`${vansCount(moved)} ${moved === 1 ? "takes" : "take"} a new route.`);
++  if (lost) parts.push(`${vansCount(lost)} ${lost === 1 ? "has" : "have"} no way left.`);
++  if (found) parts.push(`${vansCount(found)} ${found === 1 ? "has" : "have"} a way again.`);
++  if (parts.length === 1) parts.push("No route changes.");
++  return parts.join(" ");
++}
++
++export function createUi({ onVan, onBridge, onWhole, onAgain }) {
++  const labels = $("#labels");
++  const cells = vans.map(({ id }, i) => {
++    const item = make("li");
++    const button = make("button");
++    button.type = "button";
++    button.style.setProperty("--van", vanColours[i]);
++    button.setAttribute("aria-pressed", "false");
++    const [badge, time, note] = [make("i", "", id), make("b"), make("small")];
++    button.append(badge, time, note);
++    button.addEventListener("click", () => onVan(i));
++    item.append(button);
++    $("#vans").append(item);
++    return { button, time, note };
++  });
++  const bridgeLabels = bridges.map(({ id, name }) => {
++    const button = make("button", "bridge");
++    button.type = "button";
++    button.append(make("span", "", name));
++    button.setAttribute("aria-pressed", "false");
++    button.setAttribute("aria-label", `Close ${name}`);
++    button.addEventListener("click", (event) => onBridge(id, event));
++    labels.append(button);
++    return button;
++  });
++  const badges = vans.map(({ id }, i) => {
++    const node = make("div", "badge", id);
++    node.style.setProperty("--van", vanColours[i]);
++    labels.append(node);
++    return node;
++  });
++  const stopLabels = Array.from({ length: Math.max(...vans.map(({ stops }) => stops.length)) }, () => {
++    const node = make("div", "stop");
++    node.hidden = true;
++    labels.append(node);
++    return node;
++  });
++  $("#whole").addEventListener("click", onWhole);
++  $("#again").addEventListener("click", onAgain);
++  let shownTrip = "";
++
++  function showTrip(picked, plan, time) {
++    const trip = $("#trip");
++    trip.hidden = picked < 0;
++    if (picked < 0) {
++      shownTrip = "";
++      return;
++    }
++    const { state } = whereIs(plan, time);
++    const status = { driving: "driving", stopped: "at a stop", waiting: "waiting for a way", arrived: "arrived" }[state];
++    const key = [picked, status, ...plan.stopTimes.map((at) => (at === null ? "x" : `${clockTime(at)}${at <= time}`))].join();
++    if (key === shownTrip) return;
++    shownTrip = key;
++    trip.style.setProperty("--van", vanColours[picked]);
++    const head = make("h3", "", `Van ${vans[picked].id}`);
++    head.append(make("span", "", plan.arrival === null && state !== "waiting" ? "no way to its last stop" : status));
++    const list = make("ol");
++    const depot = make("li", "done");
++    depot.append(make("b", "", clockTime(0)), depots[vans[picked].depot].name);
++    list.append(depot);
++    const used = new Set();
++    plan.stopTimes.forEach((at, i) => {
++      // Two stops in one street get different names.
++      const names = junctionNames(plan.stops[i]);
++      const name = names.find((each) => !used.has(each)) ?? names[0];
++      used.add(name);
++      const item = make("li", at === null ? "cut" : at <= time ? "done" : "");
++      item.append(make("b", "", at === null ? "No way" : clockTime(at)), name);
++      list.append(item);
++    });
++    trip.replaceChildren(head, list);
++  }
++
++  return {
++    badges,
++    bridgeLabels,
++    stopLabels,
++    news: (text) => setText($("#news"), text),
++    /** The parts of the screen that the panels cover, in pixels. */
++    panels() {
++      const board = $("#board").getBoundingClientRect();
++      const wide = matchMedia("(min-width: 800px)").matches;
++      return wide ? { top: 0, bottom: 0, left: board.width } : { top: 66, bottom: board.height, left: 0 };
++    },
++    onPanels(listener) {
++      new ResizeObserver(listener).observe($("#board"));
++    },
++    showWhole(isWhole) {
++      $("#whole").hidden = isWhole;
++    },
++    showBridges(closed) {
++      bridges.forEach(({ id, name }, i) => {
++        const shut = closed.has(id);
++        const label = bridgeLabels[i];
++        label.setAttribute("aria-pressed", String(shut));
++        label.setAttribute("aria-label", `${shut ? "Open" : "Close"} ${name}`);
++        setText(label.firstChild, shut ? `${name} closed` : name);
++      });
++    },
++    /** `shifts` holds, for a while after a change, how many minutes later each van arrives. */
++    showFleet({ plans, time, picked, shifts }) {
++      setText($("#clock time"), clockTime(time));
++      let arrived = 0;
++      let waiting = 0;
++      plans.forEach((plan, i) => {
++        const { state, goal } = whereIs(plan, time);
++        if (state === "arrived") arrived++;
++        if (state === "waiting") waiting++;
++        const { button, time: shown, note } = cells[i];
++        const shift = shifts[i];
++        const lost = plan.arrival === null;
++        let kind = state === "arrived" ? "arrived" : "";
++        let text = `${state === "stopped" ? "At stop" : "To stop"} ${goal + 1} of ${plan.stops.length}`;
++        if (state === "arrived") text = "Arrived";
++        else if (lost) {
++          kind = "lost";
++          if (state === "waiting") text = "Waiting";
++          else text = plan.blockedStop === 0 ? "To any stop" : `After stop ${plan.blockedStop}`;
++        } else if (shift !== null) {
++          kind = shift > 0 ? "later" : shift < 0 ? "sooner" : "";
++          text = shift === 0 ? "New route" : `${Math.abs(shift)} min ${shift > 0 ? "later" : "sooner"}`;
++        }
++        setText(shown, lost ? "No way" : clockTime(plan.arrival));
++        setText(note, text);
++        if (button.className !== kind) button.className = kind;
++        const pressed = String(picked === i);
++        if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
++        badges[i].classList.toggle("lost", lost);
++        badges[i].classList.toggle("dim", picked >= 0 && picked !== i);
++      });
++      const parts = [arrived && `${arrived} arrived`, waiting && `${waiting} waiting`, vans.length - arrived - waiting && `${vans.length - arrived - waiting} on the way`];
++      setText($("#count"), parts.filter(Boolean).join(", "));
++      const over = arrived + waiting === vans.length;
++      $("#again").hidden = !over;
++      showTrip(picked, plans[picked], time);
++    },
++  };
++}
+diff --git a/test/fleet.test.js b/test/fleet.test.js
+new file mode 100644
+index 0000000..471fd03
+--- /dev/null
++++ b/test/fleet.test.js
+@@ -0,0 +1,136 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { depots, stopSeconds, streets, vans } from "../src/city.js";
++import { clockTime, createFleet, firstPlan, replan, whereIs } from "../src/fleet.js";
++import { bridges, fastestWay } from "../src/routing.js";
++
++const bridgeIds = bridges.map(({ id }) => id);
++const isBridge = ({ kind, street }) => kind === "drive" && bridgeIds.includes(street);
++
++/** Every bridge crossing in the first plans. */
++const crossings = vans.flatMap((van) => {
++  const plan = firstPlan(van);
++  return plan.entries.filter(isBridge).map((entry) => ({ van, plan, entry }));
++});
++
++/** Checks that a plan has no gaps in time or place. */
++function checkPlan(plan) {
++  let junction = null;
++  let last = null;
++  for (const entry of plan.entries) {
++    if (last) {
++      assert.equal(entry.t0, last.t1);
++      assert.equal(entry.d0, last.d1);
++    }
++    last = entry;
++    if (entry.kind === "stop") {
++      if (junction !== null) assert.equal(entry.junction, junction);
++      junction = entry.junction;
++      continue;
++    }
++    const { from, to } = streets[entry.street];
++    if (junction !== null) assert.equal(entry.reverse ? to : from, junction);
++    junction = entry.reverse ? from : to;
++  }
++}
++
++test("the clock starts at 21:40 and passes midnight", () => {
++  assert.equal(clockTime(0), "21:40");
++  assert.equal(clockTime(59.9), "21:40");
++  assert.equal(clockTime(20 * 60), "22:00");
++  assert.equal(clockTime(140 * 60), "00:00");
++});
++
++test("a van serves its stops in order and arrives at the last one", () => {
++  for (const van of vans) {
++    const plan = firstPlan(van);
++    checkPlan(plan);
++    let time = 0;
++    let at = depots[van.depot].junction;
++    van.stops.forEach((stop, i) => {
++      time += fastestWay(at, stop).seconds + (i > 0 ? stopSeconds : 0);
++      at = stop;
++      assert.ok(Math.abs(plan.stopTimes[i] - time) < 1e-6);
++    });
++    assert.equal(plan.arrival, plan.stopTimes.at(-1));
++    assert.equal(whereIs(plan, plan.arrival).state, "arrived");
++    assert.equal(whereIs(plan, plan.arrival - 1).state, "driving");
++    assert.equal(whereIs(plan, plan.stopTimes[0] + 1).state, "stopped");
++  }
++});
++
++test("a van on a bridge that closes drives off it, then avoids it", () => {
++  assert.ok(crossings.length > 0);
++  for (const { plan, entry } of crossings) {
++    const time = (entry.t0 + entry.t1) / 2;
++    const after = replan(plan, time, new Set([entry.street]));
++    checkPlan(after);
++    assert.equal(after.entries[0].street, entry.street);
++    assert.equal(after.entries[0].reverse, entry.reverse);
++    assert.equal(after.entries[0].t1, entry.t1);
++    assert.ok(after.entries.slice(1).every(({ street }) => street !== entry.street));
++    const part = (seconds) => whereIs(after, seconds).distance / after.entries[0].d1;
++    assert.ok(Math.abs(part(time) - 0.5) < 1e-9);
++  }
++});
++
++test("a van that is about to enter a closed bridge turns away", () => {
++  for (const { plan, entry } of crossings) {
++    for (const time of [entry.t0, entry.t0 - 1]) {
++      const after = replan(plan, time, new Set([entry.street]));
++      checkPlan(after);
++      assert.ok(after.entries.every(({ street }) => street !== entry.street));
++      assert.ok(after.arrival === null || after.arrival >= plan.arrival - 1e-6);
++    }
++  }
++});
++
++test("a van with no way left says so, serves the stops it can reach, and waits", () => {
++  for (const van of vans) {
++    const plan = replan(firstPlan(van), 0, new Set(bridgeIds));
++    checkPlan(plan);
++    if (plan.arrival !== null) continue;
++    const { blockedStop, end } = plan;
++    assert.equal(fastestWay(end.junction, van.stops[blockedStop], new Set(bridgeIds)), null);
++    assert.ok(plan.stopTimes.slice(0, blockedStop).every((time) => time !== null));
++    assert.ok(plan.stopTimes.slice(blockedStop).every((time) => time === null));
++    assert.equal(whereIs(plan, end.time + 100).state, "waiting");
++  }
++  assert.ok(vans.some((van) => firstPlan(van, new Set(bridgeIds)).arrival === null));
++});
++
++test("a waiting van drives on when a bridge opens", () => {
++  const fleet = createFleet();
++  for (const id of bridgeIds) fleet.toggleBridge(id, 0);
++  const index = fleet.plans.findIndex(({ arrival }) => arrival === null);
++  const time = fleet.plans[index].end.time + 300;
++  const changes = fleet.toggleBridge(bridgeIds[1], time);
++  assert.equal(changes[index].foundWay, true);
++  assert.equal(whereIs(fleet.plans[index], time).state, "driving");
++  assert.ok(fleet.plans[index].arrival > time);
++});
++
++test("closing and opening a bridge at the same moment changes no arrival time", () => {
++  for (const time of [0, 90, 333, 700, 1200]) {
++    for (const id of bridgeIds) {
++      const fleet = createFleet();
++      const before = fleet.plans.map(({ arrival }) => arrival);
++      fleet.toggleBridge(id, time);
++      fleet.toggleBridge(id, time);
++      fleet.plans.forEach(({ arrival }, i) => assert.ok(Math.abs(arrival - before[i]) < 1e-6));
++    }
++  }
++});
++
++test("a van that has arrived keeps its plan, and stops already made keep their times", () => {
++  for (const van of vans) {
++    const plan = firstPlan(van);
++    assert.equal(replan(plan, plan.arrival + 5, new Set(bridgeIds)), plan);
++    const later = replan(plan, plan.stopTimes[0] + 10, new Set(bridgeIds));
++    assert.equal(later.stopTimes[0], plan.stopTimes[0]);
++  }
++});
++
++test("only a bridge can be closed", () => {
++  assert.throws(() => createFleet().toggleBridge(0, 0));
++});
+diff --git a/test/path.test.js b/test/path.test.js
+new file mode 100644
+index 0000000..8818830
+--- /dev/null
++++ b/test/path.test.js
+@@ -0,0 +1,44 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { depots, junctions, streets, vans } from "../src/city.js";
++import { createFleet } from "../src/fleet.js";
++import { alongPath, buildPath, shareLanes } from "../src/path.js";
++
++const { plans } = createFleet();
++const laneOf = shareLanes(plans);
++const paths = plans.map(({ entries }, van) => buildPath(entries, (street) => laneOf(van, street)));
++
++const toSegment = (x, y, [ax, ay], [bx, by]) => {
++  const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
++  return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay));
++};
++
++test("a path runs from the depot to the last stop, and its distance never goes back", () => {
++  paths.forEach((path, i) => {
++    assert.deepEqual([path[0].x, path[0].y], junctions[depots[vans[i].depot].junction]);
++    assert.deepEqual([path.at(-1).x, path.at(-1).y], junctions[vans[i].stops.at(-1)]);
++    assert.ok(Math.abs(path.at(-1).d - plans[i].end.distance) < 1e-6);
++    for (let k = 1; k < path.length; k++) assert.ok(path[k].d >= path[k - 1].d);
++  });
++});
++
++test("a van stays in its street", () => {
++  paths.forEach((path, i) => {
++    for (const entry of plans[i].entries) {
++      if (entry.kind !== "drive") continue;
++      const { points } = streets[entry.street];
++      for (let part = 0; part <= 1; part += 0.1) {
++        const { x, y } = alongPath(path, entry.d0 + (entry.d1 - entry.d0) * part);
++        const off = Math.min(...points.slice(1).map((p, k) => toSegment(x, y, points[k], p)));
++        assert.ok(off < 14, `${off} m off street ${entry.street}`);
++      }
++    }
++  });
++});
++
++test("vans that share a street have different lanes", () => {
++  for (const { id } of streets) {
++    const lanes = plans.flatMap(({ entries }, van) => (entries.some(({ street }) => street === id) ? [laneOf(van, id)] : []));
++    assert.equal(new Set(lanes).size, lanes.length);
++  }
++});
+diff --git a/test/routing.test.js b/test/routing.test.js
+new file mode 100644
+index 0000000..d8553f8
+--- /dev/null
++++ b/test/routing.test.js
+@@ -0,0 +1,64 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { junctions, streets } from "../src/city.js";
++import { bridges, fastestWay, streetSeconds } from "../src/routing.js";
++
++/** Checks that the steps join up, and returns their driving time. */
++function drive(from, to, steps) {
++  let at = from;
++  let seconds = 0;
++  for (const { street, reverse } of steps) {
++    const { from: start, to: end } = streets[street];
++    assert.equal(at, reverse ? end : start);
++    at = reverse ? start : end;
++    seconds += streetSeconds[street];
++  }
++  assert.equal(at, to);
++  return seconds;
++}
++
++/** All fastest times by a second method (Floyd-Warshall), to check the first. */
++function allTimes(closed) {
++  const n = junctions.length;
++  const time = junctions.map((_, i) => junctions.map((__, j) => (i === j ? 0 : Infinity)));
++  for (const { id, from, to } of streets) {
++    if (closed.has(id)) continue;
++    time[from][to] = Math.min(time[from][to], streetSeconds[id]);
++    time[to][from] = Math.min(time[to][from], streetSeconds[id]);
++  }
++  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) time[i][j] = Math.min(time[i][j], time[i][k] + time[k][j]);
++  return time;
++}
++
++test("a street's id is its place in the list", () => {
++  streets.forEach(({ id }, index) => assert.equal(id, index));
++});
++
++test("every way joins up and is the fastest, for every set of closed bridges", () => {
++  for (let mask = 0; mask < 2 ** bridges.length; mask++) {
++    const closed = new Set(bridges.filter((_, i) => mask & (1 << i)).map(({ id }) => id));
++    const expected = allTimes(closed);
++    for (let from = 0; from < junctions.length; from += 7) {
++      for (let to = 0; to < junctions.length; to++) {
++        const way = fastestWay(from, to, closed);
++        if (expected[from][to] === Infinity) {
++          assert.equal(way, null);
++          continue;
++        }
++        assert.ok(Math.abs(way.seconds - expected[from][to]) < 1e-6);
++        assert.ok(Math.abs(drive(from, to, way.steps) - way.seconds) < 1e-6);
++        assert.ok(way.steps.every(({ street }) => !closed.has(street)));
++      }
++    }
++  }
++});
++
++test("the way to where you are is empty", () => {
++  assert.deepEqual(fastestWay(5, 5), { seconds: 0, steps: [] });
++});
++
++test("only the bridges join the two banks", () => {
++  const closed = new Set(bridges.map(({ id }) => id));
++  assert.equal(bridges.length, 4);
++  for (const { from, to } of bridges) assert.equal(fastestWay(from, to, closed), null);
++});
