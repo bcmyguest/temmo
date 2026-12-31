@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Agent } from "@/lib/thread-groups";
 import type { BoardTask } from "../../lib/factory-home";
 import type { AttemptPhase, AttemptView, ComparisonView } from "@/lib/compare";
+import { waitingFollowUp } from "@/lib/follow-ups";
 import { cn } from "@/lib/utils";
 import { KeptLine } from "./compare-keep";
 import { WorkingCard } from "./factory-page";
@@ -22,7 +23,7 @@ export type Comparing = { comparison: ComparisonView | null; loading: boolean; e
 /** The attempts that were not kept and are about to close: still open, and no close of theirs failed. */
 export const closingOf = ({ attempts, kept }: ComparisonView) => (kept ? attempts.filter(attempt => attempt.n !== kept.n && attempt.open && !kept.failed?.some(item => item.n === attempt.n)) : []);
 
-/** A thread's comparison, read on opening and whenever its agents change, and every few seconds while an attempt can still change. */
+/** A thread's comparison, read on opening and whenever its agents change, and every few seconds while an attempt can still change or has yet to start on a follow-up. */
 export function useComparison(project: string, thread: string, agents: Agent[]): Comparing {
   const key = project + " " + thread;
   const [held, setHeld] = useState<{ key: string; comparison: ComparisonView | null; error: string }>({ key: "", comparison: null, error: "" });
@@ -40,7 +41,7 @@ export function useComparison(project: string, thread: string, agents: Agent[]):
   const ids = now.comparison?.attempts.map(attempt => attempt.session) ?? [];
   const version = JSON.stringify(agents.filter(agent => ids.includes(agent.id)).map(agent => [agent.id, agent.runnerStatus, agent.turnStartAt, agent.openCallAt]));
   useEffect(() => { reload(); return () => { latest.current++; }; }, [reload, version]);
-  const live = Boolean(now.comparison && (!now.comparison.stopped || now.comparison.attempts.some(attempt => attempt.checking === true) || closingOf(now.comparison).length));
+  const live = Boolean(now.comparison && (!now.comparison.stopped || now.comparison.attempts.some(attempt => attempt.checking === true) || closingOf(now.comparison).length || waitingFollowUp(now.comparison)));
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(reload, POLL_MS);

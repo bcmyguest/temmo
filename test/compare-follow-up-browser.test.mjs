@@ -3,11 +3,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readComparison } from "../lib/comparison.ts";
-import { compareWorld, DARK_PHONE } from "./helpers/compare-world.mjs";
+import { compareWorld, DARK_PHONE, SIZES } from "./helpers/compare-world.mjs";
 import { until } from "./helpers/runner-ctx.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 120_000 };
 const heldBy = (world) => (readComparison(world.cfg(), world.fixture.threads[0].id).followUps ?? []).map(({ text, to }) => [text, to.map((item) => item.n)]);
+
+/** Two finished attempts with their work saved, and the Compare screen open on them. */
+async function opened(t, context, options) {
+  const world = await compareWorld(t, context, options);
+  await world.begin("Make search fast");
+  for (const n of [1, 2]) { world.work(n, { [`src/${n}.ts`]: "one\n" }); world.finish(n); }
+  await world.page.getByRole("button", { name: "Compare", exact: true }).click();
+  await world.page.getByRole("button", { name: "Keep Codex" }).waitFor();
+  return world;
+}
+
+const follow = (page) => page.getByRole("button", { name: "Send a follow-up" });
+/** Sends text from the Compare screen, to all or to the named attempt. */
+async function send(page, text, to = "All") {
+  await follow(page).click();
+  await page.getByRole("radio", { name: to }).check({ force: true });
+  await page.getByRole("textbox", { name: "Message" }).fill(text);
+  await page.getByRole("button", { name: /^Send · To / }).click();
+}
 
 test("a post from the thread and a message in an attempt's own chat are both kept", browserTest, async (t) => {
   const world = await compareWorld(t, DARK_PHONE);
@@ -20,4 +39,48 @@ test("a post from the thread and a message in an attempt's own chat are both kep
   assert.equal(await post({ target: "claude#" + "1".repeat(16), body: "Use an index" }), 201);
   await until(() => heldBy(world).length === 3);
   assert.deepEqual(heldBy(world), [["Keep it small", [1, 2]], ["Add a test", [2]], ["Use an index", [1]]]);
+});
+
+for (const [name, context] of SIZES) test("a follow-up from the Compare screen says that Compare returns at " + name, browserTest, async (t) => {
+  const world = await opened(t, context);
+  const { page, own } = world;
+  await follow(page).scrollIntoViewIfNeeded();
+  assert.ok((await follow(page).boundingBox()).height >= 44);
+  await world.shot("compare-" + name);
+  await follow(page).click();
+  await until(() => page.evaluate(() => document.activeElement?.id === "composer"));
+  assert.equal(await page.getByRole("button", { name: "Keep Codex" }).count(), 0, "one thing to do at a time");
+  assert.equal(await world.overflow(), false);
+  await world.shot("asking-" + name);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await until(() => page.evaluate(() => document.activeElement?.textContent === "Send a follow-up"));
+
+  await send(page, "Also find misspelled words", "Codex");
+  await page.getByText("Follow-up sent to Codex only. Compare returns when the agents stop.").waitFor();
+  assert.deepEqual(heldBy(world), [["Also find misspelled words", [2]]]);
+  assert.equal(await page.locator("#composer").count(), 0);
+  await world.shot("sent-" + name);
+  own(2, { status: "running" });
+  await page.getByText("1 of 2 agents finished. Compare returns when all have stopped.").waitFor();
+  await world.shot("working-" + name);
+  assert.equal(await page.getByRole("button", { name: /^Keep / }).count(), 0);
+  await send(page, "Keep it small");
+  await until(() => heldBy(world).length === 2);
+  assert.deepEqual(heldBy(world)[1], ["Keep it small", [1, 2]]);
+  world.finish(2);
+  await page.getByRole("button", { name: "Keep Codex" }).waitFor();
+  assert.deepEqual(world.problems, []);
+});
+
+test("a follow-up shows at once, and one that fails leaves its text and says why", browserTest, async (t) => {
+  const { page, shot } = await opened(t, DARK_PHONE);
+  let answer;
+  await page.route("**/api/send", async (route) => { await new Promise((next) => { answer = next; }); await route.fulfill({ status: 503, json: { error: "The bus is away" } }); });
+  await send(page, "Use fewer files");
+  await page.getByText("Sending the follow-up to all agents…").waitFor();
+  answer();
+  await page.getByText(/The bus is away/).first().waitFor();
+  assert.equal(await page.getByText("Sending the follow-up").count(), 0);
+  await until(async () => await page.getByRole("textbox", { name: "Message" }).inputValue() === "Use fewer files");
+  await shot("failed-390-dark");
 });
