@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeState } from "../../lib/state.ts";
-import { isWorking, sessionState } from "../lib/session-state.js";
+import { verdictOf, waitingKeys } from "../lib/thread-watch-rules.js";
 
 const CHECK_MS = 10_000;
 const FILE = "thread-watch.json";
@@ -17,9 +17,9 @@ export type Watch = { requestedAt: number };
 /** Watches by project, then by thread id. */
 export type WatchStore = Record<string, Record<string, Watch>>;
 /** What the thread reached: the words the push says, and whether a session waits on the operator. */
-export type Verdict = { word: "Finished" | "Failed" | "Asks you a question"; waiting: boolean };
+export type Verdict = { word: string; waiting: boolean };
 
-export const WORDS = { finished: "Finished", failed: "Failed", question: "Asks you a question" } as const;
+export { verdictOf };
 
 /** The watch file under the state dir. */
 export function watchFile(stateDir: string): string {
@@ -50,23 +50,6 @@ export function setWatch(file: string, project: string, thread: string, on: bool
   if (!Object.keys(mine).length) delete next[project];
   saveWatches(file, next);
   return on;
-}
-
-/** The verdict when the thread is settled, else null: a session that works, holds or is AFK keeps it open. */
-export function verdictOf(sessions: Json[], now: number): Verdict | null {
-  if (!sessions.length) return null;
-  const states = sessions.map(session => sessionState(session, now));
-  if (sessions.some(session => isWorking(session, now)) || states.includes("afk")) return null;
-  if (states.includes("waiting")) return { word: WORDS.question, waiting: true };
-  if (states.includes("failed")) return { word: WORDS.failed, waiting: false };
-  return { word: WORDS.finished, waiting: false };
-}
-
-/** The push's notification keys of the questions and approvals a waiting session holds, as the UI server keys them. */
-export function waitingKeys(project: string, sessions: Json[], now: number): string[] {
-  return sessions
-    .filter(session => sessionState(session, now) === "waiting")
-    .flatMap(session => (session.pending || []).map((item: Json) => `${project}:${item.id}`));
 }
 
 /** Checks every stored watch against the project snapshots once; a settled thread is sent and its watch removed. */
