@@ -11,6 +11,8 @@ type Json = any;
 
 // The card lists the newest rows and folds the rest behind its "N more" line.
 export const SINCE_ROWS = 6;
+// The rows past SINCE_ROWS that the snapshot sends for "N more", so one card stays small; the rest are counted.
+export const SINCE_FOLD_ROWS = 44;
 
 /** One card row. The kind picks the icon and the word; title names the row by its thread or task title. */
 export type SinceRow =
@@ -89,10 +91,17 @@ export function sinceRows(projects: SinceProject[], at: number, opened: Set<stri
   return rows.sort((a, b) => b.at - a.at);
 }
 
-/** The snapshot's since field: the last Mark seen, the newest rows since it, and how many the card folds away. */
+/**
+ * The snapshot's since field: the last Mark seen, the newest rows since it, how many the card folds away (`more`),
+ * the folded rows it sends (`folded`, at most SINCE_FOLD_ROWS), how many folded rows are not sent (`cut`), and those by kind (`cutKinds`).
+ */
 export function sinceCard(projects: SinceProject[], at: number, opened: Set<string> = new Set(), names = sessionNames(projects), merged: MergedReader = () => []) {
   const rows = sinceRows(projects, at, opened, names, merged);
-  return { at, rows: rows.slice(0, SINCE_ROWS), more: Math.max(0, rows.length - SINCE_ROWS) };
+  const folded = rows.slice(SINCE_ROWS, SINCE_ROWS + SINCE_FOLD_ROWS);
+  const left = rows.slice(SINCE_ROWS + SINCE_FOLD_ROWS);
+  const cutKinds = { pr: 0, failed: 0, merged: 0 };
+  for (const row of left) cutKinds[row.kind]++;
+  return { at, rows: rows.slice(0, SINCE_ROWS), more: Math.max(0, rows.length - SINCE_ROWS), folded, cut: left.length, cutKinds };
 }
 
 /** Stores the operator's mark-seen time for Home's card, on the home-seen action. Only Mark seen moves it. */
