@@ -3489,7 +3489,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     try {
       caller(request);
       if (hosted) reject(403, "Opening repos is unavailable in hosted mode");
-      if (request.method === "GET") return json(200, await repoChoices({ env }));
+      if (request.method === "GET") return json(200, await repoChoices({ env, held: new URL(request.url).searchParams.has("held") }));
       if (request.method !== "POST") reject(405, "Method not allowed");
       assertSameOrigin(request, allowedOrigin);
       if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");

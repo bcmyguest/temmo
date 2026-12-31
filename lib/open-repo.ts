@@ -16,6 +16,8 @@ export const GITHUB_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const REPO_LIMIT = 100;
 // The opening mission is a paragraph or two; the PM turns it into goals.
 export const MISSION_TEXT_MAX = 4000;
+// What GitHub last listed, per runner of gh.
+const lastListed = new WeakMap<LandRun, { at: number; stdout: string }>();
 const BUS_KEYS = ["url", "tokenFile", "peers"];
 
 export class OpenRepoError extends Error {
@@ -27,6 +29,8 @@ export type RepoChoices = {
   github: { repo: string; pushedAt: string; local: string | null; mission: boolean | null }[];
   local: { root: string; origin: string; committedAt: string; mission: boolean }[];
   githubError: string | null;
+  /** Set on an answer that did not ask GitHub: when it last listed its repos, 0 when it has not yet. */
+  asOf?: number;
   home: string;
 };
 export type Opened = { project: string; root: string; cloned: boolean; mission: string; missionExists: boolean; missionWritten: boolean };
@@ -61,8 +65,11 @@ function homeRepos(env: NodeJS.ProcessEnv): { root: string; origin: string }[] {
     .map((root) => ({ root, origin: originIdentity(root) }));
 }
 
-/** The repos the operator can open: their GitHub repos (with a local clone when one exists) and local git repos under home, minus open projects. */
-export async function repoChoices({ env = process.env, run = execRun }: { env?: NodeJS.ProcessEnv; run?: LandRun } = {}): Promise<RepoChoices> {
+/**
+ * The repos the operator can open: their GitHub repos (with a local clone when one exists) and local git repos under home, minus open projects.
+ * held asks GitHub nothing and gives the repos it last listed.
+ */
+export async function repoChoices({ env = process.env, run = execRun, held = false }: { env?: NodeJS.ProcessEnv; run?: LandRun; held?: boolean } = {}): Promise<RepoChoices> {
   const taken = registered(env);
   const local = await Promise.all(homeRepos(env).filter((repo) => !taken.roots.has(repo.root) && !(repo.origin && taken.origins.has(repo.origin)))
     .map(async (repo) => {
@@ -72,7 +79,8 @@ export async function repoChoices({ env = process.env, run = execRun }: { env?: 
   const byRepo = new Map<string, string>(local.flatMap((repo): [string, string][] => githubRepo(repo.origin) ? [[githubRepo(repo.origin), repo.root]] : []));
   let github: RepoChoices["github"] = [];
   let githubError: string | null = null;
-  const listed = await run("gh", ["repo", "list", "--no-archived", "--limit", String(REPO_LIMIT), "--json", "nameWithOwner,pushedAt"], { encoding: "utf8", env });
+  const last = lastListed.get(run);
+  const listed = held ? { status: 0, stdout: last?.stdout ?? "[]", stderr: "" } : await run("gh", ["repo", "list", "--no-archived", "--limit", String(REPO_LIMIT), "--json", "nameWithOwner,pushedAt"], { encoding: "utf8", env });
   if (listed.status === 0) {
     try {
       github = (JSON.parse(String(listed.stdout)) as Json[])
@@ -81,10 +89,11 @@ export async function repoChoices({ env = process.env, run = execRun }: { env?: 
           const clone = byRepo.get(item.nameWithOwner) ?? null;
           return { repo: item.nameWithOwner, pushedAt: String(item.pushedAt ?? ""), local: clone, mission: clone ? hasMission(clone) : null };
         });
+      if (!held) lastListed.set(run, { at: Date.now(), stdout: String(listed.stdout) });
     } catch { githubError = "gh repo list printed invalid JSON"; }
   } else githubError = String(listed.stderr || "").trim().split("\n").at(-1) || `gh repo list exited ${listed.status}`;
   const cloned = new Set(github.map((item) => item.local).filter(Boolean));
-  return { github, local: local.filter((repo) => !cloned.has(repo.root)), githubError, home: home(env) };
+  return { github, local: local.filter((repo) => !cloned.has(repo.root)), githubError, ...(held ? { asOf: last?.at ?? 0 } : {}), home: home(env) };
 }
 
 /** A project name for root not used by another project: the folder name, then -2, -3, … */
