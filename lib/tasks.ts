@@ -12,6 +12,7 @@ import { RUN_ID } from "./pattern-runs.ts";
 import { markSeen } from "./shipped.ts";
 import { withLock } from "./state.ts";
 import { appDir } from "./names.ts";
+import { readOnce } from "./one-pass.ts";
 import { writeJson } from "./store.ts";
 import { TASK_PRIORITY_DEFAULT, TASK_PRIORITIES, priorityOf, sortTasks } from "./task-order.ts";
 import { type NowChange, applyNow, followStatus, heldOf } from "./task-now.ts";
@@ -546,8 +547,8 @@ export function createFileBackend(file: string) {
       watchFile(file, { interval: 1000, persistent: false }, onChange);
       return () => unwatchFile(file, onChange);
     },
-    list: () => readStore(file).tasks,
-    projectBoard: () => readStore(file),
+    list: () => readOnce(file, () => readStore(file)).tasks,
+    projectBoard: () => readOnce(file, () => readStore(file)),
     outcome: (action: string, fields: Json) => mutate(doc => outcomeStep(doc, action, fields)),
     get: (id: string): Task => findTask(readStore(file), id),
     add: (fields: Parameters<typeof addTask>[1], now: number = Date.now()) => mutate((doc) => addTask(doc, fields, now)),

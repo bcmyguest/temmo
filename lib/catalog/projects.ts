@@ -1,7 +1,8 @@
 /** projects.json: the registered projects with their teams and patterns. Every write holds the projects.json lock. */
 import { join } from "node:path";
 import { configDir } from "../config.ts";
-import { readJson, withLockSync, writeJson } from "../store.ts";
+import { readJsonOnce } from "../one-pass.ts";
+import { withLockSync, writeJson } from "../store.ts";
 import type { Pattern, ProjectEntry } from "./records.ts";
 
 const NOT_REGISTERED = "Project is not registered in projects.json";
@@ -30,7 +31,7 @@ export function entryPatterns(entry: ProjectEntry | undefined): Record<string, P
 }
 
 export function readProjectsFile(env: Env): ProjectEntry[] {
-  const value = readJson<ProjectEntry[]>(projectsFile(env));
+  const value = readJsonOnce<ProjectEntry[]>(projectsFile(env));
   return Array.isArray(value) ? value : [];
 }
 
