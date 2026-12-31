@@ -6,6 +6,7 @@
 import { modelShape, parseHarnessModel } from "./harness.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { checkPrompt } from "./sessions/launch.ts";
+import { statedPurpose } from "./thread-purpose.ts";
 
 export const SPAWN_MAX_CHILDREN = 4; // live spawned children per parent
 export const SPAWN_MAX_DEPTH = 2; // a spawned agent may spawn once more
@@ -17,7 +18,7 @@ const CHILD_ADDRESS = /^(claude|codex|cursor|opencode|pi)#([a-f0-9]{16})$/;
 // Socket errors that mean no runner is listening.
 const DOWN_CODES = new Set(["ECONNREFUSED", "ENOENT"]);
 
-export type SpawnInput = { harness: string; model?: string; brief: string; worktree?: boolean; pad?: boolean; padRestart?: boolean; continueFrom?: string };
+export type SpawnInput = { harness: string; model?: string; brief: string; purpose?: string; worktree?: boolean; pad?: boolean; padRestart?: boolean; continueFrom?: string };
 export type SpawnResult = { status: "started"; session: string; harness: string; model: string; cwd: string; note: string }
   | { status: "queued"; queueId: string; harness: string; model: string; detail: string; note: string };
 export const SPAWN_QUEUED_NOTE = "It starts when a session of that harness or model ends; its report reaches you by message when its first run ends.";
@@ -34,11 +35,12 @@ export async function spawnAgent(cfg: SpawnCfg, input: SpawnInput, { env = proce
   if (input.model !== undefined && !modelShape(parsed.harness, input.model)) throw new Error(`"${input.model}" is not a ${parsed.harness} model name`);
   const checked = checkPrompt(input.brief);
   if (checked.error) throw new Error(checked.error);
+  const purpose = statedPurpose(input.purpose);
   const body = {
     project: cfg.project, harness: parsed.harness, prompt: checked.text, place: input.worktree ? "worktree" : "folder",
     // worktree: true keeps the child on its own branch, which it takes to a PR with request_pr (docs/threads.md).
     ...(input.worktree ? { ownBranch: true } : {}), managed: true, parent, spawn: true, system: false, ...(input.pad === false ? { pad: false } : {}),
-    ...(input.padRestart === false ? { padRestart: false } : {}), ...(model ? { model } : {}),
+    ...(input.padRestart === false ? { padRestart: false } : {}), ...(model ? { model } : {}), ...(purpose ? { purpose } : {}),
     // The runner starts it from that session's saved work, in its own sandbox (runner/continue.ts).
     ...(input.continueFrom ? { continue: input.continueFrom } : {}),
   };

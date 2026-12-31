@@ -17,6 +17,15 @@ export function seenFile(stateDir: string, project: string): string {
   return path.join(stateDir, project, SEEN_FILE);
 }
 
+/** When anybody last opened each thread, in ms. */
+export function newestSeen(file: string): Map<string, number> {
+  const newest = new Map<string, number>();
+  for (const opened of Object.values(readJson<Seen>(file) ?? {})) {
+    for (const [thread, at] of Object.entries(opened ?? {})) newest.set(thread, Math.max(newest.get(thread) ?? 0, Number(at) || 0));
+  }
+  return newest;
+}
+
 /** Last-opened times per operator, thread id to ms; mark keeps the newest time it has been given and returns it. */
 export function threadSeen(file: string): ThreadSeen {
   return {

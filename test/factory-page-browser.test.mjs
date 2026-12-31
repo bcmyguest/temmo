@@ -131,9 +131,11 @@ test("a project with no factory or a hosted server says so in plain words, and a
   await failed.page.getByRole("alert").getByText("Could not load the factory. Check the connection and try again.").waitFor();
   assert.equal(await failed.page.getByText("boom").count(), 0, "the server's own text is not shown");
   await shot(failed.page, "failed-390-light");
-  await failed.page.unroute("**/api/factory-home?**");
-  await failed.page.route("**/api/factory-home?**", route => route.fulfill({ json: RUNNING }));
-  await failed.page.getByRole("button", { name: "Try again" }).tap();
+  // The server answers only after the tap, so the page's own refresh cannot remove the button first.
+  const retry = failed.page.getByRole("button", { name: "Try again" });
+  await retry.evaluate(() => document.addEventListener("click", () => { window.retried = true; }, { capture: true, once: true }));
+  await failed.page.route("**/api/factory-home?**", async route => await failed.page.evaluate(() => window.retried) ? route.fulfill({ json: RUNNING }) : route.fulfill({ status: 500, json: { error: "boom" } }));
+  await retry.tap();
   await failed.page.getByRole("heading", { name: /^Working on 2 tasks$/ }).waitFor();
 });
 

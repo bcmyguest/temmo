@@ -60,7 +60,7 @@ A project, session or thread chat opens at its newest message and follows it. Ev
 
 ## Home
 
-**Thread chat** (`#project=<p>&level=thread&thread=<id>`, a sidebar thread row) shows the thread's channel posts, oldest first, and posts to its listeners; see [Threads](threads.md#thread-view). Its header's Add agent button starts an agent inside the thread; the new-session composer's `Start in <project> →` picker chooses New thread or an existing thread. The sidebar's Project chat row opens the project chat.
+**Thread chat** (`#project=<p>&level=thread&thread=<id>`, a sidebar thread row) shows the thread's channel posts, oldest first, and posts to its listeners; see [Threads](threads.md#thread-view). Its header's Add agent button starts an agent inside the thread; the new-session composer's `Start in <project> →` picker chooses New thread or an existing thread. When an open thread is already on the task, branch, PR or issue the prompt names, one line under the prompt says so, with **Continue there** and **Start new**; see [Reuse](threads.md#reuse). The sidebar's Project chat row opens the project chat. The strip under the header also leads to the thread's [helpers](threads.md#helpers), and from a helper back to the thread it helps; the thread list shows helpers inside their thread, not beside it.
 
 **Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, the thread or task title when it has one, else the name the harness set, with the `harness#label` address and the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed.
 
@@ -191,7 +191,7 @@ The UI service archives events under its state directory while it runs, includin
 
 The index is `ui-history/<name>.search.sqlite` in the state directory, an SQLite FTS5 copy of the messages in the UI event history. A worker thread per bus (`web/server/search-worker.ts`) builds it and answers queries. Secrets are masked before a message is indexed, so a masked secret cannot be searched for. The file is a cache: delete it with the UI stopped and the next start rebuilds it. A changed secret or `INDEX_VERSION` rebuilds it too. While it builds, results say that older messages are still being indexed. The build pauses 50 ms between batches of 200 events, so it takes minutes and the history's writer gets its turn. A failed write, as on a full disk, leaves the indexed messages searchable and is tried again after 2 s, then 4 times longer each time, up to 5 minutes. Only a damaged file is deleted and rebuilt.
 
-Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and after a search when the last fetch is over 5 seconds old (`archiveThreadPosts` in `web/server/ui.ts`). A search never waits for that fetch, so a post from an unopened thread can take a minute to be found.
+Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and after a search when the last fetch is over 5 seconds old (`web/server/thread-post-archive.ts`). A search never waits for that fetch, so a post from an unopened thread can take a minute to be found.
 
 ### Subagents
 

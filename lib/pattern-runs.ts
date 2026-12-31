@@ -10,7 +10,7 @@ import { isProjectPaused, PROJECT_PAUSED } from "./project-pause.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { sendMessage } from "./messaging.ts";
+import { sendMessage, type Cfg } from "./messaging.ts";
 import { DONE, requiredHandoffs } from "./catalog/pattern-model.ts";
 import { getPattern, validatePatternModels } from "./catalog/patterns.ts";
 import { NO_SANDBOX_NOTICE, noSandboxRefusal, sessionPlaces, startSession } from "./sessions/launch.ts";
@@ -22,7 +22,7 @@ import { autoDefaults } from "./config.ts";
 import { factoryState } from "./factory-switch.ts";
 import { ACTIVE_ROUND, boardSummary, IDLE_ROUND } from "./board-summary.ts";
 import { fallbackList, formatHarnessModel, parseHarnessModel, type HarnessModel } from "./harness.ts";
-import type { Cfg } from "./messaging.ts";
+import { promptPurpose } from "./thread-purpose.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- run files and pattern definitions are JSON read from disk
 type Json = any;
@@ -253,7 +253,7 @@ async function launchRole(cfg: Cfg, run: Run, role: Role, env: Env, start: Start
   if (!place) return { status: "failed", detail: noSandboxRefusal(reason) };
   const board = await boardLines(cfg, run, role, env);
   const prompt = checkBrief(roleBrief(run, role, arrival, index, takeover) + board);
-  const result = await start(cfg, { harness: role.harness, prompt, system: true, env, managed: true, patternRole: role.id, claudePermission: run.definition?.permission ?? "auto", place, ...(run.openshell ? { patternRun: run.id } : {}), ...(role.model ? { model: role.model } : {}), ...(typeof role.codeMode === "boolean" ? { codeMode: role.codeMode } : {}) });
+  const result = await start(cfg, { harness: role.harness, prompt, system: true, env, managed: true, patternRole: role.id, purpose: promptPurpose(run.task), claudePermission: run.definition?.permission ?? "auto", place, ...(run.openshell ? { patternRun: run.id } : {}), ...(role.model ? { model: role.model } : {}), ...(typeof role.codeMode === "boolean" ? { codeMode: role.codeMode } : {}) });
   if (!result || result.status === "failed" || place === "openshell") return result;
   return { ...result, detail: [result.detail, NO_SANDBOX_NOTICE].filter(Boolean).join("; ") };
 }

@@ -10,6 +10,7 @@ import { stripControl } from "../format.ts";
 import { isRunning, parentPid } from "../process.ts";
 import { withLock, writeState } from "../state.ts";
 import { lastOperatorPromptAt, removeOperatorPrompt } from "./operator-prompt.ts";
+import { carriedFields } from "./carried.ts";
 import { downAt, downReason } from "./down.ts";
 
 export { downReason };
@@ -39,6 +40,8 @@ export type Session = Identity & {
   parent?: string;
   parentNotifiedAt?: number;
   subagentHintAt?: number;
+  /** What the session is for, as its start stated it. */
+  purpose?: string;
   identityName?: string;
   sandbox?: boolean;
   peer?: string;
@@ -121,8 +124,8 @@ function cleanIdentity({ name, activity, tags }: Identity): Identity {
 }
 
 /** Records the session; operatorPromptAt (ms) marks a typed operator prompt and is kept across later writes. */
-export async function recordSession(cfg: SessionCfg, { id, cwd, harness, event, proc, operatorPromptAt, parent, name, model, requireRunCode, managed, sandbox }: {
-  id: string; cwd: string; harness: string; event: string; proc?: Proc; operatorPromptAt?: number; parent?: string; name?: string; model?: unknown; requireRunCode?: boolean; managed?: boolean; sandbox?: boolean;
+export async function recordSession(cfg: SessionCfg, { id, cwd, harness, event, proc, operatorPromptAt, parent, name, model, requireRunCode, managed, sandbox, purpose }: {
+  id: string; cwd: string; harness: string; event: string; proc?: Proc; operatorPromptAt?: number; parent?: string; name?: string; model?: unknown; requireRunCode?: boolean; managed?: boolean; sandbox?: boolean; purpose?: string;
 }): Promise<void> {
   if (!cfg.session || cfg.session !== sessionLabel(id) || id.length > 256 || !isAbsolute(cwd)) return;
   const address = `${cfg.peer}#${cfg.session}`;
@@ -130,7 +133,6 @@ export async function recordSession(cfg: SessionCfg, { id, cwd, harness, event, 
   const r = await withLock(file, async () => {
     const last = operatorPromptAt || lastOperatorPromptAt(cfg);
     const own = readOwn(cfg);
-    const { parentNotifiedAt, subagentHintAt } = own;
     // The harness's session name stays until the harness reports a new one.
     const title = name || (typeof own.name === "string" && !MACHINE_NAME.test(own.name) ? own.name : "");
     // The model a hook reports stays until a later hook reports another.
@@ -142,14 +144,11 @@ export async function recordSession(cfg: SessionCfg, { id, cwd, harness, event, 
       ...(managed === true || own.managed === true ? { managed: true } : {}),
       // An OpenShell start keeps its place marker across later hook writes, so the UI can say where it runs.
       ...(sandbox === true || own.sandbox === true ? { sandbox: true } : {}),
-      // The /permission value a later wake takes survives every hook write.
-      ...(typeof own.claudePermission === "string" ? { claudePermission: own.claudePermission } : {}),
+      ...carriedFields(own, purpose),
       ...(proc ? { pid: proc.pid, pidStart: proc.start } : {}),
       ...(last ? { lastOperatorPromptAt: last } : {}),
       ...(parent ? { parent } : {}),
       ...(title ? { name: title } : {}),
-      ...(Number.isSafeInteger(parentNotifiedAt) ? { parentNotifiedAt } : {}),
-      ...(Number.isSafeInteger(subagentHintAt) ? { subagentHintAt } : {}),
       ...cleanIdentity(own),
       // The set_identity name survives a hook that reports another title.
       ...(typeof own.identityName === "string" && NAME.test(own.identityName) ? { identityName: own.identityName } : {}),

@@ -1,4 +1,4 @@
-// A spawned child with its own thread is a row there and a link under its parent, at desktop and phone widths; the link opens it in its thread.
+// A spawned child with its own thread is one link inside its parent's thread, no row of its own, at desktop and phone widths; the link opens it in its thread.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -28,14 +28,13 @@ test("a child in its own thread shows once and is linked from its parent", brows
     const page = await browser.newPage({ viewport });
     await page.goto(fixture.url + "/#project=" + fixture.project + "&level=" + (phone ? "threads" : "project"));
     const sidebar = page.getByRole("complementary", { name: "Projects and threads" });
-    await sidebar.locator(`[data-thread="${side.id}"]`).waitFor();
+    await sidebar.locator(`[data-thread="${main.id}"]`).waitFor();
     // A phone folds every thread's sessions.
-    for (const title of phone ? ["UI redesign", "Contrast audit"] : []) await sidebar.getByRole("button", { name: "Show sessions in " + title }).click();
-    const rows = sidebar.locator(`[data-session="${child}"]`);
-    await rows.first().waitFor();
-    if (SHOTS) await page.screenshot({ path: join(SHOTS, `one-thread-${viewport.width}.png`), animations: "disabled" });
-    assert.equal(await rows.count(), 1);
+    if (phone) await sidebar.getByRole("button", { name: "Show sessions in UI redesign" }).click();
     const link = sidebar.getByRole("button", { name: "Go to Audit every view in thread Contrast audit" });
+    await link.waitFor();
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `one-thread-${viewport.width}.png`), animations: "disabled" });
+    assert.equal(await sidebar.locator(`[data-thread="${side.id}"]`).count(), 0);
     assert.equal(await link.count(), 1);
     await link.click();
     await page.getByRole("button", { name: "Open the thread chat: Contrast audit" }).waitFor();

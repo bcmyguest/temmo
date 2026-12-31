@@ -2,7 +2,7 @@
 // The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
 // Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleAlert, GitPullRequest, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
@@ -11,9 +11,13 @@ import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-s
 import { heldNote, stateLabel } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadAgents, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { helperRows, isHelper } from "@/lib/helper-threads";
 import { AutomationRuns } from "./automation-runs";
+import { HelperThreads } from "./helper-threads";
 import { ITEM, LABEL, MENU, SEP } from "./menu-classes";
+import { PrBadges } from "./pr-badges";
 import { ThreadMenu } from "./thread-menu";
+import { ThreadStates } from "./thread-states";
 export { ITEM, LABEL, MENU } from "./menu-classes";
 import { ArchiveInactiveDialog, RenameDialog } from "./thread-dialogs";
 import { AgentName, HarnessMark } from "./agent-mark";
@@ -63,7 +67,6 @@ export type SidebarProps = {
 export type ThreadAction = (op: "rename" | "pin" | "status", thread: string, fields: Record<string, unknown>, done: string) => void;
 
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
-const PR_TONE = { merged: "text-foreground", open: "text-foreground", draft: "text-muted-foreground", closed: "text-muted-foreground line-through" } satisfies Record<string, string>;
 
 /** The mark and wordmark; together they are the way home. */
 function Wordmark({ current, navigate }: { current: boolean; navigate: Navigate }) {
@@ -105,21 +108,6 @@ function ProjectSwitcher({ data, current, navigate }: { data: Data; current: str
   </Menu>;
 }
 
-function PrBadges({ prs }: { prs?: Thread["prs"] }) {
-  if (!prs?.length) return null;
-  return <span className="flex shrink-0 items-center gap-1.5">
-    {prs.map(pr => {
-      const cls = cn("inline-flex items-center gap-0.5 font-mono text-xs", PR_TONE[pr.state as keyof typeof PR_TONE] || "text-muted-foreground");
-      const title = "PR #" + pr.number + " · " + pr.state;
-      const body = <><GitPullRequest aria-hidden className="size-3"/>{pr.number}</>;
-      // A known url makes the badge a link; a PR recorded without one stays a plain badge.
-      return pr.url
-        ? <a key={pr.id || pr.number} href={pr.url} target="_blank" rel="noreferrer noopener" title={title} data-pr={pr.state} className={cn(cls, "hover:underline")}>{body}</a>
-        : <span key={pr.id || pr.number} title={title} data-pr={pr.state} className={cls}>{body}</span>;
-    })}
-  </span>;
-}
-
 /** One thread: waiting mark, title, its age or working time, where it runs, harness marks and PRs, then every session it holds. */
 export function ThreadItem({ row, all, homes, selected, now, navigate, project, listen, disabled, act, rename, stop, folded = false }: {
   row: ThreadRow; all: Agent[]; homes?: Map<string, Thread>; selected: Selected; now: number; navigate: Navigate; project: string; listen?: ListenSession; disabled?: boolean; stop?: (session: string) => void;
@@ -142,6 +130,7 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
     ? navigate({ project, level: "session", harness: session.split("#")[0], session, subagent: run })
     : go(session);
   const label = row.title || row.branch || row.id;
+  const helpers = helperRows(row, all, homes);
   return <li className="flex min-w-0 flex-col">
     <div className="flex min-w-0 items-start">
       <button type="button" data-thread={row.id} data-working={busy || undefined} aria-current={open ? "true" : undefined} onClick={() => navigate({ project, level: "thread", thread: row.id })}
@@ -161,16 +150,17 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
       </span>}
       {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
       {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot state="working" silent/>{busy} working</span>}
-      {held && <span data-held className="flex items-center gap-1.5"><Dot state="afk" silent/><StateText state="afk"/></span>}
+      <ThreadStates row={row} project={project} held={held}/>
       </button>
       {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled} project={project} now={now}/>}
-      {sessions.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}
+      {sessions.length + helpers.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}
         className="mt-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:mt-0 max-md:size-11">
         <ChevronDown aria-hidden className={cn("size-3.5 transition-transform motion-reduce:transition-none", shut && "-rotate-90")}/>
       </button>}
     </div>
     {sessions.length > 0 && !shut && <SessionTree sessions={sessions} all={all} homes={homes} label={"Sessions in " + (row.title || row.id)} title={row.title} selected={selected} now={now} open={openRun}
       listen={listen ? { thread: row, set: listen, disabled } : undefined} stop={stop}/>}
+    {helpers.length > 0 && !shut && <HelperThreads helpers={helpers} count={(row.helperCount || 0) - ((row.helpers || []).length - helpers.length)} project={project} selected={selected.thread} now={now} open={navigate}/>}
   </li>;
 }
 
@@ -188,10 +178,10 @@ function SessionItem({ agent, name, selected, now, onOpen }: { agent: Agent; nam
   </li>;
 }
 
-function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children }: { id: GroupId | "sessions" | "inactive"; label: string; rows: number; count?: number; elsewhere?: number; openElsewhere?: () => void; children: ReactNode }) {
+function Group({ id, label, rows, count, elsewhere = 0, openElsewhere, children }: { id: GroupId | "sessions" | "inactive" | "helpers"; label: string; rows: number; count?: number; elsewhere?: number; openElsewhere?: () => void; children: ReactNode }) {
   // Null until the operator toggles, so a Settled group that grows long once the snapshot lands still starts collapsed.
   const [toggled, setOpen] = useState<boolean | null>(null);
-  const open = toggled ?? (!COLLAPSED.includes(id as GroupId) && id !== "inactive" && !(id === "settled" && rows > SETTLED_OPEN));
+  const open = toggled ?? (!COLLAPSED.includes(id as GroupId) && id !== "inactive" && id !== "helpers" && !(id === "settled" && rows > SETTLED_OPEN));
   if (!rows && !elsewhere) return null;
   return <section aria-label={label} data-group={id}>
     <h3>
@@ -330,7 +320,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const all = home ? [] : data.agents || [];
   const agents = all.filter(agent => !agent.gone);
   const threads = home ? [] : data.threads || [];
-  const { mine: groups, automation, homes } = sidebarSections(threads, all, now, data.tasks?.tasks || [], data.runs || []);
+  const { mine: groups, helpers, automation, homes } = sidebarSections(threads, all, now, data.tasks?.tasks || [], data.runs || []);
   const here = (data.waitingItems || []).filter(item => item.project === current);
   const loose = unthreaded(agents, threads);
   const live = loose.filter(agent => isLive(agent, now) || agent.online);
@@ -338,7 +328,7 @@ export function ThreadSidebar(props: SidebarProps) {
   const paused = data.projects.some(item => item.id === current && item.paused);
   const [renaming, setRenaming] = useState<ThreadRow | null>(null);
   const filter = props.unreadFilter;
-  const unread = Object.values(threadGroups(threads, all, now, data.tasks?.tasks || [])).flat().filter(row => row.unread && row.status !== "archived");
+  const unread = Object.values(threadGroups(threads, all, now, data.tasks?.tasks || [])).flat().filter(row => row.unread && row.status !== "archived" && !isHelper(row));
   const threadRow = (row: ThreadRow) => <ThreadItem key={row.id} row={row} all={all} homes={homes} selected={selected} now={now} navigate={navigate} project={current} listen={props.listen} disabled={disabled}
     act={props.threadAction} rename={setRenaming} stop={props.stop} folded={phone}/>;
   const sessionRow = (agent: Agent) => <SessionItem key={agent.id} agent={agent} name={shortName(agent)} selected={selected} now={now}
@@ -407,6 +397,7 @@ export function ThreadSidebar(props: SidebarProps) {
           count: data.projectAttention ?? 0, elsewhere: waitingElsewhere(here, groups.waiting.flatMap(row => row.sessions || [])), openElsewhere: () => navigate({ level: "inbox" }) })}>
           {groups[id].map(threadRow)}
         </Group>)}
+        <Group id="helpers" label="Helpers" rows={helpers.length}>{helpers.map(threadRow)}</Group>
         <Group id="sessions" label={threads.length ? "Sessions outside threads" : "Sessions"} rows={live.length}>{live.map(sessionRow)}</Group>
         <Group id="inactive" label="Inactive sessions" rows={idle.length}>{idle.map(sessionRow)}</Group>
         {threads.length + loose.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No threads yet. Start one with New thread.</p>}

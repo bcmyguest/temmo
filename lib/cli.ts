@@ -21,6 +21,7 @@ import { phone } from "./phone.ts";
 import { postgresCommand } from "./postgres.ts";
 import { deleteTeam, listTeams, teamStatus } from "./catalog/teams.ts";
 import { createTeam, teamStart } from "./catalog/roster.ts";
+import { TEAM_START_USAGE, teamStartArgs } from "./catalog/team-start-args.ts";
 import { listModels } from "./models.ts";
 import { pattern } from "./pattern-cli.ts";
 import { task } from "./task-cli.ts";
@@ -100,10 +101,10 @@ export const USAGE = `usage: temmo <command>
   team create <name> <member>...
                               create or replace a project team (members are harness or harness:model)
   team delete <name>          delete a project team (not a global one)
-  team start <name> <member> "<task>"
+  team start <name> <member> [--purpose "<what for>"] "<task>"
                               start one team member with its task and record its session. A pattern role starts that pattern's run.
   team status <name>          show each member's session address and whether it is online
-  spawn <harness[:model]> [--model M] [--worktree] (--brief "<task>" | --brief-file <path> | -)
+  spawn <harness[:model]> [--model M] [--worktree] [--purpose "<what for>"] (--brief "<task>" | --brief-file <path> | -)
                               start a child agent that reports to this session by message after each run (needs the runner)
   pattern list                list patterns (built-in, global, project, and teams as one-role-per-member patterns)
   pattern show <name>         print a pattern as JSON
@@ -413,16 +414,13 @@ async function team([sub, ...rest]: string[], { env, cfg, out, err, io }: Stream
       return 0;
     }
     if (sub === "start") {
-      // --permission <mode> is this launch's Claude permission mode; it may sit anywhere after the subcommand.
-      const flagAt = rest.indexOf("--permission");
-      const permission = flagAt >= 0 ? rest[flagAt + 1] : undefined;
-      const args = flagAt >= 0 ? [...rest.slice(0, flagAt), ...rest.slice(flagAt + 2)] : rest;
-      const [name, member, ...words] = args;
-      let task = words.join(" ");
-      if (!name || !member || flagAt >= 0 && permission === undefined) { err.write("temmo: usage: team start <name> <member> [--permission <mode>] \"<task>\"\n"); return 1; }
+      const args = teamStartArgs(rest);
+      if (!args) { err.write(`temmo: ${TEAM_START_USAGE}\n`); return 1; }
+      const { name, member, permission, purpose } = args;
+      let { task } = args;
       if (!task) task = ((await (io.readStdin || readStdinDefault)()) || "").trim();
       if (!task) { err.write("temmo: team start: missing task\n"); return 1; }
-      const result = await teamStart(cfg, name, member, task, env, { models: await models(), ...(permission !== undefined ? { permission } : {}) });
+      const result = await teamStart(cfg, name, member, task, env, { models: await models(), ...(permission !== undefined ? { permission } : {}), ...(purpose ? { purpose } : {}) });
       out.write(`${result.member}\t${result.status}\t${result.session || "-"}\t${result.detail || ""}\n`);
       return result.status === "failed" ? 1 : 0;
     }

@@ -23,6 +23,8 @@ erDiagram
     text lead_session "nullable session address"
     text pattern_run "nullable: the pattern run this thread holds"
     text status "active | snoozed | settled | archived"
+    text purpose "what the work is for, one line; NULL when no start stated one"
+    text closed_reason "merged | quiet | reopened; NULL when the thread never closed by itself"
     text title_source "auto | operator; NULL on rows from before the column"
     boolean pinned
     bigint created_at "ms"
@@ -67,6 +69,25 @@ The stored status holds only what the operator sets: `active`, `snoozed`, `settl
 | else any `working` | `working` |
 | else | the stored status |
 
+### Closing
+
+A finished thread leaves the active list by itself. It is archived, nothing is deleted, and `closed_reason` says why; the row in the Archived group reads:
+
+| Reason | Row | When | Where |
+|---|---|---|---|
+| `merged` | Merged | every pull request of the thread is merged or closed, and at least one merged | the UI server, every 5 minutes (`web/server/thread-closing.ts`) |
+| `quiet` | Quiet for a week | nothing happened for 7 days | the runner's daily sweep ([Archive idle threads](#archive-idle-threads)) |
+
+Both run only while `defaults.json` sets `"archiveIdleSweep": true`. Four things hold a finished thread open, whichever way it would close (`lib/closing-hold.ts`): it is pinned, somebody asked to be told when it finishes, it waits on the operator, or it is unread. It closes at the next pass after the operator has dealt with it. A helper shows no unread mark for its own runs, so only an unread post in its channel holds it. The daily sweep counts posts alone: the bus keeps run events for less than the period.
+
+Neither closes what was finished before threads closed by themselves here. The first start of the UI server or the runner records the moment in `closing-since.json` under the state dir, and later starts keep it. A merge counts by its GitHub merge time, a quiet thread by the day its quiet period ended. A lost or damaged file starts again now, so old threads stay open. The operator closes older ones with the [Backfill](#backfill).
+
+A merge does not close a snoozed thread, one whose pattern run is not finished, one with a session or helper that works, waits, is held or did anything in the last 10 minutes, or one with a failure nobody opened. Its finished helpers close with it, held and snoozed ones excepted.
+
+The pass finds a thread's pull requests with one `gh pr list` per project: by a number already on the thread, else by exact branch. The branch is the one its worktree is on, read from `git worktree list`, and those of its sessions' worktrees; a branch stored on the thread counts too, and a pattern run also owns `<branch>--<lane>`. `main`, `master`, a fork's branch, a merge from before the thread, and a branch of the project folder that two open threads share never match. Found pull requests show on the row; recording one does not move the thread. A project `gh` cannot read is tried again after an hour.
+
+New activity brings a closed thread back as `active`: a post in its channel, a session that joins it or works again, a new session in its worktree or pattern run, a helper that starts or works for it, or **Unarchive** in the row's menu. It then carries `reopened`, so the same merge does not close it again; a new pull request or a quiet week does. A thread the operator archived has no reason and stays archived.
+
 A snoozed or archived thread whose session asks a question shows `waiting` again, so a blocked agent never hides. An AFK hold has nothing to answer, so the thread keeps its stored status and its row says **AFK hold**.
 
 The sidebar's **Waiting on you** group sits at the top, above Pinned, and holds every thread with a session that waits on the operator (`web/lib/thread-groups.ts` `needsYou`): a `waiting` session, any open question or approval card (a usage-limit card included, an `ask_question` without IMPORTANT too, a view-only terminal approval too), or an unanswered task question the session asked or whose task it owns. It wins over pinned, snoozed and archived; the thread returns to its usual group once answered.
@@ -79,11 +100,12 @@ The thread store's `sync` (`lib/threads.ts`) gives every unassigned session a th
 |---|---|
 | has a `parent` with a thread, and runs in that thread's worktree | the parent's thread (spawn_agent children, native child sessions) |
 | has a `parent` with a thread, in another worktree | a child thread for its worktree, `parent_thread_id` set |
-| belongs to a pattern run (owned record `patternRun`) | the run's thread, found by `pattern_run`, unless archived |
-| runs in a worktree under the project (`.claude/worktrees/<name>`) | the oldest thread with that worktree path that is not archived, else a new one |
+| has a `parent` whose thread is in another project | by the rows below, in its own project; a thread opened for it has `parent_thread_id` set to the parent's thread ([Helpers](#helpers)) |
+| belongs to a pattern run (owned record `patternRun`) | the run's thread, found by `pattern_run`, unless the operator archived it |
+| runs in a worktree under the project (`.claude/worktrees/<name>`) | the oldest thread with that worktree path that is not archived, else the newest that [closed by itself](#closing), else a new one |
 | runs in the project root | a new thread of its own |
 
-An archived thread stays archived: a new session in its worktree starts a new thread rather than hiding in the collapsed Archived group. `moveSession` takes the same advisory lock, so a sync that read the members before a move cannot write its assignment over the move, and it clears `lead_session` on the thread the session leaves.
+A thread the operator archived stays archived: a new session in its worktree starts a new thread rather than hiding in the collapsed Archived group. `moveSession` takes the same advisory lock, so a sync that read the members before a move cannot write its assignment over the move, and it clears `lead_session` on the thread the session leaves.
 
 Sessions in the project root do not share one thread: the main checkout holds unrelated work, and one thread for all of it would list every folder session together.
 
@@ -93,6 +115,18 @@ Callers:
 - The UI server posts unassigned sessions to `POST /threads/sync` when a project's registry changes, so hook-recorded sessions get a thread within one change.
 - A UI start creates a thread titled from the first prompt's first line (60 characters; `Untitled` without a prompt) and attaches the new session, or attaches it to the `thread` the request names. A start in a thread runs on the thread's worktree at the default place, as a tag posted there does: a runner session in OpenShell with full access (the default `startPlace`), or on the host in the worktree when `startPlace` is `folder` or `worktree`, or you allow it where there is [no sandbox](phone-ui.md#when-there-is-no-sandbox). A chat tag posted in a thread (`@pi …` with the thread's composer open) starts its session in the thread's worktree and attaches it to that thread, so a tag inside a thread never opens a new one. Like a tag outside a thread, it takes the default place: with OpenShell (the default `startPlace`) it is a runner session in OpenShell on the thread's worktree, with full access; with `startPlace` `folder` or `worktree` it runs on the host there. A Codex, Cursor or OpenCode start in Agent mode is a runner session (`web/server/ui.ts` start action): the chat and thread show its replies and failures, and Stop works. Claude starts and Plan or Ask starts stay one-shot CLI runs.
 - An operator message sent with `thread` carries `threadId` in its envelope and `thread_id` on its event row.
+
+### Helpers
+
+A thread is one piece of work. An agent that another agent starts helps with that work, so its thread shows inside the thread it helps, in any project.
+
+- `sync` looks up the parent's thread in every project (`lib/thread-parents.ts`): the one in the session's own project first, else the one the parent joined last. The helper's thread stays in the project whose code it works on. It keeps its worktree, branch, diff, pull requests, channel, permissions and unread state there; `parent_thread_id` is the only link across projects. No session gets a membership row in another project.
+- A parent without a thread, a session without a parent, and a thread the operator started leave the thread top-level. So does pinning it.
+- The UI server links the threads of every open project (`linkHelpers` in `web/lib/helper-threads.ts`): a helper's row carries `parent`, the first thread up its chain; that thread carries `helpers` (20 at most, busy ones first) and `helperCount`.
+- A helper leaves the thread lists, Home, the live line, the composer's thread picker and the unread count. A thread whose helper works counts as working. A crashed helper shows as **1 helper failed** on its parent's row, in the sidebar and in the list of every project, until the operator opens the helper after the failure or it runs again; opening the parent does not clear it. Under a parent with no row, the failed helper keeps its own.
+- A helper that waits on the operator keeps a row of its own in **Waiting on you**, which names the thread it helps, until it is answered.
+- A project's **Helpers** group, shut at first, holds the helpers whose parent's thread is in another project, archived or not open. Archived helpers stay in the Archived group.
+- **Archive inactive** leaves a thread while a helper of it works or waits.
 
 ## One branch per thread
 
@@ -138,8 +172,9 @@ The agent names its thread. `sync` titles a thread from its lead session (`leadS
 
 | Source | Title |
 |---|---|
-| the lead's `set_identity` activity line | its first line, whitespace collapsed; updated when it changes |
-| else the lead's first prompt (UI-server memory) | its first line, clipped to 60 characters, set as soon as the prompt arrives |
+| the thread's [purpose](#purpose), else its lead's | as stated; later activity lines and prompts leave it alone |
+| else the lead's `set_identity` activity line | its first line, whitespace collapsed; updated when it changes |
+| else the lead's first prompt (UI-server memory) | its first line that says what to do, clipped to 60 characters, set as soon as the prompt arrives |
 | else | the session's name unless it is an address or `agent-<hex>`, else the worktree folder, else `Untitled`; never the session address |
 
 `title_source` records who set the title. `auto` follows the lead; `operator` (a rename, or a create with a title) freezes it. Rows from before the column hold NULL: `sync` retitles one only when its title contains `#` or equals its worktree folder name, then marks it `auto`. A retitle leaves `updated_at` alone, so naming never reorders the sidebar. `sync` returns `retitled` when it renamed any thread, and the bus backfill logs that count.
@@ -148,11 +183,38 @@ Every new thread gets a title at once: a UI start from its prompt, a synced or s
 
 The UI server's sync posts a known lead again when `nextTitle` says its thread's title would change. A prompt in the activity stream triggers that sync, as a registry change does.
 
+### Purpose
+
+A thread's purpose is one line that says what the work is for. It is the thread's title until the operator renames the thread (`lib/thread-purpose.ts`). The first of these that exists wins (`startPurpose`):
+
+1. What the start stated: `purpose` on `spawn_agent` and `team_start`, `--purpose` on `temmo spawn` and `temmo team start`, `purpose` on the runner's `POST /v1/sessions`. It is optional; whitespace collapses and text past 200 characters is cut, so no caller is refused.
+2. The title of the task the start names (`taskId`).
+3. The prompt's first line that says what to do, clipped to 60 characters (`promptPurpose`). It skips "You are the independent reviewer", headings that only name a section, bare labels and temmo's own notes. A line "Task <id>…" becomes that task's title when the task list holds the id (`taskThreadTitle`, the same rule the sidebar uses).
+
+What the operator types in the composer is the prompt of rule 3. A pattern or team run's sessions take the run's task. A session that carries on another one's work states none, because its thread has one.
+
+The runner keeps the purpose on its session record, a host start on the registry record (`TEMMO_PURPOSE`, read by the hook), and `sync` copies the lead's to `threads.purpose`. A session started in a terminal has no purpose, so its thread still follows its activity line. `threads.purpose` arrives with `ADD COLUMN IF NOT EXISTS`; an older server ignores it.
+
+### Reuse
+
+The new-session composer looks for an open thread that is already on what the prompt names (`sameWork` in `web/lib/same-work.ts`) and shows one line under the prompt: "**\<title\>** is already on this", with **Continue there** and **Start new**. Only exact links count:
+
+| The prompt holds | The thread matches when |
+|---|---|
+| a task id of the project's task list | its title starts "Task <id>", one of its sessions owns the task, or the task's review is on its branch |
+| a branch name (whole word; never `main`, `master` or one plain word) | it is the thread's branch or the head of one of its PRs |
+| `#12`, `PR 12`, `issue 12`, or a GitHub pull or issue link | one of its PRs, its title or its purpose names that number, in the same repository for a link |
+| nothing, but **Existing worktree** picks a folder | the thread works in that worktree |
+
+Archived threads and helpers never match; the newest match wins. **Continue there** picks that thread for the start, **Start new** dismisses the line for it. A send while the line is open starts nothing: it moves the focus to **Continue there**, and the choice then sends. Similar words never match, and an issue named only past the first line of a thread's first prompt is not found.
+
 ## Sidebar
 
 The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Waiting on you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Waiting on you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
 
-A thread row's title is the task's own title when the thread starts "Task <id>" and the task list holds that id (`taskThreadTitle` in `web/lib/thread-groups.ts`). Under it the row names the lead agent by harness or model and its state, such as "Claude · Working" (`web/app/thread-agent-line.tsx`). The row's `…` menu starts with the raw session address, which replaces the old place line.
+A thread row's title is the task's own title when the thread starts "Task <id>" and the task list holds that id (`taskThreadTitle` in `lib/thread-purpose.ts`). Under it the row names the lead agent by harness or model and its state, such as "Claude · Working" (`web/app/thread-agent-line.tsx`). The row's `…` menu starts with the raw session address, which replaces the old place line.
+
+Under a thread's sessions come its [helpers](#helpers) that no link above already names: five live ones, then **N finished helpers**. The thread chat's agent strip has a chip per helper, and a helper's strip starts with a chip back to the thread it helps.
 
 The row's `…` menu holds Rename…, Pin or Unpin, Mark active (snoozed or settled threads), Settle, Snooze, and Archive or Unarchive. Archived threads stay in the collapsed Archived group; the UI snapshot lists them with the rest.
 
@@ -168,11 +230,32 @@ Each snapshot carries `fleetThreads`, one row per thread of every open project (
 
 ## Archive idle threads
 
-The runner archives idle threads on a schedule of its own, with the same rule the sidebar's Archive inactive uses (`inactiveThreads` in `web/lib/thread-groups.ts`): a thread goes when its `updated_at` is older than the period and its sessions are all offline, ended or gone. Pinned threads, threads with a failed session and threads with an open question are skipped, as in the menu. The sweep is off until `defaults.json` sets `"archiveIdleSweep": true`; `"archiveIdleDays"` (default 7, 0 turns it off) is the period ([Configuration](configuration.md#auto-join-every-repo-defaultsjson)).
+The runner closes quiet threads on a schedule of its own (`quietThreads` in `lib/quiet-threads.ts`). A thread goes when all of these hold for the whole period:
+
+- its `updated_at`, its sessions' newest records and its channel's newest post are older;
+- every session is offline, ended or gone, and none owes or awaits an answer to a question;
+- no session failed, or a person opened the thread after it failed;
+- no helper of it, in any project, is short of the same rule. A project that cannot be read holds nothing.
+
+Pinned, watched and unread threads stay, and so do those already quiet when closing began ([Closing](#closing)); `temmo thread archive-idle` by hand keeps to the same rules. The sweep is off until `defaults.json` sets `"archiveIdleSweep": true`; `"archiveIdleDays"` (default 7, 0 turns it off) is the period ([Configuration](configuration.md#auto-join-every-repo-defaultsjson)). The row's "Quiet for a week" assumes the default.
 
 `lib/archive-idle-sweep.ts` runs on the runner's durable schedule like the factory and reflect ticks, once a day per project: each project's last sweep — when it ran and exactly which threads it archived, each with the `updated_at` stamp its archive wrote — is recorded in `archive-idle-sweep.json` under the state dir, so a runner restart does not sweep twice and one project's failure does not stop the others. After a sweep that archived something, one line with the count goes to the project channel.
 
 `temmo thread archive-idle` runs the sweep for the current project when it is enabled. `--dry-run` reports what a sweep would archive without writing, recording or posting, even while the sweep is off. `--undo` restores exactly the threads the last recorded sweep archived: a thread whose `updated_at` moved since the archive (someone edited or ran it) is left as it is and named in the report. Undo keeps the sweep's time and empties the recorded list — the project still counts as swept that day, and a further undo says there is nothing to undo. A sweep that archives nothing keeps the earlier list and only moves the time, so the last sweep stays undoable until it is undone.
+
+## Backfill
+
+`node tools/backfill-thread-parents.mjs` puts helper threads opened before the [Helpers](#helpers) rule crossed projects under their parent's thread. It is a dry run that prints counts; `--apply` writes and `--undo` restores.
+
+A top-level thread moves when every session in it was started by an agent: it goes under the thread of the first session's parent. A thread stays when it is pinned, renamed, holds a session a person started, or holds a session whose record is gone. The script sets `parent_thread_id` and nothing else, so no session, title, folder or `updated_at` changes. The previous parents are kept in `thread-backfill.json` under the state dir. `--undo` leaves a thread whose parent changed since, and a second `--apply` moves nothing.
+
+`node tools/backfill-thread-parents.mjs --close` closes the threads that were finished before closing began, by the rules in [Closing](#closing). Run it after the parents, so finished helpers close with the thread they helped. It takes the same flags:
+
+- no flag: per project, how many would close as merged and as quiet, and how many finished ones are held as pinned, watched, waiting or unread. It writes nothing. Projects whose pull requests `gh` cannot read are named; only their quiet threads count.
+- `--apply`: closes them through the bus, as one run in the same file. A thread that changed after the count stays. It stops at the first thread when the bus is too old to keep the reason.
+- `--undo`: reopens every thread the last run closed; a second `--undo` takes the run before it. A thread that changed since stays as it is. A reopened thread does not close again for the same merge.
+
+A worktree deleted before the first pass leaves no branch to match, so such a thread closes as quiet, not merged.
 
 ## Thread channels
 
@@ -236,7 +319,7 @@ Tapping a session whose thread has a branch and worktree opens its chat with the
 
 Closing the new-session composer (its X or Escape) returns to the chat it was opened from: the thread chat, a session chat, or the project chat.
 
-In the sidebar a session is a row in its own thread only, the one `thread_sessions` names. A child that works in another thread shows under its parent as an underlined link, `↗ <name> in thread <title>`, which opens the child in its own thread; the link carries no state, and the parent's thread leaves the child out of its "N working" count. A child no thread lists yet nests under its parent.
+In the sidebar a session is a row in its own thread only, the one `thread_sessions` names. A child that works in another thread shows under its parent as an underlined link, `↗ <name> in thread <title>`, which opens the child in its own thread; the link says only whether the child works, and the parent's thread leaves the child out of its "N working" count. A child no thread lists yet nests under its parent.
 
 A subagent run row under a session in the sidebar opens the run's transcript as the main chat ([Subagents](phone-ui.md#subagents)).
 
@@ -282,8 +365,8 @@ All JSON, behind the bus token.
 | `GET /threads?project=P[&archived=1]` | threads of P with sessions and PRs, pinned first, newest update first |
 | `GET /threads/<id>` | one thread |
 | `POST /threads` | create `{project, title, worktree, branch, baseRef, parentThreadId, leadSession}` |
-| `PATCH /threads/<id>` | `{title?, status?, pinned?, leadSession?}` |
-| `POST /threads/<id>/prs` | attach `{number?, url?, head, base, state, position?}`; without position it goes on top |
+| `PATCH /threads/<id>` | `{title?, status?, pinned?, leadSession?, closedReason?}`; `closedReason` (`merged` or `quiet`) goes with `status: "archived"` |
+| `POST /threads/<id>/prs` | attach `{number?, url?, head, base, state, position?, found?}`; without position it goes on top; `found: true` updates the row with that number instead of adding a second, and leaves `updated_at` |
 | `DELETE /threads/<id>/prs/<prId>` | detach; positions above it close the gap |
 | `POST /threads/<id>/sessions` | move `{session}` into the thread |
 | `POST /threads/sync` | `{project, root, sessions}`: assign unassigned sessions and retitle auto-named threads; returns `{assigned, created, retitled?}` |
@@ -298,5 +381,7 @@ On the next bus restart:
 2. The backfill reads every registered project's registry and owned records and inserts threads and memberships. It deletes nothing and edits no session file.
 
 To reverse it, stop the bus and run `DROP TABLE bus.thread_prs, bus.thread_sessions, bus.threads; ALTER TABLE bus.events DROP COLUMN thread_id;`. Events and files are untouched by both directions.
+
+`purpose` and `closed_reason` arrive the same way: nullable columns an older server neither reads nor writes, so it keeps working beside the new one.
 
 `title_source` arrives with `ALTER TABLE threads ADD COLUMN IF NOT EXISTS title_source` under the same lock; existing rows keep NULL. To reverse it: `ALTER TABLE bus.threads DROP COLUMN title_source;`.

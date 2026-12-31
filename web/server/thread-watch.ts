@@ -2,42 +2,22 @@
  * "Tell me when this finishes": stored requests, checked on a timer, one push each (docs/phone-ui.md).
  * A thread is settled when no session in it works, holds, or waits on a job; the state rules are web/lib/session-state.js.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { writeState } from "../../lib/state.ts";
+import { readWatches, type WatchStore } from "../../lib/thread-watch-file.ts";
 import { RECENT_MS } from "../lib/session-state.js";
 import { verdictOf, waitingKeys } from "../lib/thread-watch-rules.js";
 
 const CHECK_MS = 10_000;
 // A thread or sessions the project no longer lists keep the watch this long, in case the store was only unreadable.
 const LOST_MS = 7 * 24 * 60 * 60_000;
-const FILE = "thread-watch.json";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- snapshot agents and threads are JSON from the UI state stream
 type Json = any;
-/** The stored request: when the operator asked. */
-export type Watch = { requestedAt: number };
-/** Watches by project, then by thread id. */
-export type WatchStore = Record<string, Record<string, Watch>>;
 /** What the thread reached: the words the push says, and whether a session waits on the operator. */
 export type Verdict = { word: string; waiting: boolean };
 
 export { verdictOf };
-
-/** The watch file under the state dir. */
-export function watchFile(stateDir: string): string {
-  return join(stateDir, FILE);
-}
-
-/** The stored watches; an unreadable file holds none. */
-export function readWatches(file: string): WatchStore {
-  try {
-    const value = JSON.parse(readFileSync(file, "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
+export { readWatches, watchFile, watchedIn, type Watch, type WatchStore } from "../../lib/thread-watch-file.ts";
 
 function saveWatches(file: string, store: WatchStore): void {
   writeState(file, store);
