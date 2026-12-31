@@ -5,7 +5,7 @@ import { Check, Plus, Search } from "lucide-react";
 import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
 import { heldNote } from "@/lib/factory-state";
-import { projectGroups, projectRows, projectSummary } from "@/lib/project-rows";
+import { projectGroups, projectNames, projectRows, projectSummary } from "@/lib/project-rows";
 import { recentProjects } from "@/lib/recent-projects";
 import { CountBadge, type Project } from "./project-row";
 import type { SidebarProps } from "./thread-sidebar";
@@ -18,6 +18,7 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
   const [recent] = useState(recentProjects.read);
   const rows = projectRows(data.projects, data.projectCounts, data.projectQuiet);
   const groups: Record<"waiting" | "opened" | "others", Project[]> = projectGroups(rows, recent, query);
+  const names = projectNames(rows, Object.fromEntries(data.projects.map(project => [project.id, project.folder])));
   // A search shows one list under its count, so a short phone with its keyboard open still fits three results.
   const found = [...groups.waiting, ...groups.opened, ...groups.others];
   const lists: [string, string, Project[]][] = query.trim() ? [["found", `${found.length} of ${rows.length} projects`, found]]
@@ -38,7 +39,7 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
             <button type="button" data-project-row={row.id} aria-current={row.id === current ? "true" : undefined} onClick={() => navigate({ project: row.id, level: "threads" })}
               className={cn(ROW, row.id === current && "bg-accent")}>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[0.875rem] font-medium leading-5 wrap-anywhere">{row.id}</span>
+                <span className="text-[0.875rem] font-medium leading-5 wrap-anywhere">{names.get(row.id)}</span>
                 {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
               </span>
               {row.waiting > 0 && <><CountBadge count={row.waiting}/><span className="sr-only">{row.waiting} waiting on you</span></>}

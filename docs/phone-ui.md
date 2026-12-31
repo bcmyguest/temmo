@@ -79,7 +79,7 @@ Every screen takes a session's state from one rule, `sessionState` in `web/lib/s
 
 A turn silent for `TEMMO_STALL_MS` (default 30 minutes) stops reading Working: the runner's watchdog records a reason, so the session reads Failed with "no harness activity for 30 minutes".
 
-A project row counts its sessions as running, idle, on hold, failed and offline (`projectCounts` and `projectQuiet` in the snapshot). A session held up by the operator shows in the row's "N waiting on you".
+A project row counts its sessions as running, failed, idle and on hold; offline sessions stay out of the summary, and a project with only offline sessions reads "Nothing running" (`projectSummary` in `web/lib/project-rows.js`). The row names the project's folder, or its id without the generated hash; two rows that would read alike add the first six hash digits, or the whole id (`projectNames`). Counts come from `projectCounts` and `projectQuiet` in the snapshot. A session held up by the operator shows in the row's "N waiting on you".
 
 A waiting session whose turn goes on also says **still working**, and counts as working. Every dot carries its state's name for a screen reader. Names, chips, dots and text colors come from `STATE_LABELS`, `STATE_CHIP`, `STATE_DOT` and `STATE_TEXT`.
 

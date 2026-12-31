@@ -26,7 +26,7 @@ import { LiveLine } from "./live-line";
 import { FleetThreadList, UnreadCount, type UnreadFilter } from "./fleet-threads";
 import { openSessionPick } from "@/lib/session-panel-route";
 import type { FleetThreads } from "@/lib/fleet-threads";
-type Project = { id: string; waiting?: number; paused?: boolean };
+type Project = { id: string; waiting?: number; paused?: boolean; folder?: string };
 type Selected = { level: string; current?: string; project?: string; session?: string; tab?: string; thread?: string };
 type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
