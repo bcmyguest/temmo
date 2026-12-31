@@ -105,7 +105,7 @@ A session whose card is dead is folded into a **Dead** section below Offline, cl
 
 From 768 px up, the sidebar lists the projects. Its Decisions button, under the project switcher, opens the Decisions page with the waiting count beside it. With a project picked, that project's menu comes next: **Chat** (the project chat), **Tasks** and **PRs**. The thread list below it takes the place of **Threads**.
 
-Below 768 px there is no sidebar. A bottom bar sits under every screen, with the same four buttons in the same places: **Home**, **Decisions** (with its count, which Home shows in its own Waiting on you line), **Projects** and **Menu** (the app menu, which also holds **Alerts**) (`web/app/phone-nav.tsx`).
+Below 768 px there is no sidebar. A bottom bar sits under every screen, with the same four buttons in the same places: **Home**, **Decisions** (with its count on every screen, Home included, where the Waiting on you line shows the same number), **Projects** and **Menu** (the app menu, which also holds **Alerts**) (`web/app/phone-nav.tsx`).
 
 A project's menu stands right above the bar on every screen of that project, chats included: **Threads**, **Tasks** (with the number not done) and **PRs** (`web/app/project-tabs.tsx`). The items keep their order and place on the phone and in the sidebar; only the mark moves. A chat marks **Threads**, which lists every chat; Teams, All sessions and History mark none. Outside a project there is no project menu.
 
