@@ -1,6 +1,5 @@
 // Runs the project's checks on finished attempts, one sandbox at a time (lib/check-sandbox.ts), and answers what they said.
 import { readdirSync } from "node:fs";
-import { join } from "node:path";
 import { checkCommands, readChecks, recoverChecks, saveCheckCommands, suggestedChecks, sweepChecks, writeChecks, type StoredChecks } from "../../lib/attempt-checks.ts";
 import { attemptCommit } from "../../lib/attempt-work.ts";
 import { deleteCheckSandbox, runChecks, type CheckLimits } from "../../lib/check-sandbox.ts";
