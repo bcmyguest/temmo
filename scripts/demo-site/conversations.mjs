@@ -1,9 +1,13 @@
-// The demo's threads: the operator's first message in each, and each session chip with a line its chat shows.
+// The demo's threads as a visitor meets them: each thread's title, the operator's first words, a reply its feed shows, and each session chip with a line its chat shows.
 export const CONVERSATIONS = [
-  { project: "harbor-web", id: "th_00000000000000a1", first: "Retry failed webhook deliveries", sessions: [["Checkout lead", "Retries back off and stop after"], ["Check error copy", "The copy is clear"]] },
-  { project: "harbor-web", id: "th_00000000000000a2", first: "Keep the save button visible", sessions: [["Settings", "Save stays on screen"]] },
-  { project: "harbor-web", id: "th_00000000000000a3", first: "Review the onboarding copy", sessions: [["Copy review", "Two headings repeat"]] },
-  { project: "harbor-api", id: "th_00000000000000a4", first: "Add the invoice number", sessions: [["Export columns", "Invoice number and date are in the export"]] },
-  { project: "harbor-api", id: "th_00000000000000a5", first: "Send rate limit headers", sessions: [["Rate limit headers", "One test fails on the reset header"]] },
-  { project: "harbor-api", id: "th_00000000000000a6", first: "Document the payments webhook", sessions: [["Payments docs", "The signature check is documented"]] },
+  { project: "harbor-web", id: "th_00000000000000a1", title: "Checkout retry backoff", first: "Failed webhook deliveries retry every second", reply: "then stop at the fifth try",
+    sessions: [["Checkout lead", "Retries now back off and stop after"], ["Error copy", "The copy is clear"]] },
+  { project: "harbor-web", id: "th_00000000000000a2", title: "Settings page polish", first: "Save disappears on small phones", reply: "Save now stays above the tab bar", sessions: [["Settings", "Save stays on screen at 360 px and the gaps"]] },
+  { project: "harbor-web", id: "th_00000000000000a3", title: "Onboarding copy", first: "Review the welcome screen", reply: "The welcome text went from 16 words to 12", sessions: [["Copy review", "Two lines repeat the same promise"]] },
+  { project: "harbor-api", id: "th_00000000000000a4", title: "Invoice CSV columns", first: "Accounting needs the invoice number", reply: "Which date format does accounting read", sessions: [["Export columns", "Invoice number and date are in the export"]] },
+  { project: "harbor-api", id: "th_00000000000000a5", title: "Rate limit headers", first: "Clients hit the rate limit", reply: "All three headers are sent", sessions: [["Rate limits", "One test fails on the reset header"]] },
+  { project: "harbor-api", id: "th_00000000000000a6", title: "Payments webhook doc", first: "Document how to check the payments webhook", reply: "The page explains the check in three steps", sessions: [["Payments docs", "The signature check is documented"]] },
 ];
+
+export const PROJECTS = ["harbor-web", "harbor-api"];
+export const PANEL_TABS = ["Diff", "PR", "Activity", "Tasks", "Raw"];

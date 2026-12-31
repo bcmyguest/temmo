@@ -2,15 +2,27 @@
 (() => {
   "use strict";
   const data = window.__TEMMO_DEMO__ || { recordedAt: Date.now(), entries: {} };
-  const delta = Date.now() - data.recordedAt;
+  // Whole seconds, so times kept in seconds and in milliseconds move by the same amount.
+  const delta = Math.round((Date.now() - data.recordedAt) / 1000) * 1000;
+  const recorded = data.recordedAt / 1000;
+  const SPAN = 40 * 24 * 60 * 60;
   const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-  const VOLATILE = /^(cursor|since|after|seq|nonce|ts|t|now|_)$/;
+  // rev and fresh name a diff's edition, which holds times; the demo has one edition.
+  const VOLATILE = /^(cursor|since|after|seq|nonce|ts|t|now|rev|fresh|_)$/;
   const NOTICE = "This is a demo. Nothing is sent.";
+  const NOTICE_MS = 6000;
+  // Asked at use: this script runs before the page's viewport width is set.
+  const phone = () => !window.matchMedia("(min-width: 768px)").matches;
+  const entries = data.entries;
   let banner = null;
 
-  // Moves recorded timestamps (epoch ms and ISO strings) so the newest reads as now.
+  const shiftNumber = (value) => {
+    if (value >= 1e12 && value < 1e13) return value + delta;
+    return Number.isInteger(value) && Math.abs(value - recorded) < SPAN ? value + delta / 1000 : value;
+  };
+  // Moves recorded times (epoch ms, epoch seconds and ISO strings) so the newest reads as now.
   const shift = (value) => {
-    if (typeof value === "number") return value >= 1e12 && value < 1e13 ? value + delta : value;
+    if (typeof value === "number") return shiftNumber(value);
     if (typeof value === "string") {
       if (ISO.test(value)) return new Date(Date.parse(value) + delta).toISOString();
       if (value[0] === "{" || value[0] === "[") {
@@ -25,22 +37,41 @@
     if (Array.isArray(value)) return value.map(shift);
     if (value && typeof value === "object") {
       const out = {};
-      for (const key of Object.keys(value)) out[key] = shift(value[key]);
+      for (const key of Object.keys(value)) {
+        // The app opens a thread's diff over its chat when the thread names a worktree; on a phone the visitor sees the chat first.
+        if (phone() && key === "worktree" && Array.isArray(value.sessions)) continue;
+        out[key] = shift(value[key]);
+      }
       return out;
     }
     return value;
   };
 
-  // Shifts the JSON on each data line of a recorded event stream.
-  const shiftFrames = (text) => text.split("\n").map((line) => {
-    if (line.indexOf("data:") !== 0) return line;
-    const payload = line.slice(5).replace(/^ /, "");
+  // The JSON payloads of a recorded event stream's data lines, shifted by the caller.
+  const payloadOf = (line) => {
+    if (line.indexOf("data:") !== 0) return undefined;
     try {
-      return "data: " + JSON.stringify(shift(JSON.parse(payload)));
+      return JSON.parse(line.slice(5));
     } catch {
-      return line;
+      return undefined;
     }
-  }).join("\n");
+  };
+  const framesOf = (entry) => {
+    if (!entry.shifted) {
+      entry.shifted = entry.frames.split("\n").map((line) => {
+        const payload = payloadOf(line);
+        return payload === undefined ? line : "data: " + JSON.stringify(shift(payload));
+      }).join("\n");
+    }
+    return entry.shifted;
+  };
+  const bodyOf = (entry) => entry.type.indexOf("json") >= 0 ? JSON.stringify(shift(JSON.parse(entry.body))) : entry.body;
+  // Response headers the app reads; a header time is never ahead of the visitor's clock.
+  const headersOf = (entry) => {
+    const headers = { "Content-Type": entry.type };
+    for (const name of Object.keys(entry.headers || {})) headers[name] = String(shift(/^\d+$/.test(entry.headers[name]) ? Number(entry.headers[name]) : entry.headers[name]));
+    return headers;
+  };
 
   // The recording key: path plus the query without volatile parameters, sorted. Same rule as capture.mjs.
   const keyOf = (url) => {
@@ -52,16 +83,6 @@
     return url.pathname + (kept.length ? "?" + new URLSearchParams(kept).toString() : "");
   };
 
-  const entries = {};
-  for (const key of Object.keys(data.entries)) {
-    const entry = data.entries[key];
-    if (entry.stream) entries[key] = { stream: true, frames: shiftFrames(entry.frames) };
-    else {
-      const body = entry.type.indexOf("json") >= 0 ? JSON.stringify(shift(JSON.parse(entry.body))) : entry.body;
-      entries[key] = { stream: false, status: entry.status, type: entry.type, body };
-    }
-  }
-
   const json = (status, value) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
   // A stream sends what was recorded, then stays open without another frame.
@@ -72,37 +93,115 @@
     });
   };
 
+  // Every recorded thread message once, newest first, for Search messages.
+  let threadMessages = null;
+  const messages = () => {
+    if (threadMessages) return threadMessages;
+    threadMessages = [];
+    for (const key of Object.keys(entries)) {
+      const query = new URLSearchParams(key.split("?")[1]);
+      if (!entries[key].stream || !query.get("thread")) continue;
+      const frame = framesOf(entries[key]).split("\n").map(payloadOf).find((item) => item && item.snapshot);
+      if (!frame) continue;
+      const thread = (frame.snapshot.threads || []).find((item) => item.id === query.get("thread"));
+      for (const message of frame.snapshot.messages || []) {
+        if (message.kind === "Message") threadMessages.push({ message, project: query.get("project"), thread: { id: query.get("thread"), title: thread ? thread.title : "" } });
+      }
+    }
+    return threadMessages.sort((a, b) => b.message.time - a.message.time);
+  };
+  const search = (query) => {
+    const words = String(query || "").toLowerCase().replace(/["“”]/g, "").trim();
+    const hits = !words ? [] : messages().flatMap(({ message, project, thread }) => {
+      const at = message.body.toLowerCase().indexOf(words);
+      if (at < 0) return [];
+      const from = Math.max(0, at - 60);
+      const parts = [{ text: (from ? "…" : "") + message.body.slice(from, at) }, { text: message.body.slice(at, at + words.length), hit: true }, { text: message.body.slice(at + words.length, at + 160) }];
+      return [{ id: message.id, project, time: message.time, session: message.from === "operator" ? message.to : message.from, sender: message.from, thread, parts }];
+    });
+    return { hits, more: false, pending: 0 };
+  };
+
+  const recordedJson = (key) => entries[key] ? JSON.parse(bodyOf(entries[key])) : {};
+  // A typed branch or worktree search filters the recorded full list.
+  const refs = (url) => {
+    const words = url.searchParams.get("q").toLowerCase();
+    url.searchParams.set("q", "");
+    const found = recordedJson(keyOf(url));
+    if (found.branches) found.branches = found.branches.filter((item) => item.name.toLowerCase().includes(words));
+    if (found.worktrees) found.worktrees = found.worktrees.filter((item) => (item.branch + " " + item.path).toLowerCase().includes(words));
+    return json(200, found);
+  };
+  // What each write answers. The rest get DEMO, which the app shows as "Demo · Nothing is sent."
+  const DEMO = { ok: true, demo: true, status: "Demo", detail: "Nothing is sent." };
+  const ANSWERS = {
+    "/api/start": () => ({ status: "started", detail: "This is a demo. No agent starts." }),
+    "/api/repos": () => ({ status: "This is a demo. No repo opens." }),
+    "/api/create-pr": () => ({ status: "This is a demo", url: "no pull request opens" }),
+    "/api/search": (body) => search(body.query),
+    "/api/around": (body) => ({ messages: messages().filter((item) => item.thread.id === body.thread).map((item) => item.message).reverse() }),
+    "/api/login": () => ({ login: null }),
+    "/api/limit-plan": () => ({ removed: [] }),
+    "/api/factory": (body) => ({ factory: Object.assign({}, recordedJson("/api/factory-status?project=" + encodeURIComponent(body.project)).factory, body.state ? { state: body.state } : {}) }),
+    "/api/project-info": (body) => Object.assign(recordedJson("/api/project-info?project=" + encodeURIComponent(body.project)), { name: body.name }),
+  };
+  // Reads the app sends as POST; they are no visitor's send, so they raise no notice.
+  const READS = /^\/api\/(search|around|models|commands|login)$/;
+  const answer = (method, url, text) => {
+    let body = {};
+    try {
+      body = JSON.parse(text) || {};
+    } catch {}
+    const entry = entries["POST " + url.pathname + " " + JSON.stringify(body)];
+    if (entry) return new Response(bodyOf(entry), { status: 200, headers: headersOf(entry) });
+    if (url.pathname === "/api/models") return json(200, {});
+    if (url.pathname === "/api/commands") return json(200, { commands: [] });
+    if (ANSWERS[url.pathname]) return json(200, ANSWERS[url.pathname](body));
+    // A setting answers with its new value, so the switch moves for this visit only.
+    if (method === "PUT") return json(200, Object.assign(recordedJson(url.pathname), body));
+    return json(200, DEMO);
+  };
+
   // Only a write that follows a press or key is a visitor's send; the app's own writes on open stay silent.
   let lastInput = 0;
   for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => { lastInput = Date.now(); }, true);
-  const notice = () => {
-    if (!banner || Date.now() - lastInput > 2000) return;
-    banner.textContent = NOTICE;
+  const notice = (text) => {
+    if (!banner) return;
+    banner.textContent = text;
     clearTimeout(notice.timer);
     notice.timer = setTimeout(() => {
       banner.textContent = "Demo with sample data";
-    }, 4000);
+    }, NOTICE_MS);
   };
+  // A link that leaves the app names an invented page, so it says so instead of opening one.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest && event.target.closest("a[href]");
+    if (!link || (link.origin === location.origin && link.target !== "_blank")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    notice("This is a demo. The link opens nothing.");
+  }, true);
 
   const realFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    const raw = typeof input === "string" ? input : input.url;
+  window.fetch = async (input, init) => {
+    const raw = typeof input === "string" ? input : input.url || String(input);
     const url = new URL(raw, location.href);
     const method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
-    if (url.origin !== location.origin) return Promise.resolve(json(403, { error: "Not in the demo" }));
+    if (url.origin !== location.origin) return json(403, { error: "This part is not in the demo" });
     if (method !== "GET") {
-      notice();
-      return Promise.resolve(json(200, { ok: true, demo: true }));
+      const quiet = READS.test(url.pathname) || (url.pathname === "/api/thread" && /"op":"seen"/.test(init.body)) || /^\/api\/(home-seen|shipped-seen)$/.test(url.pathname);
+      if (!quiet && Date.now() - lastInput < 2000) notice(NOTICE);
+      return answer(method, url, init && init.body);
     }
     if (url.pathname.indexOf("/api/") !== 0) return realFetch(url.href, init);
+    if (url.pathname === "/api/refs" && url.searchParams.get("q")) return refs(url);
     const entry = entries[keyOf(url)];
-    if (entry && entry.stream) return Promise.resolve(stream(entry.frames));
-    if (entry) return Promise.resolve(new Response(entry.body, { status: entry.status, headers: { "Content-Type": entry.type } }));
-    // A stream the recording lacks ends with a problem event, which the app shows as an error.
-    if (url.pathname === "/api/events") return Promise.resolve(stream('event: problem\ndata: {"error":"Not recorded in this demo"}\n\n'));
+    if (entry && entry.stream) return stream(framesOf(entry));
+    if (entry) return new Response(bodyOf(entry), { status: entry.status, headers: headersOf(entry) });
     // Logged as an error so a test sees a request the recording lacks.
-    console.error("Not recorded in the demo: " + url.pathname);
-    return Promise.resolve(json(404, { error: "Not in the demo" }));
+    console.error("Not recorded in the demo: " + keyOf(url));
+    if (url.pathname === "/api/events") return stream('event: problem\ndata: {"error":"This part is not in the demo"}\n\n');
+    return json(404, { error: "This part is not in the demo" });
   };
   navigator.sendBeacon = () => true;
   // Service workers and push stay off: the app reads them as unsupported.
