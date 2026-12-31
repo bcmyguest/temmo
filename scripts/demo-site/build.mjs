@@ -48,7 +48,7 @@ try {
   const fixture = await demoFixture(scratch);
   let recording;
   try {
-    recording = await capture(fixture.url, { root: fixture.root, recordedAt: fixture.recordedAt, executablePath: chrome });
+    recording = await capture(fixture.url, { ...fixture, executablePath: chrome });
   } finally {
     await fixture.close();
   }
