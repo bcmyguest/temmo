@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { subscriptionUsesKey } from "@/lib/alert-level";
 import { ensurePush } from "@/lib/push-enable";
 import { verdictOf } from "@/lib/thread-watch-rules";
 import type { Agent } from "@/lib/thread-groups";
@@ -49,7 +48,7 @@ export function useWatched(project: string): Set<string> | undefined {
 /** Asks for or cancels a watch. Asking first gets push permission; a refusal throws its line and stores nothing. */
 export async function setWatch(project: string, thread: string, on: boolean) {
   if (on) {
-    const permission = await ensurePush(subscriptionUsesKey);
+    const permission = await ensurePush();
     if (permission !== "granted") throw new Error(permission === "denied" ? REFUSED.denied : REFUSED.default);
   }
   const res = await fetch("/api/thread-watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project, thread, watch: on }) });
@@ -76,7 +75,7 @@ export function WatchMenuItem({ project, thread, agents, now }: { project: strin
 export function WatchBell({ project, thread }: { project: string; thread: string }) {
   const on = useWatched(project)?.has(thread) ?? false;
   if (!on) return null;
-  return <Button variant="ghost" size="icon" aria-label="Tell me when this finishes" aria-pressed="true" title="Stop waiting for this"
+  return <Button variant="ghost" size="icon" className="max-md:size-11 max-md:[&_svg]:size-5" aria-label="Tell me when this finishes" aria-pressed="true" title="Stop waiting for this"
     onClick={() => toggle(project, thread, false)}><Bell aria-hidden/></Button>;
 }
 
