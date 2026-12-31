@@ -87,9 +87,8 @@ function ReviewDiff({ href }) {
  * with Accept, Return and the diff. Return opens a one-line note so the next build knows what to change. It needs only the
  * task, its packet and `decide(id, decision, note, packet)`, so any list can hold it; age is how long it has waited.
  */
-export function ReviewTask({ task, review, decide, age }) {
+export function ReviewTask({ task, review, decide, age, sent }) {
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
   const [returning, setReturning] = useState(false);
   // null until the diff is first opened, so it loads on demand and stays loaded once closed.
   const [diff, setDiff] = useState(null);
@@ -98,10 +97,7 @@ export function ReviewTask({ task, review, decide, age }) {
   const open = !decided && !review.stale;
   const builder = task.owner || task.builderUnit;
   const send = async (decision, text) => {
-    if (busy) return;
-    setBusy(true);
-    try { if (await decide(task.id, decision, text, { commit: review.commit, submission: review.submission })) setNote(""); }
-    finally { setBusy(false); }
+    if (await decide(task.id, decision, text, { commit: review.commit, submission: review.submission })) setNote("");
   };
   return <li className={cn(WAITING_CARD, open && "border-primary/50")}>
     <TaskMetadata task={task} fullId/>
@@ -122,20 +118,21 @@ export function ReviewTask({ task, review, decide, age }) {
       The branch moved past this commit, so this packet can no longer be decided. Queue the task for a fresh build.
     </p>}
     <div className="flex flex-wrap items-center gap-2">
-      {open && <>
-        <Button type="button" size="sm" className={CONTROL} disabled={busy} onClick={() => send("accept")}>Accept build</Button>
-        <Button ref={returnButton} type="button" size="sm" variant="outline" className={CONTROL} disabled={busy} aria-expanded={returning}
-          onClick={() => setReturning(!returning)}>Return</Button>
+      {open && sent?.done ? sent.result : open && <>
+        <Button type="button" size="sm" className={CONTROL} {...sent?.button("accept")} onClick={() => send("accept")}>{sent?.word("accept") ?? "Accept build"}</Button>
+        <Button ref={returnButton} type="button" size="sm" variant="outline" className={CONTROL} aria-expanded={returning} {...sent?.button()}
+          onClick={() => !sent?.locked && setReturning(!returning)}>Return</Button>
       </>}
       <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} aria-expanded={diff === true}
         onClick={() => setDiff(!diff)}>View the diff</Button>
     </div>
-    {open && returning && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}
+    {open && returning && !sent?.done && <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send("return", note); }}
       onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setReturning(false); returnButton.current?.focus(); } }}>
       <input autoFocus value={note} onChange={event => setNote(event.target.value)} maxLength={500} aria-label={`Return note for ${task.title}`}
-        placeholder="What should change?" enterKeyHint="send" disabled={busy} className={FIELD}/>
-      <Button type="submit" size="sm" variant="outline" className={CONTROL} disabled={busy || !note.trim()}>Send</Button>
+        placeholder="What should change?" enterKeyHint="send" readOnly={sent?.locked} className={FIELD}/>
+      <Button type="submit" size="sm" variant="outline" className={CONTROL} disabled={!note.trim()} {...sent?.button("return")}>{sent?.word("return") ?? "Send"}</Button>
     </form>}
+    {open && sent?.problem}
     {diff !== null && <div hidden={!diff} className="min-w-0"><ReviewDiff key={review.diff} href={review.diff}/></div>}
   </li>;
 }
@@ -266,36 +263,34 @@ function BuilderRecovery({ task, recover }) {
 }
 
 /** A task question with its choices and answer field, drawn by WaitingItem in Decisions and on the task page; asked says who asked and when. */
-export function TaskQuestionCard({ task, decide, skip, compose, fullId, asked }) {
+export function TaskQuestionCard({ task, decide, skip, compose, fullId, asked, sent }) {
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const send = async answer => {
     const value = String(answer).trim();
-    if (!value || busy) return;
-    setBusy(true);
-    const ok = await decide(task.id, value);
-    setBusy(false);
-    if (ok) setText("");
+    if (value && await decide(task.id, value)) setText("");
   };
   const q = task.question;
-  return <li className={cn(WAITING_CARD, "border-primary/50")}>
+  // A tapped option says what happens to it; the Answer button does for typed text.
+  const tapped = q.options?.includes(sent?.value) ? sent.value : "";
+  return <li className={cn(WAITING_CARD, !sent?.done && "border-primary/50")}>
     <TaskMetadata task={task} fullId={fullId}/>
     <button type="button" onClick={() => compose(task.id)} className="w-full text-left max-md:min-h-11 font-medium leading-snug wrap-break-word hover:underline">{task.title}</button>
     <p className="wrap-anywhere">{q.text}</p>
     {asked}
     {q.options?.length > 0 && <div role="group" aria-label="Choices" className="grid gap-2">
-      {q.options.map(option => <Button key={option} type="button" size="sm" variant="outline" disabled={busy}
-        className="h-auto min-h-11 min-w-0 justify-start rounded-lg py-2 text-left text-sm whitespace-normal" onClick={() => send(option)}>
-        <span className="min-w-0 wrap-anywhere">{option}</span>
+      {q.options.map(option => <Button key={option} type="button" size="sm" variant="outline" {...sent?.button(option === tapped ? "submit" : "")}
+        className="h-auto min-h-11 min-w-0 justify-between rounded-lg py-2 text-left text-sm whitespace-normal" onClick={() => send(option)}>
+        <span className="min-w-0 wrap-anywhere">{option}</span>{option === tapped && sent.word("submit")}
       </Button>)}
     </div>}
-    <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send(text); }}>
+    {sent?.done ? sent.result : <form className="flex gap-2" onSubmit={event => { event.preventDefault(); send(text); }}>
       <input value={text} onChange={event => setText(event.target.value)} maxLength={500} aria-label={`Answer for ${task.title}`}
-        placeholder={q.options?.length ? "Or type your own answer" : "Your answer"} enterKeyHint="send" className={FIELD}/>
-      <Button type="submit" size="sm" className={CONTROL} disabled={busy || !text.trim()}>Answer</Button>
-      {skip && <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} disabled={busy}
-        onClick={async () => { setBusy(true); await skip(task.id); setBusy(false); }}>Skip</Button>}
-    </form>
+        placeholder={q.options?.length ? "Or type your own answer" : "Your answer"} enterKeyHint="send" readOnly={sent?.locked} className={FIELD}/>
+      <Button type="submit" size="sm" className={CONTROL} disabled={!text.trim()} {...sent?.button(tapped ? "" : "submit")}>{(!tapped && sent?.word("submit")) || "Answer"}</Button>
+      {skip && <Button type="button" size="sm" variant="ghost" className={cn(CONTROL, "text-muted-foreground")} {...sent?.button("skip")}
+        onClick={() => skip(task.id)}>{sent?.word("skip") ?? "Skip"}</Button>}
+    </form>}
+    {sent?.problem}
   </li>;
 }
 
@@ -358,13 +353,13 @@ function AgendaRow({ task, now, inspect, group, ownerStates }) {
 }
 
 /** An Agenda group: its heading with the full count, and its first rows; Show more adds SHOW_MORE at a time. */
-function AgendaGroup({ id, name, dot, first, folded = false, items, row, empty, control }) {
+function AgendaGroup({ id, name, dot, first, folded = false, items, count = items.length, row, empty, control }) {
   const [shown, setShown] = useState(first);
   const [open, setOpen] = useState(!folded);
-  const heading = <>{dot && <span aria-hidden className={cn("size-2 rounded-full", dot)}/>}{name} · {items.length}</>;
+  const heading = <>{dot && <span aria-hidden className={cn("size-2 rounded-full", dot)}/>}{name} · {count}</>;
   const rest = items.length - shown;
   return <section aria-label={name} data-agenda-group={id} className="flex min-w-0 flex-col gap-2">
-    <div className="flex items-center justify-between gap-2"><h2 className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm font-medium", id === "waiting" && items.length ? "text-primary" : "text-muted-foreground")}>
+    <div className="flex items-center justify-between gap-2"><h2 className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm font-medium", id === "waiting" && count ? "text-primary" : "text-muted-foreground")}>
       {folded ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 py-1 max-md:min-h-11">
         {heading}<span aria-hidden className="ml-auto">{open ? "−" : "+"}</span>
       </button> : heading}
@@ -388,7 +383,7 @@ function StateCard({ title, error = false, busy = false, children }) {
  * The default task view: what waits on the operator first, then the tasks by what they need. waiting is this project's
  * part of the one waiting list, so its count is the count every badge shows. A task answered there is not repeated below.
  */
-function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect, control, ownerStates }) {
+function Agenda({ tasks, invalid, waiting, renderWaiting, answerOf, now, inspect, control, ownerStates }) {
   // One string, so a clock tick that rebuilds waiting does not regroup every task.
   const asked = waiting.filter(item => ["TaskQuestion", "Review"].includes(item.kind)).map(item => item.task.id).join(" ");
   const groups = useMemo(() => {
@@ -398,7 +393,7 @@ function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect, control,
     return rows;
   }, [tasks, asked, ownerStates]);
   return <div data-agenda data-keep-scroll="agenda" className={cn("mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4", control && "-mt-2.5 pt-2.5")}>
-    <AgendaGroup id="waiting" name="Waiting on you" control={control} first={WAITING_SHOWN} items={waiting} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
+    <AgendaGroup id="waiting" name="Waiting on you" control={control} first={WAITING_SHOWN} items={waiting} count={waiting.filter(item => !answerOf?.(item)?.done).length} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
     {!tasks.length && <StateCard title="No tasks yet">File one with <span className="font-mono">temmo task add</span>, or let a factory run scout one. New tasks show here as soon as the store changes.</StateCard>}
     {AGENDA.map(([id, name, dot, first, folded]) => groups.get(id) && <AgendaGroup key={id} id={id} name={name} dot={dot} first={first} folded={folded}
@@ -442,7 +437,7 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, ownerDot = () => null, ownerStates = EMPTY_STATES, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, ViewMenu }) {
+export function TaskBoard({ project, board, ownerDot = () => null, ownerStates = EMPTY_STATES, now, open, compose, waiting = [], renderWaiting, answerOf, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, ViewMenu }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const viewKey = "task view " + project;
@@ -542,7 +537,7 @@ export function TaskBoard({ project, board, ownerDot = () => null, ownerStates =
       {/* An answer has to be written to the store, so an unreadable one disables the cards' controls. */}
       <fieldset disabled={Boolean(board?.error)} className="contents">
       {task?.question && !task.question.answer && renderWaiting?.({ kind: "TaskQuestion", key: "task:" + task.id, project, from: task.question.by, time: task.question.at / 1000, task, taskRow: task })}
-      {task?.review && decideReview && <ul><ReviewTask task={task} review={task.review} decide={decideReview}/></ul>}
+      {task?.review && decideReview && <ul><ReviewTask task={task} review={task.review} decide={decideReview} sent={answerOf?.({ kind: "Review", project, taskRow: task })}/></ul>}
       </fieldset>
       {task ? <Column status={task.status} list={[task]} fullId now={clock} compose={message} open={openOwner} continuation={continuation} recover={recover && recoverTask}/>
         : board && !board.error && <p role="status">Task #{taskId} was not found.</p>}
@@ -558,7 +553,7 @@ export function TaskBoard({ project, board, ownerDot = () => null, ownerStates =
         </div>
       </div>}
       {board === null ? <StateCard busy>Reading the task store for {project}.</StateCard> : view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={shown} now={clock} markSeen={markSeen}/> : view === "agenda"
-        ? inAgenda && <Agenda control={viewControl} tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask} ownerStates={ownerStates}/>
+        ? inAgenda && <Agenda control={viewControl} tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} answerOf={answerOf} now={clock} inspect={inspectTask} ownerStates={ownerStates}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}

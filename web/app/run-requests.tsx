@@ -7,10 +7,11 @@ import { CARD, SurfaceContext } from "@/components/a2ui/surface";
 import { runOutcome, runSurfaceId } from "@/lib/a2ui-run";
 import { runSummary } from "@/lib/run-row";
 import { cn } from "@/lib/utils";
+import type { Sent } from "./answer-line";
 import { type Decide, type Density, FULL, type Focus, DecidedCard, PendingCard, RunChip, type RunRequest, RunSheet } from "./run-card";
 
 type Payload = { forwardedProps?: { a2uiAction?: { userAction?: unknown } } };
-type Surfaces = { submit: ((payload: Payload) => Promise<boolean | string>) | null; disabled: boolean };
+type Surfaces = { submit: ((payload: Payload) => Promise<boolean | string>) | null; disabled: boolean; answerOf?: (id: string) => Sent | undefined };
 
 // The strip's cap: 35% of a tall phone, up to 40% of a short one so a waiting card still fits whole.
 const CAP = "max-h-[max(35dvh,min(40dvh,16.5rem))]";
@@ -25,13 +26,15 @@ const density = (level: number): Density => Object.assign({ ...FULL }, ...STEPS.
  * Run-in-terminal requests above the chat. The newest waiting run shows as a card with Run and Deny; everything else
  * folds into one summary line ("1 more waiting · Running 1 · 3 done") that opens to a row per run, each row opening to
  * its card. Every card renders whole: the strip steps down to a more compact layout instead of clipping or scrolling.
- * A Run or Deny click shows its outcome at once and reverts when the server refuses it. Nothing renders while the feature is off.
+ * A run moves to its new state once the server took the answer. Nothing renders while the feature is off.
  */
 export function RunRequests({ requests, now }: { requests?: RunRequest[]; now: number }) {
   const context = useContext(SurfaceContext) as Surfaces;
-  const [clicked, setClicked] = useState<Record<string, string>>({});
-  const shown = useMemo(() => (requests || []).map(request => clicked[request.id] && request.status === "pending"
-    ? { ...request, status: clicked[request.id] } : request), [requests, clicked]);
+  const sentTo = (request: RunRequest) => request.status === "pending" ? context.answerOf?.(request.id) : undefined;
+  const shown = (requests || []).map(request => {
+    const sent = sentTo(request);
+    return sent?.accepted ? { ...request, status: sent.choice === "run" ? "running" : "rejected" } : request;
+  });
   const [listOpen, setListOpen] = useState(false);
   const [expanded, setExpanded] = useState("");
   const [sheet, setSheet] = useState<{ id: string; focus: Focus } | null>(null);
@@ -42,10 +45,8 @@ export function RunRequests({ requests, now }: { requests?: RunRequest[]; now: n
 
   const upstream = context.submit;
   const decide: Decide | undefined = useMemo(() => upstream ? async (request, decision, sha256) => {
-    setClicked(current => ({ ...current, [request.id]: decision === "run" ? "running" : "rejected" }));
     const userAction = { surfaceId: runSurfaceId(request.id), name: decision, context: decision === "run" ? { id: request.id, sha256 } : { id: request.id } };
-    const ok = await upstream({ forwardedProps: { a2uiAction: { userAction } } });
-    if (ok === false) setClicked(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== request.id)));
+    return await upstream({ forwardedProps: { a2uiAction: { userAction } } }) === true;
   } : undefined, [upstream]);
 
   const open = (request: RunRequest) => request.status === "pending" && request.expiresAt > now;
@@ -88,7 +89,7 @@ export function RunRequests({ requests, now }: { requests?: RunRequest[]; now: n
   const sheetRequest = sheet && shown.find(request => request.id === sheet.id);
   const row = (request: RunRequest, density: Density) => <RunRow key={request.id} request={request} waiting={open(request)}
     expanded={expanded === request.id} toggle={next => setExpanded(next ? request.id : "")} hidden={hideSiblings && expanded !== request.id}>
-    {open(request) ? <PendingCard request={request} density={density} decide={decide} disabled={context.disabled} open={show(request)} inRow/>
+    {open(request) ? <PendingCard request={request} density={density} decide={decide} disabled={context.disabled} sent={sentTo(request)} open={show(request)} inRow/>
       : <DecidedCard request={request} density={density} open={show(request)}/>}
   </RunRow>;
 
@@ -111,7 +112,7 @@ export function RunRequests({ requests, now }: { requests?: RunRequest[]; now: n
             </button>}
           </CollapsiblePanel>
         </Collapsible>}
-        {card && <PendingCard request={card} density={fitted} decide={decide} disabled={context.disabled} open={show(card)}/>}
+        {card && <PendingCard request={card} density={fitted} decide={decide} disabled={context.disabled} sent={sentTo(card)} open={show(card)}/>}
       </div>
     </div>
     {allRuns && <Drawer open onOpenChange={(next: boolean) => { if (!next) setAllRuns(false); }}>
@@ -127,7 +128,7 @@ export function RunRequests({ requests, now }: { requests?: RunRequest[]; now: n
         <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-3 py-3">{rows.map(request => row(request, FULL))}</div>
       </DrawerContent>
     </Drawer>}
-    {sheet && sheetRequest && <RunSheet request={sheetRequest} waiting={open(sheetRequest)} focus={sheet.focus} close={() => setSheet(null)} decide={decide} disabled={context.disabled}/>}
+    {sheet && sheetRequest && <RunSheet request={sheetRequest} waiting={open(sheetRequest)} focus={sheet.focus} close={() => setSheet(null)} decide={decide} disabled={context.disabled} sent={sentTo(sheetRequest)}/>}
   </>;
 }
 

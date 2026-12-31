@@ -15,6 +15,7 @@ type Failed = Failure & { id: number; key: string; at: string; attempt: Attempt 
 
 export function useActionNotices() {
   const [notice, setNotice] = useState("");
+  const [quiet, setQuiet] = useState(false);
   const [failed, setFailed] = useState<Failed[]>([]);
   const count = useRef(0);
   useEffect(() => {
@@ -27,10 +28,14 @@ export function useActionNotices() {
     const key = failureKey(attempt.kind || attempt.path, attempt.payload);
     const id = ++count.current;
     setFailed(list => [...list.filter(item => item.key !== key), ...(read.ok ? [] : [{ ...read, id, key, at, attempt }])]);
-    if (shown) setNotice(read.ok ? read.text : "");
+    if (!shown) return;
+    setQuiet(false);
+    setNotice(read.ok ? read.text : "");
   }, []);
+  /** Says a line its card already shows, for a screen reader only. */
+  const hear = useCallback((text: string) => { setQuiet(true); setNotice(text); }, []);
   const dismiss = useCallback((id: number) => setFailed(list => list.filter(item => item.id !== id)), []);
-  return { notice, setNotice, failed, settle, dismiss };
+  return { notice, quiet, setNotice, failed, settle, hear, dismiss };
 }
 
 /** The failures to show now; one whose turn has ended leaves for good, so it cannot come back on another screen. */
@@ -45,7 +50,7 @@ function placeOf({ payload }: Attempt) {
   return [payload.project, target].filter(Boolean).join(" · ");
 }
 
-export function ActionNotice({ notice, failed, at, disabled, retry, dismiss, className }: { notice: string; failed: Failed[]; at: string; disabled: boolean;
+export function ActionNotice({ notice, quiet, failed, at, disabled, retry, dismiss, className }: { notice: string; quiet?: boolean; failed: Failed[]; at: string; disabled: boolean;
   retry: (attempt: Attempt) => void; dismiss: (id: number) => void; className?: string }) {
   const line = useRef<HTMLDivElement>(null);
   // The pressed button leaves with its box, so focus waits on the line that says what came next.
@@ -66,6 +71,6 @@ export function ActionNotice({ notice, failed, at, disabled, retry, dismiss, cla
         </Problem>
       </div>)}
     </div>}
-    <div ref={line} role="status" tabIndex={-1} className="px-1 text-center text-xs text-muted-foreground outline-none">{notice}</div>
+    <div ref={line} role="status" tabIndex={-1} className={cn("px-1 text-center text-xs text-muted-foreground outline-none", quiet && "sr-only")}>{notice}</div>
   </div>;
 }

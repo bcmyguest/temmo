@@ -63,7 +63,7 @@ test("a decided run sits behind the summary line as one row; expanded, it stays 
   if (process.env.TEMMO_SHOT_DIR) await page.screenshot({ path: join(process.env.TEMMO_SHOT_DIR, "run-card-done-390x844.png") });
 });
 
-test("Run shows running at once and reverts when the server refuses", browserTest, async (t) => {
+test("Run reads Starting… until the server takes it, and the card says why when it refuses", browserTest, async (t) => {
   const { fixture, page, request } = await open(t);
   request("sleep 3\necho done\n");
   // A run request shows only in its session's view and thread since 00b01be8 (#240).
@@ -77,10 +77,11 @@ test("Run shows running at once and reverts when the server refuses", browserTes
     await route.fulfill({ status: 409, json: { error: "Run refused: in fixture" } }); }, { times: 1 });
   await run.click();
   await reached.promise;
-  await cards.locator("[data-run-summary] > button").getByText("Running 1", { exact: true }).waitFor({ timeout: scaled(1000) });
+  await cards.getByText("Starting…", { exact: true }).waitFor({ timeout: scaled(1000) });
+  assert.equal(await cards.getByText("Running 1", { exact: true }).count(), 0);
   held.resolve();
+  await cards.locator("[data-action-failure]").filter({ hasText: "in fixture" }).waitFor({ timeout: scaled(5000) });
   await cards.getByText("waiting", { exact: true }).waitFor({ timeout: scaled(5000) });
-  await page.getByRole("alert").filter({ hasText: "in fixture" }).waitFor({ timeout: scaled(5000) });
   await run.click();
   const summary = cards.locator("[data-run-summary] > button");
   await summary.getByText("Running 1", { exact: true }).waitFor({ timeout: scaled(1000) });

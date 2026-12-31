@@ -1,9 +1,11 @@
 "use client";
 // The phone's Factory page: what the factory needs from the operator, what it builds now, what stopped, what is next and what landed.
 // State and limits come from /api/factory-status, sections from /api/factory-home (lib/factory-home.ts); settings reuse FactoryControl.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Settings2 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { SurfaceContext } from "@/components/a2ui/surface";
+import { taskKey } from "@/lib/answers";
 import { cn } from "@/lib/utils";
 import { selectionHash } from "@/lib/selection.js";
 import { ago } from "@/lib/age";
@@ -13,6 +15,7 @@ import { ownerStatesOf } from "@/lib/session-state";
 import type { Agent } from "@/lib/thread-groups";
 import { askFactory, FactoryControl, type FactoryStatus } from "./factory-control";
 import { agentLabel } from "./thread-agent-line";
+import type { Sent } from "./answer-line";
 import { TaskQuestionCard } from "./tasks";
 import type { BoardTask, FactoryHome, Landed, StepName } from "../../lib/factory-home";
 
@@ -121,6 +124,9 @@ type Action = (path: string, payload: Record<string, unknown>, fallback: string)
 export function FactoryPage({ project, tasks = [], agents = [], now, action, openTask, load = loadFactory }: {
   project: string; tasks?: (TaskRow & Record<string, unknown>)[]; agents?: Agent[]; now: number; action: Action; openTask: (project: string, id: string) => void; load?: typeof loadFactory;
 }) {
+  const { answerOf } = useContext(SurfaceContext) as { answerOf?: (id: string) => Sent | undefined };
+  const askedAt = (id: string) => (tasks.find(task => task.id === id) as { question?: { at?: number } } | undefined)?.question?.at;
+  const sentTo = (id: string) => answerOf?.(taskKey(project, id, askedAt(id)));
   const [view, setView] = useState<View>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -209,14 +215,14 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     </div>
     {stale && <p role="status" className="mt-2 text-sm text-muted-foreground">Could not refresh the factory. Showing the last loaded state.</p>}
     {message && <p role="alert" className="mt-2 text-sm text-destructive">{message}</p>}
-    {home.needsYou.length > 0 && <Section title="Needs you" count={home.needsYou.length}>
+    {home.needsYou.length > 0 && <Section title="Needs you" count={home.needsYou.filter(item => !sentTo(item.id)?.done).length}>
       {/* The Decisions page's question card and answer action: the same safeguards and no second answer path. */}
       <div className="space-y-3">{home.needsYou.map(item => {
         const task = { id: item.id, title: item.title, question: { text: item.question, options: item.options } };
         return <div key={item.id}>
-          <ul><TaskQuestionCard task={task} asked={null} fullId={false} compose={(id: string) => openTask(project, id)}
-            decide={(id: string, answer: string) => action("decide", { project, id, answer }, "Answer sent")}
-            skip={(id: string) => action("skip", { project, taskId: id }, "Skipped")}/></ul>
+          <ul><TaskQuestionCard task={task} asked={null} fullId={false} sent={sentTo(item.id)} compose={(id: string) => openTask(project, id)}
+            decide={(id: string, answer: string) => action("decide", { project, id, answer, asked: askedAt(id) }, "Answer sent")}
+            skip={(id: string) => action("skip", { project, taskId: id, asked: askedAt(id) }, "Skipped")}/></ul>
           <a href={taskHref(project, item.id)} className="mt-1 inline-block text-sm font-medium text-primary hover:underline">See the changes</a>
         </div>;
       })}</div>

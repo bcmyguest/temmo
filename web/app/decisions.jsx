@@ -11,7 +11,7 @@ import { LegacyApprovalCard, LegacyQuestionCard, SuspensionCard, sentNotice } fr
  * One item of the waiting list (waitingItems in web/lib/attention.js) with its answer controls: the Decisions page and
  * the Agenda both draw it. TaskQuestionCard and ReviewTask are passed in, because tasks.jsx draws this item too.
  */
-export function WaitingItem({ item, now, disabled, action, setMode, seen, markSeen, openTask, TaskQuestionCard, ReviewTask }) {
+export function WaitingItem({ item, now, disabled, action, setMode, seen, markSeen, openTask, answerOf, TaskQuestionCard, ReviewTask }) {
   const { project } = item;
   const seenKey = JSON.stringify([project, item.key]);
   const session = item.from?.includes("#") ? "#" + selectionHash(openSessionPick({ project, harness: item.from.split("#")[0], session: item.from })) : "";
@@ -19,6 +19,7 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
   // Skip closes a prompt unanswered; a suspended run, a build and a run request have no prompt to fall back on, and one
   // answered on the agent machine closes there.
   const skippable = (item.kind === "Approval" || item.kind === "Question") && !item.approval?.owned && !item.onMachine;
+  const sent = answerOf?.(item);
   const age = item.time > 0 ? ageOf(item.time * 1000, now) : "";
   const asked = <p className="text-xs text-muted-foreground">
     {sender && <>asked by {session ? <a className="font-mono underline" href={session}>{sender}</a> : <span className="font-mono">{sender}</span>}</>}
@@ -26,15 +27,15 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
     {item.run && <> · <a className="underline" href={"#" + selectionHash({ project, level: "patterns", run: item.run })}>Run {item.run}</a></>}
   </p>;
   const note = "flex flex-col gap-2 rounded-2xl border border-primary/50 bg-card p-3 text-sm shadow-surface";
-  const skip = skippable && <Button variant="ghost" size="sm" className="h-9 w-fit rounded-md text-muted-foreground max-md:h-11" disabled={disabled}
-    onClick={() => action("skip", { project, id: item.key }, "Skipped")}>Skip</Button>;
+  const skip = skippable && <Button variant="ghost" size="sm" className="h-9 w-fit rounded-md text-muted-foreground max-md:h-11" disabled={disabled} {...sent?.button("skip")}
+    onClick={() => action("skip", { project, id: item.key }, "Skipped")}>{sent?.word("skip") ?? "Skip"}</Button>;
   return <div className="flex min-w-0 flex-col gap-1.5">
     {seen && !seen.has(seenKey) && <button type="button" aria-label="Mark new decision as seen"
       className="w-fit rounded-md border border-primary/60 bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/25"
       onClick={() => markSeen(seenKey)}>New</button>}
-    {item.kind === "TaskQuestion" && TaskQuestionCard ? <ul><TaskQuestionCard task={item.taskRow} asked={asked} compose={() => openTask(project, item.task.id)}
-      decide={(id, answer) => action("decide", { project, id, answer }, "Answer sent")} skip={id => action("skip", { project, taskId: id }, "Skipped")}/></ul>
-      : item.kind === "Review" ? <ul><ReviewTask task={item.taskRow} review={item.taskRow.review} age={age}
+    {item.kind === "TaskQuestion" && TaskQuestionCard ? <ul><TaskQuestionCard task={item.taskRow} asked={asked} sent={sent} compose={() => openTask(project, item.task.id)}
+      decide={(id, answer) => action("decide", { project, id, answer, asked: item.taskRow.question?.at }, "Answer sent")} skip={id => action("skip", { project, taskId: id, asked: item.taskRow.question?.at }, "Skipped")}/></ul>
+      : item.kind === "Review" ? <ul><ReviewTask task={item.taskRow} review={item.taskRow.review} age={age} sent={sent}
         decide={(id, decision, note, packet) => action("review", { project, id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned")}/></ul>
       : item.kind === "RunRequest" ? <div className={note}><p>Asks to run a script. <a className="font-medium underline" href={session}>Open the session</a> to read it, then run or deny it.</p>{asked}</div>
       : item.kind === "Login" ? <div className={note}><p>{item.body}. <a className="font-medium underline" href={session}>Open the session</a> for the command, then try again.</p></div>
@@ -43,12 +44,12 @@ export function WaitingItem({ item, now, disabled, action, setMode, seen, markSe
       : item.onMachine ? <div className={note}><p>{item.approval.summary} Answer it on the agent machine.</p>{asked}</div>
       : item.kind === "Approval" ? <LegacyApprovalCard approval={item.approval} asked={asked} now={now} disabled={disabled} skip={skip}
         act={payload => action("approve", { project, ...payload }, sentNotice(payload))} setMode={setMode && (payload => setMode({ project, ...payload }))}/>
-      : <LegacyQuestionCard body={item.body} asked={asked} disabled={disabled} skip={skip}
+      : <LegacyQuestionCard question={item.question} body={item.body} asked={asked} disabled={disabled} skip={skip}
         onAnswer={body => action("reply", { project, question: item.question, body }, "Answer sent")}/>}
   </div>;
 }
 
-/** The Decisions page: everything that waits on the operator in every project, grouped by project and task. */
+/** The Decisions page: everything that waits on the operator in every project, grouped by project and task. An answered item shows its result until the server drops it, and is not counted. */
 export function DecisionQueue({ decisions = [], now, ...item }) {
   const groups = new Map();
   for (const decision of [...decisions].sort((a, b) => a.time - b.time)) {
@@ -57,10 +58,10 @@ export function DecisionQueue({ decisions = [], now, ...item }) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(decision);
   }
-  const count = [...groups.values()].reduce((total, items) => total + items.length, 0);
+  const count = [...groups.values()].flat().filter(decision => !item.answerOf?.(decision)?.done).length;
   return <section aria-label="Decisions" className="flex min-w-0 flex-col gap-3">
     <h2 className="text-sm font-semibold">Waiting on you · {count}</h2>
-    {!count && <p className="text-sm text-muted-foreground">Nothing waits on you.</p>}
+    {!groups.size && <p className="text-sm text-muted-foreground">Nothing waits on you.</p>}
     {[...groups].map(([key, items]) => {
       const { project, task } = items[0];
       return <section key={key} className="flex min-w-0 flex-col gap-3 rounded-2xl bg-card shadow-surface p-3 [overflow-wrap:anywhere]">

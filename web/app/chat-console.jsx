@@ -51,7 +51,7 @@ import { Shipped } from "./shipped";
 import { SinceCard } from "./since-card";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
-import { openItems } from "@/lib/attention";
+import { useAnswers } from "./answer-line";
 import { readError, readResult } from "@/lib/action-result";
 import { diffRevision } from "@/lib/diff-revision";
 import { TaskViewMenu } from "./task-view-menu";
@@ -133,7 +133,7 @@ export function Console({ account }) {
   const [contextOpen, setContextOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wide = useWide();
-  const { notice, setNotice, failed, settle, dismiss } = useActionNotices();
+  const { notice, quiet, setNotice, failed, settle, hear, dismiss } = useActionNotices();
   const [replyTo, setReplyTo] = useState(null);
   const [creating, setCreating] = useState("");
   // The selection the new-agent composer opened from; closing it goes back there.
@@ -308,7 +308,7 @@ export function Console({ account }) {
   const composing = level === "project" && Boolean(creating) && creating === project && ready && !paused;
   // The one waiting list (projectWaiting in web/server/ui.ts) without what expired since the snapshot, oldest first. Every badge and
   // the inbox, bell and Agenda read it, so an expired approval leaves them all at once.
-  const allDecisions = ready ? openItems([...(data.decisions || []), ...(data.taskDecisions || []), ...(data.reviewDecisions || [])], now).sort((a, b) => a.time - b.time) : [];
+  const { listed, waiting: allDecisions, answerOf, sentTo, answer } = useAnswers({ data, ready, now, requested, route, settle, hear });
   const waitingHere = allDecisions.filter(item => item.project === project);
   const counted = !ready ? data : { ...data, waitingItems: allDecisions, attention: allDecisions.length, projectAttention: waitingHere.length,
     projects: data.projects.map(item => ({ ...item, waiting: allDecisions.filter(decision => decision.project === item.id).length })) };
@@ -382,7 +382,7 @@ export function Console({ account }) {
   async function action(path, payload, fallback, image) {
     // A stop belongs to the turn on screen, named by the end of the one before it.
     const turn = path === "interrupt" ? { turnEndAt: data.agents.find(item => item.id === payload.target)?.turnEndAt ?? 0 } : {};
-    const { ok, result } = await attempt({ path, payload: { project, ...payload }, fallback, image, ...turn });
+    const { ok, result } = await answer({ path, payload: { project, ...payload }, fallback, image, ...turn }, attempt);
     return result?.draftHeld ? "draftHeld" : ok;
   }
   // Moves the open session's thread to another harness:model and follows it to the new session.
@@ -476,7 +476,7 @@ export function Console({ account }) {
   }
   // Pattern saves, copies, deletes and operator advances all post to the pattern action; a failure comes back as { error }.
   async function patternCall(payload) {
-    try { return await api("pattern", payload); } catch (err) { return { error: err.message }; }
+    try { return await answer({ path: "pattern", payload, fallback: "Resumed" }, () => api("pattern", payload)); } catch (err) { return { error: err.message }; }
   }
   // Close, reopen and delete a project; Delete asks first and leaves the repo, worktrees and message history alone.
   async function projectAction(path, name) {
@@ -494,7 +494,7 @@ export function Console({ account }) {
   // Every project's threads on a phone, all or only the unread.
   const showThreads = unread => { setUnreadIn(unread ? "" : null); navigate({ level: "threads" }); };
   // What the Decisions page and the Agenda give each waiting item.
-  const itemProps = { now, disabled: working, action, setMode: changeMode, TaskQuestionCard, ReviewTask,
+  const itemProps = { now, disabled: working, action, answerOf, setMode: changeMode, TaskQuestionCard, ReviewTask,
     openTask: (at, id) => navigate({ project: at, level: "tasks", task: id }) };
   const ownerStates = useStable(ownerStatesOf(data.agents, now));
   const ownerDot = useCallback(address => <Dot state={ownerStates[address] || "offline"}/>, [ownerStates]);
@@ -508,7 +508,7 @@ export function Console({ account }) {
     recover: (id, harness) => action("recover-builder", { id, harness }, "Builder started"),
     markSeen: () => action("shipped-seen", {}, "Marked seen"),
     review: (id, decision, note, packet) => action("review", { id, decision, note, ...packet }, decision === "accept" ? "Build accepted" : "Build returned"),
-    waiting: waitingHere, renderWaiting: item => <WaitingItem item={item} {...itemProps}/>,
+    waiting: listed.filter(item => item.project === project), answerOf, renderWaiting: item => <WaitingItem item={item} {...itemProps}/>,
     open: address => openSession({ harness: address.split("#")[0], session: address }),
   };
   // The project chat's panel holds only Tasks; it lives in state because project&tab=tasks is the old link to the board.
@@ -591,8 +591,8 @@ export function Console({ account }) {
   useEffect(() => { recentProjects.open(opening); }, [opening]);
   // On a phone the panel covers the chat, so what came of an action shows on the one in view.
   const noticeIn = !wide && shownPanel ? "panel" : "main";
-  const actionNotice = <ActionNotice notice={notice} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
-  return <SurfaceContext.Provider value={{ surfaces, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
+  const actionNotice = <ActionNotice notice={notice} quiet={quiet} failed={openFailures} at={requested} disabled={!ready || working} retry={attempt} dismiss={dismiss}/>;
+  return <SurfaceContext.Provider value={{ surfaces, answerOf: sentTo, submit: payload => action("a2ui", payload, "Sent"), disabled: !ready || working }}><div className="flex h-dvh w-full flex-col overflow-hidden">
     <ConnectionLight connection={connection} freshAt={freshAt} now={now} retry={retry}/><UpdatesPaused hold={data.updatesPaused}/><div className="flex min-h-0 w-full flex-1">
     {wide && <aside aria-label="Projects and threads" className="hidden w-72 shrink-0 bg-sidebar text-sidebar-foreground md:block"><ThreadSidebar {...threadProps}/></aside>}
     <Sheet open={schedulesOpen} onOpenChange={setSchedulesOpen}>
@@ -828,7 +828,7 @@ export function Console({ account }) {
                 <span className="truncate">{item.id}</span><Badge variant="secondary">New work held</Badge>
               </button>)}
             {overview && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", { project: undefined }, "Landing reviews")}/>}
-            {inbox && <DecisionQueue decisions={allDecisions} {...itemProps} seen={seenDecisions} markSeen={markDecisionSeen}/>}
+            {inbox && <DecisionQueue decisions={listed} {...itemProps} seen={seenDecisions} markSeen={markDecisionSeen}/>}
             {overview && data.shipped?.length > 0 && <Shipped items={data.shipped}
               open={item => navigate({ project: item.project, level: "tasks", task: item.id })}
               markSeen={project => action("shipped-seen", { project }, "Marked seen")}/>}

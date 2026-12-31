@@ -81,7 +81,7 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
     onClick={event => { const tag = event.target.closest?.("[data-mention]"); if (tag) open(tag.textContent.replace(/^@/, "").split(/[:/]/)[0]); }}>
     {continued && <SpineRail agent={sender} continued/>}
     {here || outgoing || card ? null : openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
-    <div className={cn("flex min-w-0 flex-col gap-1", card ? cn("flex-1", !outgoing && !continued && "max-md:-mx-4") : here && !outgoing ? "max-w-full" : "max-w-[85%]", outgoing ? "items-end" : "items-start")}>
+    <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1" : here && !outgoing ? "max-w-full" : "max-w-[85%]", outgoing ? "items-end" : "items-start")}>
       {!headed && <div className="flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
         {continued ? null : openable ? <button type="button" aria-label={"Open " + sender} title={sender} onClick={go}
           className={cn("inline-flex min-h-6 min-w-0 items-center gap-1.5 font-medium underline-offset-2 hover:underline", here ? cn("font-mono font-semibold", harnessTint(peerOf(sender))) : "text-foreground")}>{here ? <HarnessMark peer={peerOf(sender)}/> : card && !(message.kind === "Approval" && !message.approval?.questions) && <Avatar address={sender} className="size-6 text-xs"/>}<span className="truncate">{label}</span></button>

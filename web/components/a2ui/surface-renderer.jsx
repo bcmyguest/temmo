@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { A2uiSurface, createComponentImplementation } from "@a2ui/react/v0_9";
 import { MessageProcessor } from "@a2ui/web_core/v0_9";
 import { temmoCatalog } from "@/lib/a2ui-catalog";
@@ -30,5 +30,8 @@ export default function Rendered({ id, operations, submit }) {
     if (!built) throw new Error("A2UI surface " + id + " was not created");
     return built;
   }, [id, operations]);
+  // The library draws a new surface one frame late; rendering again before the paint fills it in time.
+  const [, fill] = useState(null);
+  useLayoutEffect(() => fill(surface), [surface]);
   return <A2uiSurface surface={surface}/>;
 }

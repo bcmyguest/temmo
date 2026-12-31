@@ -10,6 +10,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { runOutcome } from "@/lib/a2ui-run";
 import { decidedLabel, runWord } from "@/lib/run-row";
 import { cn } from "@/lib/utils";
+import type { Sent } from "./answer-line";
 
 export type RunRequest = {
   id: string;
@@ -32,7 +33,7 @@ export type RunRequest = {
 /** How much a card shows; RunRequests steps it down until every card fits the strip whole. */
 export type Density = { preview: number; output: number; reasonLines: 1 | 2; actionsInHeader: boolean; cwd: boolean };
 export type Focus = "reason" | "script" | "stdout" | "stderr";
-export type Decide = (request: RunRequest, decision: "run" | "reject", sha256?: string) => void;
+export type Decide = (request: RunRequest, decision: "run" | "reject", sha256?: string) => Promise<boolean>;
 
 export const FULL: Density = { preview: 3, output: 6, reasonLines: 2, actionsInHeader: false, cwd: true };
 const TAP = "focus-visible:outline-2 focus-visible:outline-ring";
@@ -94,22 +95,23 @@ function Hash({ request, check, full }: { request: RunRequest; check: Check; ful
   </p>;
 }
 
-function Actions({ request, hex, decide, disabled }: { request: RunRequest; hex: string; decide?: Decide; disabled?: boolean }) {
+function Actions({ request, hex, decide, disabled, sent }: { request: RunRequest; hex: string; decide?: Decide; disabled?: boolean; sent?: Sent }) {
+  if (sent?.done) return <>{sent.result}</>;
   return <div className="flex shrink-0 justify-end gap-2">
-    <Button type="button" variant="outline" size="sm" className="h-11 rounded-md px-4 sm:h-8" disabled={disabled || !decide}
-      onClick={() => decide?.(request, "reject")}>Deny</Button>
-    <Button type="button" size="sm" className="h-11 rounded-md px-4 sm:h-8" disabled={disabled || !decide || !hex}
-      title={hex ? undefined : "Run waits for the browser's hash of the script to match"} onClick={() => decide?.(request, "run", hex)}>Run</Button>
+    <Button type="button" variant="outline" size="sm" className="h-11 rounded-md px-4 sm:h-8" disabled={disabled || !decide} {...sent?.button("reject")}
+      onClick={() => decide?.(request, "reject")}>{sent?.word("reject") ?? "Deny"}</Button>
+    <Button type="button" size="sm" className="h-11 rounded-md px-4 sm:h-8" disabled={disabled || !decide || !hex} {...sent?.button("run")}
+      title={hex ? undefined : "Run waits for the browser's hash of the script to match"} onClick={() => decide?.(request, "run", hex)}>{sent?.word("run") ?? "Run"}</Button>
   </div>;
 }
 
 /** A run waiting for Run or Deny: heading, reason, cwd, the script's line count and hash check, then the buttons.
  * Opened from its row (inRow), it leaves the heading and reason to the row above it. */
-export function PendingCard({ request, density, decide, disabled, open, inRow }: {
-  request: RunRequest; density: Density; decide?: Decide; disabled?: boolean; open: (focus: Focus) => void; inRow?: boolean;
+export function PendingCard({ request, density, decide, disabled, sent, open, inRow }: {
+  request: RunRequest; density: Density; decide?: Decide; disabled?: boolean; sent?: Sent; open: (focus: Focus) => void; inRow?: boolean;
 }) {
   const { check, hex } = useScriptCheck(request.script, request.sha256);
-  const actions = <Actions request={request} hex={hex} decide={decide} disabled={disabled}/>;
+  const actions = <Actions request={request} hex={hex} decide={decide} disabled={disabled} sent={sent}/>;
   return <section data-run-card={request.id} inert={disabled || undefined} aria-label={"Run in terminal: " + request.reason}
     className={cn(CARD, "flex flex-col gap-1.5 border-primary/50 py-2.5", disabled && "opacity-60")}>
     {!inRow && <><header className="flex min-h-5 min-w-0 items-center gap-2">
@@ -126,6 +128,7 @@ export function PendingCard({ request, density, decide, disabled, open, inRow }:
     <Hash request={request} check={check}/>
     {density.preview > 0 && <Preview text={request.script} count={density.preview}/>}
     {(inRow || !density.actionsInHeader) && actions}
+    {sent?.problem}
   </section>;
 }
 
@@ -161,8 +164,8 @@ function Section({ label, text, focus, tail, children }: { label: string; text: 
 }
 
 /** Everything about one run in a bottom sheet: the full reason, cwd, the whole script with its sha256 check, and output; Run and Deny while it waits. */
-export function RunSheet({ request, waiting, focus, close, decide, disabled }: {
-  request: RunRequest; waiting: boolean; focus: Focus; close: () => void; decide?: Decide; disabled?: boolean;
+export function RunSheet({ request, waiting, focus, close, decide, disabled, sent }: {
+  request: RunRequest; waiting: boolean; focus: Focus; close: () => void; decide?: Decide; disabled?: boolean; sent?: Sent;
 }) {
   const { check, hex } = useScriptCheck(request.script, request.sha256);
   const outcome = request.status === "pending" ? (waiting ? "" : "Expired before anyone ran it") : runOutcome(request);
@@ -193,7 +196,9 @@ export function RunSheet({ request, waiting, focus, close, decide, disabled }: {
         {request.stderrTail && <Section label="stderr" text={request.stderrTail} focus={focus === "stderr"} tail/>}
       </div>
       {waiting && <footer className="shrink-0 border-t px-4 py-3">
-        <Actions request={request} hex={hex} disabled={disabled} decide={decide && ((...args) => { close(); decide(...args); })}/>
+        <Actions request={request} hex={hex} disabled={disabled} sent={sent}
+          decide={decide && (async (...args) => { const ok = await decide(...args); if (ok) close(); return ok; })}/>
+        {sent?.problem}
       </footer>}
     </DrawerContent>
   </Drawer>;
