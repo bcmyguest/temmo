@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>How Temmo fits together</title>
+<!-- Source of docs/architecture-light.png and docs/architecture-dark.png: open at 1280x1930, 2x scale; add ?dark for the dark one. -->
+<script>if (location.search === "?dark") document.documentElement.className = "dark";</script>
+<style>
+:root{--bg:#f4f5fd;--ink:#1d2254;--ours:#1d2254;--soft:#cdd3f7;--rule:#4b549f;--shelf:#fff;--edge:#aab2dd;--shelf-soft:#474e80;--host:#e2e6fa;--box:#fff6e6;--box-ink:#6d3800;--label:#373e78;--wire:#5a65b8}
+.dark{--bg:#12153a;--ink:#eef0ff;--ours:#3b449c;--soft:#e0e4ff;--rule:#7882d6;--shelf:#12153a;--edge:#6a74c4;--shelf-soft:#c3c9ec;--host:#1e2359;--box:#2f2a45;--box-ink:#ffcf85;--label:#ccd1f3;--wire:#a3adf2}
+.dark .light-only,:root:not(.dark) .dark-only{display:none}
+@font-face{font-family:H;src:url(../../web/app/fonts/hanken-grotesk-latin-wght-normal.woff2);font-weight:100 900}
+*{box-sizing:border-box;margin:0}
+body{width:1280px;height:1930px;position:relative;background:var(--bg);color:var(--ink);font:500 20px/1.36 H}
+.b{position:absolute;border-radius:14px;padding:20px 24px}
+.ours{background:var(--ours);color:#eef0ff}
+.shelf{background:var(--shelf);border:2px solid var(--edge)}
+.zone{position:absolute;border-radius:22px}
+.zone>span{position:absolute;left:28px;top:18px;font-weight:750;font-size:25px}
+h1{position:absolute;left:300px;top:49px;font-size:33px;font-weight:750;letter-spacing:-.01em}
+h2{font-size:28px;line-height:1.15;font-weight:780;letter-spacing:-.01em}
+.role{margin-top:5px;font-size:20px}
+.ours .role{color:var(--soft)}.shelf .role{color:var(--shelf-soft)}
+.on{margin-top:12px;padding-top:11px;border-top:1.5px solid var(--rule);font-size:19px;color:var(--soft)}
+.on b{color:#fff;font-weight:680}
+.l{position:absolute;font-size:18.5px;line-height:1.25;font-weight:600;color:var(--label)}
+svg.w{position:absolute;inset:0;pointer-events:none}
+.w path{fill:none;stroke:var(--wire);stroke-width:3}
+</style><body>
+<img class="light-only" src="../logo.svg" width="236" height="56" alt="Temmo" style="position:absolute;left:40px;top:42px">
+<img class="dark-only" src="../logo-dark.svg" width="236" height="56" alt="Temmo" style="position:absolute;left:40px;top:42px">
+<h1>How the parts fit together</h1>
+<div style="position:absolute;right:40px;top:38px;font-size:18.5px;line-height:1.75">
+ <div><i style="display:inline-block;width:26px;height:17px;border-radius:4px;background:var(--ours);vertical-align:-2px;margin-right:9px"></i>Our code</div>
+ <div><i style="display:inline-block;width:26px;height:17px;border-radius:4px;background:var(--shelf);border:2px solid var(--edge);vertical-align:-2px;margin-right:9px"></i>Made by others</div></div>
+
+<div class="zone" style="left:40px;top:372px;width:1200px;height:1252px;background:var(--host)"><span>Your computer</span></div>
+<div class="zone" style="left:460px;top:1290px;width:720px;height:298px;background:var(--box);border:5px solid #ffb143"><span style="color:var(--box-ink)">OpenShell sandboxes, one per agent</span></div>
+
+<svg class="w" width="1280" height="1930"><defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.4" markerHeight="5.4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--wire);stroke:none"/></marker></defs>
+<g marker-end="url(#a)">
+<path marker-start="url(#a)" d="M250 296V440"/>
+<path d="M1010 440V296"/><path d="M800 215H652"/>
+<path marker-start="url(#a)" d="M250 636V752"/>
+<path d="M900 636V752"/>
+<path marker-start="url(#a)" d="M690 850H588"/>
+<path marker-start="url(#a)" d="M320 986V1074"/>
+<path d="M722 986V1130H588"/>
+<path d="M960 986V1074"/>
+<path d="M960 1190V1290"/>
+<path marker-start="url(#a)" d="M100 1440H70V870H100"/><path marker-start="url(#a)" d="M640 1290V1252H70V870H100"/>
+<path d="M250 1588V1700"/><path d="M540 1588V1700"/>
+<path d="M1180 900H1212V1650H1010V1700"/>
+</g></svg>
+
+<div class="b ours" style="left:100px;top:134px;width:550px;height:162px"><h2>Your phone or browser</h2><p class="role">The web app, or the Android app around it</p><p class="on"><b>Android app:</b> Kotlin, WebView, UnifiedPush</p></div>
+<div class="b shelf" style="left:802px;top:150px;width:378px;height:146px"><h2>Push service</h2><p class="role">Google or your browser’s maker. It only sees encrypted messages.</p></div>
+<p class="l" style="left:270px;top:316px;width:480px">Private Tailscale link, HTTPS.<br>Live updates stream back.</p>
+<p class="l" style="left:1026px;top:322px">Encrypted alerts</p>
+
+<div class="b ours" style="left:100px;top:440px;width:1080px;height:196px"><h2>Web server</h2><p class="role">Chats, threads, approvals, pull requests, factory pages, diffs, search and alerts</p><p class="role">Only the web server holds the key that marks a message as really from you</p><p class="on"><b>Built on</b> Next.js, React, ui-sdk, Tailwind CSS, AG-UI events, Web Push</p></div>
+<p class="l" style="left:270px;top:674px;width:330px">Your messages and answers go in,<br>everything new streams out</p>
+<p class="l" style="left:920px;top:674px;width:280px">Start, stop, approve<br>(private local socket)</p>
+
+<div class="b ours" style="left:100px;top:752px;width:486px;height:234px"><h2>Message bus</h2><p class="role">Carries every message, question, approval and activity line. Every request needs a key.</p><p class="on"><b>Built on</b> plain Node.js HTTP and Postgres notifications</p></div>
+<div class="b ours" style="left:692px;top:752px;width:488px;height:234px"><h2>Runner</h2><p class="role">Starts and restarts agents, runs the factory and schedules, lands pull requests</p><p class="on"><b>Built on</b> Node.js and DBOS, which saves each step so work resumes after a crash</p></div>
+<p class="l" style="left:600px;top:800px;width:90px;text-align:center">Messages</p>
+
+<div class="b shelf" style="left:100px;top:1074px;width:486px;height:152px"><h2>Postgres 17</h2><p class="role">Runs in Docker. Keeps messages, threads and the runner’s saved steps.</p></div>
+<div class="b shelf" style="left:750px;top:1074px;width:430px;height:116px"><h2>OpenShell gateway</h2><p class="role">Creates and guards the sandboxes</p></div>
+<p class="l" style="left:90px;top:1264px;width:350px">Messages, questions and activity</p>
+<p class="l" style="left:340px;top:1016px">Saves and wakes</p>
+<p class="l" style="left:596px;top:1140px;width:134px;text-align:center">Saved steps</p>
+<p class="l" style="left:980px;top:1018px">Runs commands</p>
+
+<div class="b ours" style="left:500px;top:1360px;width:310px;height:188px"><h2 style="font-size:24px">Temmo plugin</h2><p class="role">Hooks and tools that let any agent send, ask, report and request a pull request</p></div>
+<div class="b shelf" style="left:830px;top:1360px;width:310px;height:188px"><h2 style="font-size:24px">Coding agent</h2><p class="role">Claude Code, Codex, Cursor, OpenCode or Pi, with its own copy of the repo</p></div>
+<div class="b shelf" style="left:100px;top:1318px;width:320px;height:270px"><h2 style="font-size:24px">Agents outside a sandbox</h2><p class="role">Sessions you start yourself with full access. They use the same plugin and bus, with your own files and logins.</p></div>
+
+<div class="b shelf" style="left:100px;top:1700px;width:520px;height:152px"><h2>Model providers</h2><p class="role">Your own subscriptions or keys. A model running on this computer works too.</p></div>
+<div class="b shelf" style="left:750px;top:1700px;width:430px;height:152px"><h2>GitHub</h2><p class="role">Branches, pull requests, checks and issues</p></div>
+<p class="l" style="left:556px;top:1638px;width:160px">Only the sites its rules allow</p>
+<p class="l" style="left:750px;top:1638px;width:245px;text-align:right">The runner pushes with your GitHub login</p>
+<p class="l" style="left:100px;top:1876px;width:1080px;font-weight:500">Sandboxed agents never get your GitHub login: they ask the runner to push.</p>
+</body></html>

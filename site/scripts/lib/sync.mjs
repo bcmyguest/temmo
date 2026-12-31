@@ -6,6 +6,8 @@ import { PAGES, demoVideo, localizeMedia, pictureToDuo, rewriteLinks, stripH1, w
 
 /** Images under docs/ that the site publishes in public/media/. */
 export const MEDIA = ['demo.gif'];
+/** The architecture picture, light and dark; a checkout without them publishes the rest. */
+export const PICTURES = ['architecture-light.png', 'architecture-dark.png'];
 /** The demo video files (scripts/demo/encode.mjs); the site plays them in place of the GIF once all are recorded. */
 export const VIDEO_MEDIA = ['demo.webm', 'demo.mp4', 'demo-poster.png'];
 
@@ -22,7 +24,8 @@ export function runSync({ repoRoot, siteRoot, repoUrl, branch, basePath, log = (
 
   const published = new Map(PAGES.map((p) => [p.source, p.slug]));
   const video = VIDEO_MEDIA.every((name) => existsSync(join(repoRoot, 'docs', name)));
-  const media = video ? [...MEDIA, ...VIDEO_MEDIA] : MEDIA;
+  const pictures = PICTURES.filter((name) => existsSync(join(repoRoot, 'docs', name)));
+  const media = [...MEDIA, ...pictures, ...(video ? VIDEO_MEDIA : [])];
   const kindOf = (repoPath) => {
     const abs = join(repoRoot, repoPath);
     if (!existsSync(abs)) return null;

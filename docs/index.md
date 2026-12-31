@@ -44,6 +44,17 @@ The peer hooks and MCP server need only Node 24+ (builtin `fetch`). The operator
 | [Development](development.md) | Tests, CI, releases, the demo |
 | [Verification](verification.md) | Model-based tests, TLA+ specs, `npm run tlc`, the bugs they found |
 
+## How the parts fit together
+
+This is Temmo with the runner and OpenShell added. [More diagrams](architecture-diagrams.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="architecture-dark.png">
+    <img src="architecture-light.png" alt="The parts of Temmo and how they connect. Your phone or browser reaches the web server over Tailscale. The web server uses the message bus and the runner. The runner starts agents in OpenShell sandboxes and pushes to GitHub. The bus and the runner save to Postgres." width="760">
+  </picture>
+</p>
+
 ## What it does
 
 | Event | Claude Code | Codex | Cursor | OpenCode 2 ([plugin](install.md#opencode)) | Action |

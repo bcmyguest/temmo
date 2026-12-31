@@ -74,7 +74,16 @@ sequenceDiagram
   You->>T: Merge
 ```
 
-![Where agents run once you add the runner and OpenShell: you steer from your phone, Temmo runs on your machine, and the agent team works in an OpenShell sandbox](docs/where-agents-run.svg)
+## How the parts fit together
+
+This is Temmo with the runner and OpenShell added.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.png">
+    <img src="docs/architecture-light.png" alt="The parts of Temmo and how they connect. Your phone or browser reaches the web server over Tailscale. The web server uses the message bus and the runner. The runner starts agents in OpenShell sandboxes and pushes to GitHub. The bus and the runner save to Postgres." width="760">
+  </picture>
+</p>
 
 [Architecture](docs/architecture-diagrams.md) · [Security model](docs/security.md)
 
