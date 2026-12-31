@@ -15,7 +15,6 @@ const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
 const BOARD = ["building", "review", "blocked"];
 
 export type NeedsYou = { id: string; title: string; question: string; options: string[] };
-/** A task a lane builds (step "build") or a reviewer checks (step "review"); minutes since its last progress line. */
 /** A building, review or blocked task with the fields the Tasks page's agenda grouping reads (web/lib/task-board.js). */
 export type BoardTask = {
   id: string; title: string; status: string; owner: string; ownerRunningJobs: number; review: { decision?: string; stale?: boolean } | null;
