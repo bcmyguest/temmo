@@ -1,6 +1,7 @@
 // Drives the demo workspace through a recording proxy and keeps every API answer and the first frames of each stream.
 import http from "node:http";
 import { chromium } from "playwright-core";
+import { CONVERSATIONS } from "./conversations.mjs";
 
 const KEEP_STREAM_MS = 6000;
 const KEEP_STREAM_BYTES = 256 * 1024;
@@ -76,7 +77,15 @@ function startProxy(target) {
   })));
 }
 
-/** Opens the workspace and visits the three screens a visitor sees; returns the recording. */
+/** Opens a hash route and waits for its text, then lets the stream settle. */
+async function visit(page, base, hash, text) {
+  await page.goto(base + "/" + hash, { waitUntil: "load" });
+  if (text) await page.getByText(text).first().waitFor({ timeout: 60_000 });
+  await page.getByText("Loading conversation").first().waitFor({ state: "detached", timeout: 60_000 });
+  await page.waitForTimeout(1500);
+}
+
+/** Opens the workspace and visits every screen a visitor can reach; returns the recording. */
 export async function capture(fixtureUrl, { root, recordedAt, executablePath }) {
   const proxy = await startProxy(fixtureUrl);
   let browser;
@@ -90,16 +99,30 @@ export async function capture(fixtureUrl, { root, recordedAt, executablePath }) 
     await page.getByText("Checkout retry backoff").first().click();
     // The thread feed omits the lead's rows; its session chat streams them from the project activity view.
     await page.getByText("Checkout lead").first().click();
-    await page.getByText("Retries now back off").first().waitFor({ timeout: 60_000 });
+    await page.getByText("Retries back off and stop after").first().waitFor({ timeout: 60_000 });
     await page.waitForTimeout(1500);
-    await page.goto(proxy.url + "/#home", { waitUntil: "load" });
+    for (const { project, id, first, sessions } of CONVERSATIONS) {
+      await visit(page, proxy.url, `#project=${project}&level=thread&thread=${id}`, first);
+      // A session chat streams the agent's text and tool steps; the thread feed omits them.
+      for (const [name, text] of sessions) {
+        await page.keyboard.press("Escape");
+        await page.locator("button:not([data-tool-row]):visible", { hasText: name }).first().click();
+        await page.getByText(text).first().waitFor({ timeout: 60_000 });
+        await visit(page, proxy.url, `#project=${project}&level=thread&thread=${id}`, first);
+      }
+    }
+    await visit(page, proxy.url, "#home", "Open Decisions");
     await page.getByText("Open Decisions").first().click();
     await page.getByText("git push -u origin checkout-retry").first().waitFor({ timeout: 60_000 });
     await page.waitForTimeout(1500);
-    await page.goto(proxy.url + "/#project=harbor-web", { waitUntil: "load" });
-    await page.locator("button, a, [role=tab]").filter({ hasText: /^Tasks/ }).first().click();
-    await page.getByText("Backlog").first().waitFor({ timeout: 60_000 });
-    await page.waitForTimeout(1500);
+    for (const project of ["harbor-web", "harbor-api"]) {
+      await visit(page, proxy.url, `#project=${project}`, null);
+      await page.locator("button, a, [role=tab]").filter({ hasText: /^Tasks/ }).first().click();
+      await page.getByText("Backlog").first().waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(1500);
+      await page.locator("button, a, [role=tab]").filter({ hasText: /^PRs|^Pull/ }).first().click();
+      await page.waitForTimeout(1500);
+    }
   } finally {
     // Closed on failure too: an open proxy server keeps the build process alive.
     await browser?.close();

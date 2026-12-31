@@ -98,7 +98,10 @@
     const entry = entries[keyOf(url)];
     if (entry && entry.stream) return Promise.resolve(stream(entry.frames));
     if (entry) return Promise.resolve(new Response(entry.body, { status: entry.status, headers: { "Content-Type": entry.type } }));
-    if (url.pathname === "/api/events") return Promise.resolve(stream(""));
+    // A stream the recording lacks ends with a problem event, which the app shows as an error.
+    if (url.pathname === "/api/events") return Promise.resolve(stream('event: problem\ndata: {"error":"Not recorded in this demo"}\n\n'));
+    // Logged as an error so a test sees a request the recording lacks.
+    console.error("Not recorded in the demo: " + url.pathname);
     return Promise.resolve(json(404, { error: "Not in the demo" }));
   };
   navigator.sendBeacon = () => true;
