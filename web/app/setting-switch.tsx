@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type Answer<T> = { ok: true; body: T } | { ok: false; error: string };
@@ -47,7 +48,8 @@ export function SettingSwitch({ id: named, title, about, folded, checked, disabl
       </Switch>
     </div>
     <div id={id + "-about"} className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {folded ? <details><summary className="flex min-h-11 cursor-pointer list-none items-center text-sm text-foreground [&::-webkit-details-marker]:hidden">{folded}</summary><p>{about}</p></details> : <p>{about}</p>}
+      {folded ? <details className="group"><summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"/>{folded}</summary><p>{about}</p></details> : <p>{about}</p>}
       {children}
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}

@@ -149,7 +149,12 @@ function Actions({ pr, busy, autoMerge, land }: { pr: PrRow; busy: boolean; auto
   const { auto, direct } = refusalsOf(pr);
   // A direct merge exists only while auto-merge is off (lib/pr-flow.ts); with it on, the gate decides.
   const approve = autoMerge && pr.gate.merge, merge = !autoMerge && direct.length === 0;
-  if (!approve && !merge) return <p className="text-xs break-words">Not ready: {(autoMerge ? auto : direct).map(plain).join(", ")}</p>;
+  // An approved PR with green checks that auto-merge refuses only for its risk.
+  const landAnyway = autoMerge && !pr.gate.merge && pr.approved && pr.checks === "success";
+  if (!approve && !merge) return <div className="text-xs break-words">
+    <p>Not ready: {(autoMerge ? auto : direct).map(plain).join(", ")}</p>
+    {landAnyway && <p className="text-muted-foreground">To land it anyway, merge it on GitHub or turn auto-merge off.</p>}
+  </div>;
   return <div className="flex flex-wrap gap-2">
     {approve && <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => land(false)}>Approve and land</Button>}
     {merge && <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => land(true)}>Merge now</Button>}
