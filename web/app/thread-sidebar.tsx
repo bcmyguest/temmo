@@ -289,7 +289,7 @@ export function ThreadSidebar(props: SidebarProps) {
                 {summary && <span className="text-xs text-muted-foreground" data-project-counts={row.id}>{summary}</span>}
               </div>
             </button>
-            {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={props.openFactory}/>}
+            {factory && props.openFactory && <FactoryButton project={row.id} factory={factory} disabled={disabled} open={project => navigate({ project, level: "factory" })}/>}
           </li>;
         })}
         {props.openRepo && <li><button type="button" onClick={props.openRepo} disabled={disabled}

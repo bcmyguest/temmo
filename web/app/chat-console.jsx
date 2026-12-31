@@ -67,7 +67,7 @@ import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
-import { FactoryControl, FactoryLine } from "./factory-control";
+import { FactoryButton, FactoryControl, FactoryLine } from "./factory-control";
 import { FactoryPage } from "./factory-page";
 import { ContextChip } from "./context-chip";
 import { MessageSearch } from "./message-search";
@@ -655,6 +655,7 @@ export function Console({ account }) {
             <h1 className="line-clamp-2 text-base font-semibold leading-tight wrap-anywhere">{project}</h1>
           </> : <>
             {!projectsView && !settingsView && <p className="truncate text-xs text-muted-foreground">{home || (prsView && !selected.project) ? "All projects" : project ? "Project · " + project : "Project"}</p>}
+            {project && !home && !prsView && !data.hosted && data.factories?.[project] && <FactoryButton project={project} factory={data.factories[project]} disabled={!ready} open={name => navigate({ project: name, level: "factory" })}/>}
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
           </>}
         </div>

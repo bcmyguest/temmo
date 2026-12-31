@@ -10,7 +10,7 @@ import { Input } from "@ui-sdk/react/input";
 import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input";
 import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import { cn } from "@/lib/utils";
-import { DAYS, DAY_NAMES, FACTORY_STATES, nextTickText, saveLimits, stateLabel, statusParts } from "@/lib/factory-state";
+import { DAYS, DAY_NAMES, FACTORY_STATES, factoryWord, nextTickText, saveLimits, stateLabel, statusParts } from "@/lib/factory-state";
 
 export type FactoryName = "off" | "draining" | "running" | "scheduled";
 export type FactoryPlan = { timeZone: string; window: { days: number[]; start: string; end: string } | null; runsPerDay: number | null };
@@ -45,9 +45,9 @@ const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-
 /** A project's factory state as a button that opens the sheet. */
 export function FactoryButton({ project, factory, disabled, open }: { project: string; factory: FactoryBrief; disabled?: boolean; open: (project: string) => void }) {
   const Icon = ICONS[factory.state];
-  return <button type="button" disabled={disabled} onClick={() => open(project)} aria-haspopup="dialog" aria-label={factory.state === "off" ? `Factory off in ${project}` : `Factory in ${project}: ${stateLabel(factory.state)}`}
+  return <button type="button" disabled={disabled} onClick={() => open(project)} aria-label={`${factoryWord(factory.state)} in ${project}`}
     className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground disabled:opacity-50 max-md:min-h-11">
-    <Icon aria-hidden className="size-3.5"/>{factory.state === "off" ? "Factory off" : stateLabel(factory.state)}
+    <Icon aria-hidden className="size-3.5"/>{factoryWord(factory.state)}
   </button>;
 }
 
