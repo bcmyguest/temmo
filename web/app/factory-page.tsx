@@ -6,8 +6,14 @@ import { Settings2 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { selectionHash } from "@/lib/selection.js";
+import { ago } from "@/lib/age";
+import { groupBoard } from "@/lib/factory-groups";
+import { stoppedNote } from "@/lib/task-board";
+import { ownerStatesOf } from "@/lib/session-state";
+import type { Agent } from "@/lib/thread-groups";
 import { askFactory, FactoryControl, type FactoryStatus } from "./factory-control";
-import type { FactoryHome, Landed, NeedsYou, Stopped, Working } from "../../lib/factory-home.ts";
+import { agentLabel } from "./thread-agent-line";
+import type { BoardTask, FactoryHome, Landed, NeedsYou } from "../../lib/factory-home.ts";
 
 type Loaded = { status: FactoryStatus; home: FactoryHome };
 type View = { kind: "loading" } | { kind: "none"; error: string } | { kind: "failed"; error: string } | { kind: "ready"; data: Loaded };
@@ -20,7 +26,7 @@ const LINK = "inline-flex min-h-11 items-center justify-center rounded-md border
 const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const STEPS = ["Build", "Check", "Review", "Land"];
 // The step a task is at: a build is in Build, a review has built and checked, so Review is the step in progress.
-const CURRENT: Record<Working["step"], number> = { build: 0, review: 2 };
+const CURRENT: Record<"build" | "review", number> = { build: 0, review: 2 };
 
 const plural = (count: number, word: string) => `${count} ${count === 1 ? word : word + "s"}`;
 const taskHref = (project: string, id: string) => "#" + selectionHash({ level: "tasks", project, task: id });
@@ -55,7 +61,7 @@ function Section({ title, count, link, children }: { title: string; count?: numb
   </section>;
 }
 
-function Steps({ step }: { step: Working["step"] }) {
+function Steps({ step }: { step: "build" | "review" }) {
   const current = CURRENT[step];
   return <ol className="mt-3 flex gap-1 text-[0.6875rem] text-muted-foreground">
     {STEPS.map((name, index) => <li key={name} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1 before:block before:h-1 before:rounded-sm before:bg-muted",
@@ -72,18 +78,19 @@ function NeedCard({ project, item }: { project: string; item: NeedsYou }) {
   </article>;
 }
 
-function WorkingCard({ item }: { item: Working }) {
+function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{[item.owner, item.activity || "no progress yet", `${item.minutes} min`].filter(Boolean).join(" · ")}</p>
-    <Steps step={item.step}/>
+    <p className="mt-0.5 text-sm text-muted-foreground">{[owner, item.activity || "no progress yet", "updated " + ago(item.at, now)].join(" · ")}</p>
+    <Steps step={item.status === "review" ? "review" : "build"}/>
   </article>;
 }
 
-function StoppedCard({ project, item }: { project: string; item: Stopped }) {
+function StoppedCard({ project, item, note }: { project: string; item: BoardTask; note: string }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{item.last || "No progress line."}</p>
+    <p className="mt-0.5 text-sm text-muted-foreground">{note}</p>
+    {item.activity && <p className="text-sm text-muted-foreground">{item.activity}</p>}
     <a href={taskHref(project, item.id)} className={cn(LINK, "mt-2 w-full")}>Open in Tasks</a>
   </article>;
 }
@@ -95,8 +102,8 @@ function LandedRow({ item }: { item: Landed }) {
   </li>;
 }
 
-/** The phone's Factory page for one project. */
-export function FactoryPage({ project, load = loadFactory }: { project: string; load?: typeof loadFactory }) {
+/** The phone's Factory page for one project; agents and now are the snapshot's sessions and clock, as the Tasks page reads them. */
+export function FactoryPage({ project, agents = [], now, load = loadFactory }: { project: string; agents?: Agent[]; now: number; load?: typeof loadFactory }) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -120,7 +127,13 @@ export function FactoryPage({ project, load = loadFactory }: { project: string; 
   const off = status.state === "off";
   const running = status.state === "running" || status.state === "scheduled";
   const tick = status.tick && "everyMs" in status.tick ? `checks for work every ${Math.round(status.tick.everyMs / MINUTE_MS)} min` : "";
-  const headline = off ? "Factory is off" : status.state === "draining" ? "Factory is pausing" : home.working.length ? `Working on ${plural(home.working.length, "task")}` : "Factory is on";
+  const owners = ownerStatesOf(agents, now);
+  const { working, stopped } = groupBoard(home.board, owners);
+  const nameOf = (address: string) => {
+    const agent = agents.find(item => item.id === address);
+    return agent ? agentLabel(agent.id, agent.model) : address ? agentLabel(address) : "No agent";
+  };
+  const headline = off ? "Factory is off" : status.state === "draining" ? "Factory is pausing" : working.length ? `Working on ${plural(working.length, "task")}` : "Factory is on";
   const subline = off ? `${plural(home.ready, "task")} ${home.ready === 1 ? "is" : "are"} ready to build`
     : [`${home.landedToday.length} landed today`, tick].filter(Boolean).join(" · ");
   const change = async (state: "running" | "draining") => {
@@ -153,11 +166,11 @@ export function FactoryPage({ project, load = loadFactory }: { project: string; 
     {home.needsYou.length > 0 && <Section title="Needs you" count={home.needsYou.length}>
       <div className="space-y-2">{home.needsYou.map(item => <NeedCard key={item.id} project={project} item={item}/>)}</div>
     </Section>}
-    {home.working.length > 0 && <Section title="Working now" count={home.working.length}>
-      <div className="space-y-2">{home.working.map(item => <WorkingCard key={item.id} item={item}/>)}</div>
+    {working.length > 0 && <Section title="Working now" count={working.length}>
+      <div className="space-y-2">{working.map(item => <WorkingCard key={item.id} item={item} owner={nameOf(item.owner)} now={now}/>)}</div>
     </Section>}
-    {home.stopped.length > 0 && <Section title="Stopped" count={home.stopped.length}>
-      <div className="space-y-2">{home.stopped.map(item => <StoppedCard key={item.id} project={project} item={item}/>)}</div>
+    {stopped.length > 0 && <Section title="Stopped" count={stopped.length}>
+      <div className="space-y-2">{stopped.map(item => <StoppedCard key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)}/>)}</div>
     </Section>}
     <Section title="Up next" link={{ href: "#" + selectionHash({ level: "tasks", project }), label: "See all" }}>
       {home.upNext.length

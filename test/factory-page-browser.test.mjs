@@ -16,12 +16,14 @@ const PAGES = ["Factory", "Threads", "Tasks", "PRs"];
 // Invented values only; the titles and owners are illustrative.
 const status = state => ({ state, ticks: true, starts: state !== "off", held: false, runs: { inFlight: state === "off" ? 0 : 1, cap: 1 }, lanes: 3,
   today: { runs: 2, ceiling: null, resetsAt: NOW + 60 * MIN }, plan: null, timeZone: "America/Toronto", tick: { at: NOW + 5 * MIN, everyMs: 10 * MIN } });
-const home = over => ({ needsYou: [], working: [], stopped: [], ready: 0, upNext: [], landedToday: [], landedWeek: 0, ...over });
+const task = (id, title, status, over) => ({ id, title, status, owner: "", ownerRunningJobs: 0, review: null, updated: over.at, last: null, ...over });
+const home = over => ({ needsYou: [], board: [], ready: 0, upNext: [], landedToday: [], landedWeek: 0, ...over });
 const RUNNING = home({
   needsYou: [{ id: "m1", title: "Merge the phone back-button fix?", question: "All checks pass. Reviewed as low risk.", options: ["Merge", "Hold"] }],
-  working: [{ id: "w1", title: "Allow or deny from a notification", owner: "qwen#1", activity: "running the tests", minutes: 12, step: "build" },
-    { id: "w2", title: "Jump between your own prompts", owner: "qwen#2", activity: "writing the change", minutes: 3, step: "build" }],
-  stopped: [{ id: "s1", title: "Setup checks for the sandbox", last: "tests failed" }],
+  // A build whose owner runs jobs counts as working, as on the Tasks page; the blocked task is stopped.
+  board: [task("w1", "Allow or deny from a notification", "building", { owner: "qwen#1", ownerRunningJobs: 1, activity: "running the tests", at: NOW - 12 * MIN }),
+    task("w2", "Jump between your own prompts", "building", { owner: "qwen#2", ownerRunningJobs: 1, activity: "writing the change", at: NOW - 3 * MIN }),
+    task("s1", "Setup checks for the sandbox", "blocked", { activity: "tests failed", at: NOW - 120 * MIN })],
   ready: 1, upNext: [{ id: "u1", title: "Back closes the open menu on phones" }],
   landedToday: [{ id: "l1", title: "Home shows what changed", at: NOW - 30 * MIN }], landedWeek: 4,
 });

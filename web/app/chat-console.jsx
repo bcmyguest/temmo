@@ -904,7 +904,7 @@ export function Console({ account }) {
           <ScrollButton className="pointer-events-auto shadow-raised" aria-label="Scroll to newest"/>
         </div>
       </ChatContainerRoot>)}
-      {(prsView || factoryView) && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={(factoryView ? "factory " : "prs ") + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{factoryView ? <FactoryPage project={project}/> : <PrFlow/>}</div>}
+      {(prsView || factoryView) && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={(factoryView ? "factory " : "prs ") + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{factoryView ? <FactoryPage key={project} project={project} agents={data.agents} now={now}/> : <PrFlow/>}</div>}
       {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>

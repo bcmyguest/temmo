@@ -1,5 +1,5 @@
-// The Factory page's data for one project: what needs the operator, what builds or reviews now, what stopped, what is ready,
-// and what landed today and this week. Pure: callers pass the task list and the clock.
+// The Factory page's data for one project: what needs the operator, the open board tasks (the client splits them by owner),
+// what is ready, and what landed today and this week. Pure: callers pass the task list and the clock.
 import { sortTasks } from "./task-order.ts";
 // oxlint-disable-next-line typescript/no-explicit-any -- task records are JSON from the task store
 type Json = any;
@@ -12,14 +12,18 @@ const TEXT_MAX = 200;
 const UP_NEXT = 3;
 const MINUTE_MS = 60_000;
 const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
+const BOARD = ["building", "review", "blocked"];
 
 export type NeedsYou = { id: string; title: string; question: string; options: string[] };
 /** A task a lane builds (step "build") or a reviewer checks (step "review"); minutes since its last progress line. */
-export type Working = { id: string; title: string; owner: string; activity: string; minutes: number; step: "build" | "review" };
-export type Stopped = { id: string; title: string; last: string };
+/** A building, review or blocked task with the fields the Tasks page's agenda grouping reads (web/lib/task-board.js). */
+export type BoardTask = {
+  id: string; title: string; status: string; owner: string; ownerRunningJobs: number; review: { decision?: string; stale?: boolean } | null;
+  updated: number; last: { at: number } | null; activity: string; at: number;
+};
 export type Landed = { id: string; title: string; at: number };
 export type FactoryHome = {
-  needsYou: NeedsYou[]; working: Working[]; stopped: Stopped[]; ready: number; upNext: { id: string; title: string }[];
+  needsYou: NeedsYou[]; board: BoardTask[]; ready: number; upNext: { id: string; title: string }[];
   landedToday: Landed[]; landedWeek: number;
 };
 
@@ -42,17 +46,16 @@ function latest(task: Json): Latest {
   return { text: clip(last?.text), at: Number.isSafeInteger(last?.at) ? last.at : Number(task.updated) || 0 };
 }
 
-function working(tasks: Json[], now: number): Working[] {
-  return tasks
-    .filter(task => task.status === "building" || task.status === "review")
-    .map(task => {
-      const last = latest(task);
-      return { id: task.id, title: clip(task.title), owner: clip(task.owner), activity: last.text, minutes: Math.max(0, Math.floor((now - last.at) / MINUTE_MS)), step: task.status === "review" ? "review" : "build" };
-    });
-}
-
-function stopped(tasks: Json[]): Stopped[] {
-  return tasks.filter(task => task.status === "blocked").map(task => ({ id: task.id, title: clip(task.title), last: latest(task).text }));
+// The board fields the client needs: the owner, the review verdict and the two times its ages read.
+function board(tasks: Json[]): BoardTask[] {
+  return tasks.filter(task => BOARD.includes(task.status)).map(task => {
+    const last = latest(task);
+    return {
+      id: task.id, title: clip(task.title), status: task.status, owner: clip(task.owner), ownerRunningJobs: Number(task.ownerRunningJobs) || 0,
+      review: task.review ? { decision: task.review.decision, stale: Boolean(task.review.stale) } : null,
+      updated: Number(task.updated) || 0, last: task.last?.at ? { at: task.last.at } : null, activity: last.text, at: last.at,
+    };
+  });
 }
 
 // A ready task is decided (the UI's "Ready") and every task it is blocked by is done.
@@ -75,8 +78,7 @@ export function factoryHome({ tasks = [], now }: { tasks?: Json[]; now: number }
   const merged = landed(tasks, now);
   return {
     needsYou: needsYou(tasks),
-    working: working(tasks, now),
-    stopped: stopped(tasks),
+    board: board(tasks),
     ready: ready(tasks).length,
     upNext: sortTasks(ready(tasks)).slice(0, UP_NEXT).map(task => ({ id: task.id, title: clip(task.title) })),
     landedToday: merged.today,

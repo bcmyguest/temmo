@@ -1,4 +1,4 @@
-// The Factory page's sections from the task store: what needs the operator, what builds or reviews, what stopped, what is ready, and what landed.
+// The Factory page's sections from the task store: what needs the operator, the open board tasks, what is ready, and what landed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { factoryHome } from "../lib/factory-home.ts";
@@ -9,23 +9,25 @@ const MIN = 60_000;
 const at = (minutesAgo) => NOW - minutesAgo * MIN;
 const merged = (id, minutesAgo) => ({ at: at(minutesAgo), by: "merge-sweep", text: `merged #${id} at ${"a".repeat(40)}` });
 
-test("a building task shows its owner, its newest progress line and the minutes since it", () => {
+test("a building task carries its owner, its newest progress line and when that line was written", () => {
   const home = factoryHome({ now: NOW, tasks: [{ id: "a", title: "Allow or deny", status: "building", owner: "qwen#2", updated: at(12),
     progress: [{ at: at(30), by: "qwen#2", text: "writing the change" }, { at: at(12), by: "qwen#2", text: "running the tests" }] }] });
-  assert.deepEqual(home.working, [{ id: "a", title: "Allow or deny", owner: "qwen#2", activity: "running the tests", minutes: 12, step: "build" }]);
+  assert.deepEqual(home.board, [{ id: "a", title: "Allow or deny", status: "building", owner: "qwen#2", ownerRunningJobs: 0, review: null,
+    updated: at(12), last: null, activity: "running the tests", at: at(12) }]);
 });
 
-test("a task in review is at the Review step, and a task with no progress counts from its update time", () => {
+test("a review carries its verdict, and a task with no progress line counts from its update time", () => {
   const home = factoryHome({ now: NOW, tasks: [
-    { id: "r", title: "Review me", status: "review", owner: "codex#1", updated: at(5), progress: [] },
-    { id: "b", title: "Build me", status: "building", owner: "qwen#3", updated: at(40), progress: [] },
+    { id: "r", title: "Review me", status: "review", owner: "codex#1", updated: at(5), review: { decision: "", stale: true }, progress: [] },
+    { id: "b", title: "Build me", status: "building", owner: "qwen#3", updated: at(40), ownerRunningJobs: 2, last: { at: at(9) }, progress: [] },
   ] });
-  assert.deepEqual(home.working.map(({ id, step, minutes, activity }) => [id, step, minutes, activity]), [["r", "review", 5, ""], ["b", "build", 40, ""]]);
+  assert.deepEqual(home.board.map(({ id, review, at: when, ownerRunningJobs, last }) => [id, review, when, ownerRunningJobs, last]),
+    [["r", { decision: "", stale: true }, at(5), 0, null], ["b", null, at(40), 2, { at: at(9) }]]);
 });
 
-test("a blocked task is stopped with its newest progress line", () => {
+test("a blocked task is on the board with its newest progress line", () => {
   const home = factoryHome({ now: NOW, tasks: [{ id: "s", title: "Setup checks", status: "blocked", progress: [{ at: at(60), text: "tests failed" }] }] });
-  assert.deepEqual(home.stopped, [{ id: "s", title: "Setup checks", last: "tests failed" }]);
+  assert.equal(home.board[0].activity, "tests failed");
 });
 
 test("a merge question the sweep or land asked is needs-you until it is answered", () => {
@@ -70,5 +72,5 @@ test("landed today counts local-day merges newest first; the week counts seven d
 });
 
 test("an empty store gives empty sections and zero counts", () => {
-  assert.deepEqual(factoryHome({ now: NOW }), { needsYou: [], working: [], stopped: [], ready: 0, upNext: [], landedToday: [], landedWeek: 0 });
+  assert.deepEqual(factoryHome({ now: NOW }), { needsYou: [], board: [], ready: 0, upNext: [], landedToday: [], landedWeek: 0 });
 });
