@@ -90,3 +90,13 @@ test("the API refuses a foreign origin, a bad value and another method", async (
   assert.equal(stored().limitAction, undefined, "the refused write changed nothing");
   assert.equal((await ask(env, "DELETE")).status, 405);
 });
+
+test("a GET without an Origin header answers, and a cross-origin PUT is still refused", async (t) => {
+  const { env, stored } = await setup(t);
+  const got = await limitActionApi(new Request(`${origin}/api/limit-action`, { method: "GET" }), env);
+  assert.equal(got.status, 200);
+  assert.deepEqual(await got.json(), { limitAction: "replace" });
+  const put = await ask(env, "PUT", { limitAction: "wait" }, { origin: "http://evil.example" });
+  assert.equal(put.status, 403);
+  assert.equal(stored().limitAction, undefined, "the refused write changed nothing");
+});
