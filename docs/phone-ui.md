@@ -191,7 +191,7 @@ The UI service archives events under its state directory while it runs, includin
 
 The index is `ui-history/<name>.search.sqlite` in the state directory, an SQLite FTS5 copy of the messages in the UI event history. A worker thread per bus (`web/server/search-worker.ts`) builds it and answers queries. Secrets are masked before a message is indexed, so a masked secret cannot be searched for. The file is a cache: delete it with the UI stopped and the next start rebuilds it. A changed secret or `INDEX_VERSION` rebuilds it too. While it builds, results say that older messages are still being indexed. The build pauses 50 ms between batches of 200 events, so it takes minutes and the history's writer gets its turn. A failed write, as on a full disk, leaves the indexed messages searchable and is tried again after 2 s, then 4 times longer each time, up to 5 minutes. Only a damaged file is deleted and rebuilt.
 
-Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and after a search when the last fetch is over 5 seconds old (`archiveThreadPosts` in `web/server/ui.ts`). A search never waits for that fetch, so a post from an unopened thread can take a minute to be found.
+Thread topics are open only while someone reads the thread, so the server fetches the posts of threads with new activity once a minute, and after a search when the last fetch is over 5 seconds old (`web/server/thread-post-archive.ts`). A search never waits for that fetch, so a post from an unopened thread can take a minute to be found.
 
 ### Subagents
 

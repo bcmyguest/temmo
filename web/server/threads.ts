@@ -8,6 +8,7 @@ import { channelClient, type ChannelClient } from "../../lib/thread-channel-stor
 import { parseEnvelope } from "../../lib/messaging.ts";
 import { attachmentOf } from "../../lib/attachment-cache.ts";
 import type { ThreadSeen } from "../../lib/thread-seen.ts";
+import { cameBack } from "../../lib/thread-closing.ts";
 
 const SYNC_DELAY_MS = 1000;
 const OPS = ["list", "get", "create", "rename", "status", "pin", "archive", "attach-pr", "detach-pr", "move-session", "listen", "messages", "seen"];
@@ -18,7 +19,7 @@ const POST_CACHE_MS = 5000;
 // oxlint-disable-next-line typescript/no-explicit-any -- threads and op inputs are JSON from the bus and the browser
 type Json = any;
 type ThreadsCfg = SessionCfg & ThreadClientConfig & { root?: string };
-type ThreadClient = ReturnType<typeof threadClient> & Partial<ChannelClient>;
+export type ThreadClient = ReturnType<typeof threadClient> & Partial<ChannelClient>;
 
 function reject(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
@@ -146,7 +147,10 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
       // Sessions of a thread without a worktree go too: the sync gives the thread their folder.
       const known = new Set(threads.filter(thread => thread.worktree).flatMap(thread => thread.sessions));
       const base = root();
-      const all = threadSessionsOf({ sessions: listSessions(cfg), owned, root: base, prompts: prompts() });
+      const registered = listSessions(cfg);
+      // New work in a thread that closed by itself brings it back.
+      for (const thread of cameBack(threads, registered)) await client.update(thread.id, { status: "active" });
+      const all = threadSessionsOf({ sessions: registered, owned, root: base, prompts: prompts() });
       // A known lead goes too when its thread's title would change, so the sync renames the thread.
       const byAddress = new Map(all.map(session => [session.address, session]));
       const retitle = new Set(threads.flatMap(thread => {
@@ -277,5 +281,5 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
 
   // channels: the bus client a thread-channel post resolves its listeners with, or null when the store has none.
   const channels = client.channel && client.setListening && client.messages && client.listeners ? client as ChannelClient : null;
-  return { list: listFor, refresh, sync, startIn, claim, succeed, handle, channels, close: () => clearTimeout(timer) };
+  return { list: listFor, refresh, sync, startIn, claim, succeed, handle, channels, client, close: () => clearTimeout(timer) };
 }

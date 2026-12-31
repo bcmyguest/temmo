@@ -13,10 +13,11 @@ import { projectRows, projectSummary } from "@/lib/project-rows";
 import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadAgents, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { helperRows, isHelper } from "@/lib/helper-threads";
 import { AutomationRuns } from "./automation-runs";
-import { HelperOf, HelperStates, HelperThreads } from "./helper-threads";
+import { HelperThreads } from "./helper-threads";
 import { ITEM, LABEL, MENU, SEP } from "./menu-classes";
 import { PrBadges } from "./pr-badges";
 import { ThreadMenu } from "./thread-menu";
+import { ThreadStates } from "./thread-states";
 export { ITEM, LABEL, MENU } from "./menu-classes";
 import { ArchiveInactiveDialog, RenameDialog } from "./thread-dialogs";
 import { AgentName, HarnessMark } from "./agent-mark";
@@ -149,9 +150,7 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
       </span>}
       {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
       {busy > 0 && <span className="flex items-center gap-1.5 text-xs text-foreground"><Dot state="working" silent/>{busy} working</span>}
-      <HelperStates thread={row}/>
-      <HelperOf parent={row.parent} project={project}/>
-      {held && <span data-held className="flex items-center gap-1.5"><Dot state="afk" silent/><StateText state="afk"/></span>}
+      <ThreadStates row={row} project={project} held={held}/>
       </button>
       {act && <ThreadMenu row={row} label={label} act={act} rename={rename} disabled={disabled} project={project} now={now}/>}
       {sessions.length + helpers.length > 0 && <button type="button" aria-expanded={!shut} aria-label={(shut ? "Show" : "Hide") + " sessions in " + label} onClick={() => setShut(!shut)}

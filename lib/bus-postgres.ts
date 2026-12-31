@@ -14,6 +14,7 @@ import type pg from "pg";
 import { DEFAULT_RETENTION_MS, parseSince, type BusEvent, type PublishInput } from "./bus.ts";
 import { FILE_EXT, fileType } from "./bus-files.ts";
 import { PG_CONNECT_TIMEOUT_MS } from "./postgres.ts";
+import { reopenClosed } from "./thread-closing.ts";
 import { THREAD_ID, createThreadStore, migrateThreads } from "./threads.ts";
 import { createThreadChannelStore, migrateThreadChannels } from "./thread-channel-store.ts";
 
@@ -175,6 +176,7 @@ export async function openPostgresBusStore({ url, filesDir, retentionMs = DEFAUL
           [PUBLISH_LOCK, topic, time, message, title, attachment ? JSON.stringify(attachment) : null, THREAD_ID.test(threadId ?? "") ? threadId : null, verified === true, channel, key ?? null],
         );
         id = rows[0]?.id;
+        if (id !== undefined && THREAD_ID.test(threadId ?? "")) await reopenClosed(client, schema, threadId as string, Date.now()).catch(() => {});
         if (id === undefined) return rowEvent((await client.query<EventRow>(`SELECT * FROM ${schema}.events WHERE publish_key = $1`, [key])).rows[0]);
       } finally {
         client.release();

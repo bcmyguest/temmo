@@ -85,6 +85,9 @@ import { deployHold } from "./deploy-hold.ts";
 import { onMain, shippedSinceCheckIn } from "./shipped.ts";
 import { homeSinceField, homeSeenAction } from "./since.ts";
 import { createMergedPrs } from "./merged-prs.ts";
+import { createPostArchive } from "./thread-post-archive.ts";
+import { createThreadClosing, type ClosingProject } from "./thread-closing.ts";
+import { archiveIdleSweepEnabled } from "../../lib/archive-idle.ts";
 import { ourMetadata } from "../../lib/names.ts";
 import { awaitingReviews, taskBoard } from "./task-board.ts";
 import { advanceRun, listRuns, rolesByAddress, startRun, switchRunRole } from "../../lib/pattern-runs.ts";
@@ -126,7 +129,7 @@ import { previewsUi } from "./previews.ts";
 import { CARD_TTL_MS, PREVIEW_ID, PREVIEW_TOOL, previewRequest, previewsEnabled, tailnetAddress } from "../../lib/previews.ts";
 import { runInTerminalEnabled, runWaitingSessions } from "../../lib/run-terminal.ts";
 import { projectThreads } from "./threads.ts";
-import { seenFile, threadSeen } from "../../lib/thread-seen.ts";
+import { newestSeen, seenFile, threadSeen } from "../../lib/thread-seen.ts";
 import { THREAD_ID } from "../../lib/threads.ts";
 import { SENT_FILE, isPicks, openPrs, prComments } from "./pr-comments.ts";
 import { emptyProject, startableConfigs } from "./empty-project.ts";
@@ -160,8 +163,6 @@ const HANDOFF_TIMEOUT_MS = 300_000;
 const ACTIONS = ["history", "messages", "send", "reply", "nudge", "queue", "compact", "model", "wake", "afk", "alerts", "close", "reopen", "delete","approve", "a2ui", "start", "models", "dispose", "team", "interrupt", "end", "handoff", "check", "continue", "login", "command", "commands", "pattern", "decide", "move-task", "continue-builder", "recover-builder", "project-pause", "factory", "land-reviews", "land", "pr-land", "create-pr", "pr-comments", "review", "skip", "request-outcome", "approve-outcome", "accept-outcome", "shipped-seen", "home-seen", "thread", "clear-history", "search", "around"];
 const HOSTED_ACTIONS = new Set(["history", "messages", "send", "reply", "afk", "approve", "a2ui", "skip"]);
 const START_GAP_MS = 10_000;
-const THREAD_ARCHIVE_MS = 60_000;
-const SEARCH_ARCHIVE_MS = 5000;
 const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REFRESH_MS = 10_000;
 const PARENT = /^[a-z0-9-]{1,24}#[a-f0-9]{16}$/;
@@ -628,11 +629,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   const hubs = new Map();
   // One message index per hub, over that hub's history.
   const searches = new Map<Json, ReturnType<typeof createSearch>>();
-  // The newest post time each thread topic was archived at, and the pass doing it.
-  const archivedPosts = new Map<string, number>();
-  let archiving: Promise<void> | null = null;
-  let archivedAt = 0;
-  let archiveTimer: NodeJS.Timeout | null = null;
   const known = new Set();
   // Projects deleted in this process; they stay hidden until the next start.
   const removed = new Set();
@@ -668,6 +664,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
   const cardWork = createSessionCardWork({ env, broadcast });
   const mergedPrs = createMergedPrs({ broadcast });
+  const postArchive = createPostArchive(() => projects.values());
+  // The same switch as the daily quiet sweep.
+  const threadClosing = createThreadClosing({ enabled: () => archiveIdleSweepEnabled(env), projects: closingProjects });
   const updatesHold = hosted ? null : deployHold(env);
   const runTerminal = runTerminalUi({ env, hosted, broadcast, notify: (project, request) => notifier && buzzes(readAlertLevel(env), "question")
     && notifier.notify(project + ":" + request.id, notice({ project, kind: "approval", id: request.id, sender: request.session, tool: "run in terminal", text: request.reason, important: true })).catch(() => {}) });
@@ -1825,6 +1824,19 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return project.places.list;
   }
 
+  /** Every project's threads with what their sessions do and wait for, as the closing pass reads them. */
+  function closingProjects(): ClosingProject[] {
+    const { mode: { mode } } = explainMode(modeRecord([...projects.values()]));
+    return [...projects.values()].filter(item => item.threads && !item.failed).map(item => {
+      const list = agents(item, lastMessages(item)), runs = listRuns(item.cfg), questions = projectTaskQuestions(item, runs, list);
+      const seen = newestSeen(seenFile(item.cfg.stateDir, item.cfg.project));
+      return { project: item.cfg.project, root: taskRoot(item), threads: item.threads.list().map((thread: Json) => ({ ...thread, seenAt: seen.get(thread.id) ?? null })),
+        agents: sessionCards(item, list, mode, questions), items: projectWaiting(item, runs, list, questions).items, client: item.threads.client, refresh: item.threads.refresh,
+        branches: new Map(listSessions(item.cfg).map((session: Json) => [session.id, String(session.branch || "")])),
+        liveRuns: new Set(runs.filter((run: Json) => ["running", "suspended"].includes(run.status)).map((run: Json) => String(run.id))) };
+    });
+  }
+
   // A project's checkout, for the git reads behind review packets; "" when it is unregistered or missing.
   function taskRoot(project: Json) {
     try { return projectRoot(project.cfg.project, env); } catch { return ""; }
@@ -2285,26 +2297,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     });
   }
 
-  // Thread topics are open only while someone reads the thread, so search fetches the posts of the others.
-  function archiveThreadPosts(): Promise<void> {
-    if (archiving || Date.now() - archivedAt < SEARCH_ARCHIVE_MS) return archiving ?? Promise.resolve();
-    const pass = async () => {
-      for (const project of projects.values()) {
-        for (const thread of project.threads?.list() ?? []) {
-          const newest = Math.max(thread.lastPostAt ?? 0, thread.ownPostAt ?? 0);
-          if (closed) return;
-          if ((archivedPosts.get(thread.id) ?? -1) >= newest) continue;
-          // An unreachable bus leaves the thread for the next pass.
-          await project.hub.archive(threadTopic(project.cfg.project, thread.id)).then(() => archivedPosts.set(thread.id, newest), () => {});
-        }
-      }
-    };
-    archiving = pass().catch(error => {
-      console.error(maskCredentials(`temmo-ui: fetching thread posts for search failed: ${(error as Error).message}`));
-    }).finally(() => { archiving = null; archivedAt = Date.now(); });
-    return archiving;
-  }
-
   // The thread a session's messages belong to; the newest one when it moved between threads.
   function threadsBySession(project: Json): Map<string, Json> {
     const found = new Map<string, Json>();
@@ -2320,7 +2312,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const hidden = hiddenProjects();
     const shown = [...projects.values()].filter(project => !hidden.has(project.cfg.project));
     // The bus can hang for seconds per thread, so the index answers now and the posts fetched here show in the next search.
-    void archiveThreadPosts();
+    void postArchive.pass();
     const answers = await Promise.all([...searches].map(([hub, search]) => {
       const names = shown.filter(project => project.hub === hub).map(project => project.cfg.project);
       return names.length ? search.search(input.query, names, signal) : { hits: [], more: false, pending: 0 };
@@ -3650,9 +3642,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     warmSearch() {
       if (hosted) return;
       for (const search of searches.values()) search.start();
-      void archiveThreadPosts();
-      archiveTimer ??= setInterval(archiveThreadPosts, THREAD_ARCHIVE_MS);
-      archiveTimer.unref?.();
+      postArchive.start();
+      threadClosing.start();
     },
     /** Adds every enabled config not yet watched (auto-joined repos); returns how many were added. */
     refresh(list: Json) {
@@ -3674,7 +3665,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         project.unwatchTasks();
         project.threads?.close();
       }
-      clearInterval(archiveTimer ?? undefined);
+      postArchive.close();
+      threadClosing.close();
       for (const hub of hubs.values()) hub.close();
       runTerminal.close();
       // A worker still open would write its index into a state directory the caller removes next.

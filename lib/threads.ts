@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { worktreeRoot } from "./sessions/registry.ts";
+import { closedByItself, migrateClosing, reasonAfter, recordPr, reopenClosed, threadToJoin } from "./thread-closing.ts";
 import { parentsElsewhere } from "./thread-parents.ts";
 import { TEXT_MAX, UNTITLED, clean, fallbackTitle, leadOf, nextTitle, sessionTitle } from "./thread-titles.ts";
 
@@ -39,6 +40,7 @@ interface Thread {
   pinned: boolean;
   titleSource: string | null;
   purpose: string;
+  closedReason: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -105,6 +107,7 @@ const rowThread = (row: Json): Thread => ({
   pinned: row.pinned,
   titleSource: row.title_source ?? null,
   purpose: row.purpose ?? "",
+  closedReason: row.closed_reason ?? null,
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -167,6 +170,7 @@ export async function migrateThreads(client: Queryable, schema: string): Promise
   const sources = TITLE_SOURCES.map((s) => `'${s}'`).join(",");
   await client.query(`ALTER TABLE ${schema}.threads ADD COLUMN IF NOT EXISTS title_source TEXT CHECK (title_source IN (${sources}))`);
   await client.query(`ALTER TABLE ${schema}.threads ADD COLUMN IF NOT EXISTS purpose TEXT`);
+  await migrateClosing(client, schema);
 }
 
 /** Where a thread runs: "main" for the project root, else its worktree folder; "" without a worktree. */
@@ -250,8 +254,8 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     return get(row[0], client);
   }
 
-  async function update(id: string, { title, status, pinned, leadSession }: { title?: Json; status?: Json; pinned?: Json; leadSession?: Json } = {}): Promise<Thread> {
-    await get(id);
+  async function update(id: string, { title, status, pinned, leadSession, closedReason }: { title?: Json; status?: Json; pinned?: Json; leadSession?: Json; closedReason?: Json } = {}): Promise<Thread> {
+    const before = await get(id);
     const sets: string[] = [];
     const values: unknown[] = [id];
     const set = (column: string, value: unknown) => sets.push(`${column} = $${values.push(value)}`);
@@ -262,6 +266,8 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     if (status !== undefined) {
       if (!THREAD_STATUSES.includes(status)) throw bad("Invalid status");
       set("status", status);
+      const reason = reasonAfter(before, status, closedReason);
+      if (reason !== undefined) set("closed_reason", reason);
     }
     if (pinned !== undefined) {
       if (typeof pinned !== "boolean") throw bad("pinned must be true or false");
@@ -273,7 +279,7 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     return get(id);
   }
 
-  async function attachPr(id: string, { number, url, head, base, state = "open", position }: { number?: Json; url?: Json; head?: Json; base?: Json; state?: string; position?: Json } = {}): Promise<Thread> {
+  async function attachPr(id: string, { number, url, head, base, state = "open", position, found }: { number?: Json; url?: Json; head?: Json; base?: Json; state?: string; position?: Json; found?: Json } = {}): Promise<Thread> {
     if (number !== undefined && number !== null && !(Number.isSafeInteger(number) && number > 0)) throw bad("Invalid PR number");
     if (url !== undefined && url !== null && !(typeof url === "string" && url.startsWith("https://") && url.length <= URL_MAX && !/\s/.test(url))) throw bad("Invalid PR url");
     if ((number === undefined || number === null) && (url === undefined || url === null)) throw bad("A PR needs a number or a url");
@@ -281,6 +287,11 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     if (!PR_STATES.includes(state)) throw bad("Invalid PR state");
     if (position !== undefined && position !== null && !(Number.isSafeInteger(position) && position >= 0)) throw bad("Invalid position");
     await get(id);
+    // Found by its branch, not attached by a person: recorded once, without counting as work.
+    if (found === true && number) {
+      await inTransaction((client) => recordPr(client, schema, id, { number, url: url ?? null, head, base, state }, stamp()));
+      return get(id);
+    }
     await inTransaction(async (client) => {
       await client.query(`SELECT id FROM ${schema}.threads WHERE id = $1 FOR UPDATE`, [id]);
       const { rows } = await client.query(`SELECT COALESCE(MAX(position) + 1, 0) AS next FROM ${schema}.thread_prs WHERE thread_id = $1`, [id]);
@@ -310,11 +321,14 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     return get(id);
   }
 
-  const join = (db: Queryable, project: string, session: string, threadId: string) => db.query(
-    `INSERT INTO ${schema}.thread_sessions (project, session, thread_id, joined_at) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (project, session) DO UPDATE SET thread_id = EXCLUDED.thread_id, joined_at = EXCLUDED.joined_at`,
-    [project, session, threadId, stamp()],
-  );
+  async function join(db: Queryable, project: string, session: string, threadId: string): Promise<void> {
+    await db.query(
+      `INSERT INTO ${schema}.thread_sessions (project, session, thread_id, joined_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (project, session) DO UPDATE SET thread_id = EXCLUDED.thread_id, joined_at = EXCLUDED.joined_at`,
+      [project, session, threadId, stamp()],
+    );
+    await reopenClosed(db, schema, threadId, stamp());
+  }
 
   async function moveSession(id: string, { session }: { session?: Json } = {}): Promise<Thread> {
     if (typeof session !== "string" || !SESSION.test(session)) throw bad("Invalid session");
@@ -363,12 +377,12 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
         const titled = { purpose: clean(s.purpose), worktree: where, branch: branchOf(s), parentThreadId: parent?.id ?? elsewhere.get(s.parent) };
         if (parent) return open({ ...titled, title: titleOf(s, where) });
         if (typeof s.patternRun === "string" && s.patternRun) {
-          const run = [...threads.values()].find((t) => t.patternRun === s.patternRun && t.status !== "archived");
+          const run = threadToJoin(threads.values(), (t) => t.patternRun === s.patternRun);
           return run || open({ ...titled, title: sessionTitle(s) || `run ${s.patternRun}`, patternRun: s.patternRun });
         }
         if (where !== base) {
-          // An archived thread stays archived: a new session in its worktree starts a new thread.
-          const shared = [...threads.values()].find((t) => t.worktree === where && t.status !== "archived");
+          // A thread the operator archived stays archived: a new session in its worktree starts a new thread.
+          const shared = threadToJoin(threads.values(), (t) => t.worktree === where);
           return shared || open({ ...titled, title: titleOf(s, where) });
         }
         return open({ ...titled, title: titleOf(s, where) });
@@ -393,6 +407,7 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
         for (const s of ready) {
           const thread = await place(s);
           await join(client, project, s.address, thread.id);
+          if (closedByItself(thread)) thread.status = "active";
           member.set(s.address, thread);
           assigned.push({ session: s.address, thread: thread.id });
         }
