@@ -40,7 +40,7 @@ const DEFAULT_CAP = 1;
 const DEFAULT_LANES = 3;
 const STEP = "grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11";
 // The shared selected fill, so the accent keeps meaning "waiting on you".
-const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:picked data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
+const PICK = "flex min-h-11 grow cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-transparent px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 data-[checked]:picked data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[checked]:data-[disabled]:opacity-100";
 
 /** A project's factory state as a button that opens the sheet. */
 export function FactoryButton({ project, factory, disabled, open, className }: { project: string; factory: FactoryBrief; disabled?: boolean; open: (project: string) => void; className?: string }) {
@@ -207,7 +207,7 @@ export function FactoryForm({ status, busy, error, save, stale = false, reload }
       <p className="text-muted-foreground tabular-nums">{choosing ? "Not saved yet: set the window below." : statusParts(status).join(" · ")}</p>
       {idle && <p className="text-muted-foreground">Draining is unavailable: the factory is not running, so nothing drains.</p>}
       {status.problem && <p className="break-words text-destructive">{status.problem}</p>}
-      {busy && <p className="text-muted-foreground">Saving…</p>}
+      {busy && <p>Saving…</p>}
       {error && <p role="alert" className="break-words text-destructive">{error}</p>}
     </div>
     {status.tick && <NextTick tick={status.tick}/>}

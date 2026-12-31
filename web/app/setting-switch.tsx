@@ -62,4 +62,4 @@ export function SettingSwitch({ id: named, title, about, folded, checked, disabl
 }
 
 /** Says a change already on screen is still on its way to the server. */
-export const Saving = ({ busy }: { busy?: boolean }) => <p role="status" className="text-xs text-muted-foreground empty:hidden">{busy ? "Saving…" : ""}</p>;
+export const Saving = ({ busy }: { busy?: boolean }) => <p role="status" className="text-sm empty:hidden">{busy ? "Saving…" : ""}</p>;
