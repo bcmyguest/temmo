@@ -58,7 +58,7 @@ function useCommands(project, target, wanted) {
 
 export const modelsOf = (models, harness) => Array.isArray(models[harness]) ? models[harness].filter(id => typeof id === "string" && id) : [];
 
-export function Composer({ conversation, agents, harnesses, teams = [], startable = [], models = {}, now, disabled, placeholder, routing, onSend, urgentable, replying, cancelReply, harness = "", initialDraft = "", sendBridgeRef }) {
+export function Composer({ conversation, agents, harnesses, teams = [], startable = [], models = {}, now, disabled, placeholder, routing, onSend, urgentable, replying, cancelReply, harness = "", initialDraft = "", sendBridgeRef, watch }) {
   // The draft lives in the runtime composer; the per-conversation store mirrors it so a view switch restores it.
   const aui = useAui();
   const draft = useAuiState(s => s.composer.text);
@@ -290,11 +290,16 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
           {image && <ImageDraft file={image} disabled={busy} remove={() => { selectImages([]); focus(); }}/>}
           {imageError && <p role="alert" className="px-3 text-sm text-destructive">{imageError}</p>}
           {/* The warning shares the destination's line, held to one line beforehand, so typing does not move the composer. */}
-          <div className="flex items-baseline gap-2 px-3 pt-1 text-xs">
-            <div id="composer-destination" aria-live="polite" title={recipients.join(", ") || undefined} className={cn("line-clamp-2 min-w-0 break-words font-medium text-muted-foreground", cuts && "max-md:line-clamp-1 max-md:break-all")}>
-              {destination}
+          {/* An unseen copy at full width sets the height, so the watch button beside the destination never moves the composer. */}
+          <div data-drafting={canSend || undefined} className="group/line relative z-10 px-3 pt-1 text-xs">
+            <div aria-hidden data-text={destination} className={cn("invisible line-clamp-2 font-medium wrap-anywhere before:content-[attr(data-text)]", cuts && "max-md:line-clamp-1 max-md:break-all")}/>
+            <div className="absolute inset-x-3 bottom-0 top-1 flex items-baseline gap-2 [container-type:size]">
+              <div id="composer-destination" aria-live="polite" title={recipients.join(", ") || undefined} className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground wrap-anywhere [@container(min-height:1.5rem)]:line-clamp-2 [@container(min-height:1.5rem)]:[word-break:normal]">
+                {destination}
+              </div>
+              {cuts && canSend && <span aria-hidden className="ml-auto shrink-0 text-foreground md:hidden">Send now stops the current turn</span>}
+              {watch}
             </div>
-            {cuts && canSend && <span aria-hidden className="ml-auto shrink-0 text-foreground md:hidden">Send now stops the current turn</span>}
           </div>
           <ComposerPrimitive.Input ref={textarea} id="composer" aria-label="Message" aria-describedby="composer-destination" placeholder={placeholder}
             // readOnly, not disabled, while busy: a disabled textarea drops focus and closes the phone keyboard.
