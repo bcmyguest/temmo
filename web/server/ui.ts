@@ -1896,7 +1896,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       projectAttention: attentionByProject.get(project) ?? 0,
       projects: shown.map(item => {
         const count = attentionByProject.get(item) ?? 0;
-        return { id: item.cfg.project, folder: basename(item.cfg.root || ""), peers: item.cfg.peers, ...(isProjectPaused(item.cfg) ? { paused: true } : {}), ...(factories.has(item.cfg.project) ? { factory: factoryOn(item.cfg, env) } : {}), ...(count ? { waiting: count } : {}) };
+        return { id: item.cfg.project, ...(item.cfg.root ? { folder: basename(item.cfg.root) } : {}), peers: item.cfg.peers, ...(isProjectPaused(item.cfg) ? { paused: true } : {}), ...(factories.has(item.cfg.project) ? { factory: factoryOn(item.cfg, env) } : {}), ...(count ? { waiting: count } : {}) };
       }),
       ...(hosted ? {} : { factories: Object.fromEntries(shown.map(item => [item.cfg.project, factoryBrief(item.cfg, factories)])) }),
       ...(hosted ? {} : { factoryStatus: factoryStatus(project.cfg, { env, runs, state: shownFactory(project.cfg, factories) }) }),
