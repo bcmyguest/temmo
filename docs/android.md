@@ -4,7 +4,7 @@ A small app (`android/`) that opens your own Temmo server and shows its notifica
 
 ## Install and connect
 
-1. Install the APK from the [releases page](https://github.com/bcmyguest/temmo/releases) (tags `android-X.Y.Z`). Android asks once to allow installs from your browser.
+1. Install the newest APK from the [Android releases](https://github.com/bcmyguest/temmo/releases?q=%22Temmo+for+Android%22&expanded=true) (tags `android-X.Y.Z`). Android asks once to allow installs from your browser.
 2. Turn on Tailscale on the phone, or whatever makes the server reachable.
 3. Open Temmo and type the server's https address, `TEMMO_UI_ORIGIN`. The app refuses `http`: the server takes actions from its https origin only.
 4. Open **Settings**, **Notifications**, then **Turn on**, then **Send test**.

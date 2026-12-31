@@ -23,6 +23,8 @@ Your coding agents keep working while you're away from the keyboard. Temmo runs 
 - Add OpenShell, and sessions you start from the phone run in a [sandbox](#sandbox).
 - Give one task to two or three agents, each in its own sandbox, [compare the results](docs/threads.md#compare-attempts) and keep one.
 
+**Try our Android app.** Get a notification when an agent needs you, and answer from your phone. [Download the latest APK](https://github.com/bcmyguest/temmo/releases?q=%22Temmo+for+Android%22&expanded=true) or read the [setup guide](docs/android.md).
+
 **Docs:** <https://bcmyguest.github.io/temmo/> · Formerly ai-collab: [what changed](docs/rename.md)
 
 ## Quick start
