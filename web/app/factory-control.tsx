@@ -109,8 +109,11 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
     return () => { alive = false; };
   }, [project, ask]);
   const save: Save = async (change, limits) => {
+    const before = status;
     setBusy(true);
     setError("");
+    // The state and the hold show at once; what follows from them waits for the server's answer.
+    setStatus(last => last && { ...last, ...(change.state && !change.plan ? { state: change.state } : {}), ...(change.held === undefined ? {} : { held: change.held }) });
     const refused = limits ? await saveLimits(limits) : "";
     if (refused) { setBusy(false); setError("Not saved: " + refused); return false; }
     // Counted as the form's own even when the rest is refused, so the next read does not call them someone else's.
@@ -123,7 +126,10 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
     if (result.ok) {
       setStatus(result.status);
       if (change.plan) setFilled(last => ({ ...last, from: result.status }));
-    } else setError((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error);
+    } else {
+      setStatus(before && limits ? withLimits(before, limits) : before);
+      setError((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error);
+    }
     return result.ok;
   };
   if (!status) return <p className={cn("px-4 pb-6 text-sm", error ? "text-destructive" : "text-muted-foreground")} role={error ? "alert" : undefined}>{error ? "Could not load the factory: " + error : "Loading factory…"}</p>;
@@ -201,6 +207,7 @@ export function FactoryForm({ status, busy, error, save, stale = false, reload }
       <p className="text-muted-foreground tabular-nums">{choosing ? "Not saved yet: set the window below." : statusParts(status).join(" · ")}</p>
       {idle && <p className="text-muted-foreground">Draining is unavailable: the factory is not running, so nothing drains.</p>}
       {status.problem && <p className="break-words text-destructive">{status.problem}</p>}
+      {busy && <p className="text-muted-foreground">Saving…</p>}
       {error && <p role="alert" className="break-words text-destructive">{error}</p>}
     </div>
     {status.tick && <NextTick tick={status.tick}/>}

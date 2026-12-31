@@ -17,6 +17,7 @@ import { NO_SANDBOX_NOTICE, noSandboxRefusal, sessionPlaces, startSession } from
 import { checkBrief, checkPrompt } from "./prompt-limit.ts";
 import { resolveStartPlace } from "./sandbox-gateway.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
+import { readOnce } from "./one-pass.ts";
 import { withLock, writeState } from "./state.ts";
 import { autoDefaults } from "./config.ts";
 import { factoryState } from "./factory-switch.ts";
@@ -1011,6 +1012,6 @@ export function runIds(cfg: Cfg): string[] {
 }
 
 export function listRuns(cfg: Cfg): Run[] {
-  return runIds(cfg).map((id) => runStatus(cfg, id))
-    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  return [...readOnce(runsDir(cfg), () => runIds(cfg).map((id) => runStatus(cfg, id))
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0)))];
 }

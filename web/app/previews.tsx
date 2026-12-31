@@ -38,7 +38,7 @@ export function PreviewLinks({ previews = [], now }: { previews?: Preview[]; now
 /** The Settings switch for previews (GET and PUT /api/previews). */
 export function PreviewsSettings() {
   const { settings, error, busy, save } = useSetting<Settings>("/api/previews");
-  return <SettingSwitch id="previews-title" title="Dev server previews" className="px-4 py-4" checked={settings?.previews ?? false} disabled={!settings || busy} error={error} onChange={previews => void save({ previews })} folded="What a preview does"
+  return <SettingSwitch id="previews-title" title="Dev server previews" className="px-4 py-4" checked={settings?.previews ?? false} disabled={!settings || busy} busy={busy} error={error} onChange={previews => void save({ previews })} folded="What a preview does"
     about="A session can ask to show a port it serves. Nothing opens until you tap Open preview. Each preview is reachable only over your tailnet and closes after an hour, or when its session ends.">
     {settings && !settings.tailnet && <p>This machine has no tailnet address now, so a preview cannot open.</p>}
   </SettingSwitch>;

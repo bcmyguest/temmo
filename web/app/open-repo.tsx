@@ -5,6 +5,8 @@ type Choices = {
   github: { repo: string; pushedAt: string; local: string | null; mission: boolean | null }[];
   local: { root: string; origin: string; committedAt: string; mission: boolean }[];
   githubError: string | null;
+  /** When GitHub gave this list, on one shown while it is asked again; 0 when it has not answered yet. */
+  asOf?: number;
   home: string;
 };
 type Loaded = { status: "loading" } | { status: "error"; error: string } | { status: "ready"; choices: Choices };
@@ -14,6 +16,7 @@ type Repo = { key: string; name: string; detail: string; at: number; source: Sou
 const BUTTON = "inline-flex min-h-9 shrink-0 items-center justify-center rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11";
 const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const FIELD = "w-full min-w-0 rounded-md border bg-background px-3 text-sm max-md:text-base";
+const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
 /** POST /api/repos: opens one repo as a project; answers the server's status line or its error. */
@@ -60,6 +63,8 @@ export function OpenRepo({ opened }: { opened: (project: string) => void }) {
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let alive = true;
+    void fetch("/api/repos?held=1", { cache: "no-store" }).then(response => response.ok ? response.json() : null).catch(() => null)
+      .then(last => { if (alive && last) setLoaded(now => now.status === "loading" ? { status: "ready", choices: last } : now); });
     void (async () => {
       try {
         const response = await fetch("/api/repos", { cache: "no-store" });
@@ -109,6 +114,7 @@ export function OpenRepo({ opened }: { opened: (project: string) => void }) {
     </form>;
   }
 
+  const { asOf } = loaded.choices;
   const all = repoList(loaded.choices);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = all.filter((repo) => words.every((word) => (repo.name + " " + repo.detail).toLowerCase().includes(word)));
@@ -118,8 +124,9 @@ export function OpenRepo({ opened }: { opened: (project: string) => void }) {
       <Input id="open-repo-search" ref={search} type="search" autoComplete="off" spellCheck={false} value={query} onChange={(event) => setQuery(event.target.value)}
         className={FIELD + " min-h-11"}/>
     </div>
-    {!all.length ? <p className="text-sm text-muted-foreground">Every repo on GitHub and in your home folder is already a project.</p>
-      : !shown.length ? <p role="status" className="text-sm text-muted-foreground">No repo matches “{query.trim()}”.</p>
+    {asOf !== undefined && <p role="status" className="text-sm text-muted-foreground">{asOf ? "Asking GitHub again. Its repos are from " + clock.format(asOf) + "." : "Asking GitHub for your repos…"}</p>}
+    {!all.length && asOf === undefined ? <p className="text-sm text-muted-foreground">Every repo on GitHub and in your home folder is already a project.</p>
+      : !shown.length && all.length ? <p role="status" className="text-sm text-muted-foreground">No repo matches “{query.trim()}”.</p>
       : <ul className="-mx-2 flex flex-col">{shown.map((repo) => <li key={repo.key}>
         <button type="button" onClick={() => setPicked(repo)} aria-label={"Open " + repo.name + ", " + repo.detail}
           className="flex min-h-14 w-full min-w-0 flex-col justify-center gap-0.5 rounded-md px-2 py-2 text-left hover:bg-accent active:bg-accent focus-visible:outline-2">

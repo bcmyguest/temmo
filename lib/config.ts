@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { gitConfigFile } from "./git-config-file.ts";
+import { readJsonOnce, readOnce } from "./one-pass.ts";
 import { readJson } from "./store.ts";
 import { TOPIC_PREFIX, appDir } from "./names.ts";
 import { acpAgents } from "./acp-agents.ts";
@@ -86,7 +88,7 @@ export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
 
 /** defaults.json: url, tokenFile, peers and other settings shared by every auto-joined git repo; null when absent. */
 export function autoDefaults(env: NodeJS.ProcessEnv = process.env): Json {
-  const value = readJson(path.join(configDir(env), "defaults.json"));
+  const value = readJsonOnce<Json>(path.join(configDir(env), "defaults.json"));
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
 
@@ -171,23 +173,6 @@ export function gitRoot(cwd: string): string {
       const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
       const common = gitdir && /^(.*)[\/]\.git[\/]worktrees[\/][^\/]+$/.exec(path.resolve(dir, gitdir));
       return common ? common[1] : dir;
-    } catch { /* not here */ }
-    if (path.dirname(dir) === dir) return "";
-  }
-}
-
-/** The --local git config file git reads from root, or "" when no .git sits at or above it. */
-function gitConfigFile(root: string): string {
-  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
-    const dotGit = path.join(dir, ".git");
-    try {
-      if (statSync(dotGit).isDirectory()) return path.join(dotGit, "config");
-      const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
-      if (!gitdir) return "";
-      const own = path.resolve(dir, gitdir);
-      let common = own;
-      try { common = path.resolve(own, readFileSync(path.join(own, "commondir"), "utf8").trim()); } catch { /* not a linked worktree */ }
-      return path.join(common, "config");
     } catch { /* not here */ }
     if (path.dirname(dir) === dir) return "";
   }
@@ -281,7 +266,7 @@ function autoProjectName(root: string, origin: string): string {
 
 /** Entries of projects.json with an absolute root; [] when the file is missing or invalid. */
 export function explicitProjects(env: NodeJS.ProcessEnv = process.env): Json[] {
-  const projects = readJson(path.join(configDir(env), "projects.json"));
+  const projects = readJsonOnce<Json>(path.join(configDir(env), "projects.json"));
   return Array.isArray(projects)
     ? projects.filter((project: Json) => typeof project?.root === "string" && path.isAbsolute(project.root))
     : [];
@@ -289,6 +274,10 @@ export function explicitProjects(env: NodeJS.ProcessEnv = process.env): Json[] {
 
 /** projects.json entries, then auto-joined repos (recorded by their sessions) not shadowed by a projects.json name. */
 export function listProjects(env: NodeJS.ProcessEnv = process.env): Json[] {
+  return [...readOnce(`projects ${configDir(env)} ${stateDir(env)}`, () => readProjects(env))];
+}
+
+function readProjects(env: NodeJS.ProcessEnv): Json[] {
   const explicit = explicitProjects(env);
   const defaults = autoDefaults(env);
   if (!defaults) return explicit;

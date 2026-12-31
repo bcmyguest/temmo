@@ -62,7 +62,8 @@ import { listModels } from "../../lib/models.ts";
 import { createDiffCache, diffKey, readThreadDiff, readTurnDiff, turnRows, worktreeStamp } from "./thread-diff.ts";
 import { readTurns, type TurnRecord, type TurnSnapshot } from "../../lib/turn-snapshots.ts";
 import { createSessionCardWork } from "./session-card-work.ts";
-import { pageSessions, slimPatterns, slimRuns } from "./session-pages.ts";
+import { onePass } from "../../lib/one-pass.ts";
+import { firstPage, slimPatterns, slimRuns } from "./session-pages.ts";
 import { LIMIT_TOOL, chooseLimit, limitEndMessage, skipLimit } from "../../lib/limit-alert.ts";
 import { SANDBOX_CHANGE_TOOL, announceChangeDecision, applySandboxChange, denySandboxChange, sandboxCardSummary } from "../../lib/sandbox-proposal.ts";
 import { limitEndNotice } from "../../lib/start-limit.ts";
@@ -648,7 +649,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const started = Date.now();
       // Clients on the same view share one snapshot per flush: building it is the server's costliest step.
       const views = new Map<string, ReturnType<typeof snapshot>>();
-      for (const client of clients) if (client.ready) push(client, views);
+      onePass(() => { for (const client of clients) if (client.ready) push(client, views); });
       pushCost = Date.now() - started;
     }, Math.max(PUSH_DELAY_MS, pushCost * PUSH_COST_FACTOR));
     pushTimer.unref?.();
@@ -1848,7 +1849,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return stdout;
   }
 
-  function snapshot({ project, harness, session, scope, thread, activity, board, history: wantHistory, progress: wantProgress, operator, sessionPage }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; board?: boolean; history?: boolean; progress?: boolean; operator?: string; sessionPage?: string }) {
+  function snapshot({ project, harness, session, scope, thread, activity, board, history: wantHistory, progress: wantProgress, operator }: { project: Json; harness: string; session: string; scope?: string; thread?: string; activity?: boolean; board?: boolean; history?: boolean; progress?: boolean; operator?: string }) {
     // Every other page's stream leaves out pattern.dot, pattern.handoffs, templates, run.handoffs and run.definition.
     const teamsPage = !(scope || thread || activity || board);
     const last = lastMessages(project);
@@ -1887,7 +1888,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const attentionByProject = new Map<Json, number>([...waitingByProject].map(([item, { count }]) => [item, count]));
     const waitingItemsOf = (kinds: (kind: string) => boolean) => [...waitingByProject.values()].flatMap(({ items }) => items.filter(item => kinds(item.kind)));
     const attentionTotal = [...attentionByProject.values()].reduce((sum, count) => sum + count, 0);
-    const page = cards ? pageSessions(cards, Date.now(), wantHistory ? "all" : sessionPage) : null;
     // Run requests and previews show in their session's view and in that session's thread, nowhere else.
     const viewed = [...(session ? [session] : []), ...(thread ? project.threads?.list()?.find((item: Json) => item.id === thread)?.sessions || [] : [])];
     // The "Since <time>" card (docs/phone-ui.md): rows built in since.ts, absent until a change comes after the mark.
@@ -1940,7 +1940,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       messages: thread ? threadPosts(project, thread, list) : scope === "home" ? [] : messages(project, { harness, session }, list),
       // The project or session chat shows only what came after this (epoch seconds; 0 when never cleared).
       cleared: thread || scope === "home" ? 0 : project.hub.history.cleared(chatKey(project.cfg.project, session)),
-      ...(page ? { sessions: page.sessions, ...(page.sessionsPending ? { sessionsPending: true } : {}) } : {}),
+      ...(cards ? { sessions: cards } : {}),
       ...(scope === "home" ? {
         ...(!hosted ? { accountUsage: accountUsage(shown.flatMap(item => item.failed ? [] : startable(item))), shipped: shown.flatMap(item => item.failed ? [] :
           shippedSinceCheckIn(item.tasks, item.cfg.project, taskRoot(item))).sort((a, b) => b.at - a.at) } : {}),
@@ -2048,10 +2048,10 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
-  function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
+  function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>, built?: ReturnType<typeof snapshot>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.board, client.history, client.progress, client.operator, client.sessionPage]);
-    const current = views?.get(key) ?? snapshot(client);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.board, client.history, client.progress, client.operator]);
+    const current = built ?? views?.get(key) ?? onePass(() => snapshot(client));
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
     client.hasOpenTasks = current.tasks.tasks.some(task => task.status !== "done");
@@ -2115,8 +2115,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       client.ready = true;
       if (client.scope === "home") void refreshUsage();
       // A long Home or Sessions list paints its active cards before the rest of the registry.
-      if ((client.scope === "home" || client.scope === "sessions") && !client.history) { client.sessionPage = "active"; push(client); client.sessionPage = "all"; }
-      push(client);
+      const built = onePass(() => snapshot(client));
+      for (const state of new Set(client.history ? [built] : [firstPage(built), built])) push(client, undefined, state);
     } catch (err: Json) {
       client.send(buildEvent(EventType.CUSTOM, { name: STREAM_ERROR, value: { error: failure(err, "events").message } }));
     }
@@ -2194,7 +2194,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const { pathname, searchParams: query } = new URL(request.url);
       const named = query.get("project"), asked = Date.now(), held = pathname.endsWith("/pr-held");
       const chosen = named ? [projectFor(named)] : query.get("all") === "1" ? [...projects.values()] : null;
-      const read = chosen ? await (held ? prFlow.projects(chosen.map(prProject), env, !named, true) : prFlow.projects(chosen.map(prProject), env, !named)) : held ? { prs: [], repos: [] } : await prFlow.flow(allTasks(), env);
+      const read = chosen ? await prFlow.projects(onePass(() => chosen.map(prProject)), env, !named, held) : held ? { prs: [], repos: [] } : await prFlow.flow(allTasks(), env);
       const flow = held ? read : factorySteps.remember(read, asked);
       return json(200, { ...flow, enabled: forgeEnabled(env) });
     } catch (err: Json) {
@@ -3489,7 +3489,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     try {
       caller(request);
       if (hosted) reject(403, "Opening repos is unavailable in hosted mode");
-      if (request.method === "GET") return json(200, await repoChoices({ env }));
+      if (request.method === "GET") return json(200, await repoChoices({ env, held: new URL(request.url).searchParams.has("held") }));
       if (request.method !== "POST") reject(405, "Method not allowed");
       assertSameOrigin(request, allowedOrigin);
       if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") reject(415, "JSON required");

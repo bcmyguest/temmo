@@ -49,6 +49,19 @@ Failure states, and what the user sees:
 
 What the tests cover: `test/openshell-turn-landing.test.mjs` covers one session's landing, uncommitted work, a turn that cannot copy back, and the lacking-commits notice. `test/openshell-shared-sandbox-landing.test.mjs` covers two sessions sharing a sandbox. Neither runs in a real OpenShell sandbox (none is on this host): the gap is that the fake does not check `GIT_EXEC_PATH` and `LD_LIBRARY_PATH` in the sandbox. Follow-ups: the sandbox folder is keyed by the worktree's basename, so two worktrees with one basename would share a folder; no test covers that, and no live case shows it.
 
+### Screen speed
+
+`tools/screen-speed.mjs` opens every operator screen in a real browser and prints the time from the tap to the first real content and to a settled screen (p50, p95, p99), the reads it made and the load average. It presses nothing that sends, saves or lands. `--width 390 --cpu 4 --rtt 40` measures a slowed phone; the head of the file lists the options.
+
+To see what the server did for each open, start a scratch UI with the trace on. It writes spans (requests with their file reads, queries and bytes, child processes, event loop stalls) to a file on this machine; without `TEMMO_TRACE_FILE` it does nothing.
+
+```sh
+TEMMO_TRACE_FILE=/tmp/spans.jsonl node --import ./tools/screen-trace.mjs node_modules/next/dist/bin/next start web -H 127.0.0.1 -p 18795
+node tools/screen-speed.mjs --base http://127.0.0.1:18795 --project <name> --spans /tmp/spans.jsonl
+```
+
+Times move with the load on the machine, so the tests that keep a screen fast count processes, requests or checks instead: `test/pr-list-work.test.mjs`, `test/view-open-work.test.mjs`, `test/shipped-git-work.test.mjs`.
+
 ## Publish build
 
 `npm run build:package` (`tools/build-package.mjs`) writes `dist/`, a complete package with the same paths. It copies the `files` entries, then `tsc -p tsconfig.build.json` replaces each `.ts` module's importers with `.js` and emits the `.mjs` code. Node refuses to strip types under `node_modules`, so the published tarball holds no `.ts` file. npm reads no lock from a global or npx install (npm 12 ignores `npm-shrinkwrap.json`; npm 11 installs every platform's binaries from it, 4.5 GB instead of 1.1 GB), so the published `package.json` names no dependencies and the package ships `package-lock.json` as `npm-lock.json`. `temmo setup` copies the package to `~/.local/share/temmo/app` and runs `npm ci` on that lock there (`lib/npm-app.ts`), so users run the tree CI tested. The global `temmo` then runs the app's CLI; before setup it runs only the commands that need no npm package, such as `help`, `setup` and `postgres`. `npm run check:package` installs the tarball this way from a registry with a broken new release of a transitive package (`tools/broken-registry.mjs`) and compares every installed package with the lock. The release workflow publishes `./dist`, and `npm pack ./dist` builds the same tarball locally.

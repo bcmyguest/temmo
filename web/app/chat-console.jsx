@@ -65,6 +65,7 @@ import { api, selection, signOut, streamOf } from "./chat-api";
 import { useConnection, useStream } from "./chat-stream";
 import { ConnectionLight, PageProblem, isBlank } from "./connection-light";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
+import { useExpected } from "./use-expected";
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
@@ -123,8 +124,7 @@ export function Console({ account }) {
   const [factoryOpen, setFactoryOpen] = useState("");
   const [openRepoOpen, setOpenRepoOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState("");
-  const [contextOpen, setContextOpen] = useState(false);
-  const wide = useWide();
+  const wide = useWide(), [contextOpen, setContextOpen] = useState(false);
   const { notice, quiet, setNotice, failed, settle, hear, dismiss } = useActionNotices();
   const [replyTo, setReplyTo] = useState(null);
   const [creating, setCreating] = useState("");
@@ -148,8 +148,8 @@ export function Console({ account }) {
   const { home, watching, subagents, inline, raw, listing, tasks, compactions, requested } = streamOf(selected);
   route.current = requested;
   // The live stream owns the screen it streams: data, activity, surfaces, readiness, and the reconnect ladder.
-  const { data, activity, surfaces, ready, problem, freshAt, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
-  const connection = useConnection();
+  const { data: served, activity, surfaces, ready, problem, freshAt, restore, retry } = useStream({ requested, route, account, onReady: () => setNow(Date.now()) });
+  const { shown: data, hold } = useExpected(served, setNotice), connection = useConnection();
   const openFailures = useOpenFailures(failed, data.agents, dismiss);
   // A search result's stored messages, shown instead of the live window.
   const finding = selected.at || "";
@@ -375,7 +375,7 @@ export function Console({ account }) {
   async function action(path, payload, fallback, image) {
     // A stop belongs to the turn on screen, named by the end of the one before it.
     const turn = path === "interrupt" ? { turnEndAt: data.agents.find(item => item.id === payload.target)?.turnEndAt ?? 0 } : {};
-    const { ok, result } = await answer({ path, payload: { project, ...payload }, fallback, image, ...turn }, attempt);
+    const { ok, result } = await hold(path, { project, ...payload }, answer({ path, payload: { project, ...payload }, fallback, image, ...turn }, attempt));
     return result?.draftHeld ? "draftHeld" : ok;
   }
   // Moves the open session's thread to another harness:model and follows it to the new session.

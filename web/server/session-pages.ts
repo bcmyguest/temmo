@@ -48,6 +48,13 @@ export function pageSessions(cards: Card[], now: number, page: string | undefine
   return { sessions, sessionsPending: sessions.length < cards.length };
 }
 
+/** The first frame of a long list: the same state with only its first page, so opening a view builds its state once. */
+export function firstPage<T extends { sessions?: Card[] }>(state: T): T {
+  if (!state.sessions) return state;
+  const { sessions, sessionsPending } = pageSessions(state.sessions, Date.now(), "active");
+  return sessionsPending ? { ...state, sessions, sessionsPending } : state;
+}
+
 /** Only Teams draws a run's handoff log and definition, on the plain project stream; every other view omits them. */
 export function slimRuns<T extends { handoffs?: unknown; definition?: unknown }>(runs: T[]) {
   return runs.map(({ handoffs: _handoffs, definition: _definition, ...rest }) => rest);

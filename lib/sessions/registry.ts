@@ -6,6 +6,7 @@ import { sessionLabel, SESSION_LABEL } from "../config.ts";
 import { codexRequiredRunCodeArgs, REQUIRE_RUN_CODE_ENV } from "../code-mode.ts";
 import { CODEX_HOOK_TRUST } from "../harness.ts";
 import { runningJobs } from "../job.ts";
+import { readJsonOnce, readOnce } from "../one-pass.ts";
 import { stripControl } from "../format.ts";
 import { isRunning, parentPid } from "../process.ts";
 import { withLock, writeState } from "../state.ts";
@@ -396,12 +397,8 @@ export function ownedFile(cfg: SessionCfg, label: string): string {
 /** The owned record for a session label, or null when absent or unreadable. */
 export function readOwned(cfg: SessionCfg, label: string | undefined): OwnedRecord | null {
   if (!SESSION_LABEL.test(label || "")) return null;
-  try {
-    const record = JSON.parse(readFileSync(ownedFile(cfg, label as string), "utf8"));
-    return record && record.v === 1 && record.label === label ? record : null;
-  } catch {
-    return null;
-  }
+  const record = readJsonOnce<OwnedRecord>(ownedFile(cfg, label as string));
+  return record && record.v === 1 && record.label === label ? record : null;
 }
 
 /** Writes the record atomically (0600 file in a 0700 dir). */
@@ -443,7 +440,7 @@ export function nextPermission(cfg: Pick<SessionCfg, "stateDir" | "project">, { 
 /** Every readable owned record of this project. */
 export function listOwned(cfg: SessionCfg): OwnedRecord[] {
   let files: string[];
-  try { files = readdirSync(ownedDir(cfg)); } catch { return []; }
+  try { files = readOnce(ownedDir(cfg), () => readdirSync(ownedDir(cfg))); } catch { return []; }
   return files.filter((file) => OWNED_LABEL_FILE.test(file)).map((file) => readOwned(cfg, file.slice(0, -5))).filter((r): r is OwnedRecord => Boolean(r));
 }
 
