@@ -29,8 +29,8 @@ for (const [name, context] of SIZES) test("a suggestion and the differences at "
   await card.getByRole("heading", { name: "A reviewer is comparing the results" }).waitFor();
   await world.shot("review-wait-" + name);
   await world.review(REVIEW);
-  await card.getByRole("heading", { name: "Codex" }).waitFor({ timeout: 20_000 });
-  assert.match(await card.innerText(), /Suggested by a reviewer who did not see the names[\s\S]*Choose Claude if finding misspelled words matters more\./);
+  await card.getByRole("heading", { name: "Codex default model" }).waitFor({ timeout: 20_000 });
+  assert.match(await card.innerText(), /Suggested by a reviewer who did not see the names[\s\S]*Choose Opus if finding misspelled words matters more\./);
   const row = page.locator('[data-row="difference After a restart"]');
   assert.equal(await row.locator('[data-cell="1"]').innerText(), "Builds the index again");
   assert.equal(await row.locator('[data-cell="2"]').innerText(), "Nothing to rebuild");
@@ -38,7 +38,7 @@ for (const [name, context] of SIZES) test("a suggestion and the differences at "
   assert.equal(await world.overflow(), false);
   await world.shot("review-done-" + name);
   await page.reload();
-  await card.getByRole("heading", { name: "Codex" }).waitFor();
+  await card.getByRole("heading", { name: "Codex default model" }).waitFor();
   assert.equal(starts.length, 3, "opening it again starts no second reviewer");
   assert.deepEqual(world.problems, []);
 });

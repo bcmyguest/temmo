@@ -30,7 +30,7 @@ for (const [name, context] of SIZES) test("checks are set up and shown at " + na
   assert.match(await row.locator('[data-cell="2"]').innerText(), /1 passed[\s\S]*It changed 1 test file/);
   await row.getByRole("button", { name: "Show each check" }).click();
   await page.locator(`[data-row="check ${FAST}"] [data-cell="2"]`).getByRole("button", { name: "Output" }).click();
-  await page.getByLabel(`Output of ${FAST}, Codex`).getByText("Exit code 1").waitFor();
+  await page.getByLabel(`Output of ${FAST}, Codex default model`).getByText("Exit code 1").waitFor();
   assert.equal(await world.overflow(), false);
   await world.shot("checks-done-" + name);
 

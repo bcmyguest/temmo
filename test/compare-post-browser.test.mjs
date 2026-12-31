@@ -36,7 +36,7 @@ for (const [name, context] of SIZES) test("the task stands above the cards and o
   assert.equal(await page.getByText("No messages yet.").count(), 0);
   const first = cards.locator('[data-attempt="1"]');
   assert.equal(await first.locator('[aria-current="step"]').innerText(), "Build");
-  assert.equal(await first.locator("article").getByRole("button", { name: "Open the chat with Claude" }).count(), 1, "the chat button belongs to its card");
+  assert.equal(await first.locator("article").getByRole("button", { name: "Open the chat with Opus" }).count(), 1, "the chat button belongs to its card");
   finish(1);
   await cards.locator('[data-attempt="1"][data-phase="finished"]').waitFor();
   assert.equal(await first.locator('[aria-current="step"]').count(), 0);
@@ -59,13 +59,13 @@ test("a post reaches every attempt or the picked one, and no tag brings in anybo
     await page.getByRole("button", { name: /^Send · To / }).click();
     await until(() => reached(text).length >= count, 10_000);
   };
-  await line.getByText("To all agents: Claude, Codex", { exact: true }).waitFor();
+  await line.getByText("To all agents: Opus, Codex default model", { exact: true }).waitFor();
   await post("Keep it small @claude #decision-first", 2);
   assert.deepEqual(reached("Keep it small @claude #decision-first"), [ONE, TWO]);
 
-  await page.getByRole("radio", { name: "Codex" }).check({ force: true });
-  await line.getByText("To Codex only", { exact: true }).waitFor();
-  assert.ok((await page.locator("label", { has: page.getByRole("radio", { name: "Codex" }) }).boundingBox()).height >= 44);
+  await page.getByRole("radio", { name: "Codex default model" }).check({ force: true });
+  await line.getByText("To Codex default model only", { exact: true }).waitFor();
+  assert.ok((await page.locator("label", { has: page.getByRole("radio", { name: "Codex default model" }) }).boundingBox()).height >= 44);
   await shot("post-to-one-390-dark");
   await post("Only for you @claude", 1);
   assert.deepEqual(reached("Only for you @claude"), [TWO]);

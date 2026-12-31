@@ -32,11 +32,11 @@ for (const [name, context] of SIZES) test("sizes and files of two attempts at " 
   const shared = page.locator('[data-shared-file="src/search.ts"]');
   await shared.getByText("return db.match(text);").waitFor();
   assert.equal(await shared.locator("[data-version]").count(), 2);
-  const alone = page.getByRole("region", { name: "Only Claude" });
+  const alone = page.getByRole("region", { name: "Only Opus" });
   assert.equal(await alone.locator("[data-diff-file]").count(), 3);
   await alone.getByRole("button", { name: "Show 2 more" }).click();
   assert.equal(await alone.locator("[data-diff-file]").count(), 5);
-  assert.equal(await page.getByRole("region", { name: "Only Codex" }).locator("[data-diff-file]").count(), 1);
+  assert.equal(await page.getByRole("region", { name: "Only Codex default model" }).locator("[data-diff-file]").count(), 1);
   assert.equal(await world.overflow(), false);
   await world.shot("code-" + name);
   // One step back leaves the comparison, whichever tab was open.
