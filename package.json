@@ -1,6 +1,6 @@
 {
   "name": "@temmo/cli",
-  "version": "0.125.0",
+  "version": "0.126.0",
   "description": "Ship all night with the safe agent factory. A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests. Self-hosted, with an optional OpenShell sandbox.",
   "license": "Apache-2.0",
   "type": "module",
