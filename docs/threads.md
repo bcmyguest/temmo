@@ -239,6 +239,12 @@ Pinned threads stay. The sweep is off until `defaults.json` sets `"archiveIdleSw
 
 `temmo thread archive-idle` runs the sweep for the current project when it is enabled. `--dry-run` reports what a sweep would archive without writing, recording or posting, even while the sweep is off. `--undo` restores exactly the threads the last recorded sweep archived: a thread whose `updated_at` moved since the archive (someone edited or ran it) is left as it is and named in the report. Undo keeps the sweep's time and empties the recorded list — the project still counts as swept that day, and a further undo says there is nothing to undo. A sweep that archives nothing keeps the earlier list and only moves the time, so the last sweep stays undoable until it is undone.
 
+## Backfill
+
+`node tools/backfill-thread-parents.mjs` puts helper threads opened before the [Helpers](#helpers) rule crossed projects under their parent's thread. It is a dry run that prints counts; `--apply` writes and `--undo` restores.
+
+A top-level thread moves when every session in it was started by an agent: it goes under the thread of the first session's parent. A thread stays when it is pinned, renamed, holds a session a person started, or holds a session whose record is gone. The script sets `parent_thread_id` and nothing else, so no session, title, folder or `updated_at` changes. The previous parents are kept in `thread-parents-backfill.json` under the state dir. `--undo` leaves a thread whose parent changed since, and a second `--apply` moves nothing.
+
 ## Thread channels
 
 A thread is also a channel, like a Discord channel: a post to `thread:<id>` reaches every session listening in the thread. The operator's composer posts there whenever a thread is open; an agent posts with `send` to `thread:<id>`. `lib/thread-channels.ts` resolves the recipients and `lib/thread-listening.ts` holds the rule.
