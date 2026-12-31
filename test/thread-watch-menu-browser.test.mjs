@@ -1,4 +1,4 @@
-// "Tell me when this finishes" in the browser at 390 px: the menu entry, the header bell, Stop waiting, and an idle thread with no entry.
+// "Tell me when this finishes" in the browser at 390 px: the menu entry, the open thread's bell, Stop waiting, and an idle thread with no entry.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
@@ -61,7 +61,7 @@ test("a working thread offers the watch, the bell and the menu clear it, and an 
   const cleared = posted();
   await bell.click();
   await cleared;
-  await bell.waitFor({ state: "detached", ...WAIT });
+  await page.locator('[aria-label="Tell me when this finishes"][aria-pressed="false"]').waitFor(WAIT);
   assert.deepEqual(stored(), []);
 
   await threadList();
