@@ -1,4 +1,4 @@
-// The demo workspace: two invented projects, six threads across four harnesses, tasks, pull requests, a waiting question and approval.
+// The demo workspace: two invented projects, seven threads across four harnesses, tasks, pull requests, a waiting question and approval.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

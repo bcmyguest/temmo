@@ -1,6 +1,6 @@
 // The demo's task lists and pull requests. Owners, branches and commits are those of the running agents and their worktrees.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { API, PROJECT } from "./checkouts.mjs";
 
 const HOUR = 60;
@@ -18,13 +18,13 @@ const COMMENTS = {
   18: [["dockside-dev", "src/api/limits.ts", 4, "Please name the unit in the docs: seconds until the reset, not a date.", 45]],
 };
 
-// [id, title, priority, status, {detail, owner, tree, accepted, risk, question, waitsOn, notes: [[minutes ago, agent or name, text]]}]
+// [id, title, priority, status, {detail, owner, tree, accepted, risk, question, waitsOn, notes: [[minutes ago, agent or name, text]], now: [minutes ago, the owner's line]}]
 const TASKS = {
   [PROJECT]: [
     ["retry-cap", "Cap webhook retries at five tries", "P1", "building", { owner: "lead", detail: "Wait longer after each failed delivery, stop after five tries and keep the event for a manual resend.",
-      notes: [[34, "lead", "Retries back off; 12 webhook tests pass"], [2.4, "lead", "31 checkout tests pass; waiting for approval to push"]] }],
+      notes: [[34, "lead", "Retries back off; 12 webhook tests pass"], [2.4, "lead", "31 checkout tests pass; waiting for approval to push"]], now: [2.3, "waiting for approval to push the branch"] }],
     ["welcome-copy", "Shorten the welcome screen", "P2", "building", { owner: "copy", detail: "A new seller should know what to do within five seconds.",
-      notes: [[48, "copy", "New heading and line are in; the button label needs a choice"]] }],
+      notes: [[48, "copy", "New heading and line are in; the button label needs a choice"]], now: [40.8, "waiting for the button label"] }],
     ["settings-save", "Keep Save on screen at 360 px", "P2", "review", { owner: "settings", detail: "The tab bar covers the save bar on small phones.", tree: "settings", accepted: 80, risk: "med", checks: "8 passed, 0 failed",
       question: pr => ({ by: "merge-sweep", text: `Merge #41 (${pr})? It changes the layout of every settings page.`, options: ["Merge", "Hold"] }),
       notes: [[82, "settings", "#41 is open and both checks pass"]] }],
@@ -33,12 +33,13 @@ const TASKS = {
     ["legacy-banner", "Remove the old holiday banner", "P3", "decided", {}],
     ["gift-notes", "Let buyers add a gift note", "P3", "open", { detail: "Asked for by three sellers." }],
     ["address-form", "Fill the city from the postcode", "P2", "done", { notes: [[3 * HOUR, "merge-sweep", "merged #40 at 5d1e0c7"]] }],
+    ["settings-groups", "Group the notification switches", "P3", "done", { owner: "spacing", notes: [[320, "merge-sweep", "merged #38 at 2b7f60d"]] }],
     ["photo-crop", "Crop product photos to a square", "P3", "done", { notes: [[1.4 * HOUR, "merge-sweep", "merged #39 at 8a42f1b"]] }],
     ["slow-search", "Make product search answer in 200 ms", "P1", "done", { notes: [[50 * HOUR, "merge-sweep", "merged #37 at c09b3e6"]] }],
   ],
   [API]: [
     ["rate-limit-headers", "Send rate limit headers on every response", "P1", "building", { owner: "limits", detail: "Clients should see the limit, what is left and when it resets.",
-      notes: [[58, "limits", "Three headers sent; one test expects a date"], [9, "limits", "Tests moved to seconds; the whole suite is running"]] }],
+      notes: [[58, "limits", "Three headers sent; one test expects a date"], [9, "limits", "Tests moved to seconds; the whole suite is running"]], now: [3, "running the API suite, 212 of 340 tests passed"] }],
     ["invoice-columns", "Add the invoice number and date to the CSV export", "P2", "done", { owner: "exporter", tree: "invoice", accepted: 260, risk: "low", checks: "6 passed, 0 failed",
       notes: [[267, "exporter", "#17 is open with both checks green"]] }],
     ["limits-doc", "Document the rate limit headers", "P2", "blocked", { owner: "docs", waitsOn: "rate-limit-headers", notes: [[57, "docs", "Starts when the headers land"]] }],
@@ -70,6 +71,7 @@ export async function writeTasks({ env, address, trees, at }) {
         if (more.question) task.question = { ...more.question(commit.slice(0, 7)), at: at(more.accepted - 1) };
       }
       for (const [minutes, by, text] of more.notes ?? []) addProgress(doc, id, { by: address[by] ?? by, text }, when(minutes));
+      if (more.now) doc.tasks.find(task => task.id === id).now = { line: { by: address[more.owner], at: at(more.now[0]), text: more.now[1] } };
     }
     for (const [id, , , , more] of list) if (more.waitsOn) blockTask(doc, id, more.waitsOn, at(57));
     writeStore(taskStoreFile(project, env), doc);
@@ -95,6 +97,10 @@ export async function pullRequests({ docs, trees }) {
       const names = list.map(item => item.project).filter(name => PRS[name]);
       return { repos: names.map(project => ({ project, repo: `example/${project}`, base: "main" })), prs: names.flatMap(rowsOf) };
     },
+    merged: async cwd => ({ capped: false, prs: docs[basename(cwd)].tasks.flatMap(({ title, progress = [] }) => progress.flatMap(({ text, at }) => {
+      const number = /^merged #(\d+) at /.exec(text)?.[1];
+      return number ? [{ number: Number(number), title, at }] : [];
+    })) }),
     diff: async number => diffFiles(treeOf(number).patch),
     approveAndLand: async () => ({ status: "refused", reason: "The demo sends nothing" }),
   };

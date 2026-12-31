@@ -19,6 +19,7 @@ const BASE = {
       "test(\"a failed delivery is sent again\", async () => {", "  await deliver(event);", "  expect(sent).toHaveLength(2);", "});"),
     "src/checkout/errors.ts": lines("export const errors = {", "  declined: \"Payment declined. Retry\",", "  offline: \"Connection lost. Retry\",", "};"),
     "src/settings/page.css": lines(".settings { display: grid; gap: 24px; padding: 24px; }", ".save-bar { position: static; }"),
+    "src/settings/notifications.tsx": lines("export const Notifications = () => (", "  <section>", "    {all.map(row)}", "  </section>", ");"),
     "src/onboarding/welcome.tsx": lines(
       "export const Welcome = () => (", "  <header>", "    <h1>Welcome to the best way to sell online</h1>", "    <p>The simplest way to sell online, for everyone.</p>",
       "    <button>Submit</button>", "  </header>", ");"),
@@ -47,6 +48,9 @@ const TREES = {
   }],
   settings: [PROJECT, "settings-polish", "fix/settings-polish", "Keep Save on screen at 360 px", {
     "src/settings/page.css": lines(".settings { display: grid; gap: 16px; padding: 16px; }", ".save-bar { position: sticky; bottom: var(--tab-bar-height); }"),
+  }],
+  spacing: [PROJECT, "settings-groups", "fix/settings-groups", "Group the notification switches", {
+    "src/settings/notifications.tsx": lines("export const Notifications = () => (", "  <section>", "    <Group title=\"Orders\">{orders.map(row)}</Group>", "    <Group title=\"Shop\">{shop.map(row)}</Group>", "  </section>", ");"),
   }],
   onboarding: [PROJECT, "onboarding-copy", "copy/onboarding", "Shorten the welcome text", {
     "src/onboarding/welcome.tsx": lines(

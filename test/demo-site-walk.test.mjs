@@ -121,6 +121,7 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
     assert.ok(await page.getByRole("region", { name: "Working now" }).locator("article").count() >= 2, "two tasks are being worked on");
     assert.ok(await page.getByRole("region", { name: "Up next" }).getByRole("listitem").count() > 0, "tasks are up next");
     assert.ok(await page.getByRole("region", { name: "Landed today" }).getByRole("listitem").count() > 0, "tasks landed today");
+    assert.equal(await page.getByText("merged PRs are not read yet").count(), 0, "the landed count includes merged pull requests");
     assert.deepEqual(page.problems, []);
     await page.close();
   });

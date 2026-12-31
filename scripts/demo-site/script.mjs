@@ -62,6 +62,22 @@ export const AGENTS = {
       [81.5, "stop"],
     ],
   },
+  spacing: {
+    project: PROJECT, peer: "codex", session: "1829d0e9f1a2534b", tree: "spacing", fields: { model: "gpt-5.5", identityName: "Settings groups" },
+    steps: [
+      [345, "ask", "The notification switches on the settings page run together. Group them."],
+      [344, "read", "src/settings/notifications.tsx", "Read 7 lines"],
+      [343, "text", "Six switches sit in one list. Three are about orders and three about the shop, so two titled groups fit."],
+      [340, "edit", "src/settings/notifications.tsx", "    {all.map(row)}", "    <Group title=\"Orders\">{orders.map(row)}</Group>\n    <Group title=\"Shop\">{shop.map(row)}</Group>"],
+      [338, "run", "npm test -- notifications", "7 passed, 0 failed"],
+      [337, "reply", "The switches now sit in two groups, **Orders** and **Shop**. All 7 tests pass. Do you want a line under each title as well?"],
+      [330, "ask", "No, the titles are enough. Open a pull request."],
+      [329, "run", "gh pr create --fill", REPO + "harbor-web/pull/38"],
+      [328, "text", "Pull request #38 is open. I am waiting for its two checks."],
+      [320, "reply", "Pull request #38 has merged with both checks green. Nothing is left to do here."],
+      [319.5, "stop"],
+    ],
+  },
   copy: {
     project: PROJECT, peer: "cursor", session: "d4e3f6a5b7c8190d", tree: "onboarding", fields: { model: "sonnet-5-5", identityName: "Copy review" },
     steps: [
@@ -127,11 +143,12 @@ export const AGENTS = {
 // The threads, newest work first; unread keeps the dot on a thread the operator has not opened since its last reply.
 export const THREADS = [
   { id: "th_00000000000000a1", title: "Checkout retry backoff", agents: ["lead", "helper"], unread: true },
-  { id: "th_00000000000000a2", title: "Settings page polish", agents: ["settings"], pr: [41, "open"] },
+  { id: "th_00000000000000a2", title: "Save button on small phones", agents: ["settings"], pr: [41, "open"] },
   { id: "th_00000000000000a3", title: "Onboarding copy", agents: ["copy"] },
   { id: "th_00000000000000a4", title: "Invoice CSV columns", agents: ["exporter"], pr: [17, "open"] },
   { id: "th_00000000000000a5", title: "Rate limit headers", agents: ["limits"], pr: [18, "open"], unread: true },
   { id: "th_00000000000000a6", title: "Payments webhook doc", agents: ["docs"], pr: [16, "merged"] },
+  { id: "th_00000000000000a7", title: "Settings page polish", agents: ["spacing"], pr: [38, "merged"] },
 ];
 
 export const APPROVAL = { agent: "lead", minutes: 2.4, id: "3c4d5e6f7a8b", tool: "Bash", summary: "git push -u origin checkout-retry" };
