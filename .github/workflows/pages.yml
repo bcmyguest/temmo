@@ -9,6 +9,8 @@ on:
     paths:
       - "site/**"
       - "docs/**"
+      - "scripts/demo-site/**"
+      - "web/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -50,6 +52,14 @@ jobs:
         env:
           SITE_URL: https://bcmyguest.github.io
           BASE_PATH: /temmo/
+      # The demo is the production UI recorded on sample data; it is generated here, never committed.
+      - name: Demo site
+        working-directory: .
+        run: |
+          npm ci
+          npm run build
+          npx playwright-core install --with-deps chromium
+          node scripts/demo-site/build.mjs site/dist/demo
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist

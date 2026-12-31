@@ -19,7 +19,7 @@ import androidx.core.view.ViewCompat
 object Screens {
     private const val MAX_WIDTH = 480
 
-    fun form(context: Context, server: String, connect: (String) -> Unit, privacy: () -> Unit): View = column(context) {
+    fun form(context: Context, server: String, connect: (String) -> Unit, privacy: () -> Unit, demo: () -> Unit): View = column(context) {
         val field = EditText(context).apply {
             id = View.generateViewId()
             hint = context.getString(R.string.address_hint)
@@ -48,6 +48,7 @@ object Screens {
         addView(problem)
         addView(label(context, context.getString(R.string.address_help), 14f, R.color.muted))
         addView(button(context, R.string.connect, main = true) { submit() })
+        addView(button(context, R.string.try_demo, main = false, demo))
         addView(button(context, R.string.privacy_policy, main = false, privacy))
     }
 

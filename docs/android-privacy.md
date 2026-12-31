@@ -10,7 +10,7 @@ The developer receives no data from the app. The app has no analytics, crash rep
 
 ## The server you enter
 
-The app connects to the server address you type. It accepts only `https` addresses. It loads pages only from that server, plus GitHub's sign-in pages when your server uses GitHub sign-in. Other web links open in your browser.
+The app connects to the server address you type. It accepts only `https` addresses. It loads pages only from that server, plus GitHub's sign-in pages when your server uses GitHub sign-in. Other web links open in your browser. **Try the demo** loads a static page with sample data from GitHub Pages, `https://bcmyguest.github.io/temmo/demo/`; GitHub sees that request as any website host does, and nothing you type there is sent.
 
 ## What the phone stores
 

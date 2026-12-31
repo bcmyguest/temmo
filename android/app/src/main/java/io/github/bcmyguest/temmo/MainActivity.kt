@@ -29,10 +29,14 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
     private lateinit var bridge: PushBridge
     private lateinit var files: FilePicker
     private var webView: WebView? = null
+    // The demo is no saved server: its first page has no history, so Back returns to the form.
+    private var inDemo = false
 
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            webView?.goBack()
+            val page = webView
+            if (inDemo && page?.canGoBack() != true) return showForm()
+            page?.goBack()
         }
     }
 
@@ -103,12 +107,24 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
 
     private fun showForm() {
         closePage()
+        inDemo = false
         show(Screens.form(this, settings.server.orEmpty(), { server ->
             if (settings.server != server) forgetServer()
             settings.server = server
             addShortcut()
             showServer(server, null)
-        }, { openInBrowser(PRIVACY_URL.toUri()) }))
+        }, { openInBrowser(PRIVACY_URL.toUri()) }, ::showDemo))
+    }
+
+    /** The static demo: not saved as the server, and no bridge, so no push or shortcut. */
+    private fun showDemo() {
+        closePage()
+        inDemo = true
+        val page = ServerPage.create(this, DEMO_ORIGIN, this, files, demo = true)
+        webView = page
+        show(page)
+        back.isEnabled = true
+        page.loadUrl(DEMO_URL)
     }
 
     /** The old server's sign-in and subscription must not follow the operator to another one. */
@@ -120,6 +136,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
 
     private fun showServer(server: String, path: String?) {
         closePage()
+        inDemo = false
         val page = ServerPage.create(this, server, this, files)
         webView = page
         bridge.attach(page, server)
@@ -130,10 +147,14 @@ class MainActivity : ComponentActivity(), ServerPage.Host {
     override fun onPageStarted() = bridge.detach()
 
     override fun onHistoryChanged(canGoBack: Boolean) {
-        back.isEnabled = canGoBack
+        back.isEnabled = canGoBack || inDemo
     }
 
     override fun onUnreachable() {
+        if (inDemo) {
+            closePage()
+            return show(Screens.unreachable(this, DEMO_ORIGIN.toUri().authority.orEmpty(), ::showDemo, ::showForm))
+        }
         val server = settings.server ?: return showForm()
         val host = server.toUri().authority.orEmpty()
         closePage()
