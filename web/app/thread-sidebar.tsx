@@ -19,7 +19,7 @@ import { Dot, StateText, ago } from "./chat-shared";
 import { Logo } from "./logo";
 import { FactoryButton, type FactoryBrief } from "./factory-control";
 import { MessageSearch } from "./message-search";
-import { ThreadPlace } from "./thread-place";
+import { ThreadAddress, ThreadAgentLine, leadAgent } from "./thread-agent-line";
 import { TasksStrip } from "./tasks-strip";
 import { SidebarPages } from "./project-tabs";
 import { LiveLine } from "./live-line";
@@ -131,6 +131,7 @@ function ThreadMenu({ row, label, act, rename, disabled }: { row: ThreadRow; lab
       <Ellipsis aria-hidden className="size-3.5"/>
     </MenuTrigger>
     <MenuContent align="end" className={MENU}>
+      <ThreadAddress row={row}/>
       <MenuItem className={ITEM} onSelect={() => rename(row)}>Rename…</MenuItem>
       <MenuItem className={ITEM} onSelect={() => act("pin", row.id, { pinned: !row.pinned }, row.pinned ? "Unpinned" : "Pinned")}>{row.pinned ? "Unpin" : "Pin"}</MenuItem>
       <MenuSeparator className={SEP}/>
@@ -177,10 +178,9 @@ export function ThreadItem({ row, all, homes, selected, now, navigate, project, 
           {working || (row.updatedAt ? ago(row.updatedAt, now) : "")}
         </span>
       </span>
-      {(row.harnesses.length > 0 || (row.prs?.length || 0) > 0 || row.branch || row.place) && <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      {(row.harnesses.length > 0 || (row.prs?.length || 0) > 0) && <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <span className="flex shrink-0 items-center">{row.harnesses.map(peer => <HarnessMark key={peer} peer={peer} className="size-3.5"/>)}</span>
-        <ThreadPlace place={row.place} branch={row.branch} className="flex-1"/>
-        {!row.branch && !row.place && <span className="flex-1"/>}
+        <ThreadAgentLine agent={leadAgent(row, sessions)} now={now}/>
         <PrBadges prs={row.prs}/>
       </span>}
       {row.failed && <span data-failed className="flex min-w-0 items-center gap-1.5 text-xs text-destructive"><CircleAlert aria-hidden className="size-3 shrink-0"/><span className="shrink-0 font-medium">Failed</span><span className="min-w-0 truncate text-muted-foreground" title={row.failed}>{row.failed}</span></span>}
