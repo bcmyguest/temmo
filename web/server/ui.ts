@@ -6,7 +6,7 @@ import { hostPrFlow, type PrProject, type TaskLike } from "../../lib/pr-flow.ts"
 import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/project-pause.ts";
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
-import { factoryStatus } from "../../lib/factory-status.ts";
+import { factoryStatus } from "../../lib/factory-status.ts"; import { factoryHomeApi } from "./factory-home-api.ts";
 import { contextWindow } from "../../lib/model-windows.ts";
 import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
@@ -3636,7 +3636,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     schedules,
     lessons,
     concurrency,
-    factoryStatus: factoryStatusApi,
+    factoryStatus: factoryStatusApi, factoryHome: (request: Request) => factoryHomeApi(request, { caller, projects, hosted, now: Date.now }),
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
     projectInfo: projectInfoApi,
