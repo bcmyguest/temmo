@@ -12,7 +12,7 @@ type StripProps = { thread?: Thread; agents: Agent[]; now: number; open: (sessio
 
 /** The thread chat's top: its attempts at one task when it holds a comparison, under the strip of its agents. */
 export function ThreadAgents({ comparing, project, compare, ...strip }: StripProps & { comparing?: Comparing; project?: string; compare?: () => void }) {
-  return <><AgentStrip {...strip}/>{comparing && project && compare && <CompareAttempts comparing={comparing} project={project} thread={strip.thread?.id ?? ""} compare={compare} now={strip.now} open={strip.open}/>}</>;
+  return <><AgentStrip {...strip}/>{comparing && project && compare && <CompareAttempts comparing={comparing} project={project} thread={strip.thread?.id ?? ""} listed={strip.thread} compare={compare} now={strip.now} open={strip.open}/>}</>;
 }
 
 function AgentStrip({ thread, agents, now, open, openThread }: StripProps) {

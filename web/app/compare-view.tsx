@@ -5,6 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@/components/ui/button";
 import type { AttemptView, AttemptWork, ComparisonView } from "@/lib/compare";
+import type { Thread } from "@/lib/thread-groups";
 import { openOf, unevenLine, waitingFollowUp } from "@/lib/follow-ups";
 import { attemptsLine } from "./compare-attempts";
 import { ChecksBar, useCheckRows, useChecks } from "./compare-checks";
@@ -23,7 +24,7 @@ const PANEL = "flex flex-col gap-3 pt-3";
 export type CompareTab = (typeof TABS)[number][0];
 /** An attempt with what it changed; `work` is undefined while it is read. */
 export type Compared = { attempt: AttemptView; work?: AttemptWork };
-type ViewProps = { post: ComparePost; project: string; thread: string; tab: string; setTab: (tab: CompareTab) => void; back: () => void; open: (session: string) => void; previews?: AttemptPreview[] };
+type ViewProps = { post: ComparePost; project: string; thread: string; listed?: Thread; tab: string; setTab: (tab: CompareTab) => void; back: () => void; open: (session: string) => void; previews?: AttemptPreview[] };
 
 /** The finished attempts' changes, read once per set of commits. */
 function useWork(project: string, thread: string, comparison: ComparisonView | null) {
@@ -41,13 +42,16 @@ function useWork(project: string, thread: string, comparison: ComparisonView | n
   return { work: held.work, error: held.key === key ? held.error : "", retry: () => setTries(tries + 1) };
 }
 
-export function CompareView({ post, project, thread, tab, setTab, back, open, previews }: ViewProps) {
+export function CompareView({ post, project, thread, listed, tab, setTab, back, open, previews }: ViewProps) {
   const { comparing } = post;
   const { comparison, loading, error } = comparing;
   const { work, error: unread, retry } = useWork(project, thread, comparison);
   const checks = useChecks(project, thread, Boolean(comparison?.stopped && comparison.attempts.some(attempt => attempt.phase === "finished")), comparing.reload);
   const checkRows = useCheckRows(checks);
   const review = useReview(project, thread, Boolean(comparison?.stopped && comparison.attempts.filter(attempt => attempt.phase === "finished").length > 1), JSON.stringify(comparison?.attempts.map(attempt => attempt.at)));
+  // The cards mark Review once the answer is on record.
+  const reviewed = review.view?.state === "done", { reload } = comparing;
+  useEffect(() => { if (reviewed) reload(); }, [reviewed, reload]);
   const finished = comparison?.attempts.filter(attempt => attempt.phase === "finished") ?? [];
   const compared: Compared[] = finished.map(attempt => ({ attempt, work: work.find(item => item.n === attempt.n) }));
   const tried = triedOf(finished, previews);
@@ -84,7 +88,7 @@ export function CompareView({ post, project, thread, tab, setTab, back, open, pr
         {body}
       </div>
     </div>
-    {!post.asking && (askButton || (comparison?.stopped && finished.length > 0)) && <KeepBar comparing={comparing} project={project} thread={thread} suggested={suggestedOf(review)} open={open} more={askButton}/>}
+    {!post.asking && (askButton || (comparison?.stopped && finished.length > 0)) && <KeepBar comparing={comparing} project={project} thread={thread} listed={listed} suggested={suggestedOf(review)} open={open} more={askButton}/>}
   </Tabs>;
 }
 

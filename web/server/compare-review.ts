@@ -153,6 +153,13 @@ export function createReviews({ env, now, runner, rootOf, work, reviewPollMs = P
 
   return {
     open,
+    /** The attempts a reviewer answered about and whose commit is still the one it read. */
+    reviewed: async (project: CompareProject, comparison: ComparisonView): Promise<number[]> => {
+      const review = readComparison(project.cfg, comparison.thread)?.review;
+      if (review?.state !== "done" || !review.result) return [];
+      const read = new Map([...review.order].sort((a, b) => a - b).map((n, index) => [n, review.commits[index]]));
+      return (await work(project, comparison, [...read.keys()])).filter((item) => !item.error && item.commit === read.get(item.n)).map((item) => item.n);
+    },
     /** The review as stored, after taking an answer that came while no server watched. Null when none was asked for. */
     view: async (project: CompareProject, comparison: ComparisonView): Promise<ReviewView | null> => {
       const { thread } = comparison;

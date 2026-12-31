@@ -3433,14 +3433,14 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // GET /api/preview/<id>: the thread's link. DELETE: the operator closes the preview.
-  function previewApi(request: Request, id: string) {
+  async function previewApi(request: Request, id: string) {
     try {
       caller(request);
       if (hosted || !PREVIEW_ID.test(id)) reject(404, "Unknown preview");
       if (request.method === "GET") return previews.link(id);
-      if (request.method !== "DELETE") reject(405, "Method not allowed");
+      if (request.method !== "DELETE" && request.method !== "POST") reject(405, "Method not allowed");
       assertSameOrigin(request, allowedOrigin);
-      previews.close(id, "You closed it");
+      if (request.method === "POST") return json(200, { preview: await previews.reopen(id) }); else previews.close(id, "You closed it");
       return json(200, { status: "Preview closed" });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });

@@ -5,13 +5,15 @@ import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTit
 import { Button } from "@/components/ui/button";
 import { listNames, shortOf, type AttemptView, type ComparisonView } from "@/lib/compare";
 import { HarnessMark } from "./agent-mark";
+import type { Thread } from "@/lib/thread-groups";
 import { closingOf, type Comparing } from "./compare-attempts";
+import { CreatePr } from "./create-pr";
 import { ask } from "./setting-switch";
 
 const BAR = "shrink-0 border-t bg-background px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]";
 const DIALOG = "fixed inset-0 m-auto h-fit w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
 
-type Props = { comparing: Comparing; project: string; thread: string; suggested: number | null; open: (session: string) => void; /** What stands beside the choice. */ more?: ReactNode };
+type Props = { comparing: Comparing; project: string; thread: string; /** The thread as listed: its branch is the kept one's once it is chosen. */ listed?: Thread; suggested: number | null; open: (session: string) => void; /** What stands beside the choice. */ more?: ReactNode };
 
 const theirs = (names: string[]) => (names.length > 1 ? "Their branches and saved work stay." : "Its branch and saved work stay.");
 
@@ -31,7 +33,7 @@ function useKeep({ comparing, project, thread }: Pick<Props, "comparing" | "proj
 }
 
 /** What became of the choice, in the footer and in the thread; null while none was made. */
-export function KeptLine({ comparing, project, thread }: Omit<Props, "suggested" | "open" | "more">) {
+export function KeptLine({ comparing, project, thread, listed }: Omit<Props, "suggested" | "open" | "more">) {
   const { busy, error, keep } = useKeep({ comparing, project, thread });
   const { comparison } = comparing;
   const kept = comparison?.kept;
@@ -41,11 +43,14 @@ export function KeptLine({ comparing, project, thread }: Omit<Props, "suggested"
   const failed = (kept.failed ?? []).filter(item => others.some(attempt => attempt.n === item.n && attempt.open));
   const closing = closingOf(comparison);
   const closed = others.filter(attempt => !attempt.open);
+  const loose = comparison.uncommitted ?? 0;
   return <div data-kept={kept.n} className="flex flex-col gap-1 text-sm">
     <p role="status"><span className="font-medium">You kept {nameOf(kept.n)}.</span> {closed.length > 0 && <>{listNames(closed.map(attempt => attempt.name))} {closed.length > 1 ? "are" : "is"} closed. {theirs(closed.map(attempt => attempt.name))}</>} {closing.length > 0 && <>Closing {listNames(closing.map(attempt => attempt.name))}…</>}</p>
     {failed.map(item => <p key={item.n} role="alert" className="text-destructive wrap-anywhere">{nameOf(item.n)} is still open: {item.reason}</p>)}
     {error && <p role="alert" className="text-destructive wrap-anywhere">Not closed: {error}</p>}
     {failed.length > 0 && <Button type="button" size="sm" variant="outline" className="h-auto min-h-7 self-start whitespace-normal wrap-anywhere max-sm:min-h-11" disabled={Boolean(busy)} onClick={() => void keep(kept.n)}>{busy ? "Closing…" : "Close " + listNames(failed.map(item => nameOf(item.n)))}</Button>}
+    {comparison.stopped && loose > 0 && <p data-uncommitted className="wrap-anywhere">{loose === 1 ? "1 changed file is" : loose + " changed files are"} not committed, so a pull request would leave {loose === 1 ? "it" : "them"} out. Ask {nameOf(kept.n)} to commit first.</p>}
+    {comparison.stopped && listed && <CreatePr project={project} thread={listed}/>}
   </div>;
 }
 
@@ -66,7 +71,7 @@ function Question({ picked, others, busy, error, keep, close }: { picked: Attemp
   </AlertDialog>;
 }
 
-export function KeepBar({ comparing, project, thread, suggested, open, more }: Props) {
+export function KeepBar({ comparing, project, thread, listed, suggested, open, more }: Props) {
   const { busy, error, keep, clear } = useKeep({ comparing, project, thread });
   const [asked, setAsked] = useState(0);
   const { comparison } = comparing;
@@ -75,7 +80,7 @@ export function KeepBar({ comparing, project, thread, suggested, open, more }: P
   if (kept) {
     const own = attempts.find(attempt => attempt.n === kept.n);
     return <footer className={BAR}><div className="mx-auto flex w-full max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <KeptLine comparing={comparing} project={project} thread={thread}/>
+      <KeptLine comparing={comparing} project={project} thread={thread} listed={listed}/>
       {own?.session && <Button type="button" className="h-auto min-h-8 shrink py-1.5 whitespace-normal wrap-anywhere max-sm:min-h-11" onClick={() => open(own.session ?? "")}>Open the chat with {own.name}</Button>}
     </div></footer>;
   }

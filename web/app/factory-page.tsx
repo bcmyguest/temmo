@@ -76,10 +76,11 @@ const LANDED_FROM = { tasks: "Tasks only; merged PRs are not read yet", capped: 
 function Steps({ item }: { item: BoardTask }) {
   const at = STEPS.findIndex(({ step }) => step === (item.step ?? (item.status === "review" ? "review" : "build")));
   const current = item.resting ? -1 : at;
+  const isDone = (step: StepName, index: number) => (item.done ? item.done.includes(step) : index < at);
   const live = item.failure ? "before:bg-destructive" : "before:bg-live";
   return <ol aria-label="Steps" className="mt-3 flex gap-1 text-xs text-muted-foreground">
     {STEPS.map(({ step, label }, index) => <li key={step} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1.5 before:block before:h-2 before:rounded-full before:bg-foreground/15",
-      index < at && "before:bg-ring", index === current && cn("font-semibold text-foreground", live))}>{label}{index < at && <span className="sr-only">, done</span>}</li>)}
+      isDone(step, index) && "before:bg-ring", index === current && cn("font-semibold text-foreground", live))}>{label}{isDone(step, index) && <span className="sr-only">, done</span>}</li>)}
   </ol>;
 }
 

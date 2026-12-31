@@ -17,7 +17,7 @@ export async function fixtureModels(stateDir, env, options = {}) {
   return listModels(stateDir, env, { ...options, peers: ["claude", "codex"] });
 }
 
-export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, gitRepo = false, previewAddress, runner, moreProjects = [], moreThreads = [], push = null } = {}) {
+export async function phoneFixture({ homeSessions = false, inactive = false, kanban = false, factory = false, threads: withThreads = false, holdThreads = false, automation = false, start, models, peers = "claude", env: extraEnv = {}, attention = false, openRepo = false, gitRepo = false, previewAddress, runner, moreProjects = [], moreThreads = [], push = null, storeOf = client => client } = {}) {
   const { createUi, installUi } = await import("../web/server/ui.ts");
   const { broadcastTopic, inboxTopic, loadProjects, sessionLabel } = await import("../lib/config.ts");
   const { addTask, taskStoreFile, writeStore } = await import("../lib/tasks.ts");
@@ -127,7 +127,7 @@ export async function phoneFixture({ homeSessions = false, inactive = false, kan
   const threadList = attention ? attentionThreads : withThreads ? await threadFixture({ cfg, root: projectsConfig[0].root, address, label: sessionLabel, inject: fake.inject, settled: typeof withThreads === "number" ? withThreads : 0, automation }) : [];
   // holdThreads: the store lists no threads until releaseThreads(), so the list reaches a page after its chat is ready.
   let held = holdThreads;
-  const threadClient = withThreads || attention ? item => memoryThreads([...(item.project === cfg.project ? threadList : []), ...moreThreads.filter(thread => thread.project === item.project)], () => held) : undefined;
+  const threadClient = withThreads || attention ? item => storeOf(memoryThreads([...(item.project === cfg.project ? threadList : []), ...moreThreads.filter(thread => thread.project === item.project)], () => held)) : undefined;
   const ui = installUi(createUi({ projects, env, start, push, ...(runner ? { runner } : {}), models: models ?? fixtureModels, hasDraft: async () => false, threadClient,
     control: async () => ({ status: "requested" }), projectsNow: () => loadProjects(env, { host: "operator" }), previewAddress }));
   const next = createRequire(import.meta.url)("next");

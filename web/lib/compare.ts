@@ -66,12 +66,18 @@ export type AttemptView = AttemptRow & {
   open?: boolean;
   /** True while Temmo runs the project's checks on its commit; "passed" once all of them did. */
   checking?: boolean | "passed";
+  /** True once a reviewer answered about the commit it has now. */
+  reviewed?: boolean;
   /** Why its last edits could not be copied out of its sandbox; what is compared is older. */
   unsaved?: string;
 };
 
 /** What GET /api/compare answers for a thread; `stopped` once no attempt can still change its work by itself. */
-export type ComparisonView = Omit<Comparison, "attempts" | "v" | "review" | "naming"> & { attempts: AttemptView[]; stopped: boolean };
+export type ComparisonView = Omit<Comparison, "attempts" | "v" | "review" | "naming"> & {
+  attempts: AttemptView[]; stopped: boolean;
+  /** How many files of the kept attempt no commit holds. */
+  uncommitted?: number;
+};
 
 /** A file of an attempt's change; `folded` left its lines out because there are too many for a page. */
 export type WorkFile = DiffEntry & { folded?: boolean };

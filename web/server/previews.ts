@@ -8,7 +8,7 @@ import { execArgv, forwardPort, runTool } from "../../lib/sandbox.ts";
 import { sessionSandbox } from "../../lib/session-box.ts";
 import { listSessions, readOwned, type Session, type SessionCfg } from "../../lib/sessions/registry.ts";
 import { readJson, writeFileAtomic } from "../../lib/store.ts";
-import { CLOSED_REQUEST } from "../lib/a2ui.js";
+import { CLOSED_REQUEST, PREVIEW_SWITCHED } from "../lib/a2ui.js";
 import { openGateway, type Gateway } from "./preview-gateway.ts";
 
 const LIFETIME_MS = 60 * 60_000;
@@ -44,11 +44,13 @@ type Options = {
 
 const escaped = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 const forwardArgs = (sandbox: string, port: number) => ["forward", "service", sandbox, "--target-port", String(port), "--local", "127.0.0.1:0"];
+const shownOf = ({ server: _server, forward: _forward, ...shown }: PreviewRecord): ShownPreview => shown;
 const failure = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hidden, address = tailnetAddress }: Options) {
   const records = new Map<string, PreviewRecord>();
   const live = new Map<string, Live>();
+  const switching = new Set<string>();
   const server = { pid: process.pid, start: processStart(process.pid) };
   const openshell = env.TEMMO_OPENSHELL_BIN || "openshell";
   let stopped = false;
@@ -160,7 +162,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
     const session = listSessions(cfg).find((item) => item.id === request.session);
     if (!session?.online) throw new Error("the session is offline");
     let upstream: Upstream;
-    if (record.place === "sandbox") upstream = await sandboxUpstream(cfg, request, record, () => close(request.id, "The sandbox connection ended"));
+    if (record.place === "sandbox") upstream = await sandboxUpstream(cfg, request, record, () => { if (live.get(request.id)?.record === record) close(request.id, "The sandbox connection ended"); });
     else {
       const check = checkHost(cfg, request);
       if (check.error !== undefined) throw new Error(check.error);
@@ -178,7 +180,7 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
     });
     const gone = stopped || !previewsEnabled(env) || (upstream.forward && upstream.forward.exitCode !== null);
     // Cookies ignore ports, so two open previews could send requests as each other's holder.
-    if (!gone) for (const id of [...live.keys()]) close(id, "You opened another preview");
+    if (!gone) for (const id of [...live.keys()]) close(id, PREVIEW_SWITCHED);
     live.set(request.id, { cfg, record, upstream, gateway, proc: { pid: session.pid, start: session.pidStart } });
     save(cfg, record);
     if (gone) {
@@ -228,11 +230,32 @@ export function previewsUi({ env, hosted, now, broadcast, uiOrigin, projects, hi
         return { opened: false, why };
       }
     },
+    /** Opens again a preview the operator allowed and that closed only because another one opened, for a new hour. */
+    async reopen(id: string): Promise<ShownPreview> {
+      const old = records.get(id);
+      const cfg = old && !hidden().has(old.project) && projects().find((item) => item.project === old.project);
+      if (!old || !cfg) throw failure(404, "Unknown preview");
+      if (!previewsEnabled(env)) throw failure(403, "Previews are off. Turn them on in Settings.");
+      sweep();
+      if (!live.has(id)) {
+        if (switching.has(id)) throw failure(409, "This preview is opening already.");
+        if (!old.openedAt || old.why !== PREVIEW_SWITCHED) throw failure(409, "This preview closed for good. Ask the agent for a new one.");
+        const { why: _why, closedAt: _closedAt, forward: _forward, ...kept } = old;
+        const openedAt = now();
+        switching.add(id);
+        try { await open(cfg, old, { ...kept, status: "open", openedAt, expiresAt: openedAt + LIFETIME_MS, server }); } catch (error) {
+          // It never opened, so the operator can try again.
+          if (records.get(id) === old) save(cfg, old);
+          throw failure(409, (error as Error).message);
+        } finally { switching.delete(id); }
+      }
+      return shownOf(records.get(id) ?? old);
+    },
     /** {previews} of the view's sessions, newest first; {} when none was opened. */
     snapshot(cfg: Cfg, addresses: string[]): PreviewSnapshot {
       const list = [...records.values()].filter((item) => item.project === cfg.project && item.openedAt && addresses.includes(item.session));
       if (!list.length) return {};
-      return { previews: list.sort((a, b) => Number(b.openedAt) - Number(a.openedAt)).map(({ server: _server, forward: _forward, ...shown }) => shown) };
+      return { previews: list.sort((a, b) => Number(b.openedAt) - Number(a.openedAt)).map(shownOf) };
     },
     /** GET: into an open preview through a one-use ticket, or a page saying why it closed. */
     link(id: string): Response {

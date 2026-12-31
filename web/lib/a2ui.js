@@ -12,6 +12,8 @@ const ENDED = {
 export const SKIPPED = ENDED.skipped;
 // The refusal when an answer reaches a request that already ended.
 export const CLOSED_REQUEST = "Already answered or expired. Nothing was sent. Open the session to see what the agent did.";
+// Why a preview closed when another one opened; only the operator switches back to such a one.
+export const PREVIEW_SWITCHED = "You opened another preview";
 export const IN_TERMINAL = "Answer in the terminal";
 // Why a view-only card has no buttons, and how to get them next time.
 export const IN_TERMINAL_HINT = "AFK is off, so the terminal holds this prompt. Turn AFK on to answer approvals here.";
