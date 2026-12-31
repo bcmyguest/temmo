@@ -322,7 +322,7 @@ With `startPlace` `openshell` (the default), a session is never moved to your pr
 
 | Start | What happens |
 |---|---|
-| **New session** | The composer says why, with the command that fixes a stopped gateway, and disables Send. **Run on this machine, no sandbox** allows this one start; the agent can then read and change anything your account can. **Remember on this machine** (off by default) also turns on the setting below |
+| **New session** | The composer says why, with the command that installs a missing OpenShell or fixes a stopped gateway, and disables Send. **Run on this machine, no sandbox** allows this one start; the agent can then read and change anything your account can. **Remember on this machine** (off by default) also turns on the setting below |
 | A tag such as `@codex` | Nothing starts; a note in the chat says why |
 | A pattern saved in `projects.json`, from a chat tag or `temmo pattern start` | Refused with the reason and the setting below; its roles cannot use the runner's sandbox. Where that setting or `startPlace` allows it, the pattern runs and says "Runs on this machine, no sandbox". `team.dot` and built-in patterns run in the runner's sandbox |
 | Team member, replacement at a usage limit, any runner request that names no place | Refused with the reason |
