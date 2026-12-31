@@ -1,12 +1,13 @@
 /**
  * The demo's machine: an invented project in a real git repo, the real UI server, and stand-ins for what lies outside
- * Temmo's UI: the session runner, the agents' CLIs, the OpenShell CLI (test/helpers/fake-openshell.mjs) and GitHub.
+ * Temmo's UI: the session runner, the agents' CLIs, the OpenShell CLI (test/helpers/fake-openshell-forward.mjs) and GitHub.
  * The stand-in runner writes the session records, commits, saved refs and bus messages the real one writes, so every
  * card, diff, check result and review on screen is computed by the app. Import it only after record.mjs scrubbed the env.
  */
 import { EventType } from "@ag-ui/core";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,19 +15,25 @@ import { fileURLToPath } from "node:url";
 import { saveCheckCommands } from "../../lib/attempt-checks.ts";
 import { readComparison } from "../../lib/comparison.ts";
 import { loadConfig, loadProjects, sessionLabel } from "../../lib/config.ts";
+import { dayOf, writeFactoryPlan } from "../../lib/factory-plan.ts";
+import { setFactoryState } from "../../lib/factory-switch.ts";
 import { claimInbox, sendMessage } from "../../lib/messaging.ts";
+import { proposePreview } from "../../lib/previews.ts";
 import { processStart } from "../../lib/process.ts";
+import { sessionSandbox } from "../../lib/session-box.ts";
 import { worktreeNames } from "../../lib/sessions/launch.ts";
 import { recordSession, setIdentity, writeOwned } from "../../lib/sessions/registry.ts";
 import { publishEvent } from "../../runner/publish.ts";
 import { createUi } from "../../web/server/ui.ts";
 import { startFakeNtfy } from "../../test/helpers/fake-ntfy.mjs";
-import { ATTEMPTS, CHECKS, FILES, MODELS, PR_URL, PROJECT, REVIEW } from "./story.mjs";
+import { ATTEMPTS, CHECKS, FACTORY, FILES, MODELS, PREVIEW, PR_URL, PROJECT, REVIEW } from "./story.mjs";
 
-const FAKE_OPENSHELL = fileURLToPath(new URL("../../test/helpers/fake-openshell.mjs", import.meta.url));
+const FAKE_OPENSHELL = fileURLToPath(new URL("../../test/helpers/fake-openshell-forward.mjs", import.meta.url));
 const AUTHOR = ["-c", "user.name=demo", "-c", "user.email=demo@example.invalid"];
 const OK = { status: 200, body: {} };
 const LETTERS = "ABC";
+// A new sandbox takes seconds to start; the stand-in keeps that, so each check run can be seen.
+const BOX_START_S = 4;
 
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...AUTHOR, ...args], { encoding: "utf8" }).trim();
 
@@ -55,6 +62,18 @@ async function until(check, what, ms = 30_000) {
     if (found) return found;
   }
   throw new Error("the demo waited too long for " + what);
+}
+
+/** Turns the factory on under its limits and saves today's runs as the runner does; the app counts them. */
+function seedFactory(cfg, env) {
+  const timeZone = "UTC", now = Date.now();
+  writeFactoryPlan(cfg, { timeZone, window: null, runsPerDay: FACTORY.perDay });
+  setFactoryState(cfg, "running", env);
+  const gap = (now - dayOf(now, timeZone).start) / (FACTORY.today.length + 1);
+  writeFiles(join(cfg.stateDir, "runner", "pattern-runs", cfg.project), Object.fromEntries(FACTORY.today.map((status, index) => {
+    const run = { id: "factory" + index, pattern: "factory", task: "Work the backlog", status, active: "pm", startedAt: Math.round(now - gap * (index + 0.5)), definition: { roles: [{ id: "pm" }], handoffs: [] }, sessions: {}, instances: {}, live: [] };
+    return [run.id + ".json", JSON.stringify(run)];
+  })));
 }
 
 /** The thread store in memory, for what the UI asks of it; the real one is the postgres bus (lib/threads.ts). */
@@ -96,7 +115,7 @@ export async function demoWorld({ dir, home, path }) {
   const configHome = join(home, ".config");
   for (const folder of [bin, root, join(configHome, "temmo")]) mkdirSync(folder, { recursive: true });
   for (const { harness } of ATTEMPTS) executable(join(bin, harness), `echo '{"loggedIn":true}'`);
-  executable(join(bin, "openshell"), `case "$1" in status) exit 0;; esac\nFAKE_OPENSHELL_STATE='${join(bin, "boxes.json")}' exec '${process.execPath}' '${FAKE_OPENSHELL}' "$@"`);
+  executable(join(bin, "openshell"), `case "$1 $2" in "status "*) exit 0;; "sandbox create") sleep ${BOX_START_S};; esac\nFAKE_OPENSHELL_STATE='${join(bin, "boxes.json")}' exec '${process.execPath}' '${FAKE_OPENSHELL}' "$@"`);
   const socket = join(bin, "runner.sock");
   writeFileSync(socket, "");
   execFileSync("git", ["init", "-q", "-b", "main", root]);
@@ -112,16 +131,29 @@ export async function demoWorld({ dir, home, path }) {
     TEMMO_BUILDER_NODE: "none", TEMMO_BUILDER_GIT: "none", TEMMO_BUILDER_GIT_CORE: "none", TEMMO_BUILDER_ONCEBITTEN: "none",
   };
   writeFileSync(join(configHome, "temmo", "projects.json"), JSON.stringify([{ root, project: PROJECT, url: bus.url, peers: ATTEMPTS.map((item) => item.harness).join(",") }]));
-  writeFileSync(join(configHome, "temmo", "defaults.json"), "{}");
+  writeFileSync(join(configHome, "temmo", "defaults.json"), JSON.stringify({ previews: true, concurrency: { factoryRuns: FACTORY.atOnce } }));
   const [loaded] = loadProjects(env, { host: "operator" });
   const operator = { ...loaded, operatorToken };
   saveCheckCommands(operator, CHECKS);
+  seedFactory(operator, env);
 
   const records = new Map();
   const own = (n, fields) => { records.set(n, { ...records.get(n), ...fields, updatedAt: Date.now() }); writeOwned(operator, records.get(n)); };
   const sessionCfg = (n) => ({ ...loadConfig({ ...env, TEMMO_URL: bus.url, TEMMO_PROJECT: PROJECT, TEMMO_PEER: records.get(n).harness, TEMMO_SESSION: records.get(n).label }), session: records.get(n).label });
   const say = (n, event) => publishEvent(sessionCfg(n), records.get(n).harness, event);
   const comparison = () => readComparison(operator, records.get(1).attempt.of);
+
+  const servers = [];
+  /** Attempt n runs its own code as a dev server and offers it; the fake CLI forwards to the port written in its sandbox's home. */
+  const offerPreview = async (n) => {
+    const { harness, cwd } = records.get(n);
+    const server = spawn(process.execPath, ["server.js"], { cwd, env: { PORT: "0" }, stdio: ["ignore", "pipe", "inherit"] });
+    servers.push(server);
+    const port = Number(String((await once(server.stdout, "data"))[0]));
+    const sandbox = sessionSandbox({ harness, project: PROJECT, cwd });
+    writeFiles(join(bin, "sandboxes", sandbox, "home"), { ".fake-opencode-port": String(port) });
+    await proposePreview(sessionCfg(n), { port, reason: PREVIEW }, { env: { ...env, OPENSHELL_SANDBOX: sandbox }, harness });
+  };
 
   const runner = {
     health: async () => OK,
@@ -145,19 +177,20 @@ export async function demoWorld({ dir, home, path }) {
   };
   const threads = memoryThreads(PROJECT);
   const ui = createUi({
-    projects: [operator], env, models: async () => MODELS, hasDraft: async () => false, threadClient: () => threads,
+    projects: [operator], env, models: async () => MODELS, hasDraft: async () => false, previewAddress: () => "127.0.0.1", threadClient: () => threads,
     runner: () => new Proxy(runner, { get: (target, name) => target[name] ?? (name === "then" ? undefined : async () => OK) }),
   });
 
   return {
     ui, operator, records, comparison,
-    /** Ends attempt n's turn as the runner does: its commit on its branch, the saved ref, its last words and its record. */
+    /** Ends attempt n's turn as the runner does: its preview, its commit on its branch, the saved ref, its last words and its record. */
     finish: async (n) => {
       const { files, message, report } = ATTEMPTS[n - 1];
       const { cwd, label } = records.get(n);
       const sha = commit(cwd, files, message);
       git(cwd, "update-ref", "refs/temmo/saved/" + label, sha);
       await say(n, { type: EventType.TEXT_MESSAGE_CHUNK, messageId: "report-" + n, delta: report });
+      await offerPreview(n);
       own(n, { status: "idle", lastReport: { outcome: "success", text: report, at: Date.now() } });
     },
     /** Answers as the reviewer session, in the letters it was given; REVIEW names the attempts by number. */
@@ -184,6 +217,6 @@ export async function demoWorld({ dir, home, path }) {
       own(n, { status: "idle" });
       return message;
     },
-    close: async () => { await ui.close(); await bus.close(); },
+    close: async () => { for (const server of servers) server.kill(); await ui.close(); await bus.close(); },
   };
 }

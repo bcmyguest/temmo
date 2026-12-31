@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Turns a recording (screencast frames + timeline.json from record.mjs) into the demo videos and README GIF.
- * Speed marks compress waits, camera marks ease the crop toward the element of interest, and each frame sits in a
- * phone frame under its caption. Frames are resampled from their paint timestamps to a steady rate, composed with
+ * Speed marks compress waits, camera marks ease the crop toward the element of interest, a ring marks each tap, and
+ * each frame sits in a phone frame under its caption. Frames are resampled from their paint timestamps to a steady rate, composed with
  * sharp, and encoded by ffmpeg in Docker (never a host install): an H.264 MP4 and a VP9 WebM at 30 fps, and a
  * palettegen/paletteuse GIF at 20 fps or fewer, cut until it fits GIF_MAX_BYTES.
  * Usage: node scripts/demo/encode.mjs <recording-dir> [out.gif] [--stills 4,9.5]
@@ -38,6 +38,9 @@ const EASE_S = 0.8;
 const TITLE_S = 3.5;
 const END_S = 3;
 const FADE_S = 0.35;
+// A tap's ring shows for TAP_S and tightens at TAP_PRESS_S, when record.mjs clicks.
+const TAP_S = 0.65;
+export const TAP_PRESS_S = 0.4;
 
 export const ease = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -89,6 +92,8 @@ export function plan(tl, fps = FPS) {
   const map = timeMap(tl.speeds, tl.t0);
   const camera = cameraPath(tl.cameras, map);
   const stageAt = (t) => { let c = tl.captions[0]; for (const m of tl.captions) if (m.t <= t) c = m; return c?.stage; };
+  const taps = (tl.taps ?? []).map(({ t, x, y }) => ({ o: map.out(t), x, y }));
+  const tapAt = (o) => { const tap = taps.findLast((item) => item.o <= o && o < item.o + TAP_S); return tap && { x: tap.x, y: tap.y, pressed: o >= tap.o + TAP_PRESS_S }; };
   const length = map.out(tl.t1);
   const body = [];
   let f = 0;
@@ -96,7 +101,7 @@ export function plan(tl, fps = FPS) {
     const o = i / fps;
     const t = map.back(o);
     while (f + 1 < frames.length && frames[f + 1].t <= t) f++;
-    body.push({ kind: "body", file: frames[f].file, rect: camera(o), stage: stageAt(t) });
+    body.push({ kind: "body", file: frames[f].file, rect: camera(o), stage: stageAt(t), tap: tapAt(o) });
   }
   const fade = Math.round(FADE_S * fps);
   const out = [];
@@ -119,6 +124,12 @@ async function crop(file, box, frameScale, s) {
   return sharp(moved).extract({ left: 0, top: 0, width: s.width, height: s.height }).png().toBuffer();
 }
 
+/** The ring of a tap, at its place in the cropped screen. */
+function tapRing({ x, y, pressed }, rect, s) {
+  const [cx, cy] = [(x - rect.x) * s.width / rect.w, (y - rect.y) * s.height / rect.h];
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${s.width}" height="${s.height}"><circle cx="${cx}" cy="${cy}" r="${pressed ? 17 : 25}" fill="#ffb143" fill-opacity="${pressed ? 0.6 : 0.3}" stroke="#fff" stroke-width="3"/></svg>`);
+}
+
 function mix(a, b, k) {
   const out = Buffer.alloc(a.length);
   for (let i = 0; i < a.length; i++) out[i] = a[i] + (b[i] - a[i]) * k;
@@ -138,13 +149,13 @@ export async function renderFrames(dir, tl, outDir, fps) {
   const end = await raw(sharp(join(dir, tl.end)));
   const firstBody = p.frames[p.bodyStart], lastBody = p.frames[p.frames.length - 1 - Math.round(END_S * fps) - Math.round(FADE_S * fps)];
   const compose = async (fr) => {
-    const screen = await sharp(await crop(join(dir, fr.file), fr.rect, frameScale, s)).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+    const screen = await sharp(await crop(join(dir, fr.file), fr.rect, frameScale, s)).composite([...(fr.tap ? [{ input: tapRing(fr.tap, fr.rect, s) }] : []), { input: mask, blend: "dest-in" }]).png().toBuffer();
     return raw(sharp(join(dir, fr.stage)).composite([{ input: screen, left: s.left, top: s.top }]));
   };
   const first = await compose(firstBody), last = await compose(lastBody);
   let prevKey = null, prevPng = null;
   for (const [i, fr] of p.frames.entries()) {
-    const key = fr.kind === "body" ? `${fr.file}|${fr.stage}|${fr.rect.x},${fr.rect.y},${fr.rect.w},${fr.rect.h}` : fr.kind + (fr.k ?? "");
+    const key = fr.kind === "body" ? `${fr.file}|${fr.stage}|${fr.rect.x},${fr.rect.y},${fr.rect.w},${fr.rect.h}|${JSON.stringify(fr.tap)}` : fr.kind + (fr.k ?? "");
     if (key !== prevKey) {
       const rgba = fr.kind === "title" ? title : fr.kind === "end" ? end : fr.kind === "fade-in" ? mix(title, first, fr.k) : fr.kind === "fade-out" ? mix(last, end, fr.k) : await compose(fr);
       prevPng = await sharp(rgba, size).png({ compressionLevel: 1 }).toBuffer();

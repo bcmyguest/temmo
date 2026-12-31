@@ -37,7 +37,7 @@ const { chromium } = await import("playwright-core");
 const { installUi } = await import(join(ROOT, "web/server/ui.ts"));
 const { demoWorld } = await import("./world.mjs");
 const { compose, scenario } = await import("./scenario.mjs");
-const { encode, summary, LAYOUT, VIEWPORT } = await import("./encode.mjs");
+const { encode, summary, LAYOUT, TAP_PRESS_S, VIEWPORT } = await import("./encode.mjs");
 
 // The app's own typeface, inlined because the cards render from a string.
 const FONT = readFileSync(join(ROOT, "web/app/fonts/hanken-grotesk-latin-wght-normal.woff2")).toString("base64");
@@ -65,30 +65,46 @@ async function startNext(instance) {
   return { url: "http://127.0.0.1:" + server.address().port, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
-// Camera, caption and speed marks against wall-clock time, plus CDP screencast frames (device pixels, one per paint) to files.
+// Camera, caption, tap and speed marks against wall-clock time, plus CDP screencast frames (device pixels, one per paint) to files.
 // Each frame keeps the compositor's timestamp, so encode.mjs can resample to a steady rate however unevenly paints arrive.
 async function recorder(page, dir) {
-  const frames = [], cameras = [], captions = [], speeds = [];
-  const cdp = await page.context().newCDPSession(page);
+  const frames = [], cameras = [], captions = [], speeds = [], taps = [];
   const writes = [];
-  let count = 0;
-  cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
-    cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
-    const file = `f${String(count++).padStart(5, "0")}.png`;
-    writes.push(writeFile(join(dir, file), Buffer.from(data, "base64")));
-    frames.push({ t: metadata.timestamp ? Math.round(metadata.timestamp * 1000) : Date.now(), file });
-  });
-  await cdp.send("Page.startScreencast", { format: "png", maxWidth: VIEWPORT.width * 2, maxHeight: VIEWPORT.height * 2, everyNthFrame: 1 });
-  // A paint at the start, so the timeline opens with a frame even if the page stays still.
-  await page.evaluate(() => { document.body.style.outline = "0 solid transparent"; requestAnimationFrame(() => { document.body.style.outline = ""; }); });
+  let count = 0, cdp;
+  const stopCast = () => cdp?.send("Page.stopScreencast").catch(() => {});
+  // Records this browser tab from now on; the phone shows one tab at a time.
+  const show = async (tab) => {
+    await stopCast();
+    const own = cdp = await tab.context().newCDPSession(tab);
+    own.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+      own.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+      if (own !== cdp) return;
+      const file = `f${String(count++).padStart(5, "0")}.png`;
+      writes.push(writeFile(join(dir, file), Buffer.from(data, "base64")));
+      frames.push({ t: metadata.timestamp ? Math.round(metadata.timestamp * 1000) : Date.now(), file });
+    });
+    await tab.bringToFront();
+    await own.send("Page.startScreencast", { format: "png", maxWidth: VIEWPORT.width * 2, maxHeight: VIEWPORT.height * 2, everyNthFrame: 1 });
+    // A paint at the start, so the tab has a frame even if it stays still.
+    await tab.evaluate(() => { document.body.style.outline = "0 solid transparent"; requestAnimationFrame(() => { document.body.style.outline = ""; }); });
+  };
+  await show(page);
   const wait = (ms) => page.waitForTimeout(ms);
   return {
-    frames, cameras, captions, speeds, t0: Date.now(),
-    caption(title, sub) { if (captions.at(-1)?.title !== title) captions.push({ t: Date.now(), title, sub, step: captions.length + 1 }); },
+    frames, cameras, captions, speeds, taps, show, t0: Date.now(),
+    caption(title, sub) { captions.push({ t: Date.now(), title, sub, step: captions.length + 1 }); },
+    // Taps an element; the ring drawn at that point is the one thing the encoder adds to the screen.
+    async tap(target) {
+      await target.scrollIntoViewIfNeeded();
+      const { x, y, width, height } = await target.boundingBox();
+      taps.push({ t: Date.now(), x: x + width / 2, y: y + height / 2 });
+      await wait(TAP_PRESS_S * 1000);
+      await target.click();
+    },
     // Plays a stretch (typing, waiting for checks) speed× faster in the output.
     async fast(fn, speed) { speeds.push({ t: Date.now(), speed }); try { return await fn(); } finally { speeds.push({ t: Date.now(), speed: 1 }); } },
     wait,
-    async stop() { await wait(200); await cdp.send("Page.stopScreencast").catch(() => {}); await Promise.all(writes); },
+    async stop() { await wait(200); await stopCast(); await Promise.all(writes); },
   };
 }
 
@@ -137,7 +153,7 @@ try {
   await rec.stop();
   const t1 = Date.now();
   const cards = await renderCards(browser, frameDir, rec.captions);
-  writeFileSync(join(frameDir, "timeline.json"), JSON.stringify({ t0: rec.t0, t1, frames: rec.frames, cameras: rec.cameras, captions: rec.captions, speeds: rec.speeds, ...cards }));
+  writeFileSync(join(frameDir, "timeline.json"), JSON.stringify({ t0: rec.t0, t1, frames: rec.frames, cameras: rec.cameras, captions: rec.captions, speeds: rec.speeds, taps: rec.taps, ...cards }));
   console.log(`recorded ${rec.frames.length} frames in ${((rec.frames.at(-1).t - rec.t0) / 1000).toFixed(1)} s`);
   mkdirSync(dirname(args.out), { recursive: true });
   const result = await encode(frameDir, args.out);
