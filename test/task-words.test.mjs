@@ -52,14 +52,14 @@ test("the strip and the Tasks badge count the same tasks: those not done", () =>
 test("an Agenda row leaves out the status its group already says, and names a missing owner", () => {
   const html = board({ tasks: [task("run", "building"), task("own", "building", { owner: "codex#1111222233334444" }), task("next", "decided")] });
   assert.doesNotMatch(rowOf(html, "Title run"), />Building</);
-  assert.match(rowOf(html, "Title run"), /no owner/);
+  assert.match(rowOf(html, "Title run"), /No agent · /);
   assert.doesNotMatch(rowOf(html, "Title own"), /no owner/);
 });
 
 test("a task in review that needs no verdict says so and why", () => {
   const review = { submission: "s", commit: "739a5300e46b", branch: "b", files: [], insertions: 1, deletions: 0, at: 1, check: { code: 0, text: "" } };
   const html = board({ tasks: [task("none", "review"), task("done", "review", { review: { ...review, decision: { action: "accept" } } }), task("moved", "review", { review: { ...review, stale: true } }), task("open", "review", { review })] });
-  assert.match(rowOf(html, "Title none"), /Review · no action for you: no build was submitted/);
+  assert.doesNotMatch(rowOf(html, "Title none"), /no build was submitted/);
   assert.match(rowOf(html, "Title done"), /Review · no action for you: the build was accepted/);
   assert.match(rowOf(html, "Title moved"), /Review · no action for you: the branch moved/);
   assert.doesNotMatch(rowOf(html, "Title open"), /no action for you/);

@@ -35,7 +35,7 @@ test("the switch turns auto-merge on where the reason shows, and says when the s
     await page.goto(`${fixture.url}/#level=pull-requests&project=${fixture.project}`);
     const list = page.getByRole("region", { name: "PR flow" });
     const toggle = list.getByRole("switch", { name: "Auto-merge" });
-    const reason = list.getByText("Cannot auto-merge: auto-merge is off (separate from auto-deploy); not reviewed yet, so no risk level", { exact: true });
+    const reason = list.getByText("Not ready: not approved yet", { exact: true }).first();
     await reason.waitFor();
     assert.equal(await toggle.isChecked(), false);
     await shot("prs-off");

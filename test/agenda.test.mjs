@@ -40,9 +40,9 @@ test("the Agenda is the default view: waiting first, then in progress, blocked, 
   assert.match(html, /aria-pressed="true"[^>]*>Agenda</);
   assert.deepEqual([...html.matchAll(/aria-pressed="\w+"[^>]*>(\w+)</g)].map(match => match[1]), ["Agenda", "Board", "Graph", "Shipped"]);
   const groups = groupsOf(html);
-  assert.deepEqual(Object.keys(groups), ["waiting", "progress", "blocked", "backlog", "done"]);
+  assert.deepEqual(Object.keys(groups), ["waiting", "stopped", "blocked", "backlog", "done"]);
   assert.match(groups.waiting, /Nothing waits on you\./);
-  assert.match(groups.progress, /In progress · 2/);
+  assert.match(groups.stopped, /Stopped · 2/);
   assert.match(groups.blocked, /Blocked · 2/);
   assert.match(groups.blocked, /branch moved/);
   assert.match(groups.backlog, /aria-expanded="false".*Backlog · 2/);
@@ -56,8 +56,8 @@ test("the waiting group draws the items it is given, and a task answered there i
   const groups = groupsOf(render(tasks, { waiting }));
   assert.match(groups.waiting, /Waiting on you · 3/);
   assert.match(groups.waiting, /item q.*item r.*item p/);
-  assert.deepEqual(Object.keys(groups), ["waiting", "progress"]);
-  assert.match(groups.progress, /Title linked/, "an approval does not hide the task it mentions");
+  assert.deepEqual(Object.keys(groups), ["waiting", "stopped"]);
+  assert.match(groups.stopped, /Title linked/, "an approval does not hide the task it mentions");
 });
 
 test("a long group shows its first rows with the full count and says how many more there are", () => {
