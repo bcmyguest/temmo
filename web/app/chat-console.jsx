@@ -69,7 +69,7 @@ import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, showFound, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
-import { FactoryControl, FactoryLine } from "./factory-control";
+import { FactoryControl, FactoryLine } from "./factory-control"; import { FactoryPage } from "./factory-page";
 import { MessageSearch } from "./message-search";
 import { projectTab } from "./project-tabs";
 import { ProjectsPage } from "./projects-page";
@@ -355,7 +355,7 @@ export function Console({ account }) {
   const ended = level === "session" && Boolean(target) && ready && (!agent || Boolean(agent.gone));
   const patterns = level === "patterns";
   const inbox = level === "inbox";
-  const progressView = level === "progress", prsView = level === "pull-requests";
+  const progressView = level === "progress", prsView = level === "pull-requests", factoryView = level === "factory";
   // Two pages only a phone has: a thread list and Projects.
   const threadsView = level === "threads", projectsView = level === "projects";
   // Home's own overview: the other views of every project share its stream but not its cards.
@@ -365,7 +365,7 @@ export function Console({ account }) {
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
   // its own name; Home and the inbox are not inside a project.
   const projectView = level === "project" ? "Chat" : level === "tasks" ? "Tasks" : level === "patterns" ? "Teams" : level === "compactions" ? "History" : "";
-  const title = projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
+  const title = projectsView ? "Projects" : threadsView ? "All threads" : inbox ? "Decisions" : progressView ? "Recent progress" : prsView ? "Pull requests" : factoryView ? "Factory" : home ? "Home" : level === "session" ? identity || sessionLabel || short(selected.session) || "Sessions"
     : level === "thread" ? "Thread" : projectView || project;
   const openCard = (node, run = "") => openSession({ project: node.project, harness: node.harness || peerOf(node.id), session: node.id, run });
   const openRaw = node => navigate({ project: node.project, level: "session", harness: node.harness || peerOf(node.id), session: node.id, tab: "raw" });
@@ -837,7 +837,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={ownerStates[address] || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || prsView || factoryView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className="mx-auto w-full max-w-3xl gap-5 px-3 py-4">
           {!ready && (home || listing || compactions) && !loadError && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
@@ -904,7 +904,7 @@ export function Console({ account }) {
           <ScrollButton className="pointer-events-auto shadow-raised" aria-label="Scroll to newest"/>
         </div>
       </ChatContainerRoot>)}
-      {prsView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"prs " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
+      {(prsView || factoryView) && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={(factoryView ? "factory " : "prs ") + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{factoryView ? <FactoryPage project={project}/> : <PrFlow/>}</div>}
       {noticeIn === "main" && actionNotice}
       {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>
@@ -914,7 +914,7 @@ export function Console({ account }) {
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !threadsView && !tasksView && !prsView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
+      {!home && !listing && !patterns && !threadsView && !tasksView && !prsView && !factoryView && !composing && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {

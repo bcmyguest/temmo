@@ -1,7 +1,7 @@
 import { isTaskId } from "./task-tags.js";
 
 // Location hash → console selection: the level, project, session, view tab and subagent run a URL names.
-export const LEVELS = [["project", "Project"], ["session", "Sessions"], ["tasks", "Tasks"], ["patterns", "Teams"], ["compactions", "History"]];
+export const LEVELS = [["project", "Project"], ["session", "Sessions"], ["tasks", "Tasks"], ["patterns", "Teams"], ["compactions", "History"], ["factory", "Factory"]];
 // A thread id in the hash (lib/threads.ts THREAD_ID); the thread level is named by it, like home and inbox are by their flags.
 const THREAD_ID = /^th_[a-f0-9]{16}$/;
 // A native subagent run id (Claude's agentId) whose transcript replaces a session's chat.
