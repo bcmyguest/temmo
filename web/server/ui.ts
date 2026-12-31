@@ -2050,7 +2050,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   // Surfaces go before the state frame: a client that stops reading at the state frame must not get frames after it.
   function push(client: Json, views?: Map<string, ReturnType<typeof snapshot>>) {
     if (client.authorized && !client.authorized()) return client.disconnect();
-    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.board, client.history, client.operator, client.sessionPage]);
+    const key = JSON.stringify([client.project.cfg.project, client.harness, client.session, client.scope, client.thread, client.activity, client.board, client.history, client.progress, client.operator, client.sessionPage]);
     const current = views?.get(key) ?? snapshot(client);
     views?.set(key, current);
     client.hasQueuedMessages = Boolean(client.session && current.messages.some(item => item.queued));
