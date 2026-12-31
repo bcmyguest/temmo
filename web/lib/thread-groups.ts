@@ -1,4 +1,5 @@
 // The sidebar's thread groups, each row's harness marks, working time and short session names.
+import { taskThreadTitle } from "../../lib/thread-purpose.ts";
 import { ageOf } from "./age.js";
 import { isWorking, sessionState } from "./session-state.js";
 import { threadStatus } from "./threads.js";
@@ -41,15 +42,7 @@ export const INACTIVE_MS = 24 * 3_600_000;
 const NAME_WORDS = 5;
 const NAME_CHARS = 40;
 
-// A factory thread's title starts "Task <task id>", the id being the first word.
-const TASK_THREAD = /^Task (\S+)/;
-
-/** The title a thread shows: a "Task <id>…" title names the task's own title when the task list holds that id, else the stored title. */
-export function taskThreadTitle(title: string | undefined, tasks: OperatorTask[] = []): string | undefined {
-  const id = TASK_THREAD.exec(title || "")?.[1]?.replace(/[….:]+$/, "");
-  const task = id && tasks.find(item => item.id === id);
-  return task && task.title?.trim() ? task.title.trim() : title;
-}
+export { taskThreadTitle };
 
 /** True when a task holds a question the operator still has to answer. */
 function asksOperator(task: OperatorTask): boolean {

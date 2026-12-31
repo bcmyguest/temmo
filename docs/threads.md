@@ -23,6 +23,7 @@ erDiagram
     text lead_session "nullable session address"
     text pattern_run "nullable: the pattern run this thread holds"
     text status "active | snoozed | settled | archived"
+    text purpose "what the work is for, one line; NULL when no start stated one"
     text title_source "auto | operator; NULL on rows from before the column"
     boolean pinned
     bigint created_at "ms"
@@ -151,8 +152,9 @@ The agent names its thread. `sync` titles a thread from its lead session (`leadS
 
 | Source | Title |
 |---|---|
-| the lead's `set_identity` activity line | its first line, whitespace collapsed; updated when it changes |
-| else the lead's first prompt (UI-server memory) | its first line, clipped to 60 characters, set as soon as the prompt arrives |
+| the thread's [purpose](#purpose), else its lead's | as stated; later activity lines and prompts leave it alone |
+| else the lead's `set_identity` activity line | its first line, whitespace collapsed; updated when it changes |
+| else the lead's first prompt (UI-server memory) | its first line that says what to do, clipped to 60 characters, set as soon as the prompt arrives |
 | else | the session's name unless it is an address or `agent-<hex>`, else the worktree folder, else `Untitled`; never the session address |
 
 `title_source` records who set the title. `auto` follows the lead; `operator` (a rename, or a create with a title) freezes it. Rows from before the column hold NULL: `sync` retitles one only when its title contains `#` or equals its worktree folder name, then marks it `auto`. A retitle leaves `updated_at` alone, so naming never reorders the sidebar. `sync` returns `retitled` when it renamed any thread, and the bus backfill logs that count.
@@ -161,11 +163,23 @@ Every new thread gets a title at once: a UI start from its prompt, a synced or s
 
 The UI server's sync posts a known lead again when `nextTitle` says its thread's title would change. A prompt in the activity stream triggers that sync, as a registry change does.
 
+### Purpose
+
+A thread's purpose is one line that says what the work is for. It is the thread's title until the operator renames the thread (`lib/thread-purpose.ts`). The first of these that exists wins (`startPurpose`):
+
+1. What the start stated: `purpose` on `spawn_agent` and `team_start`, `--purpose` on `temmo spawn` and `temmo team start`, `purpose` on the runner's `POST /v1/sessions`. It is optional; whitespace collapses and text past 200 characters is cut, so no caller is refused.
+2. The title of the task the start names (`taskId`).
+3. The prompt's first line that says what to do, clipped to 60 characters (`promptPurpose`). It skips "You are the independent reviewer", headings that only name a section, bare labels and temmo's own notes. A line "Task <id>…" becomes that task's title when the task list holds the id (`taskThreadTitle`, the same rule the sidebar uses).
+
+What the operator types in the composer is the prompt of rule 3. A pattern or team run's sessions take the run's task. A session that carries on another one's work states none, because its thread has one.
+
+The runner keeps the purpose on its session record, a host start on the registry record (`TEMMO_PURPOSE`, read by the hook), and `sync` copies the lead's to `threads.purpose`. A session started in a terminal has no purpose, so its thread still follows its activity line. `threads.purpose` arrives with `ADD COLUMN IF NOT EXISTS`; an older server ignores it.
+
 ## Sidebar
 
 The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Waiting on you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Waiting on you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.
 
-A thread row's title is the task's own title when the thread starts "Task <id>" and the task list holds that id (`taskThreadTitle` in `web/lib/thread-groups.ts`). Under it the row names the lead agent by harness or model and its state, such as "Claude · Working" (`web/app/thread-agent-line.tsx`). The row's `…` menu starts with the raw session address, which replaces the old place line.
+A thread row's title is the task's own title when the thread starts "Task <id>" and the task list holds that id (`taskThreadTitle` in `lib/thread-purpose.ts`). Under it the row names the lead agent by harness or model and its state, such as "Claude · Working" (`web/app/thread-agent-line.tsx`). The row's `…` menu starts with the raw session address, which replaces the old place line.
 
 Under a thread's sessions come its [helpers](#helpers) that no link above already names: five live ones, then **N finished helpers**. The thread chat's agent strip has a chip per helper, and a helper's strip starts with a chip back to the thread it helps.
 

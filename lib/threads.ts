@@ -38,6 +38,7 @@ interface Thread {
   status: string;
   pinned: boolean;
   titleSource: string | null;
+  purpose: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -103,6 +104,7 @@ const rowThread = (row: Json): Thread => ({
   status: row.status,
   pinned: row.pinned,
   titleSource: row.title_source ?? null,
+  purpose: row.purpose ?? "",
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -164,6 +166,7 @@ export async function migrateThreads(client: Queryable, schema: string): Promise
   await client.query(`ALTER TABLE ${schema}.events ADD COLUMN IF NOT EXISTS thread_id TEXT`);
   const sources = TITLE_SOURCES.map((s) => `'${s}'`).join(",");
   await client.query(`ALTER TABLE ${schema}.threads ADD COLUMN IF NOT EXISTS title_source TEXT CHECK (title_source IN (${sources}))`);
+  await client.query(`ALTER TABLE ${schema}.threads ADD COLUMN IF NOT EXISTS purpose TEXT`);
 }
 
 /** Where a thread runs: "main" for the project root, else its worktree folder; "" without a worktree. */
@@ -237,11 +240,11 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
     const row: Json[] = [
       `th_${randomBytes(8).toString("hex")}`, project, text(fields.title, "title"), folder(fields.worktree, "worktree"), branch, baseRef,
       optional(fields.parentThreadId, THREAD_ID, "parentThreadId"), optional(fields.leadSession, SESSION, "leadSession"),
-      text(fields.patternRun, "patternRun") || null, at, titleSource,
+      text(fields.patternRun, "patternRun") || null, at, titleSource, text(fields.purpose, "purpose") || null,
     ];
     await client.query(
-      `INSERT INTO ${schema}.threads (id, project, title, worktree, branch, base_ref, parent_thread_id, lead_session, pattern_run, created_at, updated_at, title_source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)`,
+      `INSERT INTO ${schema}.threads (id, project, title, worktree, branch, base_ref, parent_thread_id, lead_session, pattern_run, created_at, updated_at, title_source, purpose)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12)`,
       row,
     );
     return get(row[0], client);
@@ -357,7 +360,7 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
         const where = tree(s);
         const parent = typeof s.parent === "string" ? member.get(s.parent) : undefined;
         if (parent && (parent.worktree === where || !parent.worktree)) return parent;
-        const titled = { worktree: where, branch: branchOf(s), parentThreadId: parent?.id ?? elsewhere.get(s.parent) };
+        const titled = { purpose: clean(s.purpose), worktree: where, branch: branchOf(s), parentThreadId: parent?.id ?? elsewhere.get(s.parent) };
         if (parent) return open({ ...titled, title: titleOf(s, where) });
         if (typeof s.patternRun === "string" && s.patternRun) {
           const run = [...threads.values()].find((t) => t.patternRun === s.patternRun && t.status !== "archived");
@@ -406,7 +409,10 @@ export function createThreadStore({ pool, schema, now = Date.now }: { pool: DbPo
       let retitled = 0;
       for (const thread of threads.values()) {
         const lead = byAddress.get(leadOf({ leadSession: thread.leadSession, sessions: members.get(thread.id) }));
-        const title = lead ? nextTitle(thread, lead, base) : null;
+        if (!lead) continue;
+        const title = nextTitle(thread, lead, base);
+        const purpose = thread.purpose ? "" : clean(lead.purpose);
+        if (purpose) await client.query(`UPDATE ${schema}.threads SET purpose = $2 WHERE id = $1`, [thread.id, purpose]);
         if (title === null) continue;
         await client.query(`UPDATE ${schema}.threads SET title = $2, title_source = 'auto' WHERE id = $1`, [thread.id, title]);
         thread.title = title;
@@ -424,12 +430,12 @@ export function threadSessionsOf({ sessions = [], owned = [], root = "", prompts
   const byAddress = new Map<string, Json>();
   for (const s of sessions) {
     if (!s || typeof s.id !== "string") continue;
-    byAddress.set(s.id, { address: s.id, cwd: s.cwd, parent: s.parent, name: s.identityName || s.name, branch: s.branch, activity: s.activity });
+    byAddress.set(s.id, { address: s.id, cwd: s.cwd, parent: s.parent, name: s.identityName || s.name, branch: s.branch, activity: s.activity, purpose: s.purpose });
   }
   for (const o of owned) {
     if (!o || typeof o.address !== "string") continue;
     const seen = byAddress.get(o.address) || { address: o.address };
-    byAddress.set(o.address, { ...seen, cwd: o.cwd ?? seen.cwd, parent: o.parent ?? seen.parent, patternRun: o.patternRun ?? seen.patternRun });
+    byAddress.set(o.address, { ...seen, cwd: o.cwd ?? seen.cwd, parent: o.parent ?? seen.parent, patternRun: o.patternRun ?? seen.patternRun, purpose: o.purpose ?? seen.purpose });
   }
   return [...byAddress.values()]
     .filter((s) => typeof s.cwd === "string" && path.isAbsolute(s.cwd))
@@ -443,5 +449,6 @@ export function threadSessionsOf({ sessions = [], owned = [], root = "", prompts
       branch: typeof s.branch === "string" ? s.branch : "",
       activity: typeof s.activity === "string" ? s.activity : "",
       prompt: prompts?.get(s.address) || "",
+      ...(typeof s.purpose === "string" && s.purpose ? { purpose: s.purpose } : {}),
     }));
 }

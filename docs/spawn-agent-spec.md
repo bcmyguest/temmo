@@ -196,7 +196,7 @@ export const SPAWN_MAX_DEPTH = 2;      // a spawned agent may spawn once more
 export const REPORT_PREFIX = "[spawn_agent]";
 export const REPORT_TEXT_MAX = 3500;   // keeps a report short; BODY (lib/surfaces/schema.ts) allows more
 
-export type SpawnInput = { harness: string; model?: string; brief: string; worktree?: boolean };
+export type SpawnInput = { harness: string; model?: string; brief: string; purpose?: string; worktree?: boolean };
 export type SpawnResult = { status: "started"; session: string; harness: string; model: string; cwd: string; note: string };
 
 /** Starts a managed child session through the runner and returns its address at once. */

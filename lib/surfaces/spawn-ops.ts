@@ -2,7 +2,7 @@
 import { acpAgents } from "../acp-agents.ts";
 import { closeAgent, spawnAgent } from "../spawn.ts";
 import type { Op } from "./ops.ts";
-import { BODY, IDENTITY } from "./schema.ts";
+import { BODY, IDENTITY, PURPOSE } from "./schema.ts";
 import { passJs } from "./types.ts";
 
 // A configured ACP agent (lib/acp-agents.ts) passes the schema so the runner's refusal, which says why, reaches the caller.
@@ -18,6 +18,7 @@ export const SPAWN_OPS: Op[] = [
         harness: { type: "string", pattern: SPAWN_HARNESS },
         model: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9._:/\\[\\]-]{0,119}$" },
         brief: BODY,
+        purpose: PURPOSE,
         worktree: { type: "boolean", default: false, description: "Run the child on its own branch in a new git worktree; it opens its own PR with request_pr. Without it the child shares this thread's branch and its commits merge into it." },
         pad: { type: "boolean", default: true, description: "false starts the child without a session pad: no pad tool, no recap at its restart, wake or compaction." },
         padRestart: { type: "boolean", default: true, description: "false keeps the pad but skips the threshold restart: the child is never restarted with its recap when its context passes the token threshold." },
@@ -27,7 +28,7 @@ export const SPAWN_OPS: Op[] = [
     },
     surfaces: ["mcp"],
     needsSession: true,
-    handler: (args, { cfg, env }) => spawnAgent(passJs(cfg), passJs({ harness: args.harness, brief: args.brief, worktree: args.worktree === true, ...(args.pad === false ? { pad: false } : {}), ...(args.padRestart === false ? { padRestart: false } : {}), ...(args.model ? { model: args.model } : {}), ...(args.continue ? { continueFrom: args.continue } : {}) }), passJs({ env })),
+    handler: (args, { cfg, env }) => spawnAgent(passJs(cfg), passJs({ harness: args.harness, brief: args.brief, worktree: args.worktree === true, ...(args.pad === false ? { pad: false } : {}), ...(args.padRestart === false ? { padRestart: false } : {}), ...(args.model ? { model: args.model } : {}), ...(args.purpose ? { purpose: args.purpose } : {}), ...(args.continue ? { continueFrom: args.continue } : {}) }), passJs({ env })),
   },
   {
     name: "close_agent",

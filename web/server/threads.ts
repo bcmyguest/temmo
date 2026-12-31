@@ -29,7 +29,7 @@ type OwnedRecords = ReturnType<typeof listOwned>;
 // True for a session a person continued from another one; an agent's child stays with its parent.
 const continues = (record: OwnedRecords[number]) => Boolean(record.continues) && !record.parent;
 
-/** A thread title from a first prompt: its first line, at most 60 characters, as sync gives (docs/threads.md "Naming"). */
+/** A thread title from a first prompt: its first line that says what to do, at most 60 characters, as sync gives (docs/threads.md "Naming"). */
 export function promptTitle(prompt: unknown): string {
   return sessionTitle({ prompt });
 }
@@ -191,7 +191,8 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
   async function claim(session: unknown, { thread, prompt }: { thread?: Json; prompt?: string } = {}): Promise<Json> {
     if (!available || typeof session !== "string") return null;
     try {
-      const target = thread || await client.create({ project: cfg.project, title: promptTitle(prompt) || UNTITLED });
+      const purpose = promptTitle(prompt);
+      const target = thread || await client.create({ project: cfg.project, title: purpose || UNTITLED, ...(purpose ? { purpose } : {}) });
       const joined = await client.moveSession(target.id, session);
       await refresh();
       return joined;

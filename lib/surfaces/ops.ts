@@ -20,7 +20,7 @@ import { advanceRun, runStatus } from "../pattern-runs.ts";
 import { listModels } from "../models.ts";
 import { interruptSession } from "../sessions/control.ts";
 import { ID_MAX, openTasks } from "../tasks.ts";
-import { BODY, IDENTITY, MESSAGE_ID, URGENT, WAIT, type JsonSchema, type Surface } from "./schema.ts";
+import { BODY, IDENTITY, MESSAGE_ID, PURPOSE, URGENT, WAIT, type JsonSchema, type Surface } from "./schema.ts";
 import { postToChannel } from "./channel-post.ts";
 import { RELEASE_PATHS_SCHEMA, RESERVE_PATHS_SCHEMA, TASK_LIST_SCHEMA, TASK_UPDATE_SCHEMA, listTasks, releasePaths, reservePaths, updateTask } from "./task-view.ts";
 import { busTaskCall } from "../task-route.ts";
@@ -472,13 +472,13 @@ export const OPS: Op[] = [
       properties: {
         name: { type: "string", pattern: "^[a-z0-9-]{1,24}$" },
         member: { type: "string", minLength: 1, maxLength: 120 },
-        task: BODY, session: IDENTITY,
+        task: BODY, purpose: PURPOSE, session: IDENTITY,
       },
     },
     surfaces: ["mcp"],
     handler: async (args, { cfg, env }) => {
       const modelList = await listModels(cfg.stateDir, env, passJs({ peers: cfg.peers }));
-      return teamStart(cfg, passJs(args.name), passJs(args.member), passJs(args.task), env, passJs({ models: modelList }));
+      return teamStart(cfg, passJs(args.name), passJs(args.member), passJs(args.task), env, passJs({ models: modelList, purpose: args.purpose }));
     },
   },
   ...SPAWN_OPS,
