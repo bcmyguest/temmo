@@ -33,7 +33,12 @@ export type Comparison = {
   base: string; from: string;
   createdAt: number; attempts: AttemptRow[];
   review?: StoredReview; kept?: Kept;
+  /** What the operator sent the attempts after the task, oldest first. */
+  followUps?: FollowUp[];
 };
+
+/** One operator message and the attempts that got it, each with its copy's id on the bus; `image` says one was attached. */
+export type FollowUp = { at: number; text: string; to: { n: number; id: string }[]; image?: boolean };
 
 /** The attempt the operator kept, for good; `failed` names the others whose session could not be closed. */
 export type Kept = { n: number; at: number; failed?: { n: number; reason: string }[] };
@@ -83,6 +88,6 @@ export const checksActive = (attempts: Pick<AttemptChecks, "state">[]): boolean 
 /** A validated review: one text per attempt number for each difference, and the attempt it would keep, or null for no clear winner. All of it is untrusted plain text. */
 export type ReviewResult = { rows: { label: string; cells: { n: number; text: string }[] }[]; pick: number | null; why: string; instead: string };
 /** The review of a comparison: `reason` says why there is no result. */
-export type ReviewView = { state: "starting" | "running" | "done"; at: number; result?: ReviewResult; reason?: string; /** True when an attempt's commit changed since. */ older?: boolean };
+export type ReviewView = { state: "starting" | "running" | "done"; at: number; result?: ReviewResult; reason?: string; /** True when an attempt's commit changed since. */ older?: boolean; /** True when it started by itself on the work a follow-up changed. */ again?: boolean };
 /** `order` holds the attempt behind each letter, A first; `past` the sessions of earlier reviews. */
 export type StoredReview = Omit<ReviewView, "older"> & { order: number[]; commits: string[]; past: string[]; session?: string; queueId?: string };

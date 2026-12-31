@@ -330,7 +330,7 @@ export function Console({ account }) {
   const currentThread = level === "thread" ? (data.threads || []).find(item => item.id === selected.thread)
     : level === "session" && selected.session ? (data.threads || []).find(item => (item.sessions || []).includes(selected.session)) : undefined;
   // Only the thread view posts to the thread's channel; a session's chat, even a thread member's, is a direct chat no other session reads.
-  const channelThread = level === "thread" ? currentThread : undefined, compare = useComparePost(data.hosted ? "" : project, level === "thread" ? selected.thread : "", data.agents);
+  const channelThread = level === "thread" ? currentThread : undefined, compare = useComparePost(data.hosted ? "" : project, level === "thread" ? selected.thread : "", data.agents, level === "thread" && selected.tab !== "chat");
   const comparingTab = level === "thread" && selected.tab !== "chat" ? selected.tab : "", showTab = tab => navigate({ project, level: "thread", thread: selected.thread, tab });
   const panelDiffRevision = useMemo(() => diffRevision(activity, currentThread?.sessions || [selected.session]), [activity, currentThread, selected.session]);
   useEffect(() => {
@@ -762,7 +762,7 @@ export function Console({ account }) {
         {ready ? <PatternsPage data={data} project={project} selected={selected} navigate={navigate} call={patternCall} disabled={working} models={models} stateText={address => <StateText state={ownerStates[address] || "offline"}/>}/>
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
-      {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} comparing={compare.comparing} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || settingsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
+      {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} post={compare} project={project} thread={selected.thread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || settingsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className={cn("mx-auto w-full max-w-3xl py-5", overview ? "gap-8 px-4" : "gap-5 px-3 md:px-4")}>
           {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
@@ -840,7 +840,7 @@ export function Console({ account }) {
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !threadsView && !settingsView && !factoryView && !tasksView && !prsView && !composing && !comparingTab && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
+      {!home && !listing && !patterns && !threadsView && !settingsView && !factoryView && !tasksView && !prsView && !composing && (!comparingTab || compare.asking) && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
         <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing || compare.held || (level === "thread" && !currentThread)} picker={compare.picker} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} watch={currentThread && !data.hosted && <WatchButton project={project} thread={currentThread} agents={data.agents || []} now={now}/>} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
@@ -852,7 +852,7 @@ export function Console({ account }) {
           const drop = () => setPending(list => list.filter(item => item !== echo));
           if (echo) { setPending(list => [...list, echo]); requestAnimationFrame(() => stick.current?.scrollToBottom()); }
           // In the open thread view the post goes to the thread channel (docs/threads.md "Thread channels").
-          const sent = await action("send", { target, body, ...(compare.one ? { target: compare.one, literal: true, thread: channelThread.id } : channelThread ? { thread: channelThread.id, channel: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(urgent ? { urgent: true } : {}), ...(replyTo ? { replyTo: replyTo.id, quote: { sender: replyTo.sender, body: replyTo.body } } : {}) }, "Sent", image);
+          const sent = await compare.track(action("send", { target, body, ...(compare.one ? { target: compare.one, literal: true, thread: channelThread.id } : channelThread ? { thread: channelThread.id, channel: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(urgent ? { urgent: true } : {}), ...(replyTo ? { replyTo: replyTo.id, quote: { sender: replyTo.sender, body: replyTo.body } } : {}) }, "Sent", image));
           if (sent === true) setTimeout(drop, PENDING_MS); else drop();
           if (sent === true && requested === route.current) {
             setReplyTo(null); stick.current?.scrollToBottom();

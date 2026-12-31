@@ -35,10 +35,9 @@ import { withOperatorToken } from "../../lib/operator-token.ts";
 import { ensureApprovalKey, signApproval } from "../../lib/approval-signer.ts";
 import { approvalInputHash } from "../../lib/signed-approval.ts";
 import { signedSummary } from "../../lib/approval-request.ts";
-import { MESSAGE_MAX_BYTES, latestStatuses, changeQueuedMessage, queuedMessage, markUrgent, parseEnvelope, sendMessage } from "../../lib/messaging.ts";
+import { MESSAGE_MAX_BYTES, latestStatuses, changeQueuedMessage, publish, queuedMessage, markUrgent, parseEnvelope, sendMessage, type Cfg, type TransportEvent } from "../../lib/messaging.ts";
 import { ATTACHMENT_MAX_BYTES, imageAttachment } from "../../lib/attachment.ts";
 import { IMAGE_FILE, TEXT_FILE, attachmentOf, ensureAttachment, cachedAttachment, readAttachmentFile } from "../../lib/attachment-cache.ts";
-import { publish, type Cfg } from "../../lib/messaging.ts";
 import { openQuestions, parseQuestionText } from "../../lib/questions.ts";
 import { approvalEnd, readReply } from "../../lib/operator.ts";
 import { PR_TOOL } from "../../lib/pr-card.ts";
@@ -108,7 +107,7 @@ import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { createSearch } from "./search.ts";
 import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
-import { sendToThread } from "../../lib/thread-channels.ts"; import { attemptAddresses } from "../../lib/comparison.ts";
+import { sendToThread } from "../../lib/thread-channels.ts"; import { attemptAddresses } from "../../lib/comparison.ts"; import { changeFollowUp, noteFollowUp } from "../../lib/compare-follow-ups.ts";
 import { readerCopy } from "../../lib/thread-listening.ts";
 import { createPush, notice, type Notice } from "./push.ts";
 import { createDispatcher } from "./dispatch.ts";
@@ -3017,6 +3016,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         else reject(400, "Unknown queue action");
         const session = target.split("#")[1];
         if (!await changeQueuedMessage({ ...cfg, peer, session }, id, change)) reject(409, "This message is no longer available to change");
+        changeFollowUp(cfg, target, id, change);
         let outcome = {};
         if (change.urgent) {
           markUrgent(operator, target);
@@ -3206,9 +3206,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const startOnly = !attachment && !hosted && action === "send" && !reply?.quoted && destinations.size === 1 && primary === "all"
         && startOnlyMentions(text, cfg.peers, [...Object.keys(listTeams(cfg, env)), ...Object.keys(listPatterns(cfg, env))]);
       const notes: string[] = [];
-      let wake;
-      let channelSent: Set<string> | null = null;
-      let broadcastId: string | undefined;
+      let wake, channelSent: Set<string> | null = null, broadcastId: string | undefined;
+      const copies: TransportEvent[] = [], noted = (event: TransportEvent) => { project.hub.record(event); copies.push(event); };
       try {
         if (urgent !== undefined && typeof urgent !== "boolean") reject(400, "urgent must be true or false");
         if (!reply?.quoted && replyTo !== undefined && replyTo !== null && replyTo !== ""
@@ -3230,7 +3229,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         // A composer post in an open thread goes to everyone listening there (docs/threads.md "Thread channels"); #task tags keep their owners.
         if (thread && input.channel === true && !tagged.length) {
           const envelopeReply = reply?.replyTo ? { replyTo: reply.replyTo } : (!reply?.quoted && typeof replyTo === "string" && replyTo ? { replyTo } : {});
-          const posted = await sendToThread(operator, `thread:${thread}`, text, { ...(only ? { only } : {}), ...(project.threads?.channels ? { client: project.threads.channels } : {}), onPublished: project.hub.record, onPost: project.hub.record, attachment, urgent: urgent === true, ...envelopeReply, ...(by ? { by } : {}) });
+          const posted = await sendToThread(operator, `thread:${thread}`, text, { ...(only ? { only } : {}), ...(project.threads?.channels ? { client: project.threads.channels } : {}), onPublished: noted, onPost: project.hub.record, attachment, urgent: urgent === true, ...envelopeReply, ...(by ? { by } : {}) });
           channelSent = new Set(posted.delivered);
           notes.push(`Thread: ${posted.delivered.length} listening`);
           // The session the operator is reading always gets the post, once, even when it muted the thread (docs/threads.md).
@@ -3249,7 +3248,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           const direct = action === "send" && to.includes("#");
           const envelopeReply = reply?.replyTo && (to === target || destinations.size === 1) ? { replyTo: reply.replyTo }
             : (!reply?.quoted && replyTo !== undefined && replyTo !== null && replyTo !== "" && to === target ? { replyTo } : {});
-          const published = await sendMessage(sender, to, text, { onPublished: project.hub.record, operatorThread: direct, attachment, urgent: urgent === true, ...(startOnly && to === primary ? { startOnly: true } : {}), ...(thread ? { threadId: thread } : {}), ...envelopeReply, ...(by && sender.peer === "operator" ? { by } : {}) });
+          const published = await sendMessage(sender, to, text, { onPublished: noted, operatorThread: direct, attachment, urgent: urgent === true, ...(startOnly && to === primary ? { startOnly: true } : {}), ...(thread ? { threadId: thread } : {}), ...envelopeReply, ...(by && sender.peer === "operator" ? { by } : {}) });
           if (to === "all" && typeof published?.id === "string") broadcastId = published.id;
           if (direct) {
             const result = wakeAgent(project, to, listSessions(cfg).find(item => item.id === to));
@@ -3257,6 +3256,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           }
           if (tagged.length) notes.push(to === "all" ? "Project chat" : "To " + to);
         }
+        if (action === "send") noteFollowUp(cfg, copies, text, Date.now(), Boolean(attachment));
       } catch (err: Json) {
         if (err.message.includes("-byte wire limit")) reject(400, err.message);
         throw err;
