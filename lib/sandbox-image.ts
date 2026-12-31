@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Env, Run, RunOptions } from "./sandbox.ts";
+import { vmConfigDir, vmSandboxes } from "./sandbox-driver.ts";
 
 export type RunFn = (bin: string, args: string[], options?: RunOptions) => Promise<Run>;
 
@@ -23,9 +24,12 @@ export function sandboxImageTag(project: string, dockerfile: string, base = ""):
   return `localhost/temmo-sandbox-${slug}:${createHash("sha1").update(base ? `${base}\n${dockerfile}` : dockerfile).digest("hex").slice(0, 12)}`;
 }
 
-/** `[openshell.drivers.docker] default_image` from the gateway config; "" when the file or key is missing. */
+/** `default_image` of the driver in use, from its gateway's config; "" when the file or key is missing. */
 export function gatewayDefaultImage(env: Env = process.env): string {
-  const config = join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "openshell", "gateway.toml");
+  const configHome = env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config");
+  const vm = vmSandboxes(env);
+  const config = join(vm ? vmConfigDir(configHome) : join(configHome, "openshell"), "gateway.toml");
+  const driver = `openshell.drivers.${vm ? "vm" : "docker"}`;
   let text = "";
   try { text = readFileSync(config, "utf8"); } catch { return ""; }
   let section = "";
@@ -33,7 +37,7 @@ export function gatewayDefaultImage(env: Env = process.env): string {
     const line = raw.replace(/\s+#.*$/, "").trim();
     const header = /^\[([^\]]+)\]$/.exec(line);
     if (header) { section = header[1].trim(); continue; }
-    const value = section === "openshell.drivers.docker" && /^default_image\s*=\s*["'](.*)["']$/.exec(line);
+    const value = section === driver && /^default_image\s*=\s*["'](.*)["']$/.exec(line);
     if (value) return value[1];
   }
   return "";

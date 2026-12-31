@@ -745,7 +745,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   const rootOf = (project: string) => projectRoot(project, env);
-  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping: () => stopped });
+  const { reportToParent, mergeChild, holdForLanding, settleLanding, landTurn, landCommitsOf, saveSession, saveTurn, flushTurn } = createTurnEnd({ env, log, save, enqueuePublish, hostGit, rootOf, now, stopping: () => stopped });
   const stallWatch = createStallWatch({ now, log, env, stallMs, modelProbeMs, sessions: () => sessions.values(), stopped: () => stopped, silentFor: (s) => silentFor(s), down: harnessDown, modelDown: (s, problem) => modelDown(s, problem) });
   const landingWatch = createLandingWatch({ now, log, sessions: () => [...sessions.values()] });
   const resolveContinue = createContinue({
@@ -1393,6 +1393,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const finished = sent.runId && await wf.step("run.wait", async () => {
         const done = builder && !s.live ? await interrupted() : await waitRun(s, sent.runId);
         // Inside run.wait, so the recorded op sequence is unchanged; before the handoff, so the next role finds the PR or packet.
+        if (done) await flushTurn(s);
         if (patternRun && done?.landFinish) await finishSandboxedMember(s, staged, done.landFinish);
         if (done && !done.cut) await landTurn(s);
         if (reports && done?.outcome === "success" && s.record.spawn?.mergeInto) done.merge = await mergeChild(s);
