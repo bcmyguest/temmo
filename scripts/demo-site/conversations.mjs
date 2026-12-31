@@ -11,4 +11,5 @@ export const CONVERSATIONS = [
 ];
 
 export const PROJECTS = ["harbor-web", "harbor-api"];
+export const CLOSED = "harbor-legacy";
 export const PANEL_TABS = ["Diff", "PR", "Activity", "Tasks", "Raw"];
