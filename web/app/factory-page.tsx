@@ -14,7 +14,7 @@ import type { Agent } from "@/lib/thread-groups";
 import { askFactory, FactoryControl, type FactoryStatus } from "./factory-control";
 import { agentLabel } from "./thread-agent-line";
 import { TaskQuestionCard } from "./tasks";
-import type { BoardTask, FactoryHome, Landed } from "../../lib/factory-home.ts";
+import type { BoardTask, FactoryHome, Landed } from "../../lib/factory-home";
 
 type Loaded = { status: FactoryStatus; home: FactoryHome & { started: boolean } };
 type View = { kind: "loading" } | { kind: "none"; text: string } | { kind: "failed" } | { kind: "ready"; data: Loaded };
