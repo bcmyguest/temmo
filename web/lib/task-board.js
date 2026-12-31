@@ -42,3 +42,28 @@ export function boardClock(tasks, now) {
   }
   return Math.floor(now / finest) * finest;
 }
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export { plural };
+
+/** Whether a task's owner session is live (session-state.js) or its factory run has jobs running. */
+function ownerLive(task, liveOwners) {
+  return task.ownerRunningJobs > 0 || Boolean(task.owner && liveOwners.has(task.owner));
+}
+
+/**
+ * The Agenda group of a task that is not itself waiting on the operator. A packet whose branch moved needs a fresh build, so it is blocked.
+ * Building and review tasks split by whether an agent works them now.
+ */
+export function agendaGroup(task, liveOwners) {
+  if (task.status === "done") return "done";
+  if (task.status === "blocked" || (task.review && !task.review.decision && task.review.stale)) return "blocked";
+  if (!["building", "review"].includes(task.status)) return "backlog";
+  return ownerLive(task, liveOwners) ? "progress" : "stopped";
+}
+
+/** How long since a task's last update, in whole hours then days: "7 days". */
+export function staleFor(task, now) {
+  const hours = Math.floor(Math.max(0, now - Math.max(task.updated || 0, task.last?.at || 0)) / 3_600_000);
+  return hours < 24 ? plural(hours, "hour") : plural(Math.floor(hours / 24), "day");
+}

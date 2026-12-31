@@ -28,7 +28,7 @@ import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
 import { agentName } from "@/lib/sidebar";
 import { compactBlocked } from "@/lib/harness-caps";
-import { canInterrupt, canStop, moveBlocked, sessionState, stalledTurns } from "@/lib/session-state";
+import { canInterrupt, canStop, liveOwnersOf, moveBlocked, sessionState, stalledTurns } from "@/lib/session-state";
 import { modeCommand } from "@/lib/approval-mode";
 import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
@@ -534,7 +534,7 @@ export function Console({ account }) {
   const ownerDot = useCallback(address => <Dot state={agentStates.get(address) || "offline"}/>, [agentStates]);
   // The board's props, shared by the Tasks level and the panel's Tasks tab.
   const boardProps = {
-    project, board: ready ? data.tasks : null, ownerDot, now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
+    project, board: ready ? data.tasks : null, ownerDot, liveOwners: liveOwnersOf(data.agents, now), now, landControl: ready && <LandReviews landing={data.landing} openable={data.openable} disabled={working} onLand={() => action("land-reviews", {}, "Landing reviews")}/>,
     outcomeControls: { act: action, disabled: working, paused },
     back: () => navigate({ project, level: "tasks" }), compose: id => navigate({ project, level: "project", composeTask: id }),
     continuation: { harnesses: paused ? [] : data.startable || [], launch: (id, harness) => action("continue-builder", { id, harness }, "Replacement started") },

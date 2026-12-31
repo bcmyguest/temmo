@@ -4,7 +4,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRe
 import { LoaderCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ageOf, boardClock, columnsOf, countsOf, COLUMNS, FILTERS, statusLabel } from "@/lib/task-board";
+import { ageOf, agendaGroup, boardClock, columnsOf, countsOf, COLUMNS, FILTERS, plural, staleFor, statusLabel } from "@/lib/task-board";
 import { priorityOf, sortTasks } from "../../lib/task-order.mjs";
 import { cn } from "@/lib/utils";
 import { views } from "@/lib/view-memory";
@@ -21,11 +21,14 @@ const VIEWS = [["agenda", "Agenda"], ["board", "Board"], ["graph", "Graph"], ["s
 const CARD = "flex w-full min-w-0 flex-col gap-1.5 rounded-2xl bg-card shadow-surface p-3 text-left text-sm";
 // The Agenda's groups below Waiting on you: id, name, dot, rows shown before Show more, starts collapsed.
 const AGENDA = [
-  ["progress", "In progress", "bg-live", 8],
+  ["progress", "Working now", "bg-live", 8],
+  ["stopped", "Stopped", "bg-muted-foreground/40", 8],
   ["blocked", "Blocked", "bg-destructive", 5],
   ["backlog", "Backlog", "bg-muted-foreground", 10, true],
   ["done", "Done", "bg-muted-foreground/40", 10, true],
 ];
+// The session addresses an agent works under now; the console supplies them, none by default.
+const EMPTY_OWNERS = new Set();
 // Draws the state dot of a session address; the console supplies it.
 const OwnerDots = createContext(() => null);
 // A card that waits on the operator, and its controls: a 44 px row on the phone.
@@ -35,8 +38,6 @@ const CONTROL = "h-9 max-md:h-11";
 const WAITING_SHOWN = 5;
 const SHOW_MORE = 20;
 const LAZY = "[content-visibility:auto] [contain-intrinsic-size:auto_7rem]";
-
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /**
  * A review card's one-line packet: the submitted commit, how much it changed, and whether the branch has moved.
@@ -140,11 +141,11 @@ export function ReviewTask({ task, review, decide, age }) {
 }
 
 
-function TaskMetadata({ task, fullId }) {
+function TaskMetadata({ task, fullId, showId = true }) {
   const priority = priorityOf(task);
   return <div className="flex w-full min-w-0 items-start gap-2">
     <Badge variant="outline" aria-label={`priority ${priority}`} className={cn("shrink-0 font-mono text-xs", PRIORITY_BADGE[priority])}>{priority}</Badge>
-    <span className={cn("min-w-0 font-mono text-xs text-muted-foreground", fullId ? "wrap-anywhere" : "truncate")}>{task.id}</span>
+    {showId && <span className={cn("min-w-0 font-mono text-xs text-muted-foreground", fullId ? "wrap-anywhere" : "truncate")}>{task.id}</span>}
   </div>;
 }
 
@@ -319,34 +320,26 @@ const Column = memo(function Column({ status, list, now, compose, open, fullId, 
   </section>;
 });
 
-/** The Agenda group of a task that is not itself waiting on the operator. A packet whose branch moved needs a fresh build, so it is blocked. */
-function agendaGroup(task) {
-  if (task.status === "done") return "done";
-  if (task.status === "blocked" || (task.review && !task.review.decision && task.review.stale)) return "blocked";
-  return ["building", "review"].includes(task.status) ? "progress" : "backlog";
-}
-
-/** Why a task in review asks nothing of the operator, or "" when its build can be judged. */
+/** Why a task in review asks nothing of the operator, or "" when its build can be judged or none was submitted. */
 function noVerdict({ status, review }) {
-  if (status !== "review") return "";
-  if (!review) return "no build was submitted";
+  if (status !== "review" || !review) return "";
   if (review.decision) return review.decision.action === "accept" ? "the build was accepted" : "the build was returned";
   return review.stale ? "the branch moved, so it needs a fresh build" : "";
 }
 
 /** One Agenda task: its title opens the detail view; below it, who works on it, what it waits for and its last progress. */
-function AgendaRow({ task, now, inspect }) {
-  const group = agendaGroup(task);
+function AgendaRow({ task, now, inspect, group }) {
   const owner = task.owner || task.builderUnit;
   // Work under way without an owner is worth noticing; a backlog task has none by nature.
   const ownerless = !owner && ["progress", "blocked"].includes(group);
   const reason = noVerdict(task);
   return <li className={cn(CARD, LAZY)}>
     <button type="button" onClick={() => inspect(task.id)} className="flex w-full min-w-0 items-center text-left font-medium leading-snug wrap-anywhere hover:underline max-md:min-h-11">{task.title}</button>
-    <TaskMetadata task={task}/>
+    <TaskMetadata task={task} showId={false}/>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       {group === "backlog" && <span>{statusLabel(task.status)}</span>}
-      {(owner || ownerless) && <span className="flex min-w-0 items-center gap-1.5 font-mono">
+      {group === "stopped" && <span>No agent · {staleFor(task, now)}</span>}
+      {group !== "stopped" && (owner || ownerless) && <span className="flex min-w-0 items-center gap-1.5 font-mono">
         {task.owner && <OwnerDot owner={task.owner}/>}
         <span className="min-w-0 truncate">{owner || "no owner"}</span>
       </span>}
@@ -395,21 +388,21 @@ function StateCard({ title, error = false, busy = false, children }) {
  * The default task view: what waits on the operator first, then the tasks by what they need. waiting is this project's
  * part of the one waiting list, so its count is the count every badge shows. A task answered there is not repeated below.
  */
-function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect, control }) {
+function Agenda({ tasks, invalid, waiting, renderWaiting, now, inspect, control, liveOwners }) {
   // One string, so a clock tick that rebuilds waiting does not regroup every task.
   const asked = waiting.filter(item => ["TaskQuestion", "Review"].includes(item.kind)).map(item => item.task.id).join(" ");
   const groups = useMemo(() => {
     const above = new Set(asked.split(" "));
-    const rows = Map.groupBy(sortTasks(tasks.filter(task => !above.has(task.id))), agendaGroup);
+    const rows = Map.groupBy(sortTasks(tasks.filter(task => !above.has(task.id))), task => agendaGroup(task, liveOwners));
     rows.get("done")?.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     return rows;
-  }, [tasks, asked]);
+  }, [tasks, asked, liveOwners]);
   return <div data-agenda data-keep-scroll="agenda" className={cn("mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain pb-4", control && "-mt-2.5 pt-2.5")}>
     <AgendaGroup id="waiting" name="Waiting on you" control={control} first={WAITING_SHOWN} items={waiting} empty={invalid ? "Unknown while the task store is invalid." : "Nothing waits on you."}
       row={item => <li key={item.key} className="min-w-0">{renderWaiting(item)}</li>}/>
     {!tasks.length && <StateCard title="No tasks yet">File one with <span className="font-mono">temmo task add</span>, or let a factory run scout one. New tasks show here as soon as the store changes.</StateCard>}
     {AGENDA.map(([id, name, dot, first, folded]) => groups.get(id) && <AgendaGroup key={id} id={id} name={name} dot={dot} first={first} folded={folded}
-      items={groups.get(id)} row={task => <AgendaRow key={task.id} task={task} now={now} inspect={inspect}/>}/>)}
+      items={groups.get(id)} row={task => <AgendaRow key={task.id} task={task} now={now} inspect={inspect} group={id}/>}/>)}
   </div>;
 }
 
@@ -449,7 +442,7 @@ function ShippedList({ board, now, markSeen }) {
   </div>;
 }
 
-export function TaskBoard({ project, board, ownerDot = () => null, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, ViewMenu }) {
+export function TaskBoard({ project, board, ownerDot = () => null, liveOwners = EMPTY_OWNERS, now, open, compose, waiting = [], renderWaiting, review: decideReview, taskId, back, continuation, recover, inspect, move, landControl, outcomeControls, markSeen, ViewMenu }) {
   const filterKey = "task filter " + project;
   const [filter, setFilter] = useState(() => views.get(filterKey, "all"));
   const viewKey = "task view " + project;
@@ -565,7 +558,7 @@ export function TaskBoard({ project, board, ownerDot = () => null, now, open, co
         </div>
       </div>}
       {board === null ? <StateCard busy>Reading the task store for {project}.</StateCard> : view === "graph" ? <TaskGraph tasks={tasks} open={open}/> : view === "shipped" ? <ShippedList board={shown} now={clock} markSeen={markSeen}/> : view === "agenda"
-        ? inAgenda && <Agenda control={viewControl} tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask}/>
+        ? inAgenda && <Agenda control={viewControl} tasks={tasks} invalid={Boolean(board?.error)} waiting={waiting} renderWaiting={renderWaiting} now={clock} inspect={inspectTask} liveOwners={liveOwners}/>
         : <>
         <div role="group" aria-label="Filter by status" className="flex shrink-0 flex-wrap gap-2">
           {FILTERS.map(status => <Button key={status} type="button" size="sm" variant={filter === status ? "secondary" : "outline"}
