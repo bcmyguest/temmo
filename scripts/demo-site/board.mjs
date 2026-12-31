@@ -46,7 +46,7 @@ const TASKS = {
     ["refund-webhook", "Send a webhook when a refund settles", "P2", "decided", { detail: "Sellers ask support whether a refund arrived." }],
     ["order-search", "Search orders by customer email", "P3", "decided", {}],
     ["export-zip", "Zip exports larger than 5 MB", "P3", "open", {}],
-    ["payments-doc", "Document the payments webhook signature", "P2", "done", { notes: [[1526, "merge-sweep", "merged #16 at 71f0a9d"]] }],
+    ["payments-doc", "Document the payments webhook signature", "P2", "done", { notes: [[1286, "merge-sweep", "merged #16 at 71f0a9d"]] }],
     ["order-totals", "Round order totals the way the bank does", "P1", "done", { notes: [[2 * HOUR, "merge-sweep", "merged #15 at e3b86c2"]] }],
   ],
 };

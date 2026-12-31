@@ -127,15 +127,15 @@ export const AGENTS = {
   docs: {
     project: API, peer: "claude", session: "0718c9d8e0f1423a", tree: "docs", fields: { model: "sonnet-5-5", identityName: "Payments docs" },
     steps: [
-      [1560, "ask", "Document how to check the payments webhook signature. A new customer should get it right the first time."],
-      [1558, "read", "src/payments/signature.ts", "Read 38 lines"],
-      [1552, "write", "docs/payments-webhook.md", "# Payments webhook\n\nEvery request carries a `Harbor-Signature` header: a time and an HMAC of the body."],
-      [1550, "text", "The signature check is documented in `docs/payments-webhook.md`, in three steps."],
-      [1549, "reply", "The page explains the check in three steps: reject an old time, compute the HMAC, compare in constant time. How old may a request be?"],
-      [1530, "ask", "Five minutes."],
-      [1529, "edit", "docs/payments-webhook.md", "1. Reject an old time.", "1. Reject a time more than five minutes old."],
-      [1526, "reply", "Added. The page now says five minutes, the same limit the code uses. Pull request #16 has merged."],
-      [1525, "stop"],
+      [1320, "ask", "Document how to check the payments webhook signature. A new customer should get it right the first time."],
+      [1318, "read", "src/payments/signature.ts", "Read 38 lines"],
+      [1312, "write", "docs/payments-webhook.md", "# Payments webhook\n\nEvery request carries a `Harbor-Signature` header: a time and an HMAC of the body."],
+      [1310, "text", "The signature check is documented in `docs/payments-webhook.md`, in three steps."],
+      [1309, "reply", "The page explains the check in three steps: reject an old time, compute the HMAC, compare in constant time. How old may a request be?"],
+      [1290, "ask", "Five minutes."],
+      [1289, "edit", "docs/payments-webhook.md", "1. Reject an old time.", "1. Reject a time more than five minutes old."],
+      [1286, "reply", "Added. The page now says five minutes, the same limit the code uses. Pull request #16 has merged."],
+      [1285, "stop"],
     ],
   },
 };
@@ -163,7 +163,7 @@ export const CHANNELS = [
     [10.8, "lead", "Checkout: deliveries stop after five tries, and 31 tests pass.", "milestone"],
   ] },
   { project: API, posts: [
-    [1524, "docs", "Payments: the webhook signature page is live.", "milestone"],
+    [1284, "docs", "Payments: the webhook signature page is live.", "milestone"],
     [310, "operator", "Accounting closes the month on Friday, so the CSV export comes first."],
     [266.5, "exporter", "Export: invoice number and date are in. Pull request #17 is approved and ready to land.", "milestone"],
     [57.5, "limits", "Rate limits: the three headers are sent. One old test needs a decision.", "milestone"],
