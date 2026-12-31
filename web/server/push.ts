@@ -85,6 +85,14 @@ export function notice({ project, kind, id, sender, harness, tool, text, importa
   };
 }
 
+/** The notification for a thread that reached a settled state: its title and the word saying how it ended. */
+export function threadNotice({ project, thread, title, word }: { project: string; thread: string; title: string; word: string }): Notice {
+  return {
+    title: clip(`${title || "Thread"} · ${word}`, TITLE_MAX), body: "", tag: "watch-" + thread, important: false, kind: "thread", project,
+    session: "", harness: "", url: "/#" + selectionHash({ project, level: "thread", thread }), actions: [],
+  };
+}
+
 export function createPush({ dir, subject, fetch: send = globalThis.fetch, now = Date.now, log = console.warn, allowHttp = false }: {
   dir: string; subject: string; fetch?: typeof fetch; now?: () => number; log?: (line: string) => void; allowHttp?: boolean;
 }) {
@@ -163,5 +171,11 @@ export function createPush({ dir, subject, fetch: send = globalThis.fetch, now =
     return sendAll(message);
   }
 
-  return { publicKey: () => keys().publicKey, subscribe, unsubscribe, subscriptions: list, send: sendAll, notify };
+  /** Whether a key was sent within the day, by notify. */
+  function sent(key: string): boolean {
+    const at = now();
+    return Object.entries<number>(readJson(files.sent, {})).some(([id, t]) => id === key && Number.isFinite(t) && at - t < SENT_TTL_MS);
+  }
+
+  return { publicKey: () => keys().publicKey, subscribe, unsubscribe, subscriptions: list, send: sendAll, notify, sent };
 }

@@ -5,4 +5,6 @@ export async function register() {
   const instance = await ui().catch(err => console.error("temmo UI failed to start:", err.message));
   // next start exits on SIGTERM only once every connection ends; the open event streams never would.
   if (instance) for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => instance.close());
+  // Checks the stored "tell me when this finishes" requests on a timer, with or without a page open.
+  if (instance) (await import("./server/thread-watch-instance.js")).startThreadWatchFor(instance).catch(err => console.error("temmo thread watch failed to start:", err.message));
 }
