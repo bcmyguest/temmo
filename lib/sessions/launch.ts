@@ -9,6 +9,7 @@ import { REQUIRE_RUN_CODE_ENV, resolveCodeMode } from "../code-mode.ts";
 import { SYSTEM_PROMPT_ENV } from "../machine-prompt.ts";
 import { isAway, recordedMode, WAKE_ENV } from "../mode.ts";
 import { isOwnEnvKey } from "../names.ts";
+import { OPENSHELL_INSTALL, OPENSHELL_MISSING, OPENSHELL_NEEDS } from "../openshell-install.ts";
 import { isProjectPaused, PROJECT_PAUSED } from "../project-pause.ts";
 import { checkPrompt, sandboxArgRefusal } from "../prompt-limit.ts";
 import { runnerRequest, runnerSocket } from "../runner-request.ts";
@@ -28,6 +29,7 @@ import { PATTERN_ROLE_ENV } from "../tool-sets.ts";
 import { pickedWorktree, type WorktreePick } from "./git-refs.ts";
 
 export { checkPrompt, PROMPT_MAX_CHARS } from "../prompt-limit.ts";
+export { OPENSHELL_MISSING };
 export const START_HARNESSES = HARNESSES;
 const START_PLACES = ["folder", "worktree", "openshell"];
 // Harnesses the runner can start in its own per-project OpenShell sandbox (runner/adapters capabilities.places).
@@ -178,7 +180,7 @@ export function defaultStartPlace(places: string[], harness: string, env: NodeJS
 /** Why this project and harness have no usable sandbox, as a clause for the person reading it. */
 export function noSandboxReason(cfg: Pick<SessionCfg, "project">, harness: string, env: NodeJS.ProcessEnv = process.env): string {
   if (!openshellHarnesses(env).includes(harness)) return `${acpAgent(harness, env)?.label ?? harness} cannot run in the OpenShell sandbox`;
-  if (!findExecutable("openshell", childEnv(env).PATH)) return "OpenShell is not installed on this machine";
+  if (!findExecutable("openshell", childEnv(env).PATH)) return OPENSHELL_MISSING;
   if (openshellRunner(env)) return "the sandbox is unavailable";
   let root = "";
   try { root = projectRoot(cfg.project, env); } catch { return "the project folder is unavailable"; }
@@ -191,7 +193,8 @@ export const NO_SANDBOX_NOTICE = "Runs on this machine, no sandbox";
 
 /** The refusal of a start whose place would be the sandbox and has none: why, and how the operator can allow it. */
 export function noSandboxRefusal(reason: string): string {
-  return `Not started, because there is no sandbox for it: ${reason}. To run it on this machine with no sandbox, turn on "Run without a sandbox" in Settings (hostStarts in defaults.json). The agent can then read and change anything your account can`;
+  const install = reason === OPENSHELL_MISSING ? `Recommended: install it with \`${OPENSHELL_INSTALL}\`. ${OPENSHELL_NEEDS} Then run setup again to finish. ` : "";
+  return `Not started, because there is no sandbox for it: ${reason}. ${install}To run it on this machine with no sandbox, turn on "Run without a sandbox" in Settings (hostStarts in defaults.json). The agent can then read and change anything your account can`;
 }
 
 /** The places of a start that startSession launches itself: OpenShell only with a shared sandbox. */

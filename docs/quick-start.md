@@ -2,10 +2,21 @@
 
 Requirements: Node 24+, Docker for the local Postgres, and at least one harness on `PATH` (`claude`, `codex`, `cursor-agent`, or `opencode`).
 
-```sh
-npx -p @temmo/cli temmo postgres up
-npx -p @temmo/cli temmo setup
-```
+1. **Install Temmo.**
+
+   ```sh
+   npx -p @temmo/cli temmo postgres up
+   npx -p @temmo/cli temmo setup
+   ```
+
+2. **Install the sandbox (recommended).** Install [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation), so sessions you start from the phone can run in a sandbox. It needs Docker or Podman and asks for your admin password. Then run setup again to finish: it says `sandbox: ready`, or what is still missing.
+
+   ```sh
+   curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh
+   npx -p @temmo/cli temmo setup
+   ```
+
+Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access. Agents you start in a terminal run as you either way. See [Add a sandbox](#add-a-sandbox).
 
 Pick the agents with `--agent`, for example `npx -p @temmo/cli temmo setup --agent claude,cursor,opencode`. Setup copies itself to `~/.local/share/temmo/app`, so plugins and the UI keep working after npm clears its cache. From a clone, run `npm ci && node scripts/temmo.mjs setup` instead.
 
@@ -26,7 +37,7 @@ If something does not work, run `npx -p @temmo/cli temmo doctor`: it names the p
 
 4. **Installs the session runner** as the systemd user service `temmo-runner`. It starts and holds the sessions you start from the phone, and gets the `PATH` of the shell you run setup in, so it finds the same agents.
 5. **Installs the UI** as the systemd user service `temmo-ui` on `http://127.0.0.1:8795`. It builds `web/` first when no build exists.
-6. **Checks [OpenShell](#add-a-sandbox)** and says `sandbox: ready` or `sandbox: not set up`, with the command that fixes it. Setup never installs OpenShell.
+6. **Checks [OpenShell](#add-a-sandbox)** and says `sandbox: ready`, or prints the command that installs OpenShell or brings its gateway back. Setup never installs OpenShell and asks no questions.
 7. **Prints the phone steps** (not with `--no-ui`) **and a summary**: what works now, what does not, and the next step. Setup changes nothing on your network.
 
 Setup says `running` only after the service itself answers, and waits up to a minute for that. It keeps a service file you already have. Without systemd it prints the command that runs each part by hand. With systemd and lingering off, it prints a note that the services stop when you log out, and the `loginctl enable-linger` command that keeps them running.
@@ -51,8 +62,7 @@ To upgrade, run `npx -p @temmo/cli@latest temmo setup`. Setup replaces the copy 
 | OpenShell, but its gateway does not answer | Asks as with no OpenShell, and shows the command that fixes it. Once the gateway answers, starts run in the sandbox again |
 | `--no-runner` | Most starts fail with "The session runner is unavailable". Claude Code with code mode off, Codex with code mode on, and any Ask or Plan start do run once you choose **Run on this machine, no sandbox** |
 
-1. **Install OpenShell** with the command setup prints. It is [NVIDIA's installer](https://docs.nvidia.com/openshell/latest/about/installation), pinned to 0.1.9, the release Temmo is tested with. It needs Docker or Podman and asks for `sudo`.
-2. **Run setup again.** It says `sandbox: ready`, or what is still missing.
+The install command at the top of this page is NVIDIA's installer, pinned to 0.1.9, the release Temmo is tested with.
 
 Each agent uses the login it has on this machine; see [what each harness needs](phone-ui.md#what-each-harness-needs-in-the-runners-sandbox). Agents you start in a terminal still run as you, outside the sandbox.
 

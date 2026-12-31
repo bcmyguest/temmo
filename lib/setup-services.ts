@@ -8,6 +8,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { hostStartsAllowed, startPlaceSetting, stateDir } from "./config.ts";
 import { type ServiceRole, installedServices, unitsDir } from "./names.ts";
+import { OPENSHELL_INSTALL, OPENSHELL_NEEDS } from "./openshell-install.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
 import { parseSandboxList } from "./sandbox.ts";
 import { GATEWAY_UNIT, gatewayFix } from "./sandbox-gateway.ts";
@@ -17,8 +18,8 @@ export interface RunResult { code: number; stdout: string; stderr: string }
 export interface RunOptions { env?: Env; cwd?: string; stdio?: "inherit"; timeout?: number }
 export type Run = (cmd: string, args: string[], opts?: RunOptions) => RunResult;
 export type Which = (bin: string, env: Env) => string;
-/** One line of the setup report: what happened, whether the part works now, and the command that fixes it if not. */
-export interface Part { note: string; works: boolean; fix?: string }
+/** One line of the setup report: what happened, whether the part works now, and if not the command that fixes it, with its lead-in. */
+export interface Part { note: string; works: boolean; fix?: string; lead?: string }
 export interface Upgrade {
   /** Stops new turns and returns the running ones, which forbid a restart; [] when none run. */
   hold: () => Promise<string[]>;
@@ -40,8 +41,6 @@ const NO_POSTGRES_TIMEOUT_MS = 5000;
 const POLL_MS = 250;
 const OPENSHELL_TIMEOUT_MS = 15_000;
 export const POSTGRES_UP = "npx -p @temmo/cli temmo postgres up";
-// The release temmo is tested with; from 0.1.14 the installer finds no Debian or RPM package in the latest release.
-const OPENSHELL_INSTALL = "curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh";
 
 /** The PATH a service gets: this shell's, without folders that npx or the login session deletes, then the usual ones. */
 export function servicePath(env: Env, execPath = process.execPath): string {
@@ -214,13 +213,26 @@ export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
   else try { parseSandboxList(list.stdout); } catch (error) { problem = (error as Error).message; }
   if (problem) {
     const hasUnit = Boolean(which("systemctl", env)) && run("systemctl", ["--user", "cat", GATEWAY_UNIT]).code === 0;
-    return { works: false, note: `${noSandbox(env)}. OpenShell is installed, but its gateway does not answer: ${problem}`, fix: gatewayFix(problem, hasUnit).command };
+    const { lead, command: fix } = gatewayFix(problem, hasUnit);
+    return { works: false, note: `${noSandbox(env)}. OpenShell is installed, but its gateway does not answer: ${problem}`, fix, lead };
   }
   if (!runner.works) return { works: false, note: "not set up. OpenShell answers, but the session runner that uses it is not running", fix: runner.fix };
   if (theirs && !theirs.TEMMO_OPENSHELL_BIN && !which("openshell", theirs)) {
     return { works: false, note: `not set up. The runner does not find ${bin}: its PATH lacks ${path.dirname(bin)}`, fix: `systemctl --user edit --full ${installedServices(env, ["runner"])[0]} (add ${path.dirname(bin)} to its PATH), then restart it` };
   }
   return { works: true, note: startPlaceSetting(env) === "openshell" ? "ready. Sessions you start in a git repo run in it" : "ready. Your startPlace setting puts sessions outside it unless you pick OpenShell" };
+}
+
+/** What setup prints about the sandbox: one line when it is ready, the fix when it is not, and how to install it when it is missing. */
+export function sandboxReport({ note, fix, lead }: Part): string {
+  if (fix !== OPENSHELL_INSTALL) return `sandbox: ${note}${lead ? `\n  ${lead}: ${fix}` : ""}`;
+  return `
+Sandbox (recommended): not installed yet
+  Install OpenShell, so sessions you start from the phone can run in a sandbox:
+    ${OPENSHELL_INSTALL}
+  ${OPENSHELL_NEEDS} Then run setup again to finish.
+  Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access.
+  Agents you start in a terminal run as you either way.`;
 }
 
 /** The one-line note for user services that stop at logout; "" when lingering is already on or systemd is absent. */

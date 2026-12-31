@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
+import { OPENSHELL_INSTALL, OPENSHELL_MISSING, OPENSHELL_NEEDS } from "../../lib/openshell-install";
 import { ask, SettingSwitch, useSetting } from "./setting-switch";
 
 type Settings = { hostStarts: boolean };
@@ -25,6 +26,14 @@ export function HostStartsSetting({ className }: { className?: string }) {
     about={"When no sandbox is available, sessions start on this machine without asking. " + RISK + " Agents started by other agents, and builders, still need the sandbox."}/>;
 }
 
+function Command({ text }: { text: string }) {
+  return <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3">
+    {/* A flag such as --local stays on one line; a long URL wraps. */}
+    <code className="min-w-0 flex-1 py-2 font-mono text-xs">{text.split(" ").map((word, at) => <Fragment key={at}>{at > 0 && " "}<span className={word.length > 30 ? "break-all" : "whitespace-nowrap"}>{word}</span></Fragment>)}</code>
+    <CopyButton text={text} className="shrink-0 pointer-coarse:[&_button]:size-11"/>
+  </div>;
+}
+
 /** Shown in the composer in place of a silent host start: why there is no sandbox, and the choice to go on without one. */
 export function NoSandboxNotice({ reason, fix, disabled, accept }: { reason: string; fix?: Fix | null; disabled?: boolean; accept: () => void }) {
   const id = useId();
@@ -43,12 +52,12 @@ export function NoSandboxNotice({ reason, fix, disabled, accept }: { reason: str
   }
   return <section aria-labelledby={id} data-new-session-status="no-sandbox" className="mt-2 flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
     <h3 id={id} className="font-medium">No sandbox for this session</h3>
+    {reason === OPENSHELL_MISSING && <>
+      <p>Recommended: install OpenShell on the computer that runs Temmo. {OPENSHELL_NEEDS} Then run setup again to finish.</p>
+      <Command text={OPENSHELL_INSTALL}/>
+    </>}
     <p role="status" className="text-muted-foreground">{reason[0]?.toUpperCase() + reason.slice(1)}. {fix ? fix.lead + ":" : `You can still run it without one. ${RISK}`}</p>
-    {fix && <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3">
-      {/* A flag such as --local stays on one line. */}
-      <code className="min-w-0 flex-1 py-2 font-mono text-xs">{fix.command.split(" ").map((word, at) => <Fragment key={at}>{at > 0 && " "}<span className="whitespace-nowrap">{word}</span></Fragment>)}</code>
-      <CopyButton text={fix.command} className="shrink-0 pointer-coarse:[&_button]:size-11"/>
-    </div>}
+    {fix && <Command text={fix.command}/>}
     {fix && <p className="text-muted-foreground">You can still run it without one. {RISK}</p>}
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy} onClick={() => void run()}>Run on this machine, no sandbox</Button>

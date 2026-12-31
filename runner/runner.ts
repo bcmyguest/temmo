@@ -43,7 +43,7 @@ import { opencodeRequest } from "../lib/opencode-api.ts";
 import { BUILDER_START_TIMEOUT_MS, builderPaths, builderResumePrompt, stoppedBuilder, ownedBuilder, stageOwnedBuilder, claimOwnedBuilder, finishOwnedBuilder, markOwnedBuilderFailed } from "../lib/builder.ts";
 import { gitRunner, pickedWorktree } from "../lib/sessions/git-refs.ts";
 import { parentBranch } from "../lib/thread-branch.ts";
-import { PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, noSandboxRefusal, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
+import { OPENSHELL_MISSING, PROMPT_MAX_CHARS, childEnv, checkPrompt, claudePermissionFor, hostOnlyAgent, noSandboxRefusal, projectRoot, spawnHostRefusal, worktreeNames } from "../lib/sessions/launch.ts";
 import { acpAgent, builderContinuationRefusal } from "../lib/acp-agents.ts";
 import { findExecutable } from "../lib/sessions/scope.ts";
 import { modelShape } from "../lib/harness.ts";
@@ -1106,7 +1106,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const down = installed ? await gateway.check() : null;
     if (installed && !down) return "openshell";
     if (hostStartsAllowed(env)) return "folder";
-    return fail(409, noSandboxRefusal(down ? gatewayClause(down) : able ? "OpenShell is not installed on this machine" : `${harness} cannot run in the OpenShell sandbox here`));
+    return fail(409, noSandboxRefusal(down ? gatewayClause(down) : able ? OPENSHELL_MISSING : `${harness} cannot run in the OpenShell sandbox here`));
   }
 
   const gateway = createGateway({ env, bin: env.TEMMO_OPENSHELL_BIN || "openshell" });
