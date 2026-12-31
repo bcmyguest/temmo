@@ -30,6 +30,8 @@ sequenceDiagram
 
 **Lifetime.** The gateway lives only in the UI server's memory. One preview is open at a time across the whole UI. It closes on the first of: the operator's **Close**, another preview opening, one hour, the session going offline, the process its session was recorded with ending, the port changing owner, the project closing, the setting turning off, or a UI restart. The record of a closed preview keeps the reason, and both the thread row and the old link show it for a day. A sandbox preview also closes when its `openshell` forward exits. If the UI server is killed, the next one ends the forward it left, after checking that the recorded pid still has the recorded start time and exact command.
 
+**Switching.** A preview closed by another one opening can come back: the operator switches to it in a comparison's [Try it](threads.md#compare-attempts) tab (`POST /api/preview/<id>`). It opens under the same link through a new gateway, with the checks of the first opening and a new hour, and closes the running one. If it cannot open, the running one stays. A preview that closed for any other reason needs a new card.
+
 **Runner restart.** A preview pins the process its session was recorded with. A runner-owned session records the runner's process, so its preview survives a new turn and a runner restart closes it.
 
 ## Port ownership
@@ -58,7 +60,7 @@ Also refused: ports below 1024, temmo's UI and bus, Postgres, the OpenCode servi
 | Threat | Control |
 |---|---|
 | An agent opens a port without the operator | The MCP tool only posts a card. Only the UI server's authenticated action route opens a gateway; a forged `reply <id> allow` on the bus does nothing. |
-| The card changes after the operator reads it | The UI builds the card text from the port and reason. Two cards under one id are refused, a card expires after 15 minutes, and an exclusive file create lets it open once. |
+| The card changes after the operator reads it | The UI builds the card text from the port and reason. Two cards under one id are refused, a card expires after 15 minutes, and an exclusive file create lets it open once. Only the operator's signed-in, same-origin `POST` opens the same preview again, and only after another one closed it. |
 | An agent names another session's port | Ownership is checked against the session named on the card, at open and again on every new request to a host port when the listening socket has changed. |
 | The port is reused by another program | Same check: a changed socket is verified again, and a foreign owner closes the preview. |
 | Exposure on a public or LAN interface | The bind address must be in `100.64.0.0/10` on an interface named `tailscale*`. The gateway also drops peers outside that range, because Linux accepts packets for any local address on any interface. |
@@ -100,6 +102,6 @@ The tests run on loopback with a fake `openshell`. Check these on the live machi
 
 ## Code and tests
 
-`lib/previews.ts` holds the ownership rules and the proposal, `lib/surfaces/preview-ops.ts` the `propose_preview` tool, `web/server/previews.ts` the lifetime, `web/server/preview-gateway.ts` the proxy and `web/app/previews.tsx` the UI. `test/previews.test.mjs` and `test/preview-ui.test.mjs` cover them on loopback with a fake `openshell`; `test/previews-browser.test.mjs` runs the whole flow in Chromium.
+`lib/previews.ts` holds the ownership rules and the proposal, `lib/surfaces/preview-ops.ts` the `propose_preview` tool, `web/server/previews.ts` the lifetime, `web/server/preview-gateway.ts` the proxy and `web/app/previews.tsx` the UI. `test/previews.test.mjs` and `test/preview-ui.test.mjs` cover them on loopback with a fake `openshell`; `test/preview-switch.test.mjs` covers the switch; `test/previews-browser.test.mjs` runs the whole flow in Chromium.
 
 The ids above were checked against live Claude, OpenCode and Cursor (Grok Build) shells and a local Codex 0.171.0 app-server. Pi's comes from its documentation, and the Cursor CLI's from its source.

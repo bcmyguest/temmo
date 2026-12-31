@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ask, SettingSwitch, useSetting } from "./setting-switch";
 
-export type Preview = { id: string; port: number; reason: string; status: "open" | "closed"; expiresAt: number; why?: string };
+export type Preview = { id: string; port: number; reason: string; status: "open" | "closed"; expiresAt: number; openedAt?: number; why?: string };
 type Settings = { previews: boolean; tailnet: boolean };
 const TAP = "max-md:h-11 max-md:px-3.5";
 
