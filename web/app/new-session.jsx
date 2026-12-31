@@ -10,7 +10,9 @@ import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelG
 import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { modelStore, recentModels, rememberModel } from "@/lib/model-memory";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
+import { useCoarsePointer } from "./coarse-pointer";
 import { NoSandboxNotice } from "./no-sandbox";
+import { useSameWork } from "./same-work";
 import { LoginNotice, useMissingLogin } from "./login-notice";
 import { SessionToolbar } from "./session-toolbar";
 import { initialChoice } from "@/lib/start-default";
@@ -18,19 +20,6 @@ import { conversationKey, drafts } from "@/lib/view-memory";
 
 export const PROMPT_PLACEHOLDER = "Plan, search, build anything";
 const MODE_HINTS = { agent: "Build and edit", ask: "Answers, read-only", plan: "Plans, read-only" };
-
-/** True on a touch-only screen (a phone), where Return types a newline and the round button sends. */
-function useCoarsePointer() {
-  const [coarse, setCoarse] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(pointer: coarse)");
-    const sync = () => setCoarse(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-  return coarse;
-}
 
 /** The round button at a pill row's start; the popover it opens carries the choices. */
 function Pill({ open, label, className, children, ...props }) {
@@ -246,7 +235,7 @@ function CodeModePill({ harness, mode, place, on, set }) {
  * The new-agent dialogue, shaped like Cursor's composer: the prompt first, then one pill row (mode, model, place) with
  * a round send button at its end. The harness comes from the chosen model, never from text typed into the prompt.
  */
-export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, sandboxDown = null, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
+export function NewAgentComposer({ project, projects = [], agents = [], startable = [], places: offered = ["folder"], startPlace = "folder", sandboxHarnesses = [], noSandbox = {}, sandboxDown = null, hostStarts = false, models = {}, startDefault, codeModeDefault = true, permissionDefaults, disabled, start, close, open, threads = [], tasks = [], thread = "", setThread = () => {}, switchProject, draft = "" }) {
   // The project's recent picks, newest first; the console remounts the composer on a project switch.
   const [recent, setRecent] = useState(() => recentModels(modelStore(), project));
   const first = useMemo(() => [...recent, ...(startDefault ? [startDefault] : [])], [recent, startDefault]);
@@ -320,10 +309,14 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
 
   // The notice waits for the next prompt after a start, so it does not read as a fault of the one that went through.
   const justStarted = !text.trim() && Boolean(added || result?.status === "started");
+  // For a button that goes away with the focus on it; a phone keeps its keyboard closed.
+  function refocus() {
+    if (!coarse) document.getElementById("new-agent-prompt")?.focus();
+  }
+  const same = useSameWork({ text, threads, tasks, worktree: env === "existing" ? pick.worktreePath : "", inThread, setThread, submit, refocus });
   function accept() {
     setAccepted(unsandboxed);
-    // The button that had the focus goes away; a phone keeps its keyboard closed.
-    if (!coarse) document.getElementById("new-agent-prompt")?.focus();
+    refocus();
   }
 
   function choose(item) {
@@ -334,7 +327,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
   }
   async function submit({ another = false } = {}) {
     const prompt = text.trim();
-    if (!canSend || !prompt) return;
+    if (!canSend || !prompt || same.hold({ another })) return;
     setPosting(true);
     setResult(null);
     setAdded(null);
@@ -392,6 +385,7 @@ export function NewAgentComposer({ project, projects = [], agents = [], startabl
           </div>
         </>}
     </div>
+    {startable.length > 0 && same.line}
     {startable.length > 0 && login && <LoginNotice login={login} next="then start the session."/>}
     {startable.length > 0 && blocked && !justStarted && <NoSandboxNotice reason={unsandboxed} fix={stopped} disabled={busy} accept={accept}/>}
     {startable.length > 0 && !inThread && !blocked && <SessionToolbar project={project} places={usable} env={env} setEnv={next => { if (stopped) return setHostPick(next); envPicked.current = true; setEnv(next); }}

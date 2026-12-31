@@ -175,6 +175,19 @@ What the operator types in the composer is the prompt of rule 3. A pattern or te
 
 The runner keeps the purpose on its session record, a host start on the registry record (`TEMMO_PURPOSE`, read by the hook), and `sync` copies the lead's to `threads.purpose`. A session started in a terminal has no purpose, so its thread still follows its activity line. `threads.purpose` arrives with `ADD COLUMN IF NOT EXISTS`; an older server ignores it.
 
+### Reuse
+
+The new-session composer looks for an open thread that is already on what the prompt names (`sameWork` in `web/lib/same-work.ts`) and shows one line under the prompt: "**\<title\>** is already on this", with **Continue there** and **Start new**. Only exact links count:
+
+| The prompt holds | The thread matches when |
+|---|---|
+| a task id of the project's task list | its title starts "Task <id>", one of its sessions owns the task, or the task's review is on its branch |
+| a branch name (whole word; never `main`, `master` or one plain word) | it is the thread's branch or the head of one of its PRs |
+| `#12`, `PR 12`, `issue 12`, or a GitHub pull or issue link | one of its PRs, its title or its purpose names that number, in the same repository for a link |
+| nothing, but **Existing worktree** picks a folder | the thread works in that worktree |
+
+Archived threads and helpers never match; the newest match wins. **Continue there** picks that thread for the start, **Start new** dismisses the line for it. A send while the line is open starts nothing: it moves the focus to **Continue there**, and the choice then sends. Similar words never match, and an issue named only past the first line of a thread's first prompt is not found.
+
 ## Sidebar
 
 The thread list has two sections (`sidebarSections` in `web/lib/thread-groups.ts`). **My threads** holds the threads the operator started, grouped Waiting on you, Pinned, Working, Active, Settled, Snoozed and Archived, then sessions outside any thread. **Automation** holds one collapsed row per team, pattern or factory run: every thread with a `pattern_run` joins its run's row. The row shows the pattern name (from the last 20 runs in the snapshot, else the thread title, else the run id), the run's status, and a Waiting on you mark when any member waits; runs that wait sort first. Expanding the row lists the run's member sessions. A run whose threads are all archived leaves Automation unless a member waits. The split moves rows only: the same threads count as waiting.

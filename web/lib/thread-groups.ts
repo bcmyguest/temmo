@@ -15,7 +15,7 @@ export type ThreadPr = { id?: string; number?: number; url?: string; state?: str
 export type Thread = {
   id: string; title?: string; branch?: string; worktree?: string; baseRef?: string; status?: string; pinned?: boolean;
   leadSession?: string; sessions?: string[]; prs?: ThreadPr[]; createdAt?: number; updatedAt?: number;
-  place?: string; titleSource?: string | null; patternRun?: string | null;
+  place?: string; purpose?: string; titleSource?: string | null; patternRun?: string | null;
   // The operator's last-opened time and the newest post another peer wrote (lib/thread-seen.ts, web/server/threads.ts).
   seenAt?: number | null; lastPostAt?: number | null; ownPostAt?: number | null;
   // The thread this one helps, and the helpers it shows inside itself with their full count (web/lib/helper-threads.ts).

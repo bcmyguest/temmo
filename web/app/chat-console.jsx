@@ -758,7 +758,7 @@ export function Console({ account }) {
         </div>}
         {composing && <NewAgentComposer key={project + ":" + (data.startable || []).join(",")} project={project} projects={counted.projects || []} startable={data.startable || []} places={data.startPlaces || ["folder"]} startPlace={data.startPlace || "folder"} sandboxHarnesses={data.openshellHarnesses || []} noSandbox={data.noSandbox} sandboxDown={data.sandboxDown} hostStarts={data.hostStarts === true}
           startDefault={data.startDefault} codeModeDefault={data.codeModeDefault !== false} permissionDefaults={data.permissionDefaults} agents={data.agents} models={models} disabled={!ready} start={startSession} close={closeComposer}
-          threads={openThreads.filter(item => !item.parent || item.id === startThread)} thread={startThread} setThread={setStartThread} open={openAddress} switchProject={switchProject} draft={composerDraft}/>}
+          threads={openThreads.filter(item => !item.parent || item.id === startThread)} tasks={data.tasks?.tasks} thread={startThread} setThread={setStartThread} open={openAddress} switchProject={switchProject} draft={composerDraft}/>}
         {level === "session" && selected.subagent && <div data-subagent-chat={selected.subagent} className="mx-auto mt-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-sm">
           <Button size="sm" variant="outline" className="shrink-0" aria-label={"Back to " + (sessionName || "session") + " chat"} onClick={leaveRun}><CornerLeftUp/>Back</Button>
           <h2 className="min-w-0 flex-1 font-medium" title={subagentRun?.description || selected.subagent}>
