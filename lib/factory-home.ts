@@ -15,13 +15,19 @@ const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
 const BOARD = ["building", "review", "blocked"];
 
 export type NeedsYou = { id: string; title: string; question: string; options: string[] };
+/** A Factory page step, set by lib/factory-step.ts; the types live here because the page's type check follows this file's imports. */
+export type StepName = "build" | "check" | "review" | "land";
+/** The step, and when something failed: why, in words, and when it failed if known. */
+export type TaskStep = { step: StepName; failure?: string; failedAt?: number };
 /** A building, review or blocked task with the fields the Tasks page's agenda grouping reads (web/lib/task-board.js). */
 export type BoardTask = {
   id: string; title: string; status: string; owner: string; ownerRunningJobs: number; review: { decision?: string; stale?: boolean } | null;
   updated: number; last: { at: number } | null; activity: string; at: number;
-};
+} & Partial<TaskStep>;
 export type Landed = { id: string; title: string; at: number };
+/** `refreshing`: a PR list is on its way, so the steps may change within seconds. */
 export type FactoryHome = {
+  refreshing?: boolean;
   needsYou: NeedsYou[]; board: BoardTask[]; ready: number; upNext: { id: string; title: string }[];
   landedToday: Landed[]; landedWeek: number;
 };

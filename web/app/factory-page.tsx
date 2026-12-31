@@ -7,27 +7,27 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { cn } from "@/lib/utils";
 import { selectionHash } from "@/lib/selection.js";
 import { ago } from "@/lib/age";
-import { groupBoard } from "@/lib/factory-groups";
+import { groupBoard, splitStopped } from "@/lib/factory-groups";
 import { stoppedNote } from "@/lib/task-board";
 import { ownerStatesOf } from "@/lib/session-state";
 import type { Agent } from "@/lib/thread-groups";
 import { askFactory, FactoryControl, type FactoryStatus } from "./factory-control";
 import { agentLabel } from "./thread-agent-line";
 import { TaskQuestionCard } from "./tasks";
-import type { BoardTask, FactoryHome, Landed } from "../../lib/factory-home";
+import type { BoardTask, FactoryHome, Landed, StepName } from "../../lib/factory-home";
 
 type Loaded = { status: FactoryStatus; home: FactoryHome & { started: boolean } };
 type View = { kind: "loading" } | { kind: "none"; text: string } | { kind: "failed" } | { kind: "ready"; data: Loaded };
 type Home = { ok: true; home: FactoryHome & { started: boolean } } | { ok: false; code: number };
 
 const MINUTE_MS = 60_000;
+// How soon the open page reads again while the server reads a newer PR list.
+const REFRESHING_MS = 3_000;
 const QUIET = "py-16 text-center text-sm text-muted-foreground";
 const CARD = "rounded-xl bg-card p-3 text-card-foreground ring-1 ring-foreground/10";
 const LINK = "inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-accent focus-visible:outline-2 disabled:opacity-50";
 const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
-const STEPS = ["Build", "Check", "Review", "Land"];
-// The step a task is at: a build is in Build, a review has built and checked, so Review is the step in progress.
-const CURRENT: Record<"build" | "review", number> = { build: 0, review: 2 };
+const STEPS: { step: StepName; label: string }[] = [{ step: "build", label: "Build" }, { step: "check", label: "Check" }, { step: "review", label: "Review" }, { step: "land", label: "Land" }];
 
 const plural = (count: number, word: string) => `${count} ${count === 1 ? word : word + "s"}`;
 const taskHref = (project: string, id: string) => "#" + selectionHash({ level: "tasks", project, task: id });
@@ -55,39 +55,49 @@ async function homeOf(project: string, request: typeof fetch): Promise<Home> {
   }
 }
 
-function Section({ title, count, link, children }: { title: string; count?: number; link?: { href: string; label: string }; children: ReactNode }) {
+function Section({ title, count, link, children }: { title: string; count?: number; link?: { href: string; label: string; name?: string }; children: ReactNode }) {
   return <section className="mt-5 first:mt-0" aria-label={title}>
-    <h2 className="mb-2 flex items-baseline justify-between text-xs font-medium text-muted-foreground">
-      <span>{title}{count !== undefined && <span className="ml-1.5 tabular-nums text-foreground">{count}</span>}</span>
-      {link && <a href={link.href} className="font-medium text-primary hover:underline">{link.label}</a>}
-    </h2>
+    <div className="mb-2 flex items-baseline justify-between text-xs font-medium text-muted-foreground">
+      <h2 aria-label={count === undefined ? undefined : `${title}, ${count}`}>{title}{count !== undefined && <span className="ml-1.5 tabular-nums text-foreground">{count}</span>}</h2>
+      {link && <a href={link.href} aria-label={link.name} className="font-medium text-primary hover:underline">{link.label}</a>}
+    </div>
     {children}
   </section>;
 }
 
-function Steps({ step }: { step: "build" | "review" }) {
-  const current = CURRENT[step];
-  return <ol className="mt-3 flex gap-1 text-[0.6875rem] text-muted-foreground">
-    {STEPS.map((name, index) => <li key={name} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1 before:block before:h-1 before:rounded-sm before:bg-muted",
-      index < current && "before:bg-primary/50", index === current && "font-semibold text-foreground before:bg-live")}>{name}</li>)}
+/** The four-step bar; the current step is aria-current, and a failed one turns red beside the card's own words. */
+function Steps({ item }: { item: BoardTask }) {
+  const current = STEPS.findIndex(({ step }) => step === (item.step ?? (item.status === "review" ? "review" : "build")));
+  const live = item.failure ? "before:bg-destructive" : "before:bg-live";
+  return <ol aria-label="Steps" className="mt-3 flex gap-1 text-[0.6875rem] text-muted-foreground">
+    {STEPS.map(({ step, label }, index) => <li key={step} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1 before:block before:h-1 before:rounded-sm before:bg-muted",
+      index < current && "before:bg-primary/50", index === current && cn("font-semibold text-foreground", live))}>{label}{index < current && <span className="sr-only">, done</span>}</li>)}
   </ol>;
 }
 
 function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{[owner, item.activity || "no progress yet", "updated " + ago(item.at, now)].join(" · ")}</p>
-    <Steps step={item.status === "review" ? "review" : "build"}/>
+    <p className="mt-0.5 text-sm text-muted-foreground">{[owner, item.failure || item.activity || "no progress yet", "updated " + ago(item.at, now)].join(" · ")}</p>
+    <Steps item={item}/>
   </article>;
 }
 
-function StoppedCard({ project, item, note }: { project: string; item: BoardTask; note: string }) {
+function FailedCard({ project, item, note }: { project: string; item: BoardTask; note: string }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{note}</p>
-    {item.activity && <p className="text-sm text-muted-foreground">{item.activity}</p>}
+    <p className="mt-0.5 text-sm text-muted-foreground">{[item.failure, note].join(" · ")}</p>
+    <Steps item={item}/>
     <a href={taskHref(project, item.id)} className={cn(LINK, "mt-2 w-full")}>Open in Tasks</a>
   </article>;
+}
+
+function StoppedRow({ project, item, note }: { project: string; item: BoardTask; note: string }) {
+  const why = item.failure || (item.status === "blocked" ? "Blocked" : "");
+  return <li><a href={taskHref(project, item.id)} className="flex min-h-11 flex-col justify-center py-2 text-sm">
+    <span className="truncate">{item.title}</span>
+    <span className="truncate text-xs text-muted-foreground">{[why, note].filter(Boolean).join(" · ")}</span>
+  </a></li>;
 }
 
 function LandedRow({ item }: { item: Landed }) {
@@ -110,6 +120,7 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
   const [message, setMessage] = useState("");
   const [sheet, setSheet] = useState(false);
   const [stale, setStale] = useState(false);
+  const [settled, setSettled] = useState({ refreshing: false });
   const latest = useRef(0);
   const hasContent = useRef(false);
   // A newer request, or a project change, makes an older answer stale; the stale answer is dropped.
@@ -117,6 +128,7 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     const mine = ++latest.current;
     void load(project).then(next => {
       if (mine !== latest.current) return;
+      setSettled({ refreshing: next.kind === "ready" && next.data.home.refreshing === true });
       if (next.kind === "ready") hasContent.current = true;
       // A failed refresh keeps the last content on screen and says so.
       if (next.kind !== "ready" && hasContent.current) { setStale(true); return; }
@@ -131,6 +143,15 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     refresh();
     return () => { latest.current++; };
   }, [refresh, project, attempt, version]);
+  // A visible page reads again each minute, sooner while a newer PR list is on its way; a hidden one waits until it shows.
+  useEffect(() => {
+    if (!project) return;
+    let due = false;
+    const read = () => { if (due && document.visibilityState !== "hidden") { due = false; refresh(); } };
+    const timer = setTimeout(() => { due = true; read(); }, settled.refreshing ? REFRESHING_MS : MINUTE_MS);
+    document.addEventListener("visibilitychange", read);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
+  }, [refresh, project, settled]);
   if (!project) return <p className={QUIET}>Pick a project to see its factory.</p>;
   if (view.kind === "loading") return <p className={QUIET}>Loading factory…</p>;
   if (view.kind === "none") return <p className={QUIET}>{view.text}</p>;
@@ -144,6 +165,8 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
   const tick = status.tick && "everyMs" in status.tick ? `checks for work every ${Math.round(status.tick.everyMs / MINUTE_MS)} min` : "";
   const owners = ownerStatesOf(agents, now);
   const { working, stopped } = groupBoard(home.board, owners);
+  const { failed, rest } = splitStopped(stopped, now);
+  const allTasks = "#" + selectionHash({ level: "tasks", project });
   const nameOf = (address: string) => {
     const agent = agents.find(item => item.id === address);
     return agent ? agentLabel(agent.id, agent.model) : address ? agentLabel(address) : "No agent";
@@ -194,10 +217,10 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     {working.length > 0 && <Section title="Working now" count={working.length}>
       <div className="space-y-2">{working.map(item => <WorkingCard key={item.id} item={item} owner={nameOf(item.owner)} now={now}/>)}</div>
     </Section>}
-    {stopped.length > 0 && <Section title="Stopped" count={stopped.length}>
-      <div className="space-y-2">{stopped.map(item => <StoppedCard key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)}/>)}</div>
+    {failed.count > 0 && <Section title="Failed in the last day" count={failed.count} link={failed.count > failed.shown.length ? { href: allTasks, label: "See all", name: "See all failed tasks" } : undefined}>
+      <div className="space-y-2">{failed.shown.map((item: BoardTask) => <FailedCard key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)}/>)}</div>
     </Section>}
-    <Section title="Up next" link={{ href: "#" + selectionHash({ level: "tasks", project }), label: "See all" }}>
+    <Section title="Up next" link={{ href: allTasks, label: "See all" }}>
       {home.upNext.length
         ? <ol className="divide-y">{home.upNext.map((item, index) => <li key={item.id}><a href={taskHref(project, item.id)} className="flex min-h-11 items-center gap-3 text-sm">
           <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{index + 1}</span><span className="min-w-0 truncate">{item.title}</span></a></li>)}</ol>
@@ -205,6 +228,9 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     </Section>
     {home.landedToday.length > 0 && <Section title="Landed today" count={home.landedToday.length}>
       <ul>{home.landedToday.map(item => <LandedRow key={item.id + item.at} item={item}/>)}</ul>
+    </Section>}
+    {rest.count > 0 && <Section title="Stopped" count={rest.count} link={{ href: allTasks, label: "See all", name: "See all stopped tasks" }}>
+      <ul className="divide-y">{rest.shown.map((item: BoardTask) => <StoppedRow key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)}/>)}</ul>
     </Section>}
     <Section title="Last 7 days">
       <div className={CARD}><p className="font-semibold">{home.landedWeek} landed</p></div>

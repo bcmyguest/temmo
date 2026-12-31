@@ -8,6 +8,7 @@ import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitc
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
 import { factoryHomeApi } from "./factory-home-api.ts";
+import { createFactorySteps } from "./factory-steps.ts";
 import { factoryStatusApi } from "./factory-status-api.ts";
 import { contextWindow } from "../../lib/model-windows.ts";
 import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
@@ -2189,8 +2190,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       if (hosted) reject(403, "Landing is unavailable in hosted mode");
       const query = new URL(request.url).searchParams;
       const named = query.get("project");
+      const asked = Date.now();
       const chosen = named ? [projectFor(named)] : query.get("all") === "1" ? [...projects.values()] : null;
-      const flow = chosen ? await prFlow.projects(chosen.map(prProject), env, !named) : await prFlow.flow(allTasks(), env);
+      const flow = factorySteps.remember(chosen ? await prFlow.projects(chosen.map(prProject), env, !named) : await prFlow.flow(allTasks(), env), asked);
       return json(200, { ...flow, enabled: forgeEnabled(env) });
     } catch (err: Json) {
       return json(err.status || 502, { error: err.message });
@@ -3469,10 +3471,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return { state: "off", ticks: false, starts: false, held: state.held };
   }
 
-  function factoryBrief(cfg: Json, ticked: Set<string>) {
-    const { state, held } = shownFactory(cfg, ticked);
-    return { state, held };
-  }
+  const factoryBrief = (cfg: Json, ticked: Set<string>) => (({ state, held }) => ({ state, held }))(shownFactory(cfg, ticked));
+  const factorySteps = createFactorySteps({ sweeping: cfg => shownFactory(cfg).ticks, list: async cfg => prFlow.projects([prProject(projectFor(cfg.project))], env, false) });
 
   /** The factory sheet's status; the next tick costs a runner request, so the snapshot leaves it out. */
   async function sheetStatus(cfg: Json) {
@@ -3626,7 +3626,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     lessons,
     concurrency,
     factoryStatus: (request: Request) => factoryStatusApi(request, { caller, projects, hosted, sheetStatus }),
-    factoryHome: (request: Request) => factoryHomeApi(request, { caller, projects, hosted, now: Date.now }),
+    factoryHome: (request: Request) => factoryHomeApi(request, { caller, projects, hosted, now: Date.now, steps: factorySteps }),
     permissionDefault: permissionDefaultApi,
     repos: reposApi,
     projectInfo: projectInfoApi,

@@ -30,7 +30,7 @@ const CHECK_WORDS: Record<string, string> = { failure: "failing", pending: "pend
 // oxlint-disable-next-line typescript/no-explicit-any -- gh prints JSON; the deploy record is JSON on disk
 type Json = any;
 type Env = NodeJS.ProcessEnv;
-type RunOptions = { cwd?: string; env?: Env; encoding?: "utf8" };
+type RunOptions = { cwd?: string; env?: Env; encoding?: "utf8"; timeout?: number };
 /** Runs a command to completion; tests inject a fake for git, gh, npm and systemd-run. */
 export type LandRun = (file: string, argv: string[], options?: RunOptions) => Promise<RunResult>;
 type DeployedField = { deployed?: string };

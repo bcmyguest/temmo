@@ -49,7 +49,7 @@ const BOUNCE_FROM = ["review", "decided"];
 // A PR's run in one of these has no live reviewer or PM left; the sweep starts a review run instead of telling one.
 const ENDED = ["done", "failed", "ended", "stopped"];
 // The progress marker of a review run the sweep started for a PR head; that run's reviewers count as the PR run's.
-const REVIEW_STARTED = /^review started #(\d+) at [0-9a-f]{40}: run ([a-z0-9]{6,32})\b/;
+export const REVIEW_STARTED = /^review started #(\d+) at [0-9a-f]{40}: run ([a-z0-9]{6,32})\b/;
 // The role under which the sweep lists its review runs as run:<id> children of the PR's run.
 const SWEEP_REVIEW_ROLE = "sweep-review";
 const TEST_NAMES = 10;
