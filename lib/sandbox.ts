@@ -29,7 +29,6 @@ export type UploadArgs = {
   staged: Staged; layout: Layout; style: Style; authMissing: string;
   // The temp dir prefix for this caller's secret copies; a name only, kept per caller so a recorded argv does not change.
   secretTmp: string;
-  logins?: { home: string | undefined; remoteHome: string };
 };
 
 export const SANDBOX = "/sandbox";
@@ -417,8 +416,9 @@ export async function destroyOwnedSandboxes({ openshell, env, project, kind, own
 }
 
 /**
- * The Claude and Codex login files a sandbox gets, found as lib/builder.ts finds them: Claude's
- * `$CLAUDE_CONFIG_DIR/.credentials.json` (default ~/.claude), Codex's `$CODEX_HOME/auth.json`, else ~/.codex/auth.json.
+ * The host's Claude, Codex and pi login files and where each goes in a sandbox. A sandbox gets only the login of the harness
+ * that runs in it, so callers filter by `harness`. Claude's is `$CLAUDE_CONFIG_DIR/.credentials.json` (default ~/.claude),
+ * Codex's `$CODEX_HOME/auth.json`, else ~/.codex/auth.json.
  */
 export function harnessLogins(env: Env = process.env, home = env.HOME || homedir(), remoteHome = HOME_IN): { harness: string; file: string; remoteDir: string }[] {
   const claude = join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), ".credentials.json");
@@ -473,20 +473,6 @@ export async function uploadVerifiedSecret(a: { openshell: string; env?: Env; sa
   throw new Error(`could not copy ${a.what ?? "the login"} into ${a.sandbox} after 2 tries: ${why} (is the disk full?)`);
 }
 
-/** Copies the host's Claude and Codex logins into a sandbox home, each checked against the host file; a failed copy is logged, never fatal. Returns the harnesses copied. */
-export async function uploadLogins({ openshell, env, sandbox, home, remoteHome, log = () => {} }: { openshell: string; env?: Env; sandbox: string; home?: string; remoteHome: string; log?: (line: string) => void }): Promise<string[]> {
-  const copied: string[] = [];
-  for (const login of harnessLogins(env, home, remoteHome)) {
-    try {
-      await uploadVerifiedSecret({ openshell, env, sandbox, file: login.file, remoteDir: login.remoteDir, what: `the ${login.harness} login` });
-      copied.push(login.harness);
-    } catch (error) {
-      log(`could not copy the ${login.harness} login into ${sandbox}: ${(error as Error).message.split("\n")[0]}`);
-    }
-  }
-  return copied;
-}
-
 /** The host's bus token file from defaults.json, or "". */
 export function hostTokenFile(env: Env = process.env): string {
   const defaults: { tokenFile?: unknown } | null = autoDefaults(env);
@@ -507,8 +493,8 @@ export function fileHash(file: string): string {
 }
 
 /**
- * Uploads the staged tree in the order builders and scheduled runs share; each caller's optional steps are the fields
- * it sets (npm and logins). Returns the SHA-256 of the uploaded credentials file, or "".
+ * Uploads the staged tree in the order builders and scheduled runs share; each caller's optional step is the field
+ * it sets (npm). The only login copied is `layout.auth`, the running harness's. Returns the SHA-256 of the uploaded credentials file, or "".
  */
 export async function stageAndUpload(a: UploadArgs): Promise<{ authHash: string }> {
   const { openshell, env, sandbox, log, staged, layout, style } = a;
@@ -525,7 +511,6 @@ export async function stageAndUpload(a: UploadArgs): Promise<{ authHash: string 
   if (layout.auth) {
     authHash = await uploadVerifiedSecret({ ...common, file: layout.auth, remoteDir: layout.authDir, tmpPrefix: a.secretTmp, what: "the agent login" });
   } else log(a.authMissing);
-  if (a.logins) await uploadLogins({ ...common, home: a.logins.home, remoteHome: a.logins.remoteHome, log });
   if (staged.ntfyToken) await uploadSecret({ ...common, file: staged.ntfyToken, remoteDir: dirname(NTFY_TOKEN_IN), name: basename(NTFY_TOKEN_IN), tmpPrefix: a.secretTmp });
   if (staged.nodeModules) {
     await uploadAll({ ...common, local: staged.nodeModules, remote: DEPS, ...style });

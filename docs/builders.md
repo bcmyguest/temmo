@@ -32,7 +32,7 @@ For the opt-in host integration matrix, see [Live OpenShell bootstrap smoke](san
 | `stakeholders`, `rule-steward` | host | plain scripts; their agents run read-only (Codex `-s read-only`, Cursor `--mode ask`) or with a Claude tool allowlist |
 | `run_code`, `run_read_code` | `temmo-code`, `aic-ro-*` | [Code mode](code-mode.md#run_code) |
 
-Builders, runner sessions and sandboxed ticks share one cap, `defaults.json` `maxSandboxes` (default 6); `run_code`'s sandboxes do not count. `builder start` over the cap is refused with an error naming the running sandboxes, before it creates a worktree. Runner sessions and ticks get the same Claude and Codex login files as builders (see [Credentials and network](#credentials-and-network)); long-lived session tokens may replace these copies later.
+Builders, runner sessions and sandboxed ticks share one cap, `defaults.json` `maxSandboxes` (default 6); `run_code`'s sandboxes do not count. `builder start` over the cap is refused with an error naming the running sandboxes, before it creates a worktree. Every sandbox, whether a builder, a runner session, a team run or a tick, gets only the login file of the harness that runs in it (see [Credentials and network](#credentials-and-network)); a long-lived session token may replace that copy later.
 | Schedule without it, `job run`, runner `full-access` outside OpenShell | host | refused when the argv turns approvals off, unless `TEMMO_ALLOW_HOST_AGENT=1` ([Environment variables](configuration.md#environment-variables)) |
 
 ## Commands

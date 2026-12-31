@@ -1000,27 +1000,6 @@
         "sandbox",
         "upload",
         "s-pm-<H>",
-        "<TMP>/temmo-sandbox-secret-<R>/.credentials.json",
-        "/sandbox/home/.claude/",
-        "--no-git-ignore"
-      ],
-      [
-        "sandbox",
-        "exec",
-        "--no-tty",
-        "-n",
-        "s-pm-<H>",
-        "--",
-        "sh",
-        "-c",
-        "test -s \"$1\" && sha256sum \"$1\"",
-        "sh",
-        "/sandbox/home/.claude/.credentials.json"
-      ],
-      [
-        "sandbox",
-        "upload",
-        "s-pm-<H>",
         "<TMP>/temmo-sandbox-run-auth-<R>/ntfy-token",
         "/sandbox/home/.config/temmo/",
         "--no-git-ignore"
@@ -1124,16 +1103,6 @@
             "home",
             "dir",
             "700"
-          ],
-          [
-            "home/.claude",
-            "dir",
-            "700"
-          ],
-          [
-            "home/.claude/.credentials.json",
-            "file",
-            "600"
           ],
           [
             "home/.config",
@@ -1338,27 +1307,6 @@
         "upload",
         "s-pm-<H>",
         "<TMP>/temmo-sandbox-run-auth-<R>/.credentials.json",
-        "/sandbox/home/.claude/",
-        "--no-git-ignore"
-      ],
-      [
-        "sandbox",
-        "exec",
-        "--no-tty",
-        "-n",
-        "s-pm-<H>",
-        "--",
-        "sh",
-        "-c",
-        "test -s \"$1\" && sha256sum \"$1\"",
-        "sh",
-        "/sandbox/home/.claude/.credentials.json"
-      ],
-      [
-        "sandbox",
-        "upload",
-        "s-pm-<H>",
-        "<TMP>/temmo-sandbox-secret-<R>/.credentials.json",
         "/sandbox/home/.claude/",
         "--no-git-ignore"
       ],
@@ -1675,48 +1623,6 @@
         "sandbox",
         "upload",
         "s-pm-<H>",
-        "<TMP>/temmo-sandbox-secret-<R>/.credentials.json",
-        "/sandbox/home/.claude/",
-        "--no-git-ignore"
-      ],
-      [
-        "sandbox",
-        "exec",
-        "--no-tty",
-        "-n",
-        "s-pm-<H>",
-        "--",
-        "sh",
-        "-c",
-        "test -s \"$1\" && sha256sum \"$1\"",
-        "sh",
-        "/sandbox/home/.claude/.credentials.json"
-      ],
-      [
-        "sandbox",
-        "upload",
-        "s-pm-<H>",
-        "<TMP>/temmo-sandbox-secret-<R>/auth.json",
-        "/sandbox/home/.codex/",
-        "--no-git-ignore"
-      ],
-      [
-        "sandbox",
-        "exec",
-        "--no-tty",
-        "-n",
-        "s-pm-<H>",
-        "--",
-        "sh",
-        "-c",
-        "test -s \"$1\" && sha256sum \"$1\"",
-        "sh",
-        "/sandbox/home/.codex/auth.json"
-      ],
-      [
-        "sandbox",
-        "upload",
-        "s-pm-<H>",
         "<TMP>/temmo-sandbox-run-auth-<R>/ntfy-token",
         "/sandbox/home/.config/temmo/",
         "--no-git-ignore"
@@ -1818,16 +1724,6 @@
             "home",
             "dir",
             "700"
-          ],
-          [
-            "home/.claude",
-            "dir",
-            "700"
-          ],
-          [
-            "home/.claude/.credentials.json",
-            "file",
-            "600"
           ],
           [
             "home/.codex",
