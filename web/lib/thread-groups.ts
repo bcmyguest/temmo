@@ -2,7 +2,7 @@
 import { taskThreadTitle } from "../../lib/thread-purpose.ts";
 import { ageOf } from "./age.js";
 import { isWorking, sessionState } from "./session-state.js";
-import { threadStatus } from "./threads.js";
+import { lastUsedAt, threadStatus } from "./threads.js";
 import { isCrashed, waitingItems } from "./attention.js";
 import { isUnread } from "./thread-unread.js";
 import { helpersApart, helpersIn, isHelper, type HelperThread, type ParentThread } from "./helper-threads.ts";
@@ -61,7 +61,7 @@ export function threadGroups(threads: Thread[] = [], agents: Agent[] = [], now: 
   const groups = Object.fromEntries(GROUPS.map(([id]) => [id, [] as ThreadRow[]])) as Record<GroupId, ThreadRow[]>;
   for (const thread of threads) {
     const sessions = (thread.sessions || []).map(id => byId.get(id)).filter((agent): agent is Agent => Boolean(agent));
-    const own = threadStatus(thread.status, sessions, now, (thread.sessions || []).length) as string;
+    const own = threadStatus(thread.status, sessions, now, (thread.sessions || []).length, lastUsedAt(thread, sessions)) as string;
     // A helper at work means its parent's thread is at work.
     const status = (own === "active" || own === "settled") && helpersIn(thread, "working") > 0 ? "working" : own;
     const shown = sessions.some(agent => !agent.gone && needsYou(agent, tasks, now)) ? "waiting" : status;
@@ -122,9 +122,13 @@ export function sidebarSections(threads: Thread[] = [], agents: Agent[] = [], no
   return { mine, helpers, automation, homes: threadsBySession(threads) };
 }
 
+// The runner keeps a finished session online for its next message, so only its last activity says it is in use.
+const idleInRunner = (agent: Agent, now: number, idleMs: number): boolean => agent.runnerStatus === "idle" && sessionState(agent, now) === "idle"
+  && now - Math.max(agent.lastActivityAt || 0, agent.lastMessageAt || 0) > idleMs;
+
 /**
- * Threads Archive inactive takes: not archived or pinned, updated over idleMs ago, and every listed session offline, ended
- * or gone, with none failed or holding an open question. The daily idle archive sweep (lib/archive-idle.ts) shares this
+ * Threads Archive inactive takes: not archived or pinned, updated over idleMs ago, and every listed session offline, ended,
+ * gone or idle in the runner that long, with none failed or holding an open question. The daily idle archive sweep (lib/archive-idle.ts) shares this
  * rule with a period of its own; the sidebar's manual button keeps the 24 h default.
  */
 export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], now: number, tasks: OperatorTask[] = [], idleMs: number = INACTIVE_MS): Thread[] {
@@ -134,7 +138,7 @@ export function inactiveThreads(threads: Thread[] = [], agents: Agent[] = [], no
     && (thread.sessions || []).every(id => {
       const agent = byId.get(id);
       if (asked.has(id)) return false;
-      return !agent || (!isCrashed(agent) && waitingItems([agent], now).length === 0 && (agent.gone || sessionState(agent, now) === "offline"));
+      return !agent || (!isCrashed(agent) && waitingItems([agent], now).length === 0 && (agent.gone || sessionState(agent, now) === "offline" || idleInRunner(agent, now, idleMs)));
     }));
 }
 
