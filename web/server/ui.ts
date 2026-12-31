@@ -760,7 +760,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           const { id, harness, tool, summary, questions, expiresAt, terminal } = item.approval;
           if (terminal || ends.has(id) || replies.has(id) || (expiresAt && expiresAt < Date.now())) continue;
           send(id, questions ? { kind: "choice", sender: item.sender, harness, text: questions[0].question, important: true }
-            : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true });
+            : { kind: "approval", sender: item.sender, harness, tool, text: summary, important: true, decide: true });
         } else if (item?.kind === "CreatePr" && !ends.has(item.createPr.id)) {
           send(item.createPr.id, { kind: "approval", sender: item.sender, harness: item.createPr.harness, tool: "create_pr", text: item.createPr.note || "Open a pull request", important: true });
         } else if (item?.kind === "Question" && !replies.has(item.question) && !ends.has(item.question)) {
