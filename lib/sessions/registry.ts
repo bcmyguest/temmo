@@ -110,7 +110,7 @@ function ownFile(cfg: SessionCfg): string {
 }
 
 // The session's own registry entry, or {}.
-function readOwn(cfg: SessionCfg): Partial<Session> {
+export function readOwn(cfg: SessionCfg): Partial<Session> {
   try { return JSON.parse(readFileSync(ownFile(cfg), "utf8")) || {}; } catch { return {}; }
 }
 

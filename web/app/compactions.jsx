@@ -12,12 +12,12 @@ const markOf = entry => entry.kind === "compaction" ? (entry.phase === "failed" 
 const RECENT = 3;
 const short = address => address?.includes("#") ? address.slice(0, address.indexOf("#") + 9) : address;
 
-// Context against the known window, reported or from lib/model-windows.ts; without one, the tokens only.
+// Context against the limit that applies (lib/session-context.ts); without a known one, the tokens only.
 function contextLine({ context }) {
   if (!Number.isSafeInteger(context?.tokens)) return "No context reading yet";
   const left = headroom(context);
   if (!left) return `${tokenCount(context.tokens)} tokens · window not reported`;
-  return `${tokenCount(context.tokens)} of ${tokenCount(left.window)} · ${tokenCount(left.left)} to window`;
+  return `${tokenCount(context.tokens)} of ${tokenCount(left.window)} · ${tokenCount(left.left)} ${context.modelWindow ? "before it compacts" : "to window"}`;
 }
 
 /** Every agent's compactions on one time axis, with its context against the reported window. */
@@ -28,7 +28,7 @@ export function CompactionMap({ agents, now }) {
   }));
   const axis = mapAxis(rows.map(row => row.entries), now);
   return <section aria-label="History" className="flex w-full flex-col gap-3">
-    <p className="text-xs text-muted-foreground">Headroom counts to the harness window. No harness reports its auto-compact point, so none is shown. Markers: solid auto, grey manual, red failed, sky clear, green model switch.</p>
+    <p className="text-xs text-muted-foreground">Headroom counts to the auto-compact window set for a Claude session, else to the window of the model. Markers: solid auto, grey manual, red failed, sky clear, green model switch.</p>
     {rows.length === 0 && <p className="py-16 text-center text-sm text-muted-foreground">No agents in this project yet.</p>}
     {rows.map(({ agent, entries }) => <article key={agent.id} data-compaction-agent={agent.id} className="flex min-w-0 flex-col gap-2.5 rounded-2xl bg-card shadow-surface p-3 text-sm">
       <header className="flex min-w-0 flex-wrap items-center gap-2">

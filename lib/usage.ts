@@ -29,9 +29,20 @@ export interface ContextFile {
   at: number;
 }
 
+/** The environment variables that change when Claude Code compacts. */
+export const COMPACT_ENV = { window: "CLAUDE_CODE_AUTO_COMPACT_WINDOW", autoOff: "DISABLE_AUTO_COMPACT", off: "DISABLE_COMPACT" };
+
+/** What a Claude session was started with that its settings files do not say. */
+export interface ClaudeLaunch {
+  projectDir?: string;
+  configDir?: string;
+  env?: Record<string, string>;
+}
+
 export interface ContextRead extends ContextUsage {
   at: number | null;
   files: ContextFile[];
+  claude?: ClaudeLaunch;
 }
 
 export const CONTEXT_ALERT_TOKENS = 200_000;
@@ -94,7 +105,7 @@ export function contextTokens(host: string, msg: Record<string, Json>): number |
 }
 
 /** Alert once per crossing above the threshold; a failed publish stays armed so the next sample retries; ≤ threshold re-arms. */
-export async function reportContext(cfg: Cfg, tokens: number | null, { send = publish, window = null }: { send?: typeof publish; window?: number | null } = {}): Promise<{ alerted: boolean }> {
+export async function reportContext(cfg: Cfg, tokens: number | null, { send = publish, window = null, claude }: { send?: typeof publish; window?: number | null; claude?: ClaudeLaunch } = {}): Promise<{ alerted: boolean }> {
   if (!cfg.enabled || !cfg.session || tokens === null) return { alerted: false };
   const file = contextStatePath(cfg);
   const result = await withLock(file, async () => {
@@ -107,6 +118,7 @@ export async function reportContext(cfg: Cfg, tokens: number | null, { send = pu
       state.contextAt = Date.now();
       writeState(file, state);
     }
+    if (claude && JSON.stringify(state.claude) !== JSON.stringify(claude)) { state.claude = claude; writeState(file, state); }
     const armed = state.contextAlertArmed !== false;
     if (tokens <= CONTEXT_ALERT_TOKENS) {
       if (!armed) { state.contextAlertArmed = true; writeState(file, state); }
@@ -170,5 +182,15 @@ export function readContext(cfg: Cfg): ContextRead {
     window: count(state.contextWindow),
     at: Number.isFinite(state.contextAt) ? state.contextAt : null,
     files,
+    ...(state.claude && typeof state.claude === "object" ? { claude: state.claude } : {}),
+  };
+}
+
+/** What a Claude hook's environment says of its session: the project folder, the config dir and the compaction variables. */
+export function claudeLaunch(env: NodeJS.ProcessEnv): ClaudeLaunch {
+  return {
+    ...(env.CLAUDE_PROJECT_DIR ? { projectDir: env.CLAUDE_PROJECT_DIR } : {}),
+    ...(env.CLAUDE_CONFIG_DIR ? { configDir: env.CLAUDE_CONFIG_DIR } : {}),
+    env: Object.fromEntries(Object.values(COMPACT_ENV).flatMap(name => env[name] === undefined ? [] : [[name, env[name]]])),
   };
 }
