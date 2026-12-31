@@ -71,6 +71,8 @@ test("a running factory shows what needs the operator, what builds, and what sto
   assert.ok(await page.getByRole("region", { name: "Working now" }).getByText("updated 12m ago").count(), "ages read as updated N ago");
   assert.ok(await page.getByRole("region", { name: "Working now" }).getByText("updated 3h ago").count(), "long gaps read in hours");
   await shot(page, "running-390-light");
+  await page.getByRole("region", { name: "Last 7 days" }).scrollIntoViewIfNeeded();
+  await shot(page, "running-bottom-390-light");
   const writes = [];
   await page.route(url => url.pathname === "/api/factory", async route => { writes.push(route.request().postDataJSON()); await route.fulfill({ json: { factory: status("draining") } }); });
   await page.getByRole("button", { name: "Pause" }).tap();
@@ -163,6 +165,7 @@ test("the settings sheet opens from the page and shows the factory's own control
   await page.getByRole("button", { name: `Factory settings for ${fixture.project}` }).tap();
   const sheet = page.getByRole("dialog", { name: `Factory in ${fixture.project}` });
   await sheet.waitFor();
+  await sheet.getByText("Loading factory").waitFor({ state: "detached" });
   await shot(page, "sheet-390-light");
 });
 
@@ -180,7 +183,9 @@ test("the Factory page draws each state in the dark theme", browserTest, async t
   await running.page.getByRole("region", { name: "Last 7 days" }).scrollIntoViewIfNeeded();
   await shot(running.page, "running-bottom-390-dark");
   await running.page.getByRole("button", { name: `Factory settings for ${running.fixture.project}` }).tap();
-  await running.page.getByRole("dialog", { name: `Factory in ${running.fixture.project}` }).waitFor();
+  const darkSheet = running.page.getByRole("dialog", { name: `Factory in ${running.fixture.project}` });
+  await darkSheet.waitFor();
+  await darkSheet.getByText("Loading factory").waitFor({ state: "detached" });
   await shot(running.page, "sheet-390-dark");
   const off = await open(t, { home: OFF, state: "off", scheme: "dark" });
   await off.page.getByRole("heading", { name: "Factory is off" }).waitFor();
