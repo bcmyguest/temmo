@@ -87,7 +87,7 @@ export function PrFlow() {
     return () => { current = false; left.abort(); };
   }, [load, loadHeld]);
   // git compares the PRs behind the list, so the table is asked for until it is there.
-  const unchecked = Boolean(flow && !flow.asOf && (flow.collisions?.checking || flow.collisions?.stale));
+  const unchecked = Boolean(flow && !flow.asOf && (flow.collisions?.checking || flow.collisions?.stale || flow.collisions?.failed));
   useEffect(() => {
     if (!unchecked || home) return;
     let current = true;

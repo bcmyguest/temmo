@@ -19,18 +19,21 @@ export type CollisionMatrix = {
   stale?: boolean;
   /** Set while git still works this matrix out; the pairs are not known yet. */
   checking?: boolean;
+  /** Set when git could not compare these PRs; it is tried again after RETRY_MS. */
+  failed?: boolean;
 };
 
 const CACHE_MS = 5 * 60_000;
 // The page asks every few seconds while it is open, so a comparison nobody asked about for this long has no reader left.
 const UNREAD_MS = 60_000;
+const RETRY_MS = 60_000;
 const MAX_PERMUTE = 8;
 const PAIRS_KEPT = 5_000;
 const SHA = /^[0-9a-f]{40}$/;
 
 // Whether two commits conflict never changes, so a new head only checks its own pairs.
 const knownPairs = new Map<string, boolean>();
-type Held = { key: string; at: number; wanted: string; askedAt: number; value?: CollisionMatrix; running?: Promise<void> };
+type Held = { key: string; at: number; wanted: string; askedAt: number; failed?: { key: string; at: number }; value?: CollisionMatrix; running?: Promise<void> };
 const heldMatrices = new Map<string, Held>();
 // Every comparison of this process takes its turn here, so git runs one merge at a time however many projects are listed.
 let turns: Promise<void> = Promise.resolve();
@@ -248,6 +251,7 @@ export async function collisionMatrixNow(scope: Scope, prs: PrCollisionInput[]):
   Object.assign(held, { wanted: key, askedAt: clock() });
   const same = held.key === key && held.value;
   if (same && clock() - held.at < CACHE_MS) return same;
+  if (held.failed?.key === key && clock() - held.failed.at < RETRY_MS) return { ...(same ? { ...same, stale: true } : { pairs: [], mergeOrder: null }), failed: true };
   let stopped = false;
   const read = { cwd, run: ((...args) => {
     stopped ||= held.wanted !== key || clock() - held.askedAt > UNREAD_MS;
@@ -257,10 +261,11 @@ export async function collisionMatrixNow(scope: Scope, prs: PrCollisionInput[]):
   const compare = async () => {
     // The same main and heads merge the same way, so an old matrix needs only the fetch that shows neither moved.
     const value = same && cacheKey(await prepareRepo(read, prs) ?? "", prs) === key ? same : await computeCollisionMatrix(read, prs);
+    if (!stopped && !value.pairs.length) throw new Error("git could not read origin/main");
     // The work fetched main, so the matrix belongs to the main it found.
-    if (!stopped) Object.assign(held, { key: cacheKey(await mainNow(), prs), at: clock(), value });
+    if (!stopped) Object.assign(held, { key: cacheKey(await mainNow(), prs), at: clock(), value, failed: undefined });
   };
-  held.running ??= turns = turns.then(compare).catch(() => {}).finally(() => { held.running = undefined; });
+  held.running ??= turns = turns.then(compare).catch(() => { if (!stopped) held.failed = { key, at: clock() }; }).finally(() => { held.running = undefined; });
   return same ? { ...same, stale: true } : { pairs: [], mergeOrder: null, checking: true };
 }
 

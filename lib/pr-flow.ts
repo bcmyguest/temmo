@@ -19,7 +19,7 @@ export type TaskLike = { id: string; risk?: string; review?: Json };
 type Scope = { run?: LandRun; cwd?: string };
 /** A project's checkout, with the tasks whose reviews can approve its PRs. */
 export type PrProject = { project: string; cwd: string; tasks: TaskLike[] };
-type ProjectFlow = { repo: PrRepo; prs: Json[]; collisions?: Awaited<ReturnType<typeof listFlow>>["collisions"] };
+type ProjectFlow = { repo: PrRepo; prs: Json[]; compare?: () => Promise<CollisionMatrix> };
 /** Why the server would refuse each of a PR's buttons; an empty list means it would act. */
 export type Refusals = { auto: string[]; direct: string[] };
 export type PrRepo = { project: string; repo?: string; base?: string; error?: string };
@@ -100,16 +100,15 @@ const readPrs = async (run: LandRun, cwd: string, base: string): Promise<Json[]>
 
 /** The open PRs into the base branch, with the gate for each and the pairwise collision matrix as far as git has worked it out. */
 export async function listFlow({ run = execRun, cwd = HOST_CHECKOUT, base = "main" }: Scope & { base?: string }, tasks: TaskLike[], env: NodeJS.ProcessEnv) {
-  return flowOf({ run, cwd, base }, await readPrs(run, cwd, base), tasks, env);
+  const prs = await readPrs(run, cwd, base);
+  return { prs: prRows(prs, tasks, forgeEnabled(env)), collisions: await collisionsOf({ run, cwd, base }, prs) };
 }
 
-async function flowOf({ run, cwd, base }: Required<Scope> & { base: string }, prs: Json[], tasks: TaskLike[], env: NodeJS.ProcessEnv) {
-  const rows = prRows(prs, tasks, forgeEnabled(env));
+async function collisionsOf({ run, cwd, base }: Required<Scope> & { base: string }, prs: Json[]): Promise<CollisionMatrix> {
   const heads = prs.map(pr => ({ number: pr.number, headSha: pr.headRefOid }));
-  let collisions: CollisionMatrix = { pairs: [], mergeOrder: heads.length === 1 ? [heads[0].number] : heads.length ? null : [] };
   // The matrix compares heads against origin/main only.
-  if (heads.length >= 2 && base === "main") collisions = await collisionMatrixNow({ run, cwd }, heads);
-  return { prs: rows, collisions };
+  if (heads.length >= 2 && base === "main") return collisionMatrixNow({ run, cwd }, heads);
+  return { pairs: [], mergeOrder: heads.length === 1 ? [heads[0].number] : heads.length ? null : [] };
 }
 
 /** The GitHub repository behind a checkout, and the branch its PRs merge into; asked again after REPO_FRESH_MS. */
@@ -158,17 +157,17 @@ export async function listProjects({ run = execRun, mergeable = false, held = fa
       const read = held && last ? last : { at, view, prs: await readPrs(run, cwd, base) };
       if (!((lists.get(cwd)?.at ?? 0) > read.at)) lists.set(cwd, read);
       asOf = Math.min(asOf, read.at);
-      const flow = await flowOf({ run, cwd, base }, read.prs, tasks, env);
-      return { repo: { project, repo, base }, prs: flow.prs.map(pr => ({ ...pr, project, repo })), collisions: flow.collisions };
+      return { repo: { project, repo, base }, prs: prRows(read.prs, tasks, forgeEnabled(env)).map(pr => ({ ...pr, project, repo })), compare: () => collisionsOf({ run, cwd, base }, read.prs) };
     } catch (error) {
       const message = (error as Error).message;
       if (mergeable && NO_REPO.test(message)) return null;
-      return { repo: { project, error: message }, prs: [], collisions: undefined };
+      return { repo: { project, error: message }, prs: [] };
     }
   }));
   const listed = all.filter(entry => entry !== null);
-  // PR numbers repeat across repositories, so only a single repository gets a matrix.
-  return { ...(held && listed.length ? { asOf } : {}), repos: listed.map(entry => entry.repo), prs: listed.flatMap(entry => entry.prs), ...(listed.length === 1 && listed[0].collisions ? { collisions: listed[0].collisions } : {}) };
+  // PR numbers repeat across repositories, so only a single repository gets a matrix, and git compares nothing for more.
+  const collisions = listed.length === 1 ? await listed[0].compare?.() : undefined;
+  return { ...(held && listed.length ? { asOf } : {}), repos: listed.map(entry => entry.repo), prs: listed.flatMap(entry => entry.prs), ...(collisions ? { collisions } : {}) };
 }
 
 /** Approve and land: re-reads the PR, refuses a head that moved, then asks the forge provider. A refused PR makes no merge call. */

@@ -6,6 +6,9 @@ import { phoneFixture } from "../tools/smoke-ui.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 120_000 };
 
+const row = (number, title) => ({ number, title, url: "https://example.test/" + number, branch: "team/" + number, headSha: String(number).padStart(40, "0"), additions: 1, deletions: 0, task: null, approved: false,
+  checks: "none", gate: { merge: false, reason: "not approved" }, refusals: { auto: ["not approved"], direct: ["not approved"] }, project: "one", repo: "o/one" });
+
 async function open(t, hash, width, options = {}) {
   const fixture = await phoneFixture(options);
   t.after(() => fixture.close());
@@ -17,8 +20,6 @@ async function open(t, hash, width, options = {}) {
 
 for (const width of [360, 390, 1280]) test(`pull requests show the last list, dated, until GitHub answers at ${width}px`, browserTest, async t => {
   const { page, go } = await open(t, () => "level=pull-requests", width);
-  const row = (number, title) => ({ number, title, url: "https://example.test/" + number, branch: "team/" + number, headSha: String(number).padStart(40, "0"), additions: 1, deletions: 0, task: null, approved: false,
-    checks: "none", gate: { merge: false, reason: "not approved" }, refusals: { auto: ["not approved"], direct: ["not approved"] }, project: "one", repo: "o/one" });
   const list = (...prs) => ({ prs, repos: [{ project: "one", repo: "o/one", base: "main" }], enabled: false });
   const github = Promise.withResolvers();
   await page.route("**/api/pr-held?**", route => route.fulfill({ json: { ...list(row(7, "Held title")), asOf: Date.now() - 60_000 } }));
@@ -34,6 +35,24 @@ for (const width of [360, 390, 1280]) test(`pull requests show the last list, da
   }
   github.resolve();
   await page.getByText("New one").first().waitFor();
+  assert.equal(await note.count(), 0);
+});
+
+test("a comparison git could not make says so, and the table shows once git answers", browserTest, async t => {
+  const { page, go } = await open(t, fixture => "project=" + fixture.project + "&level=pull-requests", 360);
+  const prs = [7, 8].map(number => row(number, "PR " + number));
+  const answer = collisions => ({ prs, repos: [{ project: "one", repo: "o/one", base: "main" }], enabled: false, collisions });
+  let made = false;
+  await page.route("**/api/pr-flow?**", route => route.fulfill({ json: answer({ pairs: [], mergeOrder: null, failed: true }) }));
+  await page.route("**/api/pr-held?**", route => route.fulfill({ json: made ? { ...answer({ pairs: [{ a: 7, b: 8, sameFiles: [], gitConflict: false }], mergeOrder: [7, 8] }), asOf: Date.now() } : { prs: [], repos: [] } }));
+  await go();
+  const note = page.getByText("Git could not compare these pull requests. It tries again in a minute.");
+  await note.waitFor();
+  assert.equal(await page.getByText("No safe merge order").count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.TEMMO_SHOT_DIR) { await note.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.TEMMO_SHOT_DIR}/prs-compare-failed-360.png`, animations: "disabled" }); }
+  made = true;
+  await page.getByText("Suggested merge order: #7 → #8").waitFor();
   assert.equal(await note.count(), 0);
 });
 

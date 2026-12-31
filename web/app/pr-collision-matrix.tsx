@@ -11,6 +11,7 @@ export type CollisionMatrix = {
   mergeOrder: number[] | null;
   stale?: boolean;
   checking?: boolean;
+  failed?: boolean;
 };
 
 type Cell = { overlap: boolean; filesUnknown: boolean; gitUnknown: boolean; git?: boolean };
@@ -53,8 +54,9 @@ export function PrCollisionMatrix({ numbers, matrix }: { numbers: number[]; matr
   return (
     <section aria-label="PR collision matrix" className="space-y-2">
       <h3 className="text-sm font-medium">Conflicts and overlap</h3>
-      {(matrix.checking || matrix.stale) && <p role="status" className="text-sm text-muted-foreground">{matrix.checking ? "Comparing these pull requests…" : "Comparing again. This table may be out of date."}</p>}
-      {matrix.checking ? null : <>{matrix.mergeOrder?.length
+      {matrix.failed && <p role="status" className="text-sm break-words">{"Git could not compare these pull requests. It tries again in a minute." + (matrix.stale ? " This table may be out of date." : "")}</p>}
+      {!matrix.failed && (matrix.checking || matrix.stale) && <p role="status" className="text-sm text-muted-foreground">{matrix.checking ? "Comparing these pull requests…" : "Comparing again. This table may be out of date."}</p>}
+      {matrix.checking || (matrix.failed && !matrix.stale) ? null : <>{matrix.mergeOrder?.length
         ? <p className="text-sm break-words">Suggested merge order: {matrix.mergeOrder.map(n => `#${n}`).join(" → ")}</p>
         : <p className="text-sm break-words">No safe merge order for every conflicting PR.</p>}
       <div className="w-full max-w-full overflow-x-auto">
