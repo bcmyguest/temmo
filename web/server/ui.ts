@@ -3466,7 +3466,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   const factoryBrief = (cfg: Json, ticked: Set<string>) => (({ state, held }) => ({ state, held }))(shownFactory(cfg, ticked));
-  const factorySteps = createFactorySteps({ sweeping: cfg => shownFactory(cfg).ticks, list: async cfg => prFlow.projects([prProject(projectFor(cfg.project))], env, false) });
+  const factorySteps = createFactorySteps({ sweeping: cfg => shownFactory(cfg).ticks, list: async cfg => prFlow.projects([prProject(projectFor(cfg.project))], env, false), merged: async (cfg, since) => prFlow.merged(taskRoot(projectFor(cfg.project)), since) });
 
   /** The factory sheet's status; the next tick costs a runner request, so the snapshot leaves it out. */
   async function sheetStatus(cfg: Json) {

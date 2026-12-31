@@ -6,6 +6,7 @@ import { autoRefusals, directRefusals, forgeEnabled, githubForge, landPr, verdic
 import { collisionMatrixCached, type CollisionMatrix } from "./pr-collision.ts";
 import type { GateOptions } from "./merge-gate.ts";
 import { parseDiff, type DiffEntry } from "./diff-files.ts";
+import type { MergedPrs } from "./factory-home.ts";
 
 const NO_RISK = "risk is unknown";
 const NOT_REVIEWED = "not reviewed yet, so no risk level";
@@ -101,6 +102,19 @@ async function repoOf(run: LandRun, cwd: string): Promise<{ repo: string; base: 
   return { repo: view.nameWithOwner, base: view.defaultBranchRef.name, canMerge: ["ADMIN", "MAINTAIN", "WRITE"].includes(view.viewerPermission) };
 }
 
+const MERGED_LIMIT = 200;
+const DEPENDABOT = /^(?:app\/)?dependabot(?:\[bot\])?$/;
+
+/** The PRs merged into the repository's default branch since `since`, one read, Dependabot's left out; `capped` when the read was full. */
+export async function listMerged(cwd: string, since: number, run: LandRun = execRun): Promise<MergedPrs> {
+  if (!cwd) throw new Error("the project checkout is unavailable");
+  const { base } = await repoOf(run, cwd);
+  const day = new Date(since).toISOString().slice(0, 10);
+  const rows: Json[] = JSON.parse(await gh(run, cwd, ["pr", "list", "--state", "merged", "--base", base, "--search", `merged:>=${day}`, "--limit", String(MERGED_LIMIT), "--json", "number,title,mergedAt,author"]));
+  const prs = rows.filter(row => !DEPENDABOT.test(String(row.author?.login ?? ""))).map(row => ({ number: row.number, title: String(row.title), at: Date.parse(row.mergedAt) }));
+  return { prs, capped: rows.length >= MERGED_LIMIT };
+}
+
 /** gh's answers for a folder with no GitHub repository behind it. */
 const NO_REPO = /not a git repository|no git remotes|none of the git remotes/i;
 
@@ -178,6 +192,7 @@ export async function prDiff({ run = execRun, cwd = HOST_CHECKOUT }: Scope, numb
 /** The host's adapter: gh in a project's checkout (the host checkout unless one is named), with the flag read from the environment. */
 export const hostPrFlow = {
   flow: (tasks: TaskLike[], env: NodeJS.ProcessEnv) => listFlow({}, tasks, env),
+  merged: (cwd: string, since: number) => listMerged(cwd, since),
   projects: (projects: PrProject[], env: NodeJS.ProcessEnv, mergeable?: boolean) => listProjects({ mergeable }, projects, env),
   diff: (number: number, cwd?: string) => prDiff({ cwd }, number),
   approveAndLand: (number: number, headSha: string, tasks: TaskLike[], env: NodeJS.ProcessEnv, gate?: GateOptions, direct?: boolean, cwd?: string) => approveAndLand({ cwd }, number, headSha, tasks, env, gate, direct),

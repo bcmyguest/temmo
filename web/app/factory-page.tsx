@@ -65,6 +65,10 @@ function Section({ title, count, link, children }: { title: string; count?: numb
   </section>;
 }
 
+// What failed and when, if that is known: a failure of days ago must not read as today's.
+const failureText = (item: BoardTask, now: number) => item.failure ? [item.failure, item.failedAt ? ago(item.failedAt, now) : ""].filter(Boolean).join(", ") : "";
+const LANDED_FROM = { tasks: "Tasks only; merged PRs are not read yet", capped: "At least this many; the list of merged PRs was full" };
+
 /** The four-step bar; the current step is aria-current, and a failed one turns red beside the card's own words. */
 function Steps({ item }: { item: BoardTask }) {
   const current = STEPS.findIndex(({ step }) => step === (item.step ?? (item.status === "review" ? "review" : "build")));
@@ -78,22 +82,22 @@ function Steps({ item }: { item: BoardTask }) {
 function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{[owner, item.failure || item.activity || "no progress yet", "updated " + ago(item.at, now)].join(" · ")}</p>
+    <p className="mt-0.5 text-sm text-muted-foreground">{[owner, failureText(item, now) || item.activity || "no progress yet", "updated " + ago(item.at, now)].join(" · ")}</p>
     <Steps item={item}/>
   </article>;
 }
 
-function FailedCard({ project, item, note }: { project: string; item: BoardTask; note: string }) {
+function FailedCard({ project, item, note, now }: { project: string; item: BoardTask; note: string; now: number }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
-    <p className="mt-0.5 text-sm text-muted-foreground">{[item.failure, note].join(" · ")}</p>
+    <p className="mt-0.5 text-sm text-muted-foreground">{[failureText(item, now), note].join(" · ")}</p>
     <Steps item={item}/>
     <a href={taskHref(project, item.id)} className={cn(LINK, "mt-2 w-full")}>Open in Tasks</a>
   </article>;
 }
 
-function StoppedRow({ project, item, note }: { project: string; item: BoardTask; note: string }) {
-  const why = item.failure || (item.status === "blocked" ? "Blocked" : "");
+function StoppedRow({ project, item, note, now }: { project: string; item: BoardTask; note: string; now: number }) {
+  const why = failureText(item, now) || (item.status === "blocked" ? "Blocked" : "");
   return <li><a href={taskHref(project, item.id)} className="flex min-h-11 flex-col justify-center py-2 text-sm">
     <span className="truncate">{item.title}</span>
     <span className="truncate text-xs text-muted-foreground">{[why, note].filter(Boolean).join(" · ")}</span>
@@ -218,7 +222,7 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
       <div className="space-y-2">{working.map(item => <WorkingCard key={item.id} item={item} owner={nameOf(item.owner)} now={now}/>)}</div>
     </Section>}
     {failed.count > 0 && <Section title="Failed in the last day" count={failed.count} link={failed.count > failed.shown.length ? { href: allTasks, label: "See all", name: "See all failed tasks" } : undefined}>
-      <div className="space-y-2">{failed.shown.map((item: BoardTask) => <FailedCard key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)}/>)}</div>
+      <div className="space-y-2">{failed.shown.map((item: BoardTask) => <FailedCard key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)} now={now}/>)}</div>
     </Section>}
     <Section title="Up next" link={{ href: allTasks, label: "See all" }}>
       {home.upNext.length
@@ -230,10 +234,11 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
       <ul>{home.landedToday.map(item => <LandedRow key={item.id + item.at} item={item}/>)}</ul>
     </Section>}
     {rest.count > 0 && <Section title="Stopped" count={rest.count} link={{ href: allTasks, label: "See all", name: "See all stopped tasks" }}>
-      <ul className="divide-y">{rest.shown.map((item: BoardTask) => <StoppedRow key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)}/>)}</ul>
+      <ul className="divide-y">{rest.shown.map((item: BoardTask) => <StoppedRow key={item.id} project={project} item={item} note={stoppedNote(item, owners, now)} now={now}/>)}</ul>
     </Section>}
     <Section title="Last 7 days">
-      <div className={CARD}><p className="font-semibold">{home.landedWeek} landed</p></div>
+      <div className={CARD}><p className="font-semibold">{home.landedWeek}{home.landedFrom === "capped" ? "+" : ""} landed</p>
+        {home.landedFrom && <p className="text-sm text-muted-foreground">{LANDED_FROM[home.landedFrom]}</p>}</div>
     </Section>
     <Sheet open={sheet} onOpenChange={closeSheet}>
       <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto p-0">

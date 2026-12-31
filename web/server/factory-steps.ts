@@ -2,10 +2,11 @@
 // read, the pattern run files and the factory's state. A read answers at once; an old PR list is read again behind it.
 import { linkedPrs } from "../../lib/factory-board.ts";
 import type { TaskStep } from "../../lib/factory-home.ts";
-import { NAMES_PR, taskStep, type StepPr } from "../../lib/factory-step.ts";
+import { failureUnsettled, NAMES_PR, taskStep, type StepPr } from "../../lib/factory-step.ts";
 import { headApproval, prTask, REVIEW_STARTED, reviewersOf, runOfBranch } from "../../lib/merge-sweep.ts";
 import { runStatus } from "../../lib/pattern-runs.ts";
 import { wholeNotes } from "../../lib/tasks.ts";
+import { createFactoryMerges, type Merges, type ReadMerged } from "./factory-merges.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- PR rows, run files and task records are JSON
 type Json = any;
@@ -16,6 +17,8 @@ export type FactorySteps = {
   remember<T>(flow: T, at: number): T;
   /** The step of each open task, now, and whether a newer PR list is on its way. Only an open Factory page calls this. */
   read(cfg: Json, tasks: Json[], now: number): { steps: Map<string, TaskStep>; refreshing: boolean };
+  /** The project's merged PRs as last read; undefined where the server has no way to read them. */
+  merged(cfg: Json, now: number): Merges | undefined;
 };
 
 // A check run finishes within minutes, so a page never opens on an older list: it could name a step the PR has left.
@@ -27,6 +30,8 @@ const FAILURES_BEFORE_BACKOFF = 2;
 const VIEWING_GAP_MS = 150_000;
 const SWEEP = "merge-sweep";
 const REFRESHED = ["building", "review"];
+// The PR list asks GitHub for this many (lib/pr-flow.ts listFlow), so a full one may leave open PRs out.
+const LIST_MAX = 50;
 const ON_BOARD = ["building", "review", "blocked"];
 const LIVE = ["running", "suspended"];
 
@@ -71,7 +76,7 @@ const namesPr = (task: Json): boolean => wholeNotes<Json>(task.progress).some(no
 
 type Refresh = { at: number; running: boolean; failures: number };
 /** `sweeping` says whether a project's factory tick, and so its merge sweep, runs; `list` reads its PRs as the PRs page does. */
-export function createFactorySteps({ sweeping, list: readList }: { sweeping: (cfg: Json) => boolean; list: (cfg: Json) => Promise<Json> }): FactorySteps {
+export function createFactorySteps({ sweeping, list: readList, merged }: { sweeping: (cfg: Json) => boolean; list: (cfg: Json) => Promise<Json>; merged?: ReadMerged }): FactorySteps {
   const lists = new Map<string, { at: number; prs: Json[] }>();
   const refreshes = new Map<string, Refresh>();
   const views = new Map<string, { opened: number; last: number }>();
@@ -101,6 +106,7 @@ export function createFactorySteps({ sweeping, list: readList }: { sweeping: (cf
   }
 
   const steps: FactorySteps = {
+    merged: merged ? createFactoryMerges(merged) : () => undefined,
     // A repository whose list failed keeps its last good one; an older read never replaces a newer one.
     remember(flow, at) {
       const { repos = [], prs = [] }: Json = flow ?? {};
@@ -112,7 +118,8 @@ export function createFactorySteps({ sweeping, list: readList }: { sweeping: (cf
       const board = tasks.filter(task => ON_BOARD.includes(task.status));
       const runOf = runReader(cfg);
       const known = list ? linkPrs(list.prs, board, runOf) : new Map<string, Linked>();
-      const wanted = board.some(task => REFRESHED.includes(task.status) && (known.has(task.id) || namesPr(task)));
+      const listed = list && list.prs.length < LIST_MAX ? { at: list.at, open: new Set<number>(list.prs.map(pr => pr.number)) } : undefined;
+      const wanted = board.some(task => REFRESHED.includes(task.status) ? known.has(task.id) || namesPr(task) : failureUnsettled(task, listed));
       const opened = openedAt(cfg.project, now);
       // A list that was fresh when the page opened stays in use while refreshes run, so a failing GitHub moves no step.
       const linked = list && (wanted ? opened : now) - list.at < PR_LIST_FRESH_MS ? known : new Map<string, Linked>();
@@ -123,7 +130,7 @@ export function createFactorySteps({ sweeping, list: readList }: { sweeping: (cf
         const own = task.run ? runOf(task.run) : undefined;
         const review = runOf(reviewRunOf(task) ?? "");
         const reviewers = new Set([...reviewersOf(own, runOf), ...reviewersOf(review, runOf)]);
-        return [task.id, taskStep(task, pr, { sweeping: sweeps, reviewing: [own, review, pr?.run].some(reviewerWorks), reviewers })];
+        return [task.id, taskStep(task, pr, { sweeping: sweeps, reviewing: [own, review, pr?.run].some(reviewerWorks), reviewers, listed })];
       })) };
     },
   };

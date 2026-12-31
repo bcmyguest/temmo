@@ -12,7 +12,7 @@ export type FactoryHomeDeps = {
   now(): number;
   // Whether the operator has ever set the project's factory switch (lib/factory-switch.ts).
   started?(cfg: Json): boolean;
-  steps?: Pick<FactorySteps, "read">;
+  steps?: Pick<FactorySteps, "read"> & Partial<Pick<FactorySteps, "merged">>;
 };
 
 function failed(status: number, error: string) {
@@ -28,9 +28,11 @@ export function factoryHomeApi(request: Request, { caller, projects, hosted, now
     if (!project) return failed(404, "Unknown project");
     const tasks = project.tasks ? project.tasks.list() : [];
     const at = now();
-    const sections = factoryHome({ tasks, now: at });
-    const { steps: stepOf, refreshing } = steps.read(project.cfg, tasks, at);
-    return Response.json({ ...sections, board: sections.board.map(item => ({ ...item, ...stepOf.get(item.id) })), started: started(project.cfg), ...(refreshing ? { refreshing } : {}) }, { headers: { "Cache-Control": "no-store" } });
+    const merges = steps.merged?.(project.cfg, at);
+    const sections = factoryHome({ tasks, now: at, prs: merges?.prs });
+    const read = steps.read(project.cfg, tasks, at);
+    const stepOf = read.steps, refreshing = read.refreshing || merges?.refreshing;
+    return Response.json({ ...sections, board: sections.board.map(item => ({ ...item, ...stepOf.get(item.id) })), started: started(project.cfg), ...(merges?.from ? { landedFrom: merges.from } : {}), ...(refreshing ? { refreshing } : {}) }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: Json) {
     return failed(err.status || 400, err.message);
   }
