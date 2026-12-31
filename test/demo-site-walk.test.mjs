@@ -1,8 +1,7 @@
 // Walks the built demo as a stranger would: every thread, session chat, panel tab and project page, and every action.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { after, before, describe, test } from "node:test";
@@ -11,7 +10,7 @@ import { chromium } from "playwright-core";
 import { productionDistDir } from "../lib/ui-build-output.ts";
 import { CONVERSATIONS, PANEL_TABS, PROJECTS } from "../scripts/demo-site/conversations.mjs";
 import { serveDemo, watchedPage } from "./helpers/demo-site.mjs";
-import { fileEnd } from "./helpers/tmp.mjs";
+import { fileEnd, tempDir } from "./helpers/tmp.mjs";
 
 const run = promisify(execFile);
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -32,9 +31,7 @@ describe("a walk through the built demo", { skip, timeout: 1_500_000 }, () => {
   before(async () => {
     let out = EXISTING;
     if (!out) {
-      const dir = mkdtempSync(join(os.tmpdir(), "temmo-demo-walk-"));
-      fileEnd.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-      out = join(dir, "demo");
+      out = join(tempDir(fileEnd, "temmo-demo-walk-"), "demo");
       await run(process.execPath, [join(ROOT, "scripts/demo-site/build.mjs"), out], { cwd: ROOT, timeout: 900_000, env: process.env });
     }
     demo = await serveDemo(out);
