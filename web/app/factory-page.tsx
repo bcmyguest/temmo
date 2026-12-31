@@ -74,22 +74,24 @@ const LANDED_FROM = { tasks: "Tasks only; merged PRs are not read yet", capped: 
 
 /** The four-step bar; the current step is aria-current, and a failed one turns red beside the card's own words. */
 function Steps({ item }: { item: BoardTask }) {
-  const current = STEPS.findIndex(({ step }) => step === (item.step ?? (item.status === "review" ? "review" : "build")));
+  const at = STEPS.findIndex(({ step }) => step === (item.step ?? (item.status === "review" ? "review" : "build")));
+  const current = item.resting ? -1 : at;
   const live = item.failure ? "before:bg-destructive" : "before:bg-live";
   return <ol aria-label="Steps" className="mt-3 flex gap-1 text-[0.6875rem] text-muted-foreground">
     {STEPS.map(({ step, label }, index) => <li key={step} aria-current={index === current ? "step" : undefined} className={cn("flex-1 before:mb-1 before:block before:h-1 before:rounded-sm before:bg-muted",
-      index < current && "before:bg-primary/50", index === current && cn("font-semibold text-foreground", live))}>{label}{index < current && <span className="sr-only">, done</span>}</li>)}
+      index < at && "before:bg-primary/50", index === current && cn("font-semibold text-foreground", live))}>{label}{index < at && <span className="sr-only">, done</span>}</li>)}
   </ol>;
 }
 
 // A line whose writer may be gone says when it was said, never that it holds now.
 const ageText = (item: BoardTask, now: number) => item.aged && item.doing ? "said " + ago(item.doingAt, now) : "updated " + ago(Math.max(item.doingAt ?? 0, item.at), now);
 
-function WorkingCard({ item, owner, now }: { item: BoardTask; owner: string; now: number }) {
+export function WorkingCard({ item, owner, now, children }: { item: BoardTask; owner: string; now: number; children?: ReactNode }) {
   return <article className={CARD}>
     <h3 className="font-semibold">{item.title}</h3>
     <p className="mt-0.5 text-sm text-muted-foreground">{[owner, failureText(item, now) || item.doing || item.activity || "no progress yet", ageText(item, now)].join(" · ")}</p>
     <Steps item={item}/>
+    {children}
   </article>;
 }
 

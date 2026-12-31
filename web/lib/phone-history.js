@@ -13,9 +13,10 @@ export function isChat(selection) {
   return CHATS.includes(selection.level) && Boolean(selection.project) && (selection.level !== "session" || Boolean(selection.session));
 }
 
-/** The hash of the session chat under an open panel, or "" when the hash shows no panel. */
+/** The hash of the chat under an open panel or a thread's comparison, or "" when the hash shows neither. */
 export function chatUnder(hash) {
   const selection = parseSelection(hash);
+  if (selection.level === "thread" && selection.tab !== "chat") return selectionHash({ ...selection, tab: "chat" });
   return selection.level === "session" && selection.session && selection.tab !== "activity" ? selectionHash({ ...selection, tab: "activity", run: "" }) : "";
 }
 

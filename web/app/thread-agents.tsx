@@ -4,10 +4,18 @@ import { STATE_LABELS, sessionState } from "@/lib/session-state";
 import { shortName, type Agent, type Thread } from "@/lib/thread-groups";
 import { cn } from "@/lib/utils";
 import { AgentName } from "./agent-mark";
+import { CompareAttempts, type Comparing } from "./compare-attempts";
 import { Dot } from "./chat-shared";
 import { HelperChips, ParentChip, type OpenThread } from "./helper-threads";
 
-export function ThreadAgents({ thread, agents, now, open, openThread }: { thread?: Thread; agents: Agent[]; now: number; open: (session: string) => void; openThread?: OpenThread }) {
+type StripProps = { thread?: Thread; agents: Agent[]; now: number; open: (session: string) => void; openThread?: OpenThread };
+
+/** The thread chat's top: its attempts at one task when it holds a comparison, under the strip of its agents. */
+export function ThreadAgents({ comparing, project, compare, ...strip }: StripProps & { comparing?: Comparing; project?: string; compare?: () => void }) {
+  return <><AgentStrip {...strip}/>{comparing && project && compare && <CompareAttempts comparing={comparing} project={project} thread={strip.thread?.id ?? ""} compare={compare} now={strip.now} open={strip.open}/>}</>;
+}
+
+function AgentStrip({ thread, agents, now, open, openThread }: StripProps) {
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   const ids = thread?.sessions || [];
   const ordered = thread?.leadSession && ids.includes(thread.leadSession) ? [thread.leadSession, ...ids.filter(id => id !== thread.leadSession)] : ids;

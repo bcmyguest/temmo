@@ -58,7 +58,7 @@ function useCommands(project, target, wanted) {
 
 export const modelsOf = (models, harness) => Array.isArray(models[harness]) ? models[harness].filter(id => typeof id === "string" && id) : [];
 
-export function Composer({ conversation, agents, harnesses, teams = [], startable = [], models = {}, now, disabled, placeholder, routing, onSend, urgentable, replying, cancelReply, harness = "", initialDraft = "", sendBridgeRef, watch }) {
+export function Composer({ conversation, agents, harnesses, teams = [], startable = [], models = {}, now, disabled, placeholder, routing, onSend, urgentable, replying, cancelReply, harness = "", initialDraft = "", sendBridgeRef, watch, picker }) {
   // The draft lives in the runtime composer; the per-conversation store mirrors it so a view switch restores it.
   const aui = useAui();
   const draft = useAuiState(s => s.composer.text);
@@ -105,7 +105,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   // "@codex g5" narrows to codex's models; "@gpt" ranks every option.
   const matches = fuzzyRank(mention ? mention[1] + (mention[2] ?? "") : "", mention?.[2] !== undefined ? options.filter(option => option.model && option.harness === mention[1]) : options,
     option => [option.id, option.name, option.label, HARNESS_LABELS[option.harness === true ? option.id : option.harness], option.model, ...(option.team ? option.members || [] : [])]);
-  const picking = showPicker && matches.length > 0;
+  const picking = showPicker && matches.length > 0 && !routing.only;
   const chosen = Math.min(activeIndex, matches.length - 1);
   // "/comp" while typing a command for the selected session: its names with support from web/lib/slash-commands.js.
   const own = useCommands(routing.project, routing.target, Boolean(harness && routing.session && draft.startsWith("/")));
@@ -221,6 +221,7 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
   return <div className="relative mx-auto w-full max-w-3xl px-3 pb-2 pt-2 md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
     <SavedWorkNotice key={conversation} project={routing.project} agent={routing.session && agents?.find(item => item.id === routing.target)} now={now}/>
     <LimitPlanNotice key={conversation} project={routing.project} agent={routing.session && agents?.find(item => item.id === routing.target)}/>
+    {picker}
     {held?.text === draft.trim() && held.replying === replying && <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm">
       <span role="status">The terminal has an unsent draft.</span>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => send(true, held.sendNow)}>Send anyway</Button>
@@ -312,13 +313,14 @@ export function Composer({ conversation, agents, harnesses, teams = [], startabl
             <div className="flex items-center justify-between px-1 md:pt-1">
               <div className="flex items-center gap-1">
                 <AttachImageButton replacing={Boolean(image)}/>
-                <Tooltip>
+                {/* Only the attempts get a post in their thread, so there is nobody to mention. */}
+                {!routing.only && <Tooltip>
                   <TooltipTrigger asChild disabled={busy} onClick={event => event.stopPropagation()}>
                     <Button type="button" variant="ghost" size="icon" className="size-11 rounded-md text-muted-foreground sm:size-8" aria-label="Mention" aria-expanded={picking} disabled={busy}
                       onClick={() => { setShowPicker(!showPicker); setActiveIndex(0); focus(); }}><AtSign/></Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">Mention an agent</TooltipContent>
-                </Tooltip>
+                </Tooltip>}
                 {harness && routing.session && <ComposerActions harness={harness} data={argData} target={routing.target} disabled={busy} run={runAction}/>}
               </div>
               <div className="ml-auto flex items-center gap-1">

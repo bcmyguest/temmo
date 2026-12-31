@@ -17,17 +17,17 @@ type Option = { value: string; label: string; ref?: Ref; row?: Worktree };
 type Listing = { current: string; truncated: boolean; gh: boolean; pr: Pr | null; branches: Ref[] };
 type BranchesBody = { current: string; branches: Ref[]; truncated: boolean; gh: boolean; pr: Pr | null };
 type WorktreesBody = { worktrees: Worktree[]; truncated: boolean };
-type ToolbarProps = { project: string; places: string[]; env: EnvId; setEnv: (env: EnvId) => void; pick: Pick; setPick: (pick: Pick) => void; startFrom: (pick: Pick) => void; setCurrent: (current: string) => void; disabled?: boolean };
+type ToolbarProps = { project: string; places: string[]; env: EnvId; setEnv: (env: EnvId) => void; pick: Pick; setPick: (pick: Pick) => void; startFrom: (pick: Pick) => void; setCurrent: (current: string) => void; disabled?: boolean; bases?: boolean };
 
 const EMPTY_LISTING: Listing = { current: "", truncated: false, gh: false, pr: null, branches: [] };
 
-/** Where a new session starts: the environment select, then the branch or worktree it starts from. */
-export function SessionToolbar({ project, places, env, setEnv, pick, setPick, startFrom, setCurrent, disabled }: ToolbarProps) {
+/** Where a new session starts: the environment select, then the branch or worktree it starts from; `bases` offers the branches where the place is fixed. */
+export function SessionToolbar({ project, places, bases, env, setEnv, pick, setPick, startFrom, setCurrent, disabled }: ToolbarProps) {
   const [current, setLocalCurrent] = useState("");
   const remember = (next: string) => { setLocalCurrent(next); setCurrent(next); };
   return <div role="group" aria-label="Where the session starts" className="flex min-w-0 items-center gap-1.5 px-1 pt-1.5">
     <EnvSelect places={places} env={env} setEnv={setEnv} disabled={disabled}/>
-    {places.includes("worktree")
+    {places.includes("worktree") || bases
       ? <BranchPicker key={env === "existing" ? "worktrees" : "branches"} project={project} env={env} pick={pick}
         setPick={env !== "folder" ? setPick : next => { if (next.branch || next.base !== current) startFrom(next); }} current={current} setCurrent={remember} disabled={disabled}/>
       : <CurrentBranch project={project} env={env} current={current} setCurrent={remember}/>}

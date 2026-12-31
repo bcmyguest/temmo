@@ -53,7 +53,7 @@ function emptyNote(file: ReviewFile) {
   return "Only the file's mode changed.";
 }
 
-function FileBody({ file, split, url, notes }: { file: ReviewFile; split: boolean; url?: string; notes?: Notes }) {
+export function FileBody({ file, split, url, notes }: { file: ReviewFile; split: boolean; url?: string; notes?: Notes }) {
   const [anyway, setAnyway] = useState(false);
   const changed = file.added + file.removed;
   if (file.binary) return <Note><p>Binary file changed.</p></Note>;
@@ -70,7 +70,7 @@ function FileBody({ file, split, url, notes }: { file: ReviewFile; split: boolea
   return <PatchBody patch={file.patch} split={split}/>;
 }
 
-function FileCard({ file, open, setOpen, split, url, notes }: {
+export function FileCard({ file, open, setOpen, split, url, notes }: {
   file: ReviewFile; open: boolean; setOpen: (open: boolean) => void; split: boolean; url?: string; notes?: Notes;
 }) {
   const cut = nameAt(file.path);

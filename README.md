@@ -17,6 +17,7 @@ Your coding agents keep working while you're away from the keyboard. Temmo runs 
 - Answer questions and approve commands from anywhere.
 - Agents run on the subscriptions you already pay for. Messages stay on your machine and your tailnet.
 - Add OpenShell, and sessions you start from the phone run in a [sandbox](#sandbox).
+- Give one task to two or three agents, each in its own sandbox, [compare the results](docs/threads.md#compare-attempts) and keep one.
 
 **Docs:** <https://bcmyguest.github.io/temmo/> · Formerly ai-collab: [what changed](docs/rename.md)
 

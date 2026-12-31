@@ -85,6 +85,11 @@
   roots: [lib/threads.ts, lib/thread-*.ts]
   adrs: []
 
+- name: compare
+  summary: One task given to several agents, each in its own sandbox and branch, whose results the operator compares to keep one.
+  roots: [lib/attempt*.ts, lib/check-sandbox.ts, lib/comparison.ts, web/lib/compare.ts, web/server/compare-*.ts, web/app/compare-*.tsx]
+  adrs: []
+
 - name: code-mode
   summary: Native code mode for sessions temmo starts, the model writes one program that calls many tools, and only its result returns.
   roots: [lib/code-mode.ts, scripts/temmo-code-mcp.mjs]

@@ -8,6 +8,7 @@ import { channelClient, type ChannelClient } from "../../lib/thread-channel-stor
 import { parseEnvelope } from "../../lib/messaging.ts";
 import { attachmentOf } from "../../lib/attachment-cache.ts";
 import type { ThreadSeen } from "../../lib/thread-seen.ts";
+import type { Attempt } from "../../lib/attempts.ts";
 import { cameBack } from "../../lib/thread-closing.ts";
 
 const SYNC_DELAY_MS = 1000;
@@ -119,15 +120,20 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
   // A thread whose lead was replaced (runner/handoff.ts) follows its new session, also when no caller waited for the move.
   // The replaced session ends only after its move is final.
   // A session that continues another one (runner/continue.ts) joins its thread the first time it is seen in none, so a
-  // start that waited in the queue gets there too and a later move by a person stands.
+  // start that waited in the queue gets there too and a later move by a person stands. An attempt of a comparison
+  // (lib/attempts.ts) joins the comparison's thread the same way.
   async function followMoves(owned: OwnedRecords): Promise<void> {
     const next = new Map(owned.flatMap(record => (record.replacedBy && record.status === "ended" ? [[record.address, record.replacedBy as string]] : [])) as [string, string][]);
     const placed = new Set(threads.flatMap(thread => thread.sessions));
     const continued = owned.filter(record => continues(record) && !["starting", "ended"].includes(record.status) && !placed.has(record.address));
-    if (!next.size && !continued.length) return;
+    const attempts = owned.filter(record => record.attempt && record.status !== "starting" && !placed.has(record.address));
+    if (!next.size && !continued.length && !attempts.length) return;
     const all: Json[] = await client.list(cfg.project, { archived: true });
     for (const record of continued) {
       if (!all.some(thread => thread.sessions?.includes(record.address))) await join(String(record.continues), record.address as string).catch(() => {});
+    }
+    for (const record of attempts) {
+      if (!all.some(thread => thread.sessions?.includes(record.address))) await joinAttempt((record.attempt as Attempt).of, record.address as string).catch(() => {});
     }
     for (const thread of all) {
       for (let from = leadOf(thread), to = next.get(from); to; from = to, to = next.get(from)) {
@@ -142,8 +148,8 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
     try {
       const owned = listOwned(cfg);
       await followMoves(owned);
-      // A continue still opening waits for its claim, which puts it in the old session's thread.
-      const opening = new Set(owned.filter(record => continues(record) && record.status === "starting").map(record => record.address));
+      // A continue or an attempt still opening waits for its claim, which puts it in its thread.
+      const opening = new Set(owned.filter(record => (continues(record) || record.attempt) && record.status === "starting").map(record => record.address));
       // Sessions of a thread without a worktree go too: the sync gives the thread their folder.
       const known = new Set(threads.filter(thread => thread.worktree).flatMap(thread => thread.sessions));
       const base = root();
@@ -204,6 +210,12 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
       // A start never fails because the thread store is down; the next sync assigns the session.
       return null;
     }
+  }
+
+  /** Puts an attempt in its comparison's thread, where posts to the thread do not reach it: attempts work apart. */
+  async function joinAttempt(id: string, session: string): Promise<void> {
+    await client.moveSession(id, session);
+    await client.setListening?.(id, session, false);
   }
 
   // False when no thread holds the replaced session.
@@ -281,5 +293,5 @@ export function projectThreads(cfg: ThreadsCfg, { env = process.env, broadcast =
 
   // channels: the bus client a thread-channel post resolves its listeners with, or null when the store has none.
   const channels = client.channel && client.setListening && client.messages && client.listeners ? client as ChannelClient : null;
-  return { list: listFor, refresh, sync, startIn, claim, succeed, handle, channels, client, close: () => clearTimeout(timer) };
+  return { list: listFor, refresh, sync, startIn, claim, joinAttempt, succeed, handle, channels, client, close: () => clearTimeout(timer) };
 }

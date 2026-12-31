@@ -83,16 +83,16 @@ export function sessionMcpServers({ place, project, env = {}, configured, mcpCap
   const extra = acpMcpServers(configured);
   // A sandbox session runs the copy prepareSandbox staged under /sandbox/tools; a host session runs this checkout's.
   const bus = extra.some((s) => s.name === "temmo") ? []
-    : place === "openshell" ? [sandboxBusServer(project, { owned: true })]
+    : place === "openshell" ? [sandboxBusServer(project, { owned: true, vars: toolListEnv(env) })]
       : [{ name: "temmo", command: process.execPath, args: [BUS_MCP_SCRIPT, "cursor"], env: busMcpEnv(env, project) }];
   return [...bus, ...extra].filter((s) => (s.type === "http" ? mcpCapabilities.http === true : s.type === "sse" ? mcpCapabilities.sse === true : true));
 }
 
 // The bus MCP server inside a sandbox, in the ACP shape (env as name/value pairs). owned adds TEMMO_OWNED so
 // request_pr and fetch_origin know a runner holds the session.
-function sandboxBusServer(project, { owned = false } = {}) {
+function sandboxBusServer(project, { owned = false, vars = {} } = {}) {
   const server = sandboxBusMcpServer({ project, peer: "cursor" });
-  const env = { ...server.env, ...(owned ? { TEMMO_OWNED: "cursor" } : {}) };
+  const env = { ...server.env, ...vars, ...(owned ? { TEMMO_OWNED: "cursor" } : {}) };
   return { name: "temmo", command: server.command, args: server.args, env: Object.entries(env).map(([name, value]) => ({ name, value: String(value) })) };
 }
 

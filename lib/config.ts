@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process"; import { attemptOf } from "./attempt-mail.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -39,7 +39,7 @@ type Json = any;
 export type LoadedConfig = {
   url: string; token: string; owner?: string; project: string; peer: string; peers: string[]; session: string; stateDir: string;
   timeoutMs: number; pollIntervalMs: number; afkWaitS: number; stopCap: number; stopPollMs: number; importantMaxS: number; approvalS: number;
-  activity: boolean; wire: "agui" | "legacy"; enabled: boolean; reason: string; auto?: true; root?: string; parent?: string;
+  activity: boolean; wire: "agui" | "legacy"; enabled: boolean; reason: string; auto?: true; root?: string; parent?: string; attempt?: string;
 };
 export type DisabledConfig = { enabled: false; reason: string };
 
@@ -408,7 +408,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, { cwd = process
     enabled: false,
     reason: "",
     ...(settings.auto && !env.TEMMO_PROJECT ? { auto: true } : {}),
-    ...(root ? { root } : {}),
+    ...(root ? { root } : {}), ...attemptOf(env),
   };
 
   const problems: string[] = [];
@@ -444,7 +444,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, { cwd = process
 
 /** One config per projects.json entry, loaded from that entry's root; per-session env vars are ignored. */
 export function loadProjects(env: NodeJS.ProcessEnv = process.env, { host = "" }: { host?: string } = {}): LoadedConfig[] {
-  const { TEMMO_PROJECT, TEMMO_PEER, TEMMO_PEERS, TEMMO_SESSION, ...shared } = env;
+  const { TEMMO_PROJECT, TEMMO_PEER, TEMMO_PEERS, TEMMO_SESSION, TEMMO_ATTEMPT, ...shared } = env;
   const found = new Map<string, LoadedConfig>();
   for (const entry of listProjects(env)) {
     if (!isValidName(entry.project)) continue;

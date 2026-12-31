@@ -2,6 +2,7 @@
  * Thread channels, sender side (docs/threads.md "Thread channels"): resolve who a `thread:<id>` post reaches, publish
  * the post once on its thread topic and one direct copy per recipient, and read or toggle a session's listening.
  */
+import { fromSibling } from "./attempt-mail.ts";
 import { listProjects } from "./config.ts";
 import { listOwned, listSessions, worktreeGone } from "./sessions/registry.ts";
 import { mentionsAgent, parseEnvelope, publishThreadPost, sendMessage, type AttachmentInput, type Cfg, type TransportEvent } from "./messaging.ts";
@@ -15,7 +16,7 @@ const FULL_MENTION = /(^|[^\w#-])@([a-z0-9-]{1,24}#[a-f0-9]{16})(?:\/[A-Za-z0-9_
 
 export type ThreadSendOptions = {
   attachment?: AttachmentInput; urgent?: boolean; priority?: string; replyTo?: string; by?: string; expectReply?: boolean;
-  onPublished?: (ev: TransportEvent) => void; onPost?: (ev: TransportEvent) => void; client?: ChannelClient; sessions?: Json[]; owned?: Json[]; root?: string; [other: string]: unknown;
+  onPublished?: (ev: TransportEvent) => void; onPost?: (ev: TransportEvent) => void; client?: ChannelClient; sessions?: Json[]; owned?: Json[]; root?: string; only?: string[]; [other: string]: unknown;
 };
 
 const clientOf = (cfg: Cfg): ChannelClient => channelClient({ url: cfg.url, token: cfg.token, timeoutMs: cfg.timeoutMs });
@@ -61,9 +62,9 @@ export function channelRecipients(channel: Channel, { sessions = [], owned = [],
   return out;
 }
 
-/** Posts body to thread:<id>: the post once on the thread topic, then a direct copy to each recipient. */
+/** Posts body to thread:<id>: the post once on the thread topic, then a direct copy to each recipient; `only` names them instead of the channel's listeners. */
 export async function sendToThread(cfg: Cfg, target: string, body: string, options: ThreadSendOptions = {}) {
-  const { attachment, urgent, priority, replyTo, by, expectReply, onPublished, onPost, client = clientOf(cfg), sessions, owned, root, ...rest } = options;
+  const { attachment, urgent, priority, replyTo, by, expectReply, onPublished, onPost, client = clientOf(cfg), sessions, owned, root, only, ...rest } = options;
   const id = threadIdOf(target);
   const unsupported = Object.keys(rest).filter((key) => rest[key] !== undefined && key !== "threadId" && key !== "operatorThread");
   if (unsupported.length) throw new Error(`a thread post takes no ${unsupported.join(", ")}`);
@@ -71,7 +72,7 @@ export async function sendToThread(cfg: Cfg, target: string, body: string, optio
   if (rest.threadId !== undefined && rest.threadId !== id) throw new Error("threadId must match the thread target");
   if (typeof body !== "string" || (!body.trim() && attachment === undefined)) throw new Error("empty message");
   const channel = await ownChannel(cfg, client, id);
-  const recipients = channelRecipients(channel, {
+  const recipients = only ?? channelRecipients(channel, {
     sessions: sessions ?? listSessions(cfg), owned: owned ?? listOwned(cfg), body, sender: senderOf(cfg),
     root: root ?? listProjects().find(entry => entry.project === cfg.project)?.root ?? "",
   });
@@ -94,7 +95,7 @@ export async function threadMessages(cfg: Cfg, thread: string, { since, limit, c
   const page = await client.messages(id, { since, limit });
   const messages = page.events.flatMap((ev) => {
     const m: Json = parseEnvelope(ev.message);
-    if (m?.kind !== "msg" || typeof m.body !== "string") return [];
+    if (m?.kind !== "msg" || typeof m.body !== "string" || fromSibling(cfg, m)) return [];
     return [{
       id: ev.id, ts: new Date(ev.time * 1000).toISOString(),
       from: m.session ? `${m.from}#${m.session}` : m.from, to: m.toSession ? `${m.to}#${m.toSession}` : m.to,

@@ -7,6 +7,7 @@ import { isProjectPaused, PROJECT_PAUSED, setProjectPaused } from "../../lib/pro
 import { FACTORY_STATES, NOTHING_TO_DRAIN, factoryOn, factoryState, factorySwitch, setFactoryOn, setFactoryState, type FactoryState, type FactoryStateName } from "../../lib/factory-switch.ts";
 import { writeFactoryPlan } from "../../lib/factory-plan.ts";
 import { factoryStatus } from "../../lib/factory-status.ts";
+import { createCompareApi } from "./compare-api.ts";
 import { factoryHomeApi } from "./factory-home-api.ts";
 import { createFactorySteps } from "./factory-steps.ts";
 import { factoryStatusApi } from "./factory-status-api.ts";
@@ -107,7 +108,7 @@ import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { createSearch } from "./search.ts";
 import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
-import { sendToThread } from "../../lib/thread-channels.ts";
+import { sendToThread } from "../../lib/thread-channels.ts"; import { attemptAddresses } from "../../lib/comparison.ts";
 import { readerCopy } from "../../lib/thread-listening.ts";
 import { createPush, notice, type Notice } from "./push.ts";
 import { createDispatcher } from "./dispatch.ts";
@@ -3195,7 +3196,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       recipient(cfg, target);
       // A literal post goes to its target alone: tags in the code it quotes start, wake and redirect nothing.
       if (input.literal !== undefined && (typeof input.literal !== "boolean" || !target.includes("#"))) reject(400, "literal must be true or false, for a post to one session");
-      const literal = input.literal === true;
+      const only = action === "send" && input.channel === true ? attemptAddresses(cfg, input.thread) : null, literal = input.literal === true || only !== null;
       const reply = replyTo === undefined || replyTo === null || replyTo === "" ? null : replyQuote(replyTo, body, quote);
       const text = reply?.quoted ? reply.body : body.trim();
       const { tagged, destinations } = messageDestinations(text, target,
@@ -3229,11 +3230,11 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         // A composer post in an open thread goes to everyone listening there (docs/threads.md "Thread channels"); #task tags keep their owners.
         if (thread && input.channel === true && !tagged.length) {
           const envelopeReply = reply?.replyTo ? { replyTo: reply.replyTo } : (!reply?.quoted && typeof replyTo === "string" && replyTo ? { replyTo } : {});
-          const posted = await sendToThread(operator, `thread:${thread}`, text, { ...(project.threads?.channels ? { client: project.threads.channels } : {}), onPublished: project.hub.record, onPost: project.hub.record, attachment, urgent: urgent === true, ...envelopeReply, ...(by ? { by } : {}) });
+          const posted = await sendToThread(operator, `thread:${thread}`, text, { ...(only ? { only } : {}), ...(project.threads?.channels ? { client: project.threads.channels } : {}), onPublished: project.hub.record, onPost: project.hub.record, attachment, urgent: urgent === true, ...envelopeReply, ...(by ? { by } : {}) });
           channelSent = new Set(posted.delivered);
           notes.push(`Thread: ${posted.delivered.length} listening`);
           // The session the operator is reading always gets the post, once, even when it muted the thread (docs/threads.md).
-          if (readerCopy(target, channelSent)) {
+          if (!only && readerCopy(target, channelSent)) {
             await sendMessage(operator, target, text, { threadId: thread, channelOf: posted.id, operatorThread: true, onPublished: project.hub.record, attachment, urgent: urgent === true, ...envelopeReply, ...(by ? { by } : {}) });
             channelSent.add(target);
             notes.push("To " + target);
@@ -3602,10 +3603,9 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
 
   return {
     env, notifier, auth: authApi,
-    events,
-    schedules,
-    lessons,
-    concurrency,
+    events, schedules, lessons, concurrency,
+    compare: createCompareApi({ env, now, runner, hosted, caller, projectFor, rootOf: taskRoot, startable, startPlaces, checkGateway, sameOrigin: request => assertSameOrigin(request, allowedOrigin),
+      models: ({ cfg }) => models(cfg.stateDir, env, { peers: cfg.peers }), takeGap: () => now() - lastStartAt >= START_GAP_MS && Boolean(lastStartAt = now()) }),
     factoryStatus: (request: Request) => factoryStatusApi(request, { caller, projects, hosted, sheetStatus }),
     factoryHome: (request: Request) => factoryHomeApi(request, { caller, projects, hosted, now: Date.now, steps: factorySteps }),
     permissionDefault: permissionDefaultApi,

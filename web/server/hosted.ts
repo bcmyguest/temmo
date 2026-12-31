@@ -55,6 +55,7 @@ export function createHostedUi({ auth, projects, stateDir, origin, createUi }: H
     push: unavailable,
     schedules: unavailable,
     lessons: unavailable,
+    compare: unavailable,
     close() {
       for (const instance of instances.values()) instance.close();
       instances.clear();

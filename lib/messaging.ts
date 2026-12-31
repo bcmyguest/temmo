@@ -5,7 +5,7 @@
  * (CLI) or are swallowed by hooks; there is no outbox; only a config with resendMs
  * (the UI server's) sends a publish again after a lost connection, see lib/bus-resend.ts (read receipts: lib/receipts.ts).
  */
-import { isHarnessName } from "./acp-agents.ts";
+import { isHarnessName } from "./acp-agents.ts"; import { fromSibling } from "./attempt-mail.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -397,7 +397,7 @@ function timestampOf(m: Envelope): string {
 }
 
 function envelope(cfg: Cfg, kind: string, fields: Record<string, unknown>): string {
-  return encodeEnvelope(kind, { from: cfg.peer, ...(cfg.session ? { session: cfg.session } : {}), ...fields }, cfg.wire);
+  return encodeEnvelope(kind, { from: cfg.peer, ...(cfg.session ? { session: cfg.session } : {}), ...(cfg.attempt ? { attempt: cfg.attempt } : {}), ...fields }, cfg.wire);
 }
 
 export function parseEnvelope(raw: string | undefined): Envelope | null {
@@ -742,7 +742,7 @@ function applyEvents(cfg: Cfg, state: InboxState, fetched: Fetched, { inbox, all
       cur.id = ev.id;
       if (seen.has(ev.id)) continue;
       seen.add(ev.id);
-      const m = parseEnvelope(ev.message);
+      const m = parseEnvelope(ev.message); if (fromSibling(cfg, m)) continue;
       if ((!m || m.kind === "question") && topic === all && ev.message.trim() && !parsePhoneReply(ev.message)) {
         const question = parseQuestionText(m || ev.message);
         if (m && !question) continue;
@@ -821,7 +821,7 @@ export async function channelHistory(cfg: Cfg, { limit = HISTORY_DEFAULT }: { li
   const out: InboxMessage[] = [];
   for (const ev of events) {
     const m = parseEnvelope(ev.message);
-    if (m?.kind !== "msg" || typeof m.body !== "string" || m.to !== "all" || m.toSession !== undefined || !isValidName(m.from)) continue;
+    if (m?.kind !== "msg" || typeof m.body !== "string" || m.to !== "all" || m.toSession !== undefined || !isValidName(m.from) || fromSibling(cfg, m)) continue;
     // An image in history names its cached copy when this machine has one, so a reader never re-downloads it.
     const attachment = attachmentOf(ev);
     out.push({

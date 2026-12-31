@@ -39,6 +39,7 @@ export function messageDestinations(text, target, listTasks) {
 
 /** The composer's destination line: where a post goes, naming each direct session by its short name. */
 export function composerDestination(routing) {
+  if (routing.only) return routing.only.to;
   if (!routing.target) return "Pick a session first";
   const { project, agents } = routing;
   const { destinations, direct, starts, invocations, startOnly, channel } = composerRoute(routing);
@@ -55,12 +56,12 @@ export function composerDestination(routing) {
 
 /** True when the composer posts to the open thread's channel: a thread is open and no #task tag routes the post. */
 export function composerChannel(routing) {
-  return Boolean(routing.target) && composerRoute(routing).channel;
+  return !routing.only && Boolean(routing.target) && composerRoute(routing).channel;
 }
 
 /** The session addresses a post goes to directly, for the destination line's title. */
 export function composerRecipients(routing) {
-  return routing.target ? [...composerRoute(routing).direct] : [];
+  return routing.only ? routing.only.sessions : routing.target ? [...composerRoute(routing).direct] : [];
 }
 
 function composerRoute({

@@ -17,6 +17,7 @@ import {
 import {
   claimableRecord, createClaimLedger, ensureSandboxBinary, fetchIntoSandbox, linkDeps, makeExec, projectRoot, releaseClaim, setAsideWork, sweepWork, syncBackWork, uploadClone, waitForWorkFree, workdirName,
 } from "../../lib/sandbox-claims.ts";
+import { toolListEnv } from "../../lib/tool-sets.ts";
 import { boxName, boxOwner } from "../../lib/session-box.ts";
 import type { SyncBackOpts } from "../../lib/sandbox-claims.ts";
 import { findExecutable } from "../../lib/sessions/scope.ts";
@@ -56,9 +57,9 @@ const STOP_OLD = `p=${PID_IN}; if [ -f "$p" ]; then k=$(cat "$p"); kill "$k" 2>/
 // The password stays in a sandbox file: it never reaches argv, --env or a log.
 const SERVE = `echo $$ > ${PID_IN}; export OPENCODE_SERVER_PASSWORD="$(cat ${PASSWORD_IN})"; exec ${OPENCODE_IN} serve --hostname 127.0.0.1 --port ${SERVE_PORT}`;
 // The image has no git, so the server and its shell tools get the host's under /sandbox/tools, as Claude and Codex do.
-const SERVE_ENV = {
-  ...TOOL_ENV, HOME: HOME_IN, XDG_CONFIG_HOME: `${HOME_IN}/.config`, XDG_DATA_HOME: `${HOME_IN}/.local/share`, XDG_STATE_HOME: `${HOME_IN}/.local/state`, TEMMO_OWNED: "opencode",
-};
+export const serveEnv = (sessionEnv: NodeJS.ProcessEnv = {}) => ({
+  ...TOOL_ENV, ...toolListEnv(sessionEnv), HOME: HOME_IN, XDG_CONFIG_HOME: `${HOME_IN}/.config`, XDG_DATA_HOME: `${HOME_IN}/.local/share`, XDG_STATE_HOME: `${HOME_IN}/.local/state`, TEMMO_OWNED: "opencode",
+});
 
 /** JSON with // and /* comments and trailing commas, as opencode.json allows; strings are left alone. */
 export function parseJsonc(text: string): Json {
@@ -163,7 +164,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
   }
 
   // Uploads the binary, config, login and a fresh password, then starts the server and its forward and waits for /api/info.
-  async function startBox(box: Box, home: string, log: (line: string) => void) {
+  async function startBox(box: Box, home: string, vars: Json, log: (line: string) => void) {
     const host = hostOpencodeConfig(env, home);
     const { config, ports } = sandboxConfig(host);
     // The host's mcp entries name host paths the sandbox lacks; the sandbox server gets only the bus server.
@@ -197,7 +198,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
 
     let tail = "";
     const keep = (chunk: Buffer) => { tail = (tail + chunk.toString("utf8")).slice(-STDERR_TAIL_MAX); };
-    const serve = spawn(openshell, execArgv({ openshell, sandbox: box.name, workdir: SANDBOX, env: SERVE_ENV, command: ["sh", "-c", SERVE] }).slice(1), { env, stdio: ["ignore", "pipe", "pipe"] });
+    const serve = spawn(openshell, execArgv({ openshell, sandbox: box.name, workdir: SANDBOX, env: serveEnv(vars), command: ["sh", "-c", SERVE] }).slice(1), { env, stdio: ["ignore", "pipe", "pipe"] });
     box.serve = serve;
     serve.stdout?.on("data", keep);
     serve.stderr?.on("data", keep);
@@ -251,13 +252,13 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
   }
 
   // The running server for a project's sandbox, started once and shared.
-  async function boxFor(project: string, cwd: string, home: string, log: (line: string) => void): Promise<Box> {
+  async function boxFor(project: string, cwd: string, home: string, vars: Json, log: (line: string) => void): Promise<Box> {
     const name = boxName("opencode", project, cwd);
     const known = boxes.get(name);
     if (known) { await known.ready; return known; }
     const box: Box = { name, project, owner: boxOwner("opencode", project, cwd), endpoint: null, inner: null, serve: null, forward: null, uploaded: new Set(), policyDir: "", ready: Promise.resolve(), login: "" };
     boxes.set(name, box);
-    box.ready = startBox(box, home, log);
+    box.ready = startBox(box, home, vars, log);
     try {
       await box.ready;
     } catch (error) {
@@ -321,7 +322,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
       let box: Box | undefined;
       try {
         const home = options.env?.HOME || env.HOME || homedir();
-        box = await boxFor(options.project, options.cwd, home, ctx.log);
+        box = await boxFor(options.project, options.cwd, home, options.env, ctx.log);
         await ensureLogin(box, home);
         const workdir = await stageWork(box, options.cwd, false, ctx.log);
         // The server runs in the sandbox, so the session is created in the sandbox's copy of the worktree.
@@ -339,7 +340,7 @@ export function createSandboxedOpenCode({ env = process.env, makeAdapter, readyT
       const id = record.address || randomUUID();
       ledger.claim(name, id, workdirName(record.cwd || ""));
       const home = runEnv.HOME || env.HOME || homedir();
-      const box = await boxFor(record.project, record.cwd, home, ctx.log);
+      const box = await boxFor(record.project, record.cwd, home, runEnv, ctx.log);
       await ensureLogin(box, home);
       await stageWork(box, record.cwd, true, ctx.log);
       return wrap(await box.inner.resume(record, ctx), box, id, record.cwd, ctx);
