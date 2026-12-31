@@ -4,7 +4,7 @@
 
 A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.
 
-Add NVIDIA OpenShell to run them in a sandbox on your machine.
+The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine.
 
 Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Grok, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
 
