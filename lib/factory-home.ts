@@ -28,6 +28,8 @@ export type BoardTask = {
   updated: number; last: { at: number } | null; activity: string; at: number;
   /** `resting`: nobody works on the step, so the bar marks only the steps before it. */
   resting?: boolean;
+  /** The steps known to be done, for work that can skip one; without it, all before `step`. */
+  done?: StepName[];
 } & Partial<TaskStep>;
 export type Landed = { id: string; title: string; at: number };
 /** A project's PRs merged in the last days, as lib/pr-flow.ts listMerged reads them; `capped` when there may be more. */

@@ -1,44 +1,20 @@
 // From two finished agents to a pull request: compare, keep one, and open its PR with the thread's own button. Git is real, GitHub is a fake gh.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { compareWorld, DARK_PHONE, SIZES } from "./helpers/compare-world.mjs";
+import { addOrigin, fakeGitHub, PR, storeOf } from "./helpers/fake-github.mjs";
 import { until } from "./helpers/runner-ctx.mjs";
-import { tempDir } from "./helpers/tmp.mjs";
 
 const browserTest = { skip: process.env.TEMMO_BROWSER_TEST !== "1", timeout: 180_000 };
 const SMALL = ["360-dark", { ...DARK_PHONE, viewport: { width: 360, height: 780 } }];
-const PR = "https://github.com/o/r/pull/21";
-
-/** A gh first on PATH that has no open PR and creates number 21; while the file "slow" exists it does not answer, and the file "refuse" is its error. */
-function fakeGitHub(t) {
-  const dir = tempDir(t, "temmo-keep-gh-");
-  const at = name => join(dir, name);
-  writeFileSync(at("gh"), `#!/bin/sh
-echo "$*" >> '${at("calls")}'
-while [ -e '${at("slow")}' ]; do sleep 0.05; done
-if [ -e '${at("refuse")}' ]; then cat '${at("refuse")}' >&2; exit 1; fi
-case "$2" in list) echo '[]';; create) echo '${PR}';; esac
-`, { mode: 0o755 });
-  const before = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
-  process.env.PATH = dir + ":" + before.PATH;
-  // The machine's own git hooks must not judge a push to a folder.
-  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-  t.after(() => { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
-  return { at, calls: () => (existsSync(at("calls")) ? readFileSync(at("calls"), "utf8") : "") };
-}
 
 /** Two agents finished, each with a commit on its own branch, and a thread store that keeps what it is told. */
 async function finished(t, context) {
   const github = fakeGitHub(t);
   let world;
-  const storeOf = client => ({
-    ...client,
-    update: async (id, fields) => Object.assign(await client.get(id), fields),
-    attachPr: async (id, pr) => { const thread = await client.get(id); thread.prs = [...thread.prs ?? [], { id: 1, ...pr }]; return thread; },
-  });
   const onStart = ({ base, branch, attempt }) => {
     if (attempt.n) execFileSync("git", ["worktree", "add", "-q", "-b", branch, join(world.fixture.stateDir, "wt-" + attempt.n), base], { cwd: world.root });
     return {};
@@ -46,9 +22,7 @@ async function finished(t, context) {
   world = await compareWorld(t, context, { onStart, extra: { storeOf } });
   const [thread] = world.fixture.threads;
   Object.assign(thread, { branch: "", worktree: "", prs: [] });
-  const origin = join(tempDir(t, "temmo-keep-origin-"), "origin.git");
-  execFileSync("git", ["init", "-q", "--bare", origin]);
-  execFileSync("git", ["remote", "add", "origin", origin], { cwd: world.root });
+  const origin = addOrigin(t, world.root);
   await world.begin("Make search fast");
   for (const n of [1, 2]) { world.work(n, { [`src/${n}.ts`]: "one\n" }); world.finish(n); }
   await world.page.getByRole("button", { name: "Compare", exact: true }).click();

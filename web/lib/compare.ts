@@ -66,6 +66,8 @@ export type AttemptView = AttemptRow & {
   open?: boolean;
   /** True while Temmo runs the project's checks on its commit; "passed" once all of them did. */
   checking?: boolean | "passed";
+  /** True once a reviewer answered about the commit it has now. */
+  reviewed?: boolean;
   /** Why its last edits could not be copied out of its sandbox; what is compared is older. */
   unsaved?: string;
 };

@@ -50,6 +50,8 @@ export function createCompareApi(deps: CompareDeps) {
     const { v: _v, review: _review, naming: _naming, ...comparison } = settled;
     const attempts = views(settled)
       .map((attempt) => (attempt.phase === "finished" ? { ...attempt, checking: checks.state(project, stored.thread, attempt.n) } : attempt));
+    const reviewed = await reviews.reviewed(project, { ...comparison, attempts, stopped: false });
+    for (const attempt of attempts) if (attempt.phase === "finished" && reviewed.includes(attempt.n)) attempt.reviewed = true;
     const uncommitted = comparison.kept ? await uncommittedOf(project, comparison, deps.env) : 0;
     return { ...comparison, attempts, stopped: allStopped(attempts), ...(uncommitted ? { uncommitted } : {}) };
   }

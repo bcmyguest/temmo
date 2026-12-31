@@ -10,7 +10,7 @@ const LINK = "inline-flex items-center break-all underline underline-offset-4 ho
 const stateText = (state?: string) => (state === "merged" ? "is merged" : state === "draft" ? "is a draft" : "is open");
 
 /** The pull request that stands for the thread: one still under way, else the newest merged. A closed one leaves the button. */
-const standing = (prs: Thread["prs"] = []) => prs.findLast(pr => pr.state === "open" || pr.state === "draft") ?? prs.findLast(pr => pr.state === "merged");
+export const standing = (prs: Thread["prs"] = []) => prs.findLast(pr => pr.state === "open" || pr.state === "draft") ?? prs.findLast(pr => pr.state === "merged");
 
 /** Opens the thread's branch as a ready-for-review PR into main. */
 export function CreatePr({ project, thread }: { project: string; thread: Thread }) {
