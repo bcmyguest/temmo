@@ -97,7 +97,7 @@ import { hasLogin, loginFailure, loginNeed } from "../../lib/agent-login.ts";
 import { createGateway, gatewayRefusal, resolveStartPlace, type Gateway } from "../../lib/sandbox-gateway.ts";
 import { createHostedUi } from "./hosted.ts";
 import { projectInfo, setProjectName } from "./project-info.ts";
-import { createAuth, type Auth } from "./auth.ts";
+import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { createSearch } from "./search.ts";
 import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
@@ -2213,7 +2213,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
 
   // The signed-in GitHub user, or a 401 while sign-in is on; null while it is off.
   function caller(request: Request) {
-    if (!auth) return null;
+    if (!auth || isOwnRequest(request)) return null;
     return auth.user(request) || reject(401, "Sign in with GitHub");
   }
 
@@ -3620,7 +3620,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   workTimer.unref?.();
 
   return {
-    auth: authApi,
+    env, notifier, auth: authApi,
     events,
     schedules,
     lessons,

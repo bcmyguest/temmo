@@ -7,6 +7,14 @@ import { readWatches, setWatch, watchFile } from "./thread-watch.ts";
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+/** Why this caller gets no watch: hosted mode has no watcher, and with sign-in on "me" answers 200 with a null user to an unsigned request. */
+export async function refusal(instance: { hosted?: boolean; auth: (request: Request, step: string) => Response | Promise<Response> }, request: Request): Promise<Response | null> {
+  const me = await instance.auth(request, "me");
+  const { enabled, user } = await me.json().catch(() => ({ enabled: true, user: null })) as { enabled?: boolean; user?: unknown };
+  if (enabled !== false && !user) return json(401, { error: "Sign in with GitHub" });
+  return instance.hosted ? json(403, { error: "This is unavailable in hosted mode" }) : null;
+}
+
 /** The watch route: GET {threads} for ?project=, POST {project, thread, watch} sets or cancels one; same-origin POST only. */
 export async function threadWatchApi(request: Request, env: NodeJS.ProcessEnv = process.env): Promise<Response> {
   const file = watchFile(stateDir(env));

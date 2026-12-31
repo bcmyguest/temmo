@@ -1,7 +1,7 @@
 // Runs the thread-watch timer in the UI process: each check reads a project's state from the UI's own stream, so the rules are the UI's.
-import { join } from "node:path";
 import { stateDir } from "../../lib/config.ts";
-import { createPush, threadNotice } from "./push.ts";
+import { ownRequest } from "./auth.ts";
+import { threadNotice } from "./push.ts";
 import { startThreadWatch, watchFile } from "./thread-watch.ts";
 
 const SNAPSHOT_MS = 15_000;
@@ -15,7 +15,7 @@ export async function snapshotFrom(instance: Json, project: string): Promise<Jso
   const timer = setTimeout(() => controller.abort(), SNAPSHOT_MS);
   timer.unref?.();
   try {
-    const res: Response = await instance.events(new Request(`http://ui.invalid/api/events?${new URLSearchParams({ project, view: "sessions" })}`, { signal: controller.signal }));
+    const res: Response = await instance.events(ownRequest(`http://ui.invalid/api/events?${new URLSearchParams({ project, view: "sessions" })}`, { signal: controller.signal }));
     if (!res.ok || !res.body) throw new Error(`no state for ${project}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -24,12 +24,14 @@ export async function snapshotFrom(instance: Json, project: string): Promise<Jso
       const { value, done } = await reader.read();
       if (done) throw new Error(`no state for ${project}`);
       text += decoder.decode(value, { stream: true });
-      for (const frame of text.split("\n\n")) {
+      const frames = text.split("\n\n");
+      // The last piece is a frame still arriving, or nothing.
+      text = frames.pop() ?? "";
+      for (const frame of frames) {
         const line = frame.split("\n").find(item => item.startsWith("data: "));
         const event = line ? JSON.parse(line.slice(6)) : null;
         if (event?.type === "STATE_SNAPSHOT") { controller.abort(); return event.snapshot; }
       }
-      text = text.slice(text.lastIndexOf("\n\n") + 2);
     }
   } finally {
     clearTimeout(timer);
@@ -37,16 +39,14 @@ export async function snapshotFrom(instance: Json, project: string): Promise<Jso
   }
 }
 
-/** Starts the watch timer for the UI instance; returns stop. A hosted instance has no state stream to read, so it starts nothing. */
-export function startThreadWatchBoot(instance: Json, env: NodeJS.ProcessEnv = process.env): () => void {
-  if (typeof instance?.events !== "function") return () => {};
-  const dir = stateDir(env);
-  // The same push directory and VAPID subject as the UI instance (ui.ts ui()), so both read one set of keys.
-  const push = createPush({ dir: join(dir, "push"), subject: env.TEMMO_UI_ORIGIN || "mailto:temmo@localhost.invalid" });
+/** Starts the watch timer for the UI instance; returns stop. An instance that sends no pushes, as hosted mode's, starts nothing. */
+export function startThreadWatchBoot(instance: Json, options: { interval?: number; now?: () => number } = {}): () => void {
+  if (instance?.hosted || !instance?.notifier) return () => {};
   return startThreadWatch({
-    file: watchFile(dir),
+    ...options,
+    file: watchFile(stateDir(instance.env)),
     snapshotOf: project => snapshotFrom(instance, project),
-    sent: push.sent,
-    notify: async (key, project, row, verdict) => { await push.notify(key, threadNotice({ project, thread: row.id, title: row.title, word: verdict.word })); },
+    sentAt: instance.notifier.sentAt,
+    notify: async (key, project, row, verdict) => { await instance.notifier.notify(key, threadNotice({ project, thread: row.id, title: row.title, word: verdict.word })); },
   });
 }

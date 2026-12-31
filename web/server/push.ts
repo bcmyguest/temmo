@@ -76,7 +76,7 @@ export function notice({ project, kind, id, sender, harness, tool, text, importa
     terminal: `Waits in the terminal · ${sender}`,
     question: `${important ? "Important question" : "Question"} · ${sender}`, message: `Message · ${sender}`,
   };
-  // Allow or deny only a command the notification shows whole: a cut one is read in the thread.
+  // decide says the whole call is in text (lib/approval-glance.ts); a body cut here is read in the thread.
   const whole = decide && kind === "approval" && flatten(text).length <= BODY_MAX;
   return {
     title: clip(titles[kind], TITLE_MAX), body: clip(text, BODY_MAX), tag: id, important: important === true,
@@ -171,11 +171,12 @@ export function createPush({ dir, subject, fetch: send = globalThis.fetch, now =
     return sendAll(message);
   }
 
-  /** Whether a key was sent within the day, by notify. */
-  function sent(key: string): boolean {
+  /** When notify sent a key within the day, or 0. */
+  function sentAt(key: string): number {
     const at = now();
-    return Object.entries<number>(readJson(files.sent, {})).some(([id, t]) => id === key && Number.isFinite(t) && at - t < SENT_TTL_MS);
+    const t = Object.entries<number>(readJson(files.sent, {})).find(([id]) => id === key)?.[1] ?? 0;
+    return Number.isFinite(t) && at - t < SENT_TTL_MS ? t : 0;
   }
 
-  return { publicKey: () => keys().publicKey, subscribe, unsubscribe, subscriptions: list, send: sendAll, notify, sent };
+  return { publicKey: () => keys().publicKey, subscribe, unsubscribe, subscriptions: list, send: sendAll, notify, sentAt };
 }

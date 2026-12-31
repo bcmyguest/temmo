@@ -5,9 +5,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeState } from "../../lib/state.ts";
+import { RECENT_MS } from "../lib/session-state.js";
 import { verdictOf, waitingKeys } from "../lib/thread-watch-rules.js";
 
 const CHECK_MS = 10_000;
+// A thread or sessions the project no longer lists keep the watch this long, in case the store was only unreadable.
+const LOST_MS = 7 * 24 * 60 * 60_000;
 const FILE = "thread-watch.json";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- snapshot agents and threads are JSON from the UI state stream
@@ -53,23 +56,29 @@ export function setWatch(file: string, project: string, thread: string, on: bool
 }
 
 /** Checks every stored watch against the project snapshots once; a settled thread is sent and its watch removed. */
-export async function checkWatches({ file, snapshotOf, notify, sent, now }: {
+export async function checkWatches({ file, snapshotOf, notify, sentAt, now }: {
   file: string; snapshotOf: (project: string) => Promise<Json>; notify: (key: string, project: string, thread: Json, verdict: Verdict) => Promise<void>;
-  sent: (key: string) => boolean; now: number;
+  sentAt: (key: string) => number; now: number;
 }): Promise<string[]> {
   const fired: string[] = [];
   for (const [project, threads] of Object.entries(readWatches(file))) {
-    const snapshot = await snapshotOf(project).catch(() => null);
-    if (!snapshot) continue;
+    // A project whose state cannot be read has no sessions here: its watches wait, and end after LOST_MS.
+    const snapshot = await snapshotOf(project).catch(() => null) || {};
     for (const [thread, watch] of Object.entries(threads)) {
       const row = (snapshot.threads || []).find((item: Json) => item.id === thread);
-      if (!row) continue;
       const byId = new Map((snapshot.agents || []).map((agent: Json) => [agent.id, agent]));
-      const sessions = (row.sessions || []).map((id: string) => byId.get(id)).filter(Boolean);
+      const sessions = (row?.sessions || []).map((id: string) => byId.get(id)).filter(Boolean);
+      if (!sessions.length) {
+        if (now - watch.requestedAt > LOST_MS) setWatch(file, project, thread, false, now);
+        continue;
+      }
       const verdict = verdictOf(sessions, now);
       if (!verdict) continue;
-      // A question or approval that already pushed says it; the watch then adds nothing.
-      const seen = verdict.waiting && waitingKeys(project, sessions, now).some(sent);
+      // Canceled, or canceled and asked again, while the state was read.
+      if (readWatches(file)[project]?.[thread]?.requestedAt !== watch.requestedAt) continue;
+      // The question that stopped the thread pushed on its own; one asked before the request, or long before the last work ended, did not say this.
+      const stoppedAt = Math.max(0, ...sessions.map((session: Json) => session.lastActivityAt || 0));
+      const seen = verdict.waiting && waitingKeys(project, sessions, now).map(sentAt).some((at: number) => at >= watch.requestedAt && at + RECENT_MS >= stoppedAt);
       if (!seen) await notify(`watch:${project}:${thread}:${watch.requestedAt}`, project, row, verdict);
       setWatch(file, project, thread, false, now);
       fired.push(`${project}:${thread}`);

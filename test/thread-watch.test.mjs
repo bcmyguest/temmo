@@ -19,13 +19,13 @@ function world(sessions, threadTitle = "Speed up search") {
   return { threads: [{ id: T, title: threadTitle, sessions: sessions.map(s => s.id) }], agents };
 }
 
-function harness({ sessions, sent = () => false }) {
+function harness({ sessions, sentAt = () => 0 }) {
   const dir = tmp();
   const file = watchFile(dir);
   const sends = [];
   const state = { snapshot: world(sessions) };
   const run = () => checkWatches({
-    file, now: NOW, sent,
+    file, now: NOW, sentAt,
     snapshotOf: async () => state.snapshot,
     notify: async (key, project, row, verdict) => { sends.push({ key, project, title: row.title, word: verdict.word }); },
   });
@@ -82,12 +82,51 @@ test("a session that waits on the operator says Asks you a question", async () =
 });
 
 test("a question whose own push already went out sends nothing and clears the request", async () => {
-  const h = harness({ sessions: [busy("claude#a")], sent: key => key === "demo:aaaaaaaaaaa1" });
+  const h = harness({ sessions: [busy("claude#a")], sentAt: key => key === "demo:aaaaaaaaaaa1" ? NOW : 0 });
   setWatch(h.file, "demo", T, true, NOW);
   h.state.snapshot = world([waiting("claude#a")]);
   assert.deepEqual(await h.run(), ["demo:" + T]);
   assert.equal(h.sends.length, 0);
   assert.deepEqual(readWatches(h.file), {});
+});
+
+test("a question that pushed before the request does not silence the watch", async () => {
+  const h = harness({ sessions: [busy("claude#a")], sentAt: () => NOW - 1 });
+  setWatch(h.file, "demo", T, true, NOW);
+  h.state.snapshot = world([waiting("claude#a")]);
+  await h.run();
+  assert.equal(h.sends.length, 1);
+});
+
+test("a question that pushed long before the thread stopped does not silence the watch", async () => {
+  const h = harness({ sessions: [busy("claude#a")], sentAt: () => NOW });
+  setWatch(h.file, "demo", T, true, NOW);
+  h.state.snapshot = world([{ ...waiting("claude#a"), lastActivityAt: NOW + 10 * 60_000 }]);
+  await h.run();
+  assert.equal(h.sends.length, 1);
+});
+
+test("a cancel made while the state is read sends nothing, and a new request stays", async () => {
+  const h = harness({ sessions: [idle("claude#a")] });
+  const during = change => checkWatches({ file: h.file, now: NOW, sentAt: () => 0, notify: async () => { h.sends.push(1); }, snapshotOf: async () => { change(); return h.state.snapshot; } });
+  setWatch(h.file, "demo", T, true, NOW);
+  assert.deepEqual(await during(() => setWatch(h.file, "demo", T, false, NOW)), []);
+  setWatch(h.file, "demo", T, true, NOW);
+  assert.deepEqual(await during(() => { setWatch(h.file, "demo", T, false, NOW); setWatch(h.file, "demo", T, true, NOW + 5); }), []);
+  assert.equal(h.sends.length, 0);
+  assert.equal(readWatches(h.file).demo[T].requestedAt, NOW + 5);
+});
+
+test("a watch on a thread the project no longer lists ends after a week, without a push", async () => {
+  const h = harness({ sessions: [] });
+  setWatch(h.file, "demo", T, true, NOW - 6 * 24 * 3600_000);
+  await h.run();
+  assert.equal(Object.keys(readWatches(h.file)).length, 1);
+  setWatch(h.file, "demo", T, false, NOW);
+  setWatch(h.file, "demo", T, true, NOW - 8 * 24 * 3600_000);
+  await h.run();
+  assert.deepEqual(readWatches(h.file), {});
+  assert.equal(h.sends.length, 0);
 });
 
 test("the watch survives a restart: a new process reads the same file and sends", async () => {
@@ -96,7 +135,7 @@ test("the watch survives a restart: a new process reads the same file and sends"
   assert.deepEqual(readWatches(h.file), { demo: { [T]: { requestedAt: NOW } } });
   // A fresh run reads the file again, as after a restart.
   h.state.snapshot = world([idle("claude#a")]);
-  await checkWatches({ file: h.file, now: NOW, sent: () => false, snapshotOf: async () => h.state.snapshot, notify: async (k, p, r, v) => { h.sends.push({ k, v }); } });
+  await checkWatches({ file: h.file, now: NOW, sentAt: () => 0, snapshotOf: async () => h.state.snapshot, notify: async (k, p, r, v) => { h.sends.push({ k, v }); } });
   assert.equal(h.sends.length, 1);
 });
 
