@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Puts helper threads opened before the cross-project rule under their parent's thread (docs/threads.md "Backfill").
- * A dry run unless --apply or --undo is given. It sets threads.parent_thread_id and nothing else, and prints counts only.
+ * With --close it closes the threads that were finished before they closed by themselves (tools/backfill-closing.mjs).
+ * A dry run unless --apply or --undo is given, and it prints counts only. Both parts keep their undo in one file.
  */
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -10,11 +11,13 @@ import { loadProjects, stateDir } from "../lib/config.ts";
 import { pgUrl } from "../lib/postgres.ts";
 import { listOwned, listSessions } from "../lib/sessions/registry.ts";
 import { readJson, writeJson } from "../lib/store.ts";
+import { threadClient } from "../lib/thread-routes.ts";
 import { threadSessionsOf } from "../lib/threads.ts";
+import { closeBacklog, closingBacklog, closingCounts, reopenRun } from "./backfill-closing.mjs";
 
-const USAGE = "usage: node tools/backfill-thread-parents.mjs [--apply | --undo]";
+const USAGE = "usage: node tools/backfill-thread-parents.mjs [--close] [--apply | --undo]";
 
-export const stateFile = env => join(stateDir(env), "thread-parents-backfill.json");
+export const stateFile = env => join(stateDir(env), "thread-backfill.json");
 
 /** Each session's parent address by project, null for a session a person started; from the records on disk. */
 export function parentRecords(projects) {
@@ -90,7 +93,8 @@ export async function backfill(db, { records, file, schema = "bus", apply = fals
     const store = await readStore(db, schema);
     const { set, kept } = backfillPlan({ ...store, records });
     if (apply && set.length) {
-      writeJson(file, { ...readJson(file), ...Object.fromEntries(set.map(({ id, from, to }) => [id, { from, to }])) });
+      const saved = readJson(file);
+      writeJson(file, { ...saved, parents: { ...saved?.parents, ...Object.fromEntries(set.map(({ id, from, to }) => [id, { from, to }])) } });
       for (const { id, to } of set) await db.query(`UPDATE ${schema}.threads SET parent_thread_id = $2 WHERE id = $1 AND parent_thread_id IS NULL`, [id, to]);
     }
     return { [apply ? "moved" : "would move"]: moved(set, store.threads), kept };
@@ -99,7 +103,7 @@ export async function backfill(db, { records, file, schema = "bus", apply = fals
 
 /** Restores the recorded parents; a thread whose parent changed since keeps it. */
 export async function undo(db, { file, schema = "bus" }) {
-  const entries = Object.entries(readJson(file) ?? {});
+  const entries = Object.entries(readJson(file)?.parents ?? {});
   const restored = await inTransaction(db, "", async () => {
     let count = 0;
     for (const [id, { from, to }] of entries) {
@@ -108,12 +112,22 @@ export async function undo(db, { file, schema = "bus" }) {
     }
     return count;
   });
-  if (entries.length) writeJson(file, {});
+  if (entries.length) writeJson(file, { ...readJson(file), parents: {} });
   return { restored, "changed since": entries.length - restored };
 }
 
+/** The closing part: the counts of a dry run, or what one run closed or reopened. */
+async function closing(db, projects, { file, apply, undone }) {
+  const clients = new Map(projects.map(cfg => [cfg.project, threadClient(cfg)]));
+  const clientOf = project => clients.get(project) ?? (() => { throw new Error("a recorded project is no longer registered here"); })();
+  if (undone) return reopenRun({ file, clientOf });
+  // Planning gets the list alone, so a dry run has no way to write.
+  const plan = await closingBacklog(projects, { db, clientOf: cfg => ({ list: clientOf(cfg.project).list }) });
+  return { [apply ? "to close" : "would close"]: closingCounts(plan), ...(apply ? await closeBacklog(plan.close, { file, clientOf }) : {}) };
+}
+
 async function main() {
-  const { values } = parseArgs({ options: { apply: { type: "boolean" }, undo: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { close: { type: "boolean" }, apply: { type: "boolean" }, undo: { type: "boolean" } } });
   if (values.apply && values.undo) throw new Error(USAGE);
   const projects = loadProjects(process.env, { host: "operator" });
   if (!projects.length) throw new Error("no project is registered here, so no session's parent can be read");
@@ -122,7 +136,8 @@ async function main() {
   await db.connect();
   try {
     const file = stateFile(process.env);
-    const result = values.undo ? await undo(db, { file }) : await backfill(db, { file, records: parentRecords(projects), apply: values.apply });
+    const result = values.close ? await closing(db, projects, { file, apply: values.apply, undone: values.undo })
+      : values.undo ? await undo(db, { file }) : await backfill(db, { file, records: parentRecords(projects), apply: values.apply });
     console.log(JSON.stringify(result, null, 2));
     if (!values.apply && !values.undo) console.log("Dry run: nothing changed. --apply writes, --undo restores.");
   } finally {

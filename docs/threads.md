@@ -78,9 +78,13 @@ A finished thread leaves the active list by itself. It is archived, nothing is d
 | `merged` | Merged | every pull request of the thread is merged or closed, and at least one merged | the UI server, every 5 minutes (`web/server/thread-closing.ts`) |
 | `quiet` | Quiet for a week | nothing happened for 7 days | the runner's daily sweep ([Archive idle threads](#archive-idle-threads)) |
 
-Both run only while `defaults.json` sets `"archiveIdleSweep": true`. A pinned thread never closes. A merge does not close a snoozed thread, one whose pattern run is not finished, one with a session or helper that works, waits, is held or did anything in the last 10 minutes, or one with a failure nobody opened. Its finished helpers close with it, pinned and snoozed ones excepted.
+Both run only while `defaults.json` sets `"archiveIdleSweep": true`. Four things hold a finished thread open, whichever way it would close (`lib/closing-hold.ts`): it is pinned, somebody asked to be told when it finishes, it waits on the operator, or it is unread. It closes at the next pass after the operator has dealt with it. A helper shows no unread mark for its own runs, so only an unread post in its channel holds it. The daily sweep counts posts alone: the bus keeps run events for less than the period.
 
-The pass finds a thread's pull requests with one `gh pr list` per project: by a number already on the thread, else by exact branch. The branch is the thread's own, and in a worktree also the ones its sessions are on; a pattern run also owns `<branch>--<lane>`. `main`, `master`, a fork's branch, a merge from before the thread, and a branch of the project folder that two open threads share never match. Found pull requests show on the row; recording one does not move the thread. A project `gh` cannot read is tried again after an hour.
+Neither closes what was finished before threads closed by themselves here. The first start of the UI server or the runner records the moment in `closing-since.json` under the state dir, and later starts keep it. A merge counts by its GitHub merge time, a quiet thread by the day its quiet period ended. A lost or damaged file starts again now, so old threads stay open. The operator closes older ones with the [Backfill](#backfill).
+
+A merge does not close a snoozed thread, one whose pattern run is not finished, one with a session or helper that works, waits, is held or did anything in the last 10 minutes, or one with a failure nobody opened. Its finished helpers close with it, held and snoozed ones excepted.
+
+The pass finds a thread's pull requests with one `gh pr list` per project: by a number already on the thread, else by exact branch. The branch is the one its worktree is on, read from `git worktree list`, and those of its sessions' worktrees; a branch stored on the thread counts too, and a pattern run also owns `<branch>--<lane>`. `main`, `master`, a fork's branch, a merge from before the thread, and a branch of the project folder that two open threads share never match. Found pull requests show on the row; recording one does not move the thread. A project `gh` cannot read is tried again after an hour.
 
 New activity brings a closed thread back as `active`: a post in its channel, a session that joins it or works again, a new session in its worktree or pattern run, a helper that starts or works for it, or **Unarchive** in the row's menu. It then carries `reopened`, so the same merge does not close it again; a new pull request or a quiet week does. A thread the operator archived has no reason and stays archived.
 
@@ -233,7 +237,7 @@ The runner closes quiet threads on a schedule of its own (`quietThreads` in `lib
 - no session failed, or a person opened the thread after it failed;
 - no helper of it, in any project, is short of the same rule. A project that cannot be read holds nothing.
 
-Pinned threads stay. The sweep is off until `defaults.json` sets `"archiveIdleSweep": true`; `"archiveIdleDays"` (default 7, 0 turns it off) is the period ([Configuration](configuration.md#auto-join-every-repo-defaultsjson)). The row's "Quiet for a week" assumes the default.
+Pinned, watched and unread threads stay, and so do those already quiet when closing began ([Closing](#closing)); `temmo thread archive-idle` by hand keeps to the same rules. The sweep is off until `defaults.json` sets `"archiveIdleSweep": true`; `"archiveIdleDays"` (default 7, 0 turns it off) is the period ([Configuration](configuration.md#auto-join-every-repo-defaultsjson)). The row's "Quiet for a week" assumes the default.
 
 `lib/archive-idle-sweep.ts` runs on the runner's durable schedule like the factory and reflect ticks, once a day per project: each project's last sweep — when it ran and exactly which threads it archived, each with the `updated_at` stamp its archive wrote — is recorded in `archive-idle-sweep.json` under the state dir, so a runner restart does not sweep twice and one project's failure does not stop the others. After a sweep that archived something, one line with the count goes to the project channel.
 
@@ -243,7 +247,15 @@ Pinned threads stay. The sweep is off until `defaults.json` sets `"archiveIdleSw
 
 `node tools/backfill-thread-parents.mjs` puts helper threads opened before the [Helpers](#helpers) rule crossed projects under their parent's thread. It is a dry run that prints counts; `--apply` writes and `--undo` restores.
 
-A top-level thread moves when every session in it was started by an agent: it goes under the thread of the first session's parent. A thread stays when it is pinned, renamed, holds a session a person started, or holds a session whose record is gone. The script sets `parent_thread_id` and nothing else, so no session, title, folder or `updated_at` changes. The previous parents are kept in `thread-parents-backfill.json` under the state dir. `--undo` leaves a thread whose parent changed since, and a second `--apply` moves nothing.
+A top-level thread moves when every session in it was started by an agent: it goes under the thread of the first session's parent. A thread stays when it is pinned, renamed, holds a session a person started, or holds a session whose record is gone. The script sets `parent_thread_id` and nothing else, so no session, title, folder or `updated_at` changes. The previous parents are kept in `thread-backfill.json` under the state dir. `--undo` leaves a thread whose parent changed since, and a second `--apply` moves nothing.
+
+`node tools/backfill-thread-parents.mjs --close` closes the threads that were finished before closing began, by the rules in [Closing](#closing). Run it after the parents, so finished helpers close with the thread they helped. It takes the same flags:
+
+- no flag: per project, how many would close as merged and as quiet, and how many finished ones are held as pinned, watched, waiting or unread. It writes nothing. Projects whose pull requests `gh` cannot read are named; only their quiet threads count.
+- `--apply`: closes them through the bus, as one run in the same file. A thread that changed after the count stays. It stops at the first thread when the bus is too old to keep the reason.
+- `--undo`: reopens every thread the last run closed; a second `--undo` takes the run before it. A thread that changed since stays as it is. A reopened thread does not close again for the same merge.
+
+A worktree deleted before the first pass leaves no branch to match, so such a thread closes as quiet, not merged.
 
 ## Thread channels
 
