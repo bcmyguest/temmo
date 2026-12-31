@@ -67,7 +67,7 @@ export function ScheduledJobs({ project = "", openRun }) {
   // A run link is the console's own hash: close the sheet and hand it to the console, which parses it like any hash.
   const openAt = hash => { setOpen(""); openRun?.(hash); };
   return <section aria-label="Scheduled jobs" className="px-2 py-2">
-    {!list ? <p className="px-2 text-sm text-muted-foreground">Loading schedules…</p>
+    {!list ? <p data-loading="" className="px-2 text-sm text-muted-foreground">Loading schedules…</p>
       : list.status !== "up" ? <p className="px-2 text-sm text-muted-foreground">The runner is offline, so its jobs are unknown.</p>
       : <>
         {list.schedules?.length === 0 && <p className="px-2 text-sm text-muted-foreground">No schedules in schedules.json.</p>}

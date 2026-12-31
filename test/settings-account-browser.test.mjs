@@ -64,8 +64,8 @@ test("Account names the user and the server, and Sign out leaves for the sign-in
 
 test("a browser with no sign-in has no Account group", browserTest, async t => {
   const { page } = await open(t);
-  await page.locator('[data-settings-section="appearance"]').waitFor();
-  assert.equal(await page.locator('[data-settings-section="account"]').count(), 0);
+  await page.locator('[data-settings-group="appearance"]').waitFor();
+  assert.equal(await page.locator('[data-settings-group="account"]').count(), 0);
 });
 
 test("in the Android app Change server asks the app, and an app without it says how", browserTest, async t => {

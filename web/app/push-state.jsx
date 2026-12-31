@@ -151,7 +151,7 @@ export function usePushState() {
 export function PushSettings({ push }) {
   const { state, busy, app, enable, disable, test } = push;
   const { label, hint, Icon } = pushText(state, app.current);
-  return <div className="flex flex-col gap-2">
+  return <div data-loading={state === "loading" ? "" : undefined} className="flex flex-col gap-2">
     <p className="flex items-center gap-2 text-sm"><Icon aria-hidden className="size-4"/>{app.current ? "App push" : "Browser push"}: {label}</p>
     {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     <div className="flex flex-wrap gap-2 empty:hidden">

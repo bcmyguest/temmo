@@ -3346,14 +3346,14 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return new Response("Not found", { status: 404 });
   }
 
-  // Read-only Harness² lesson library of one project, most-reinforced first per harness. Sign-in applies as to the event stream.
+  // Read-only Harness² lesson library of one project, most-reinforced first per harness; count=1 answers only how many. Sign-in applies as to the event stream.
   function lessons(request: Request) {
     try {
       caller(request);
-      const { cfg } = projectFor(new URL(request.url).searchParams.get("project"));
+      const { searchParams: params } = new URL(request.url), { cfg } = projectFor(params.get("project"));
       const library = readProjectLessons(cfg.stateDir, cfg.project);
       const harnesses = Object.keys(library).sort().map((harness) => ({ harness, lessons: rankLessons(library[harness]) }));
-      return json(200, { project: cfg.project, harnesses });
+      return json(200, params.get("count") ? { project: cfg.project, total: harnesses.reduce((sum, h) => sum + h.lessons.length, 0) } : { project: cfg.project, harnesses });
     } catch (err: Json) {
       return json(err.status || 400, { error: err.message });
     }

@@ -106,7 +106,7 @@ function WaitingStarts({ queued, cancel }: { queued: QueuedStart[] | null | unde
 }
 
 export function ConcurrencyBody({ loaded, edit, cancel }: { loaded: Loaded; edit?: () => void; cancel?: (id: string) => void }) {
-  if (loaded.status === "loading") return <p className="px-4 text-sm text-muted-foreground">Loading limits…</p>;
+  if (loaded.status === "loading") return <p data-loading="" className="px-4 text-sm text-muted-foreground">Loading limits…</p>;
   if (loaded.status === "error") return <p className="px-4 text-sm text-destructive">Could not load limits: {loaded.error}</p>;
   const { view } = loaded;
   const { limits, set } = view;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseSelection, selectionHash } from "../web/lib/selection.js";
-import { SECTION_IDS, defaultSection, sectionValue, visibleSections } from "../web/lib/settings-sections.js";
+import { SECTION_IDS, SETTINGS_SECTIONS, matches, searchItems, searchSections, visibleSections } from "../web/lib/settings-sections.js";
 
 // The Settings page's address: level=settings, and one section id per group.
 
@@ -23,17 +23,42 @@ test("every section id reads back", () => {
 });
 
 test("Closed projects and Account show only when they have something to show", () => {
-  const ids = visibleSections({ closed: 0, account: false }).map(([id]) => id);
+  const ids = visibleSections().map(([id]) => id);
   assert.equal(ids.includes("closed"), false);
   assert.equal(ids.includes("account"), false);
-  const all = visibleSections({ closed: 2, account: true }).map(([id]) => id);
-  assert.deepEqual(all.slice(-2), ["closed", "account"]);
+  const all = visibleSections({ closed: 2, signedIn: true });
+  assert.deepEqual(all.map(([id]) => id).slice(-2), ["closed", "account"]);
+  assert.deepEqual(Object.keys(all.at(-1)[2]), ["user", "server"]);
+  assert.deepEqual(Object.keys(visibleSections({ app: true }).at(-1)[2]), ["server"], "no Sign out for nobody");
 });
 
-test("rows show a value only from state already in the page", () => {
-  assert.equal(sectionValue("notifications", { alerts: "questions" }), "Questions only");
-  assert.equal(sectionValue("appearance", { theme: "dark" }), "Dark");
-  assert.equal(sectionValue("closed", { closed: 3 }), "3");
-  assert.equal(sectionValue("agents", { alerts: "all" }), "");
-  assert.equal(defaultSection(visibleSections({ closed: 0, account: false })), "notifications");
+const found = (query, items) => searchSections(SETTINGS_SECTIONS, query, items);
+
+test("a search finds a setting by its title, an option, a description or another word for it", () => {
+  assert.deepEqual(found("dark"), { appearance: ["theme"] });
+  assert.deepEqual(found("Log-out"), { account: ["user"] });
+  assert.deepEqual(found("logout"), { account: ["user"] });
+  assert.deepEqual(found("push").notifications, ["level", "device"]);
+  assert.deepEqual(found("wait for the reset"), { agents: ["limit"] });
+  assert.deepEqual(found("tailnet"), { previews: ["previews"] });
+  assert.deepEqual(found("printer"), {});
+});
+
+test("a group's title brings all of it, and no words bring everything", () => {
+  assert.deepEqual(found("agents and models").agents, ["fallbacks", "limit", "concurrency", "host"]);
+  assert.deepEqual(Object.keys(found("  ")), SECTION_IDS);
+});
+
+test("every word must start a word", () => {
+  assert.equal(matches("dev prev", "Dev server previews"), true);
+  assert.equal(matches("server printer", "Dev server previews"), false);
+  assert.equal(matches("view", "Dev server previews"), false);
+});
+
+test("closed projects and lessons match row by row, unless the group itself matches", () => {
+  const closed = ["harbor-legacy", "tide-tables"];
+  assert.deepEqual(found("harbor", { closed }), { closed: ["closed"] });
+  assert.deepEqual(searchItems("closed", "harbor", closed), ["harbor-legacy"]);
+  assert.deepEqual(searchItems("closed", "reopen", closed), closed);
+  assert.deepEqual(found("harbor tide", { closed }), {}, "words from two rows are no match");
 });

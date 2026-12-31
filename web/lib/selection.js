@@ -68,7 +68,7 @@ export function parseSelection(hash) {
   if (params.has("prs") || level === "pull-requests") return { project: params.get("project") || "", level: "pull-requests", harness: "", session: "", tab: "chat", run: "" };
   // The phone's Factory page of one project; the sidebar lists no Factory entry.
   if (level === "factory") return { project: params.get("project") || "", level, harness: "", session: "", tab: "chat", run: "" };
-  // The Settings page: its groups list, or one group named by section; an unknown section shows the list.
+  // The Settings page: section names the group it opens at; an unknown one opens it at the top.
   if (level === "settings") return { project: "", level, harness: "", session: "", tab: "chat", run: "", section: SECTION_IDS.includes(params.get("section")) ? params.get("section") : "" };
   // The phone's thread list of one project, or of every project with none named, and its Projects page; current is the project it checks and from=chat gives it a Back arrow.
   if (level === "threads") return { project: params.get("project") || "", level, harness: "", session: "", tab: "chat", run: "" };

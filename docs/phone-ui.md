@@ -447,11 +447,13 @@ Context alerts post one context alert to the broadcast topic each time a session
 
 ## Settings
 
-Settings is a page with its own address: `#level=settings`, and `#level=settings&section=<id>` for each group. Back and reload work on both. It replaces the Settings sheet and the app menu that opened it (`web/app/settings-page.tsx`, groups in `web/lib/settings-sections.js`).
+Settings is one scrolling page at `#level=settings`, with every group on it at every width (`web/app/settings-page.tsx`; groups and search words in `web/lib/settings-sections.js`). `#level=settings&section=<id>` opens it at that group, with focus on the group's heading (`web/app/settings-scroll.ts`). Back leaves Settings; it does not step through groups.
 
-- **Phone:** a list of groups, each row 44 px high with its current value where it is short (**Notifications** shows the alert level, **Appearance** the theme, **Closed projects** the count). A row opens its group's page, and the page's Settings link goes back. Focus moves to the group's heading, and on the way back to its row.
-- **Desktop:** the group list sits beside the group, and the first group opens by default.
-- **Groups:** Notifications (phone alerts, and this device's push with its test), Appearance (theme), Agents and models (fallback order, limit action, concurrency limits, run without a sandbox), Pull requests (auto-merge), Previews, Scheduled jobs, Lessons (one project at a time, picked at the top), Closed projects (reopen), and Account (the signed-in user, this server's address, Sign out; in the Android app, Change server).
+- **Search** stays under the header. It matches the start of each word against group titles, setting titles, descriptions, options and a few other words per setting ("logout" finds Sign out). A match on a group's title shows the whole group. Escape or Clear ends it. A new setting needs its words in `SETTINGS_SECTIONS`; `test/settings-page-browser.test.mjs` fails when the page shows a title or description the search does not know.
+- **Desktop:** a side column links to each group and marks the one in view.
+- **Folded:** Lessons and Closed projects start closed with their count. The lessons load when the group opens or a search starts; the count comes from `GET /api/lessons?count=1&project=`.
+- **Loading:** each setting loads and fails by itself, and keeps the height it last had in this tab while it loads.
+- **Groups:** Notifications (phone alerts, and this device's push with its test), Appearance (theme), Agents and models (fallback order, limit action, concurrency limits, run without a sandbox), Pull requests (auto-merge), Previews, Scheduled jobs, Lessons (one project at a time), Closed projects (reopen), and Account (the signed-in user, this server's address, Sign out; in the Android app, Change server).
 - Closed projects shows only when one is closed. Account shows when someone is signed in or the page runs in the Android app.
 - Change server (Android app only) returns to the address form. The app forgets the old server's cookies and push subscription only once a different address is saved. An app that predates the message does not list the button; the page says to long-press the app icon and choose Change server (`PageMessage.ChangeServer` in `android/app/src/main/java/io/github/bcmyguest/temmo/Messages.kt`).
 

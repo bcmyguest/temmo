@@ -1,5 +1,5 @@
 "use client";
-// The left column: wordmark, project switcher, the project's threads grouped by what they need, and the app menu.
+// The left column: wordmark, project switcher, the project's threads grouped by what they need, and Settings.
 // Rendered beside the chat on a desktop; a phone shows only its threads, of one project or as All threads.
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, Inbox, MessagesSquare, Plus, Settings2 } from "lucide-react";
@@ -7,9 +7,9 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk
 import { cn } from "@/lib/utils";
 import { elsewhereLabel, waitingElsewhere } from "@/lib/attention";
 import { isLive, isOpenGroup, sessionState, workingCount } from "@/lib/session-state";
-import { heldNote, stateLabel } from "@/lib/factory-state";
+import { heldNote } from "@/lib/factory-state";
 import { projectRows, projectSummary } from "@/lib/project-rows";
-import { COLLAPSED, GROUPS, SETTLED_OPEN, inactiveThreads, shortName, sidebarSections, threadAgents, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
+import { COLLAPSED, GROUPS, SETTLED_OPEN, shortName, sidebarSections, threadAgents, threadGroups, unthreaded, workingTime, type Agent, type GroupId, type PatternRun, type Thread, type ThreadRow } from "@/lib/thread-groups";
 import { helperRows, isHelper } from "@/lib/helper-threads";
 import { AutomationRuns } from "./automation-runs";
 import { HelperThreads } from "./helper-threads";
