@@ -15,7 +15,7 @@ import { MANAGED_ENV, subagentDenial } from "../../lib/subagent-guard.ts";
 import { toolListEnv } from "../../lib/tool-sets.ts";
 import {
   destroyOwnedSandboxes, ensureSandbox as ensureSandboxIn, execArgv as sandboxExecArgv, hostTokenFile, runTool, refreshSandboxPolicies,
-  sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadLogins, uploadSecret, uploadTree,
+  sandboxLabels, sandboxName as sandboxNameFor, teamSandboxName, uploadFile, uploadSecret, uploadTree,
 } from "../../lib/sandbox.ts";
 import { TOOL_ENV, uploadToolchain } from "../../lib/sandbox-tools.ts";
 import { boxName, boxOf, boxOwner } from "../../lib/session-box.ts";
@@ -189,8 +189,6 @@ export async function prepareSandbox({ openshell, env, sandbox, cwd, home = home
   } else {
     log("cursor: no host auth.json found; the sandbox CLI will ask to log in");
   }
-  // Claude and Codex logins too, as builders get them (operator decision 2026-11-23).
-  await uploadLogins({ openshell, env, sandbox, home, remoteHome: SANDBOX_HOME, log });
   await stageNtfy({ openshell, env, sandbox, project, workdir, log });
   if (managed) {
     await stageHooks({ openshell, env, sandbox });

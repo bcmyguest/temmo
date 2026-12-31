@@ -175,7 +175,6 @@ export async function sandboxRun({ name, cwd, project, command }, { env = proces
     await stageAndUpload({
       openshell, env, sandbox, log, staged: uploadPaths(staged), layout: uploadLayout(staged),
       style: { errorPrefix: "", stdoutFallback: true }, authMissing: `no host ${harness} login found; the harness will ask to log in`, secretTmp: "temmo-sandbox-run-auth-",
-      logins: { home: env.HOME, remoteHome: HOME_IN },
     });
     let code = 143;
     if (!stopping) {
