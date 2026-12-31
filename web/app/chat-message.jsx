@@ -71,7 +71,7 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
   const prefill = openable ? "@" + sender + " " : "";
   // The asking agent's avatar and name, the header row of an approval card; a question card leaves them to the message header.
   const cardHead = <><Avatar address={sender} by={other} className="size-6 text-xs"/><span className="truncate" title={sender}>{name || short(sender)}</span></>;
-  // Cards take the whole row on a phone, so long option descriptions wrap less.
+  // Cards take the whole row, so their asker's avatar sits in the name line above instead of in a column beside them.
   const card = message.kind === "Approval" || message.kind === "CreatePr" || (message.kind === "Question" && Boolean(message.question));
   // In the agent's own chat a permission card names the agent itself, so no line above repeats it.
   const headed = Boolean(here) && message.kind === "Approval" && !message.approval?.questions;
@@ -80,11 +80,11 @@ export function ChatMessage({ here = "", continued = false, message, operator, m
     className={cn("relative flex max-w-full gap-3", outgoing && "flex-row-reverse", continued && "-mt-3 pl-3.5", found && "-mx-2 rounded-xl bg-accent p-2")}
     onClick={event => { const tag = event.target.closest?.("[data-mention]"); if (tag) open(tag.textContent.replace(/^@/, "").split(/[:/]/)[0]); }}>
     {continued && <SpineRail agent={sender} continued/>}
-    {here || outgoing ? null : openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
-    <div className={cn("flex min-w-0 flex-col gap-1", card ? "flex-1 sm:max-w-[82%]" : here && !outgoing ? "max-w-full" : "max-w-[85%]", outgoing ? "items-end" : "items-start")}>
+    {here || outgoing || card ? null : openable ? <button type="button" aria-label={"Open avatar " + sender} tabIndex={-1} className="shrink-0 self-start rounded-md" onClick={go}><Avatar address={sender}/></button> : <Avatar address={shown} by={other}/>}
+    <div className={cn("flex min-w-0 flex-col gap-1", card ? cn("flex-1", !outgoing && !continued && "max-md:-mx-4") : here && !outgoing ? "max-w-full" : "max-w-[85%]", outgoing ? "items-end" : "items-start")}>
       {!headed && <div className="flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
         {continued ? null : openable ? <button type="button" aria-label={"Open " + sender} title={sender} onClick={go}
-          className={cn("inline-flex min-h-6 min-w-0 items-center gap-1.5 font-medium underline-offset-2 hover:underline", here ? cn("font-mono font-semibold", harnessTint(peerOf(sender))) : "text-foreground")}>{here && <HarnessMark peer={peerOf(sender)}/>}<span className="truncate">{label}</span></button>
+          className={cn("inline-flex min-h-6 min-w-0 items-center gap-1.5 font-medium underline-offset-2 hover:underline", here ? cn("font-mono font-semibold", harnessTint(peerOf(sender))) : "text-foreground")}>{here ? <HarnessMark peer={peerOf(sender)}/> : card && !(message.kind === "Approval" && !message.approval?.questions) && <Avatar address={sender} className="size-6 text-xs"/>}<span className="truncate">{label}</span></button>
           : <span className="font-medium text-foreground" title={message.by ? shown + " · " + message.by : shown}>{outgoing ? other || "You" : label}</span>}
         {detail && <span data-agent-detail className="text-xs text-muted-foreground">{"· " + detail}</span>}
         {message.to && message.to !== "all" && message.to !== here && !(here && message.to === operator) && (message.to.includes("#") && message.to !== operator
