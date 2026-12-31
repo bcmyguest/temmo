@@ -50,7 +50,6 @@ test("the operator turns previews on, opens a proposed port from its thread and 
     chats.set(page, page.url());
     if (width === 360) await fromChat(page, "Settings");
     else await page.getByRole("button", { name: "Settings", exact: true }).filter({ visible: true }).click(wait);
-    await page.locator('[data-settings-section="previews"]').click(wait);
     await page.getByRole("switch", { name: "Dev server previews" }).scrollIntoViewIfNeeded(wait);
   }
   const toggle = phone.getByRole("switch", { name: "Dev server previews" });

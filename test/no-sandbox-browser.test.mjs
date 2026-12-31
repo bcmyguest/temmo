@@ -96,7 +96,6 @@ test("a start waits for the person's yes when no sandbox is usable, and Settings
     await page.goto("about:blank");
     await page.goto(`${fixture.url}/#level=pull-requests&project=${fixture.project}`);
     await page.getByRole("button", { name: "Settings", exact: true }).filter({ visible: true }).click();
-    await page.locator('[data-settings-section="agents"]').click();
     const toggle = page.getByRole("switch", { name: "Run without a sandbox" });
     await page.waitForFunction((el) => el.getAttribute("aria-checked") === "true", await toggle.elementHandle());
     await toggle.scrollIntoViewIfNeeded();

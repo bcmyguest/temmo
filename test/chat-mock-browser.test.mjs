@@ -224,7 +224,6 @@ test("a phone's chat keeps the bottom bar under its composer; its menu reaches t
   await settings.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Chat actions", "focus returns to the menu that opened it");
   await open("Settings");
-  await page.locator('[data-settings-section="previews"]').tap();
   await page.getByRole("switch", { name: "Dev server previews" }).waitFor();
 });
 

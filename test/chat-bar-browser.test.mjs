@@ -124,10 +124,7 @@ test("Settings opens from the bar and from a chat's menu, and Back returns to th
     await item.click();
   };
   const alertsAndBack = async () => {
-    await page.locator('[data-settings-section="notifications"]').tap();
     await page.getByRole("radio").first().waitFor();
-    await page.goBack();
-    await page.locator('[data-settings-section="notifications"]').waitFor();
     await page.goBack();
     await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
   };

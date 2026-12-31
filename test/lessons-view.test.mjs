@@ -31,6 +31,7 @@ test("GET /api/lessons lists each harness's library, most-reinforced first, and 
   assert.deepEqual(body.harnesses[0].lessons.map((l) => [l.lesson, l.seen ?? 1]), [["Push the branch; a hook refuses main.", 2], ["Use uv run pytest.", 1]]);
   assert.deepEqual(body.harnesses[0].lessons[0].also, ["refused again"]);
 
+  assert.deepEqual(await (await ui.lessons(new Request(`${base}/api/lessons?count=1&project=${cfg.project}`))).json(), { project: cfg.project, total: 3 });
   assert.equal((await ui.lessons(new Request(`${base}/api/lessons`))).status, 200, "no project means the default one");
   const unknown = await ui.lessons(new Request(`${base}/api/lessons?project=nope`));
   assert.ok(unknown.status >= 400 && unknown.status < 500);

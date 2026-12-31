@@ -64,15 +64,12 @@ test("Settings on All threads and on Projects offers nothing for one project, an
     await page.evaluate(to => { location.hash = to; }, hash);
     await level(page, hash.match(/level=(\w+)/)[1]);
     await trigger.tap();
-    await page.locator('[data-settings-section="notifications"]').waitFor();
+    await page.locator('[data-settings-group="notifications"]').waitFor();
     assert.equal(await page.getByRole("button", { name: /^(Factory|Project actions|Close project|Delete project)/ }).count(), 0, hash);
   }
-  const alerts = page.locator('[data-settings-section="notifications"]');
-  await alerts.tap();
   await page.getByRole("radio").first().waitFor();
   await page.goBack();
-  await alerts.waitFor();
-  await page.waitForFunction(() => document.activeElement?.getAttribute("data-settings-section") === "notifications");
+  await level(page, "projects");
 });
 
 test("a wide screen given a phone's address opens the project chat or Home", browserTest, async t => {
