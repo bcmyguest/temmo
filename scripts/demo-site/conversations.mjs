@@ -8,6 +8,8 @@ export const CONVERSATIONS = [
   { project: "harbor-api", id: "th_00000000000000a5", title: "Rate limit headers", first: "Clients hit the rate limit", reply: "All three headers are sent", sessions: [["Rate limits", "One test fails on the reset header"]] },
   { project: "harbor-api", id: "th_00000000000000a6", title: "Payments webhook doc", first: "Document how to check the payments webhook", reply: "The page explains the check in three steps", sessions: [["Payments docs", "The signature check is documented"]] },
   { project: "harbor-web", id: "th_00000000000000a7", title: "Settings page polish", first: "The notification switches", reply: "The switches now sit in two groups", sessions: [["Settings groups", "Six switches sit in one list"]] },
+  { project: "harbor-web", id: "th_00000000000000a8", title: "Low stock note: two agents compared", first: "Show a note on a product card", reply: "Compare",
+    sessions: [["Opus 5.5", "treat zero as its own case"], ["gpt-5.5-codex", "when 5 or fewer are in stock"]] },
 ];
 
 export const PROJECTS = ["harbor-web", "harbor-api"];

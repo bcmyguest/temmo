@@ -6,7 +6,7 @@ A team of coding agents, sandboxed on your own machine, turns your backlog into 
 
 The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine. Each sandbox is a Docker container, or a [microVM](vm-sandbox.md) if you turn that on.
 
-Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Grok, and OpenCode 2 sessions and your phone, over a **private, local message bus**. Nothing leaves the machine except your Tailscale traffic.
+Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Cursor (shown as Grok), and OpenCode 2 sessions and your phone, over a **private, local message bus**. Messages stay on your machine and your tailnet. Three things go further: agents send prompts and code to their model provider, push notifications go encrypted through a [push service](phone-ui.md#push-notifications), and Temmo uses GitHub for pull requests.
 
 <p align="center">
 <img src="demo.gif" alt="Temmo demo on a phone" width="390" />

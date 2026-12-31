@@ -1,6 +1,6 @@
 # temmo agent index
 
-Temmo connects Claude Code, Codex, Grok, OpenCode 2 and pi sessions to a phone UI over a private, local message bus: agents post progress and questions, you answer, approve permission prompts, start new sessions and see every tool call as it happens. It gives the operator one place to run, watch and steer a team of coding agents from a phone. Nothing leaves the machine except your Tailscale traffic.
+Temmo connects Claude Code, Codex, Grok, OpenCode 2 and pi sessions to a phone UI over a private, local message bus: agents post progress and questions, you answer, approve permission prompts, start new sessions and see every tool call as it happens. It gives the operator one place to run, watch and steer a team of coding agents from a phone. Messages stay on the machine and the tailnet; prompts and code go to each agent's model provider, push goes encrypted through a push service, and pull requests use GitHub.
 
 Verify: `prek run --all-files` is the closest single local gate; CI (`.github/workflows/tests.yml`) also runs `npm run tlc`, lint, typecheck, the full `npm test` and `npm run build` (see [docs/development.md](docs/development.md)).
 

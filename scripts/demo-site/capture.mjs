@@ -1,6 +1,7 @@
 // Drives the demo workspace through a recording proxy and keeps every API answer and the first frames of each stream.
 import http from "node:http";
 import { chromium } from "playwright-core";
+import { COMPARED } from "./comparison.mjs";
 import { CONVERSATIONS, PROJECTS } from "./conversations.mjs";
 
 const KEEP_STREAM_MS = 6000;
@@ -10,8 +11,8 @@ const LANES = 4;
 const SETTLE_LIMIT_MS = 30_000;
 // Query values that change on every load; the shim ignores them when it matches a request.
 const VOLATILE = /^(cursor|since|after|seq|nonce|ts|t|now|rev|fresh|_)$/;
-// POSTs that read; the shim answers them from the recording by their body.
-const READS = /^\/api\/(models|commands)$/;
+// POSTs that read, or in the case of compare ask for checks and a review that are done; the shim answers them from the recording by their body.
+const READS = /^\/api\/(models|commands|compare)$/;
 const DIFF_HEADERS = ["x-diff-head", "x-diff-base", "x-diff-at", "x-diff-caveats"];
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
 const SIZES = [{ width: 390, height: 844 }, { width: 1280, height: 900 }];
@@ -107,6 +108,7 @@ function routes(sessions) {
     "#home", "#inbox", "#level=threads", "#level=projects", "#level=pull-requests", "#level=settings",
     ...each(project => [`#project=${project}`, ...["threads", "pull-requests", "factory", "patterns", "compactions", "session", "tasks"].map(level => `#level=${level}&project=${project}`)]),
     ...CONVERSATIONS.map(({ project, id }) => `#project=${project}&level=thread&thread=${id}`),
+    ...CONVERSATIONS.filter(({ id }) => id === COMPARED).flatMap(({ project, id }) => ["compare", "code"].map(tab => `#project=${project}&level=thread&thread=${id}&tab=${tab}`)),
     ...sessions.flatMap(({ project, address }) => {
       const chat = `#project=${project}&level=session&harness=${address.split("#")[0]}&session=${encodeURIComponent(address)}`;
       return [chat, ...PANEL.map(tab => `${chat}&tab=${tab}`)];
@@ -118,6 +120,8 @@ function routes(sessions) {
 async function openLane(browser, base, viewport) {
   const phone = viewport.width < 768;
   const page = await browser.newPage({ viewport, isMobile: phone, hasTouch: phone });
+  // Opening a thread marks it read; the recording must keep the sample's unread threads.
+  await page.route("**/api/thread", route => (/"op":"seen"/.test(route.request().postData()) ? route.fulfill({ json: {} }) : route.continue()));
   const open = new Set();
   let last = Date.now();
   const done = request => { open.delete(request); last = Date.now(); };

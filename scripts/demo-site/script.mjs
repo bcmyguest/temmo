@@ -3,6 +3,8 @@
 import { API, PROJECT } from "./checkouts.mjs";
 
 const REPO = "https://github.com/example/";
+// The one task of the comparison (comparison.mjs), as the operator wrote it.
+const NOTE_TASK = "Show a note on a product card when only a few are left.";
 
 export const AGENTS = {
   lead: {
@@ -141,6 +143,32 @@ export const AGENTS = {
 };
 
 // The threads, newest work first; unread keeps the dot on a thread the operator has not opened since its last reply.
+/** Sessions of the comparison; last, so a sample chat a visitor opens is an ordinary one first. */
+Object.assign(AGENTS, {
+  noteFirst: {
+    project: PROJECT, peer: "claude", session: "293ae1fa02b3645c", tree: "noteFirst", fields: { model: "opus-5-5", identityName: "Low stock note 1" }, task: NOTE_TASK,
+    steps: [
+      [29, "read", "src/catalog/card.tsx", "Read 6 lines"],
+      [28, "text", "The card knows how many are in stock. I will name the limit and treat zero as its own case."],
+      [26, "edit", "src/catalog/card.tsx", "    <p>{product.price}</p>", "    <p>{product.price}</p>\n    {note && <p className=\"stock\">{note}</p>}"],
+      [25, "write", "src/catalog/card.test.tsx", "test(\"a sold-out product says so\", () => {\n  expect(card({ stock: 0 })).toContain(\"Sold out\");\n});"],
+      [23, "run", "npm test", "34 passed, 0 failed"],
+      [21.2, "text", "A card now says \"Only 3 left\" at 5 or fewer, and \"Sold out\" at zero. All 34 tests pass, 3 of them new."],
+      [21.1, "stop"],
+    ],
+  },
+  noteSecond: {
+    project: PROJECT, peer: "codex", session: "3a4bf20b13c4756d", tree: "noteSecond", fields: { model: "gpt-5.5-codex", identityName: "Low stock note 2" }, task: NOTE_TASK,
+    steps: [
+      [29, "read", "src/catalog/card.tsx", "Read 6 lines"],
+      [27, "edit", "src/catalog/card.tsx", "    <p>{product.price}</p>", "    <p>{product.price}</p>\n    {product.stock <= 5 && <p>Only {product.stock} left</p>}"],
+      [25, "run", "npm test", "32 passed, 0 failed"],
+      [24.2, "text", "The card shows \"Only 3 left\" when 5 or fewer are in stock. All 32 tests pass, 1 of them new."],
+      [24.1, "stop"],
+    ],
+  },
+});
+
 export const THREADS = [
   { id: "th_00000000000000a1", title: "Checkout retry backoff", agents: ["lead", "helper"], unread: true },
   { id: "th_00000000000000a2", title: "Save button on small phones", agents: ["settings"], pr: [41, "open"] },
@@ -149,6 +177,7 @@ export const THREADS = [
   { id: "th_00000000000000a5", title: "Rate limit headers", agents: ["limits"], pr: [18, "open"], unread: true },
   { id: "th_00000000000000a6", title: "Payments webhook doc", agents: ["docs"], pr: [16, "merged"] },
   { id: "th_00000000000000a7", title: "Settings page polish", agents: ["spacing"], pr: [38, "merged"] },
+  { id: "th_00000000000000a8", title: "Low stock note: two agents compared", agents: ["noteFirst", "noteSecond"], unread: true },
 ];
 
 export const APPROVAL = { agent: "lead", minutes: 2.4, id: "3c4d5e6f7a8b", tool: "Bash", summary: "git push -u origin checkout-retry" };

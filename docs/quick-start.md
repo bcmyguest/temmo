@@ -1,6 +1,6 @@
 # Quick start
 
-Requirements: Node 24+, Docker for the local Postgres, and at least one harness on `PATH` (`claude`, `codex`, `cursor-agent`, or `opencode`).
+Requirements: Node 24+, Docker for the local Postgres, and at least one harness on `PATH` (`claude` for Claude Code, `codex` for Codex, `cursor-agent` for Cursor, shown as Grok in the app, or `opencode` for OpenCode).
 
 1. **Install Temmo.**
 
@@ -32,7 +32,7 @@ If something does not work, run `npx -p @temmo/cli temmo doctor`: it names the p
    |---|---|---|
    | Claude Code | `claude plugin marketplace add <checkout>`, `claude plugin install temmo@temmo` | |
    | Codex | `codex plugin marketplace add https://github.com/bcmyguest/temmo`, `codex plugin add temmo@temmo` | restart Codex and trust the hooks in `/hooks` |
-   | Cursor | the [Cursor installer](install.md#cursor) with `--copy` | restart running Cursor sessions |
+   | Cursor (shown as Grok) | the [Cursor installer](install.md#cursor) with `--copy` | restart running Cursor sessions |
    | OpenCode | the [OpenCode installer](install.md#opencode) | restart OpenCode |
 
 4. **Installs the session runner** as the systemd user service `temmo-runner`. It starts and holds the sessions you start from the phone, and gets the `PATH` of the shell you run setup in, so it finds the same agents.

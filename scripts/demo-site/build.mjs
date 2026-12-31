@@ -75,7 +75,7 @@ try {
   if (!/<head[^>]*>/.test(html)) throw new Error("recorded page has no <head>");
   const head = `<meta name="robots" content="noindex"><meta name="description" content="${site.description}"><meta property="og:title" content="${site.name}: ${site.tagline}"><meta property="og:description" content="${site.description}"><script src="${PREFIX}/demo-data.js"></script><script src="${PREFIX}/shim.js"></script>`;
   writeFileSync(join(out, "index.html"), rewrite(html).replace(/<head([^>]*)>/, `<head$1>${head}`));
-  const data = { recordedAt: recording.recordedAt, entries: {} };
+  const data = { recordedAt: recording.recordedAt, sessions: fixture.sessions, entries: {} };
   for (const [key, entry] of Object.entries(recording.entries)) {
     data.entries[key] = entry.stream ? { stream: true, frames: scrub(entry.frames) } : { ...entry, body: scrub(entry.body) };
   }
