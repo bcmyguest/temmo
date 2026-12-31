@@ -12,6 +12,12 @@ export function nextAgent(picked: { harness: string; model?: string }[], startab
   return other ? { harness: other, model: "" } : { harness: lead.harness, model: lead.model ?? "" };
 }
 
+/** Whose usage a start spends: Claude, Codex and Grok run on the operator's plan, OpenCode on whichever provider its model names, a local one included. */
+export function usageNote(harnesses: string[]): string {
+  if (!harnesses.includes("opencode")) return "All use your plan.";
+  return harnesses.every((id) => id === "opencode") ? "All use the models you pick." : "OpenCode uses the model you pick; the others use your plan.";
+}
+
 export type AttemptState = "waiting" | "starting" | "queued" | "started" | "refused";
 export type AttemptRow = {
   n: number; harness: string; model?: string; name: string; branch: string;

@@ -3,14 +3,14 @@
 import { useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MAX_ATTEMPTS, nextAgent } from "@/lib/compare";
+import { MAX_ATTEMPTS, nextAgent, usageNote } from "@/lib/compare";
 import { LoginNotice, useMissingLogin } from "./login-notice";
 
 export type Choice = { harness: string; model?: string };
 type Extra = Choice & { id: number };
 type Asked = { ok: true; thread: string } | { ok: false; error: string; noSandbox?: string };
 export type CompareStart = {
-  on: boolean; count: number; extras: Extra[]; reason: string;
+  on: boolean; count: number; extras: Extra[]; reason: string; usage: string;
   add: () => void; change: (id: number, choice: Choice) => void; remove: (id: number) => void;
   start: (prompt: string, base: string, noSandbox: boolean) => Promise<{ status: "started"; thread: string } | { status: "failed"; detail: string } | null>;
 };
@@ -36,7 +36,7 @@ export function useCompareStart({ project, lead, startable, noSandbox, allowed }
   const missing = [lead, ...extras].map(item => noSandbox[item.harness]).find(Boolean);
   const agents = [lead, ...extras].map(({ harness, model }) => ({ harness, ...(model ? { model } : {}) }));
   return {
-    on, extras: on ? extras : [], count: on ? agents.length : 1, reason: on ? missing || refused : "",
+    on, extras: on ? extras : [], count: on ? agents.length : 1, reason: on ? missing || refused : "", usage: usageNote(agents.map(item => item.harness)),
     add: () => setExtras(now => (now.length + 1 >= MAX_ATTEMPTS ? now
       : [...now, { id: Math.max(0, ...now.map(item => item.id)) + 1, ...nextAgent([lead, ...now], startable) }])),
     change: (id, choice) => setExtras(now => now.map(item => (item.id === id ? { id, ...choice } : item))),
@@ -55,7 +55,7 @@ export function useCompareStart({ project, lead, startable, noSandbox, allowed }
 export function CompareAgents({ compare, offered, disabled, onHost, end, picker }: { compare: CompareStart; offered: boolean; disabled: boolean; onHost: boolean; end: ReactNode; picker: (choice: Choice, set: (choice: Choice) => void) => ReactNode }) {
   if (!offered && !end) return null;
   const note = compare.on && <p className="min-w-0 px-1.5 py-1 text-xs text-muted-foreground">
-    {compare.count} agents get the same task, each {onHost ? "in its own worktree on this machine" : "in its own sandbox"} and on its own branch. When you compare them, one more agent reviews the results. All use your plan.</p>;
+    {compare.count} agents get the same task, each {onHost ? "in its own worktree on this machine" : "in its own sandbox"} and on its own branch. When you compare them, one more agent reviews the results. {compare.usage}</p>;
   return <div className="flex flex-col gap-1 px-0.5 pt-1">
     {compare.on && <ul aria-label="Other agents" className="flex flex-col gap-1 border-t pt-1">
       {compare.extras.map((extra, index) => <li key={extra.id} aria-label={"Agent " + (index + 2)} className="flex min-w-0 items-center gap-1">
