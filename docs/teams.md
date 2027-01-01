@@ -145,7 +145,9 @@ A role with `count` N runs N live instances; each has its own session and its br
 
 `pattern start <name> "<task>"` creates a run with the entry role live and starts its sessions with the task and its allowed events. `pattern advance <run> "<event>" ["note"]` takes the handoff named by the event from the calling live instance. The next role receives a temmo message; a role with no session yet starts one.
 
-DOT patterns start through the local runner. It checkpoints the compiled graph and queues advances in its durable log. A run waiting for an event resumes after a restart. If a restart interrupts a start or handoff, the run fails when repeating the operation could duplicate an agent launch or a message.
+DOT patterns start through the local runner. It checkpoints the compiled graph and queues advances in its durable log. A run waiting for an event resumes after a restart. If a restart interrupts a handoff, the run fails when repeating it could duplicate an agent launch or a message.
+
+A restart that interrupts the start of a run, before every entry role has its session, starts the run again once under the same id (`lib/pattern-start-cut.ts`). What the cut start left is settled first: a queued start is waited for, an opened session is kept, and one that never opened is cancelled and its record ended. The repeat uses the run's own worktree and sandbox name, so no second session or sandbox results. The run ends instead, with the reason on its page, when the factory is paused, off or outside its hours, when new work is paused for the project, or when a second restart cuts the repeat.
 
 Each new DOT run shares one worktree (`.claude/worktrees/team-<run>`, branch `team/<run>`) across all its roles. Every role needs an OpenShell-capable adapter: Cursor roles share the run's team sandbox; Claude roles run in the project box `aic-cl-<project>` and share the clone `/sandbox/work/team-<run>`. A role requests a handoff by ending its reply with `PATTERN_ADVANCE {"event":"<event>","note":"<optional note>"}`. The runner verifies that the session belongs to a live role. Operators can advance or confirm handoffs from the UI.
 
@@ -257,7 +259,7 @@ Runs in flight finish in every state. While Draining, their next roles still sta
   - A start or end the spring change skips is the moment the clock jumps. `02:30` to `05:00` in New York opens at 03:00 that day, and `02:00` to `03:00` does not open.
   - Over the hour the autumn change repeats, the window is one unbroken span from the first pass of its start to the last pass of its end: `01:15` to `01:45` runs 90 minutes that day.
   - An overnight window is one hour shorter or longer that night, and the counted day lasts 23 or 25 hours.
-- `runsPerDay` (1 to 500, unset by default) counts the top-level factory runs started since midnight in `timeZone`, from the run records, failed runs included. At the ceiling the tick keeps sweeping and reconciling and starts nothing. A run started by hand counts and is never blocked by the ceiling.
+- `runsPerDay` (1 to 500, unset by default) counts the top-level factory runs started since midnight in `timeZone`, from the run records, failed runs included. A start a restart cut before any session opened is the one exception: that run carries `neverStarted` and is not counted. At the ceiling the tick keeps sweeping and reconciling and starts nothing. A run started by hand counts and is never blocked by the ceiling.
 - A file temmo cannot read holds new runs, and the status line says why.
 
 ### Merge policy

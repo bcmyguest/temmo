@@ -86,11 +86,11 @@ function readRunFile(file: string, id: string): Run {
 }
 
 /** Read-modify-write under the run's lock; fn returns { run, ...extra } and the run is saved. */
-async function updateRun<T extends { run: Run }>(cfg: Cfg, id: string, fn: (run: Run) => T): Promise<T> {
+export async function updateRun<T extends { run: Run }>(cfg: Cfg, id: string, fn: (run: Run) => T, missing?: () => Run): Promise<T> {
   const file = runFile(cfg, id);
   mkdirSync(runsDir(cfg), { recursive: true, mode: 0o700 });
   const locked = await withLock(file, async () => {
-    const next = fn(readRunFile(file, id));
+    const next = fn(missing && !existsSync(file) ? missing() : readRunFile(file, id));
     writeState(file, next.run);
     return next;
   }, { waitMs: 5000 });
@@ -137,7 +137,7 @@ function setArrivals(run: Run, handoff: Handoff, indexes: number[]): Json {
 }
 
 /** The session of instance index of a role; instance 0 also falls back to the role's sessions entry (runs from before instances). */
-function addressOf(run: Run, roleId: string, index: number): string {
+export function addressOf(run: Run, roleId: string, index: number): string {
   const address = run.instances?.[roleId]?.[index];
   if (typeof address === "string" && address) return address;
   return index === 0 ? run.sessions?.[roleId] ?? "" : "";
@@ -262,9 +262,9 @@ async function launchRole(cfg: Cfg, run: Run, role: Role, env: Env, start: Start
 
 async function launchOnce(cfg: Cfg, run: Run, role: Role, env: Env, start: Start, arrival: Arrival | undefined, index: number, takeover?: string): Promise<Json> {
   try {
-    const result = await launchRole(cfg, run, role, env, start, arrival, index, takeover);
-    return result?.status === "failed" ? result : result ?? { status: "failed", detail: "no session" };
+    return await launchRole(cfg, run, role, env, start, arrival, index, takeover) ?? { status: "failed", detail: "no session" };
   } catch (error) {
+    if ((error as Json).stopping) throw error;
     return { status: "failed", detail: (error as Error).message };
   }
 }
@@ -562,7 +562,7 @@ export async function settleRun(cfg: Cfg, id: string, reason: string): Promise<R
 }
 
 /** Records launched instances: [{ role, index, session }]. */
-function withInstances(run: Run, launched: Array<{ role: string; index: number; session: string }>): Run {
+export function withInstances(run: Run, launched: Array<{ role: string; index: number; session: string }>): Run {
   const instances = { ...(run.instances ?? {}) };
   const sessions = { ...(run.sessions ?? {}) };
   for (const { role, index, session } of launched) {
@@ -590,7 +590,7 @@ async function announce(cfg: Cfg, id: string, text: string, { operator = true, s
   return notes;
 }
 
-async function failRun(cfg: Cfg, id: string, reason: string): Promise<Run> {
+export async function failRun(cfg: Cfg, id: string, reason: string): Promise<Run> {
   const { run } = await updateRun(cfg, id, (current) => {
     if (current.status === "running") { current.status = "failed"; current.error = reason; }
     return { run: current };
@@ -748,7 +748,7 @@ export async function launchPatternRun(cfg: Cfg, run: Run, env: Env, start: Star
   mkdirSync(runsDir(cfg), { recursive: true, mode: 0o700 });
   writeState(runFile(cfg, run.id), run);
   let first: Json = null;
-  for (const { index } of run.live) {
+  for (const { index } of run.live.filter((live: Json) => !addressOf(run, entry.id, live.index))) { // a session kept from a cut start has one
     const result = await launchSafe(cfg, run, entry, env, start, undefined, index);
     if (result.status === "failed") {
       const failed = await failRun(cfg, run.id, `could not start ${entry.id}: ${result.detail}`);
@@ -759,7 +759,7 @@ export async function launchPatternRun(cfg: Cfg, run: Run, env: Env, start: Star
     }
     first ??= result;
   }
-  return { id: run.id, status: "running", active: entry.id, session: first?.session, detail: first?.detail };
+  return { id: run.id, status: "running", active: entry.id, session: addressOf(run, entry.id, 0) || first?.session, detail: first?.detail };
 }
 
 /** Brings each target instance to a session: a message to one already running, a start for one not yet launched. */
@@ -955,7 +955,7 @@ export function cutPatternRun(cfg: Cfg, initial: Run, operation: string): RunRep
   let run: Run;
   try { run = readRunFile(file, id); } catch { run = initial; }
   if (run.status === "running") {
-    run = { ...run, status: "failed", error: "runner restarted during pattern " + operation };
+    run = { ...run, status: "failed", error: `Temmo restarted while this run was ${operation === "start" ? "starting" : "handing over to its next role"}. It was not repeated, because part of it may have gone through. Start a new run to continue.` };
     writeState(file, run);
   }
   return { id, status: run.status, active: run.active, detail: run.error ?? "run done" };
