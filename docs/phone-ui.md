@@ -556,7 +556,7 @@ With `runInTerminal` on in `defaults.json`, a host agent's `run_in_terminal` req
 
 ## Dev server previews
 
-With **Dev server previews** on in **Settings**, a session can propose a port it serves. Its card carries **Open preview** and **Deny**; after the tap, the session's view and its thread show the reason, the port, the minutes left, an **Open preview** link and **Close**. A closed preview leaves one muted line with the reason, and its old link says the same. See [Dev server previews](previews.md).
+With **Dev server previews** on in **Settings**, a session can propose a port it serves. Its card carries **Open preview** and **Deny**; after the tap, the session's view and its thread show the reason, the port, the minutes left, an **Open preview** link and **Close**. A closed preview leaves one muted line with the reason, and its old link says the same. When previews, waiting runs and a long draft fill the screen, the cards scroll and the message box stays above the bottom bar. See [Dev server previews](previews.md).
 
 ## Usage-limit cards
 
