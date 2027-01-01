@@ -12,6 +12,14 @@ npm run build
 
 `npm test` runs `scripts/run-tests.mjs`. It runs half the cores' test files at once, capped at the cores the host leaves free (`busyCores`; not the load average, which counts processes waiting on a disk), at least 2 (`testConcurrency` in `lib/test-timeouts.ts`); `TEMMO_TEST_CONCURRENCY=<n>` sets the count. Scratch files go to `/dev/shm` when it and the host's memory have 8 GB free (`testRoot` in `test/helpers/global-setup.mjs`); `TMPDIR` overrides that. It also sets `TEMMO_TEST_TIMEOUT_SCALE=3`, which multiplies the runner's session-open timeout (`startTimeoutMs` and the builder start) and the bus request timeout (`cfg.timeoutMs` in `lib/messaging.ts`: publish, cached poll, stream open). The shared `until` helpers (`test/helpers/runner-ctx.mjs`, `test/helpers/sandbox-lab.mjs`) scale their limit by it too. A wait written in a test file scales only if it uses `scaled` (`test/helpers/time.mjs`); the lower concurrency gives the others free cores.
 
+### Test isolation
+
+`npm test` and `npm test -- <file>` give every test a scratch `HOME`, so the config, state and data folders, and the harnesses' own, are scratch ones (`scratchHome` in `test/helpers/global-setup.mjs`). `TEMMO_URL` names a port nothing listens on, and the operator's `TEMMO_*` values, `GH_TOKEN` and `GITHUB_TOKEN` are removed. The setup passes on from the real home, by name: mise's folders, the npm cache, the TLC jar and the Postgres password file. Three opt-in live tests (`test/live-sandbox-continue.test.mjs`, `test/live-sandbox-bootstrap.test.mjs` and the cursor OpenShell smoke test in `test/runner.test.mjs`) need the real home's OpenShell login, which `npm test` no longer gives them. Browser tests take `CHROME_PATH`.
+
+Plain `node --test <file>` loads no setup file. There, and for a test that builds a wrong env, `refuseLive` (`lib/live-guard.ts`) throws when code in a test process resolves the operator's own config, state or data folder. It reads the home folder from the password database, so a changed `HOME` does not hide it. The same file refuses a request with `fetch` to the default bus address, which an env without `TEMMO_URL` names. Outside a test neither does anything.
+
+Tests can still reach Postgres (`ai_collab_test`, on the server that holds the operator's database), Docker, OpenShell's binary and the systemd user manager.
+
 ### Waiting for async work
 
 - **When** a test or a CI-wait script must wait for background work, **then** replace the fixed sleep with a settle loop that polls a completion invariant (the state the work leaves behind) until a deadline, and fails with the last observed state when the deadline passes, because a fixed sleep races the work under CI and parallel load (the approval-card test's 50 ms wait read its envelope too early until it polled, in f7a0f65d). This applies in tests and in CI-wait scripts alike.

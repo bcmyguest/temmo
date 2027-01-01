@@ -6,11 +6,12 @@ import path from "node:path";
 import { gitConfigFile } from "./git-config-file.ts";
 import { readJsonOnce, readOnce } from "./one-pass.ts";
 import { readJson } from "./store.ts";
-import { TOPIC_PREFIX, appDir } from "./names.ts";
+import { DEFAULT_URL, refuseLive } from "./live-guard.ts";
+import { TOPIC_PREFIX, appDir, xdgBase } from "./names.ts";
 import { acpAgents } from "./acp-agents.ts";
 import { claudePermissionError, FALLBACK_MODEL, formatHarnessModel, parseHarnessModel } from "./harness.ts";
 
-export const DEFAULT_URL = "http://127.0.0.1:8794";
+export { DEFAULT_URL };
 // Longest message body. The bus takes 64 KB per publish and the client wraps the envelope in a second JSON
 // string, so SEND_MAX_BYTES leaves room for that escaping.
 export const MAX_BODY_CHARS = 16000;
@@ -83,7 +84,7 @@ export function configDir(env: NodeJS.ProcessEnv = process.env): string {
 
 /** The state directory: TEMMO_STATE_DIR, else $XDG_STATE_HOME/temmo. */
 export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TEMMO_STATE_DIR || appDir("state", env);
+  return env.TEMMO_STATE_DIR ? refuseLive(env.TEMMO_STATE_DIR) : appDir("state", env);
 }
 
 /** defaults.json: url, tokenFile, peers and other settings shared by every auto-joined git repo; null when absent. */
@@ -363,6 +364,7 @@ export function parentAddress(env: NodeJS.ProcessEnv): string {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, { cwd = process.cwd(), host = "", session = "" }: { cwd?: string; host?: string; session?: string } = {}): LoadedConfig | DisabledConfig {
+  xdgBase("config", env); // projectSettings swallows errors, and a test's refusal must not become the live bus address
   const settings = projectSettings(env, cwd);
   let token = env.TEMMO_TOKEN;
   if (token === undefined && !env.TEMMO_URL && typeof settings.tokenFile === "string" && path.isAbsolute(settings.tokenFile)) {

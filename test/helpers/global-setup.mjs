@@ -1,4 +1,4 @@
-import { accessSync, constants, mkdirSync, mkdtempSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureDatabase, pgReachable, pgUrl } from "../../lib/postgres.ts";
@@ -10,13 +10,19 @@ let runDir;
 let gitDir;
 // Files the fakes share across tests (test/helpers/fake-openshell.mjs).
 let sharedDir;
+let homeDir;
 const MEMORY_DIR = "/dev/shm";
 const MEMORY_MIN_FREE = 8e9;
 const STALE_RUN_MS = 3_600_000;
+// Nothing listens on the discard port, so a test that forgets its fake bus gets a refused connection.
+const DEAD_BUS = "http://127.0.0.1:9";
+// The settings a person passes to a test run. Every other TEMMO_* value belongs to the session or service npm test runs in.
+const TEST_SETTING = /^TEMMO_(?:TEST_|LIVE_|PG_|BROWSER_TEST$|SHOTS?(?:_|$)|DBOS_VERSION_GUARD$|GOLDEN_RECORD$|ALLOW_HOST_AGENT$|NEXT_DIST$|SCREENSHOTS$|\w+_(?:SCREENSHOT|SHOT)$)/;
+const OPERATOR_VARS = ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"];
 
 export async function globalSetup() {
   // A full run fills disk; the guard alerts in the background and never holds the run.
-  void guardBeforeRun("npm test", { log: (line) => console.error(line) });
+  void guardBeforeRun("npm test", { env: { ...process.env }, log: (line) => console.error(line) });
   // A short prefix keeps Unix socket paths under the run dir within the 107-byte limit.
   runDir = mkdtempSync(path.join(testRoot(), "aic-"));
   process.env.TMPDIR = runDir;
@@ -24,6 +30,8 @@ export async function globalSetup() {
   hermeticGit(process.env, gitDir);
   sharedDir = path.join(runDir, "shared");
   mkdirSync(sharedDir);
+  homeDir = path.join(runDir, "home");
+  scratchHome(process.env, homeDir);
   // Every test process and child strips the same .ts modules; the first one's result serves the rest of the run.
   process.env.NODE_COMPILE_CACHE ||= path.join(gitDir, "compile-cache");
   await migrateTestDb();
@@ -61,6 +69,34 @@ export function hermeticGit(env, dir) {
   env.GIT_CONFIG_NOSYSTEM = "1";
 }
 
+/**
+ * Gives every test a scratch HOME. The XDG, CODEX_HOME and TEMMO_STATE_DIR folders follow from HOME and stay unset, so a
+ * test that sets only HOME moves them all, as on CI. What the tools need from the real HOME is passed on by name.
+ */
+export function scratchHome(env, home) {
+  const real = env.HOME || os.homedir();
+  const under = (base, ...rel) => path.join(env[base] || path.join(real, ...rel), "mise");
+  const password = env.TEMMO_PG_PASSWORD_FILE || path.join(env.XDG_CONFIG_HOME || path.join(real, ".config"), "temmo", "pg-password");
+  const kept = {
+    MISE_DATA_DIR: under("XDG_DATA_HOME", ".local", "share"), MISE_CONFIG_DIR: under("XDG_CONFIG_HOME", ".config"),
+    MISE_STATE_DIR: under("XDG_STATE_HOME", ".local", "state"), MISE_CACHE_DIR: under("XDG_CACHE_HOME", ".cache"),
+    npm_config_cache: path.join(real, ".npm"),
+  };
+  // TLC's jar (tools/tlc.mjs), which a scratch cache would download again in every run.
+  const jar = path.join(real, ".cache", "tlaplus", "tla2tools.jar");
+  if (existsSync(jar)) kept.TLA2TOOLS_JAR = jar;
+  for (const [key, value] of Object.entries(kept)) env[key] ||= value;
+  for (const key of Object.keys(env)) if (OPERATOR_VARS.includes(key) || (/^(?:TEMMO|AI_COLLAB)_/.test(key) && !TEST_SETTING.test(key))) delete env[key];
+  const config = path.join(home, ".config", "temmo");
+  mkdirSync(config, { recursive: true });
+  // The Postgres tests sign in with the operator's password, and use only ai_collab_test (test/helpers/dbos-env.mjs).
+  if (existsSync(password)) symlinkSync(password, path.join(config, "pg-password"));
+  env.HOME = home;
+  env.TEMMO_URL = DEAD_BUS;
+  env.TEMMO_PG_DATABASE ||= "ai_collab_test";
+  env.TEMMO_RUNNER_SOCKET = path.join(home, "no-runner.sock");
+}
+
 // A fresh test database (as on CI) would have every DBOS test file run the schema migration at once, which races
 // (tuple concurrently updated, deadlock, duplicate schema); create and migrate it here, once. A copy of the env leaves the tests' own unchanged.
 async function migrateTestDb() {
@@ -91,6 +127,7 @@ async function skipCommitSync(env) {
 export async function globalTeardown() {
   rmSync(gitDir, { recursive: true, force: true, maxRetries: 3 });
   rmSync(sharedDir, { recursive: true, force: true });
+  rmSync(homeDir, { recursive: true, force: true, maxRetries: 3 });
   const leaked = readdirSync(runDir);
   rmSync(runDir, { recursive: true, force: true });
   if (!leaked.length) return;

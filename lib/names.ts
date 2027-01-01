@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { refuseLive } from "./live-guard.ts";
 import { applySandboxDriver } from "./sandbox-driver.ts";
 
 // The wire names (topics, event names, labels, metadata key) have no node dependency: the browser bundle reads them.
@@ -99,12 +100,16 @@ const XDG: Record<XdgKind, { var: string; rel: string[] }> = {
 // Every process folds the old env names in as soon as it loads this module; config.ts and each entry script import it.
 applyEnvAliases(process.env);
 // The sandbox driver too, so every openshell call of the process goes to the same gateway.
-applySandboxDriver(process.env, path.join(appDir("config"), "defaults.json"));
+applySandboxDriver(process.env, path.join(productDir(baseDir("config", process.env)), "defaults.json"));
 
-/** The XDG base for a kind: $XDG_<KIND>_HOME, else its default under HOME. */
-export function xdgBase(kind: XdgKind, env: NodeJS.ProcessEnv = process.env): string {
+function baseDir(kind: XdgKind, env: NodeJS.ProcessEnv): string {
   const spec = XDG[kind];
   return env[spec.var] || path.join(env.HOME || homedir(), ...spec.rel);
+}
+
+/** The XDG base for a kind: $XDG_<KIND>_HOME, else its default under HOME. A test that reaches the operator's own one is refused. */
+export function xdgBase(kind: XdgKind, env: NodeJS.ProcessEnv = process.env): string {
+  return refuseLive(baseDir(kind, env));
 }
 
 /** The product dir under a base: <base>/temmo, or <base>/ai-collab while only the old one exists. */
