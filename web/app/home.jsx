@@ -38,7 +38,7 @@ function Action({ action }) {
   </p>;
 }
 
-/** A session's actions menu; Dispose waits until the session is offline and registered. */
+/** A session's actions menu; Dispose needs an offline session with a registry entry or the runner's record. */
 export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, focusAfter, mark, label = "Actions for " + node.id }) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button data-tap variant="ghost" size="icon" className={cn("relative shrink-0", detailsAction ? "size-11" : "size-8")} aria-label={label}><MoreHorizontal className="size-4"/>
@@ -53,7 +53,7 @@ export function SessionMenu({ node, disabled, dispose, raw, map, detailsAction, 
       {node.id && <DropdownMenuItem disabled className="font-mono text-xs" title="Session address">{node.id}</DropdownMenuItem>}
       {raw && <DropdownMenuItem onSelect={() => raw(node)}>Raw activity</DropdownMenuItem>}
       {map && <DropdownMenuItem onSelect={() => map(node)}>History</DropdownMenuItem>}
-      {dispose && <DropdownMenuItem disabled={disabled || node.online || !node.registered} onSelect={() => dispose(node)}>Dispose</DropdownMenuItem>}
+      {dispose && <DropdownMenuItem disabled={disabled || node.online || !(node.registered || node.onRecord)} onSelect={() => dispose(node)}>Dispose</DropdownMenuItem>}
     </DropdownMenuContent>
   </DropdownMenu>;
 }

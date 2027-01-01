@@ -58,6 +58,7 @@ import { useConnection, useStream } from "./chat-stream";
 import { ConnectionLight, PageProblem, Slow, isBlank } from "./connection-light";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { useExpected } from "./use-expected";
+import { useDispose } from "./dispose-dialog";
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
 import { FoundBanner, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
@@ -343,14 +344,15 @@ export function Console({ account }) {
     setWorking(true);
     try {
       const result = await api(path, payload, image);
-      // The session's terminal holds an unsent draft, so the composer asks first: nothing was sent, and nothing failed.
-      if (result.draftHeld) return { ok: true, result };
+      // An unsent draft in the terminal, or a dispose that deletes files, asks first: nothing was done, and nothing failed.
+      if (result.draftHeld || result.confirm) return { ok: true, result };
       const ok = show(readResult(kind, result, fallback));
       void result.followup?.then(later => later && show(readResult(kind, later, fallback)));
       return { ok, result };
     } catch (err) { return { ok: show({ ok: false, ...readError(kind, err) }) }; }
     finally { setWorking(false); }
   }
+  const disposing = useDispose(attempt);
   // A session command: resolves true only when the session ran it or the compaction was requested (the composer clears).
   async function runCommand(body) {
     const { result } = await attempt({ path: "command", payload: { project, target: selected.session, command: body }, fallback: "Command sent" });
@@ -371,13 +373,11 @@ export function Console({ account }) {
   async function moveThread(from, to) {
     const at = requested;
     const { ok, result } = await attempt({ path: "handoff", payload: { project, target: from, switchTo: to }, fallback: `Moved to ${to}` });
-    if (!ok || at !== route.current) return;
-    setMoving("");
+    if (!ok || at !== route.current) return; setMoving("");
     if (result.session) navigate({ project, level: "session", harness: peerOf(result.session), session: result.session });
   }
   function closeMove() {
-    const from = moving;
-    setMoving("");
+    const from = moving; setMoving("");
     (document.querySelector(`[data-switch="${from}"]`) || document.querySelector(`[aria-label^="Session actions for ${from}"]`))?.focus();
   }
   // A tapped sender or @tag: a session address opens its thread, a bare harness name the session list.
@@ -668,7 +668,7 @@ export function Console({ account }) {
           <span className="max-sm:hidden @max-[35rem]:hidden"><ContextChip context={agent.context || {}} rows={rows.filter(row => row.agent === agent.id)} open={contextOpen} setOpen={setContextOpen}/></span>
           {canStop(agent, now) && <Button variant="ghost" size="icon" className="max-md:hidden" aria-label={"Stop " + selected.session} title="Stop this agent's turn" disabled={!ready}
             onClick={() => action("interrupt", { target: selected.session }, "Interrupt requested")}><CircleStop/></Button>}
-          <SessionMenu node={{ ...agent, project }} disabled={working} map={() => navigate({ project, level: "compactions" })} dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
+          <SessionMenu node={{ ...agent, project }} disabled={working} map={() => navigate({ project, level: "compactions" })} dispose={node => disposing.dispose(node)}
             raw={openRaw} focusAfter={() => document.querySelector("[data-move-model] select")} label={"Session actions for " + selected.session + awayName} mark={awayMark} detailsAction={<>
               {phoneItems}
               <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setContextOpen(true))}>Context</DropdownMenuItem>
@@ -765,7 +765,7 @@ export function Console({ account }) {
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
               empty={home ? "No sessions in any project yet." : "No sessions in " + project + " yet."}
-              dispose={node => action("dispose", { project: node.project, target: node.id }, "Disposed")}
+              dispose={node => disposing.dispose(node)}
               openInbox={() => navigate({ level: "inbox" })}>
               {overview && <RecentThreads fleet={fleet} now={now} open={row => navigate({ project: row.project, level: "thread", thread: row.id })}
                 {...(wide ? { filter: { on: unreadOnly, set: setUnreadOnly } } : {
@@ -846,7 +846,7 @@ export function Console({ account }) {
       raw={rawRows.length ? <ul className="flex flex-col gap-3">{rawRows.map(row => <li key={row.id}><ActivityRow row={row} when={at => ago(at, now)} now={now} goRun={goRun}/></li>)}</ul>
         : <p className="py-8 text-center text-sm text-muted-foreground">{ready ? "No activity yet." : "Loading activity…"}</p>}/>}
   </div>
-    {phoneChat ? <div className="sr-only"><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
+    {disposing.dialog}{phoneChat ? <div className="sr-only"><AfkToggle {...awayProps} open={awayOpen} onOpenChange={setAwayOpen} opener={chatMenu} concealed/></div> : null}
     {!wide && <PhoneNav sidebar={threadProps} chat={phoneChat}/>}
     {!wide && <div className="sr-only"><NotifyToggle {...alertProps} concealed/></div>}
   </div></SurfaceContext.Provider>;

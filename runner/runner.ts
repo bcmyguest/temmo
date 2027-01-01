@@ -89,6 +89,7 @@ import { openWorkdirs } from "./open-workdirs.ts";
 import { isEvent, ourMetadata } from "../lib/names.ts";
 import { scaleTimeout } from "../lib/test-timeouts.ts";
 import { beginTurn, endTurn, sweepSnapshots } from "../lib/turn-snapshots.ts";
+import { closeStored, keptWork } from "./close-stored.ts";
 import { publishApproval, publishApprovalEnd, publishEnded, publishEvent, publishReceipts } from "./publish.ts";
 import { createUsagePoll } from "./usage-poll.ts";
 import { localModel, MODEL_PROBE_MS, modelProblem, NO_ANSWER } from "./model-health.ts";
@@ -964,13 +965,13 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (stopped && s.record.place === "openshell") throw new LandingDeferred();
     // The release lands a turn's left commits too, so landLeft leaves this session to it.
     s.ending = true;
-    if (s.live) await s.live.close({ tell: tellKept(s) }).catch((error: Json) => { if (error instanceof LandingDeferred) throw error; });
-    else {
-      await Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), { tell: tellKept(s) })).catch((error: Json) => {
-        if (error instanceof LandingDeferred) throw error;
-        log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`);
-      });
-    }
+    const work = keptWork(s.record, tellKept(s)), opts = { tell: work.tell };
+    const landed = await (s.live ? s.live.close(opts) : Promise.resolve(adapters.get(s.record.harness)?.release?.(s.record, (line: string) => log(`${s.record.harness}: ${line}`), opts))).catch((error: Json) => {
+      if (error instanceof LandingDeferred) throw error;
+      log(`${s.record.harness}: could not release ${s.record.address}: ${error.message}`);
+      return false;
+    });
+    s.record.kept = work.left(landed) || undefined;
     delete s.record.closing;
     delete s.record.landing;
     s.live = null;
@@ -980,8 +981,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     if (wasLive && s.record.spawn) traceSpawn(s.released ? "ReleaseCancelled" : "End", s.record.parent, s.record.workflowId);
     save(s);
     startQueue.pump();
-    await recordSession(s.cfg, { id: s.record.nativeId, cwd: s.record.cwd, harness: s.record.harness, event: "ended" })
-      .catch((error: Json) => log(`${s.record.harness}: could not record ${s.record.address} ended: ${error.message}`));
+    await (s.recorded = recordSession(s.cfg, { id: s.record.nativeId, cwd: s.record.cwd, harness: s.record.harness, event: "ended" })
+      .catch((error: Json) => log(`${s.record.harness}: could not record ${s.record.address} ended: ${error.message}`)));
     await enqueuePublish(s, () => publishEnded(s.cfg, s.record.harness, reason));
     return { ended: reason };
   }
@@ -2757,10 +2758,11 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   }
 
   async function close(address: string) {
-    const s = find(address);
+    const s = sessions.get(address), closed = () => ({ status: s.record.status === "ended" ? "ended" : "closing", ...(s.record.kept ? { kept: s.record.kept } : {}) });
+    if (!s) return await closeStored(address, { cfgs: configs.values(), sessionCfg, log, cancel: async (id) => { if (await workflowOpen(id)) await durable.cancel(id); } }) ?? fail(404, "Unknown owned session");
     await reconcileFailedBuilder(s.record);
     while (s.handoff) await s.handoff;
-    if (s.record.status === "ended") return { status: "ended" };
+    if (s.record.status === "ended") return s.recorded ? s.recorded.then(closed) : closed(); // after the last registry write, so a removed entry stays removed
     stopResend(s);
     const stopping = await stopStarting(s);
     if (!stopping && !interruptRemembered(s) && s.record.status === "running" && !s.landing) { await s.live?.interrupt().catch(() => {}); cutDelivered(s); }
@@ -2776,20 +2778,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       await durable.send(s.workflowId, "input", { close: true }).then(() => {
         // Kept on the record until the session ends: a runner restart loses s.closing while the close still waits.
         if (s.record.status === "ended") return;
-        s.record.closing = true;
-        save(s);
+        s.record.closing = true; save(s);
       }).catch(() => {});
     }
     const timer = new AbortController();
     await Promise.race([durable.result(s.workflowId).catch(() => {}), delay(CLOSE_WAIT_MS, null, { signal: timer.signal }).catch(() => {})]);
-    timer.abort();
-    await reconcileFailedBuilder(s.record);
+    timer.abort(); await reconcileFailedBuilder(s.record);
     // The workflow already ended (or never recovered) and left the record open: nothing else will end it.
     // A stopping runner's engine answers nothing, so the restarted runner finishes the close.
     if (!stopped && s.record.status !== "ended" && !(await workflowOpen(s.workflowId))) {
       await endSession(s, "closed by the operator").catch((error: Json) => { if (!(error instanceof LandingDeferred)) throw error; });
     }
-    return { status: s.record.status === "ended" ? "ended" : "closing" };
+    return closed();
   }
 
   // A workflow that can still run: pending (running included) or queued; a missing, finished or cancelled one cannot.
