@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { checkState, execRun, heldAnswer, mergeHold, type LandRun } from "./land.ts";
+import { sweepAskName } from "./merge-ask.ts";
 import { type GateAnswer, type GateBook, harnessGate, harnessReview, LandRefused, NO_REVIEW_STATUS, type RiskLevel, trackMerge } from "./merge-gate.ts";
 import { failingChecks, type FailingCheck } from "./pattern-checks.ts";
 import { wholeNotes } from "./tasks.ts";
@@ -700,11 +701,10 @@ export async function mergeSweep({ cwd, tasks, runOf: baseRunOf, run = execRun, 
       const quiet = all.filter((reason) => policy.noTap.includes(reason));
       const reasons = all.filter((reason) => !policy.noTap.includes(reason));
       if (reasons.length) {
-        const short = pr.headRefOid.slice(0, 12);
-        const asked = String(task.question?.text ?? "").includes(short) || carriedMerge(task, pr.number, reasons);
+        const asked = String(task.question?.text ?? "").includes(pr.headRefOid.slice(0, 12)) || carriedMerge(task, pr.number, reasons);
         const answer = asked ? task.question?.answer?.text : undefined;
         if (!asked) {
-          if (live) await tasks.update(task.id, { ask: { text: `Merge #${pr.number} (${short})? It touches ${reasons.join(", ")}.`, by, options: [MERGE_OPTION, HOLD_OPTION] } });
+          if (live) await tasks.update(task.id, { ask: { text: `${sweepAskName(pr.number, pr.headRefOid)} It touches ${reasons.join(", ")}.`, by, options: [MERGE_OPTION, HOLD_OPTION] } });
           out.push({ pr: pr.number, task: task.id, action: live ? "asked" : "would ask", detail: reasons.join(", ") });
           continue;
         }

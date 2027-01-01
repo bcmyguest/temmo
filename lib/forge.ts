@@ -2,13 +2,14 @@
 // The GitHub provider turns on auto-merge pinned to the approved head (docs/adr/0005-forge-auto-merge.md).
 import { autoDefaults } from "./config.ts";
 import { checkState, type LandRun } from "./land.ts";
+import type { MergeAsk } from "./factory-home.ts";
 import { gateMerge, LandRefused, trackMerge, type GateOptions } from "./merge-gate.ts";
 
 export const FORGE_FLAG = "TEMMO_FORGE_AUTO_MERGE";
 // Only these risk levels may auto-merge; an unknown level is refused, so a missing risk record never merges.
 export const AUTO_MERGE_RISK = ["low", "medium"];
 
-export type ForgePr = { number: number; headSha: string; approved: boolean; risk?: string; checks: Record<string, unknown>[] };
+export type ForgePr = { number: number; headSha: string; approved: boolean; /** The Merge question in Decisions decides this PR, and how it stands. */ ask?: MergeAsk; risk?: string; checks: Record<string, unknown>[] };
 export type Verdict = { merge: true } | { merge: false; reason: string };
 export type Landed = { action: "auto-merge"; detail: string } | { action: "refused"; reason: string };
 
@@ -30,7 +31,9 @@ export function forgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.HOME || env.XDG_CONFIG_HOME) && autoDefaults(env)?.autoMerge === true;
 }
 
-const approvalRefusals = (pr: ForgePr): string[] => pr.approved ? [] : ["the PR head is not approved"];
+const ASKED: Record<MergeAsk, string> = { waiting: "your answer to Merge in Decisions is needed", hold: "you answered Hold in Decisions", merge: "you answered Merge in Decisions, and the factory merges it" };
+
+const approvalRefusals = (pr: ForgePr): string[] => !pr.approved ? ["the PR head is not approved"] : pr.ask ? [ASKED[pr.ask]] : [];
 
 function checkRefusals(pr: ForgePr): string[] {
   const checks = checkState(pr.checks);
