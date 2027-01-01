@@ -25,7 +25,7 @@ test("Add agent starts in the open thread; New thread sends no thread; Project c
 
   await page.getByRole("button", { name: "Add agent to UI redesign" }).click();
   await page.getByRole("heading", { name: "New agent in UI redesign" }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Thread: UI redesign" }).count(), 1);
+  await page.getByRole("button", { name: "Thread: UI redesign" }).waitFor();
   const prompt = page.getByRole("textbox", { name: "Prompt" });
   await prompt.fill("Check the contrast");
   await page.getByRole("button", { name: "Start session" }).click();

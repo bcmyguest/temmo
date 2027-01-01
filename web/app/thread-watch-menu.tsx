@@ -10,6 +10,7 @@ import { ensurePush } from "@/lib/push-enable";
 import { createWatches } from "@/lib/thread-watch-state";
 import { verdictOf } from "@/lib/thread-watch-rules";
 import type { Agent, Thread } from "@/lib/thread-groups";
+import { askWatches } from "./early";
 import { ITEM } from "./menu-classes";
 
 const REFRESH_MS = 15_000;
@@ -20,16 +21,16 @@ const TOAST = { id: "thread-watch" };
 let shown = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
 
-async function ask(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
+async function bodyOf(answer: Promise<Response>) {
+  const res = await answer;
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || "Request failed");
   return body;
 }
 
 const watches = createWatches({
-  read: async project => (await ask("/api/thread-watch?project=" + encodeURIComponent(project))).threads || [],
-  save: async (project, thread, watch) => Boolean((await ask("/api/thread-watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project, thread, watch }) })).watching),
+  read: async project => (await bodyOf(askWatches(project))).threads || [],
+  save: async (project, thread, watch) => Boolean((await bodyOf(fetch("/api/thread-watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project, thread, watch }) }))).watching),
   push: async () => {
     const permission = await ensurePush();
     if (permission !== "granted") throw new Error(permission === "denied" ? REFUSED.denied : REFUSED.default);

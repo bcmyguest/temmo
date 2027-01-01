@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRightLeft, Bot, Check, ChevronRight, CircleAlert, CirclePlay, CircleStop, Eraser, FileText, Globe, ListTodo, LoaderCircle, Minimize2, Paperclip, Pencil, Plug, Search, SquareArrowOutUpRight, Terminal, TriangleAlert, Wrench } from "lucide-react";
+import { ArrowRightLeft, Bot, Check, ChevronRight, CircleAlert, CirclePlay, CircleStop, Eraser, FileText, Globe, ListTodo, LoaderCircle, Minimize2, Paperclip, Pencil, Plug, Search, Terminal, TriangleAlert, Wrench } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CodeBlockCode } from "@/components/ui/code-block";
 import { MessageContent } from "@/components/ui/message";
@@ -12,6 +12,7 @@ import { elapsed } from "@/lib/thread-groups";
 import { ChoiceCard, askedQuestions } from "./cards";
 import { Counts, ToolDiff } from "./tool-diff";
 import { HarnessMark } from "./agent-mark";
+import { GoToAgent } from "./go-to-agent";
 import { SpineRail, harnessTint, peerOf, short } from "./chat-shared";
 
 const PREVIEW_LINES = 3;
@@ -208,14 +209,6 @@ function ToolGroupRun({ row, when, now, goRun, openSession }) {
     </div>
     {open && <div data-group={row.id} className="flex min-w-0 flex-col gap-2">{list}</div>}
   </div>;
-}
-
-/** Small "Go to agent" button used wherever an agent or subagent is referenced. */
-export function GoToAgent({ label = "Go to agent", onClick, className }) {
-  return <button type="button" data-tap aria-label={label} title={label} onClick={event => { event.stopPropagation(); onClick(); }}
-    className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground", className)}>
-    <SquareArrowOutUpRight className="size-3.5"/>
-  </button>;
 }
 
 /** An agent's row on its turn spine; a continued row sits closer to the one above. */
