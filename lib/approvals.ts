@@ -21,7 +21,7 @@ import { deepLink } from "./deep-link.ts";
 import { alertPriority, readAlertLevel } from "./alerts.ts";
 import { autoAnswers, autoRefusesApprovals, currentModeKnown, projectMode, storedMode } from "./mode.ts";
 import { DEFAULT_AWAY } from "./mode-record.ts";
-import { isRunning } from "./process.ts";
+import { isKilled, isRunning } from "./process.ts";
 import { watchCall } from "./transcript.ts";
 import { AUTO_ANSWER, recordAutoQuestions } from "./questions.ts";
 import { approvalEnd, parseChoice, waitForOperatorReply } from "./operator.ts";
@@ -228,7 +228,7 @@ async function answerOverDialog(cfg: Cfg, req: ApprovalRequest, card: TerminalCa
   const callEnded = watchCall(transcript, { tool: req.tool, input: req.input, since: t0 });
   // Why nothing would read an answer any more, or "". Claude's death does not stop the hook, nor does every terminal answer.
   let why = "";
-  const check = () => (why ||= signal?.aborted || (card.proc && !isRunning(card.proc)) ? "cancelled" : callEnded?.() ? "terminal" : "");
+  const check = () => (why ||= signal?.aborted || (card.proc && (!isRunning(card.proc) || isKilled(card.proc.pid))) ? "cancelled" : callEnded?.() ? "terminal" : "");
   const watch = setInterval(() => { if (check() || !openTerminalCards(cfg).some((c) => c.id === card.id)) over.abort(); }, DIALOG_POLL_MS);
   const outcome = await waitForOperatorReply({
     cfg, topic: broadcastTopic(cfg.project), id: card.id, deadline: Date.now() + card.expiresAt - now(), signal: signal ? AbortSignal.any([signal, over.signal]) : over.signal,
