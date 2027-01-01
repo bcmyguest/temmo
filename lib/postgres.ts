@@ -94,7 +94,7 @@ export function pgReachable(env: NodeJS.ProcessEnv = process.env): Promise<boole
 export function postgresCommand(argv: string[] = [], { env = process.env, run = defaultRun, composeFile = defaultComposeFile() }: { env?: NodeJS.ProcessEnv; run?: Run; composeFile?: string } = {}): number {
   const sub = argv[0] || "status";
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by the runtime subcommand
-  const args = ({ up: ["compose", "-f", composeFile, "up", "-d"], down: ["compose", "-f", composeFile, "down"], status: ["compose", "-f", composeFile, "ps"] } as Record<string, string[] | undefined>)[sub];
+  const args = ({ up: ["compose", "-f", composeFile, "up", "-d", "--wait"], down: ["compose", "-f", composeFile, "down"], status: ["compose", "-f", composeFile, "ps"] } as Record<string, string[] | undefined>)[sub];
   if (!args) { process.stderr.write(`postgres: unknown command ${sub}; use up, down or status\n`); return 2; }
   if (sub === "up") {
     ensurePgPassword({ env });
