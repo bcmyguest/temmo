@@ -4,7 +4,7 @@
 
 A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.
 
-The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine. Each sandbox is a Docker container, or a [microVM](vm-sandbox.md) if you turn that on.
+The team is the factory: some agents plan, some build, some review. Agents started by agents, and builders (one agent working alone on one task), run only in a sandbox, [NVIDIA OpenShell](https://docs.nvidia.com/openshell/latest/about/installation). Setup offers to install it; without it they do not run. Only a session you start yourself can run outside the sandbox, as you. Each sandbox is a Docker container, or a [microVM](vm-sandbox.md) if you turn that on.
 
 Temmo carries messages, start/stop status, approvals, and activity between Claude Code, Codex, Cursor (shown as Grok), and OpenCode 2 sessions and your phone, over a **private, local message bus**. Messages stay on your machine and your tailnet. Three things go further: agents send prompts and code to their model provider, push notifications go encrypted through a [push service](phone-ui.md#push-notifications), and Temmo uses GitHub for pull requests.
 

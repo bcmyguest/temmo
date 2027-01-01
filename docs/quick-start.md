@@ -1,17 +1,17 @@
 # Quick start
 
-Requirements: Node 24+, Docker for the local Postgres, and at least one harness on `PATH` (`claude` for Claude Code, `codex` for Codex, `cursor-agent` for Cursor, shown as Grok in the app, or `opencode` for OpenCode).
+Requirements: Node 24+, Docker for the local Postgres, and at least one harness (an agent CLI Temmo runs) on `PATH` (`claude` for Claude Code, `codex` for Codex, `cursor-agent` for Cursor, shown as Grok in the app, or `opencode` for OpenCode).
 
 ```sh
-npx @temmo/cli setup
+npx @temmo/cli@latest setup
 ```
 
 Setup first lists everything that is missing on the machine. It then starts Postgres, installs Temmo, and asks two questions on your terminal:
 
-1. **Install OpenShell now?** [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation) is the sandbox for sessions you start from the phone. Setup shows the command, NVIDIA's installer pinned to one release. On yes it runs there, asks for your admin password, and setup continues.
+1. **Install OpenShell now?** [OpenShell](https://docs.nvidia.com/openshell/latest/about/installation) is the sandbox for sessions you start from the phone. Setup shows the command: NVIDIA's installer, from the address in [NVIDIA's docs](https://docs.nvidia.com/openshell/latest/about/installation), pinned to one release. On yes it runs there, asks for your admin password, and setup continues.
 2. **Serve the UI to your tailnet?** Asked when [Tailscale](https://tailscale.com/download) is signed in. On yes, devices on your tailnet can open the app, and setup prints the address and a QR code.
 
-Enter alone means no. Without a terminal setup asks nothing, installs no sandbox and opens nothing: it prints the commands instead. To keep a script from being asked, run `npx @temmo/cli setup </dev/null`.
+Enter alone means no. Without a terminal setup asks nothing, installs no sandbox and opens nothing: it prints the commands instead. To keep a script from being asked, run `npx @temmo/cli@latest setup </dev/null`.
 
 To install the sandbox later, rerun setup, or run this and then setup:
 
@@ -21,9 +21,9 @@ curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install
 
 Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access. Agents you start in a terminal run as you either way. See [Add a sandbox](#add-a-sandbox).
 
-Pick the agents with `--agent`, for example `npx @temmo/cli setup --agent claude,cursor,opencode`. Setup copies itself to `~/.local/share/temmo/app`, so plugins and the UI keep working after npm clears its cache. From a clone, run `npm ci && node scripts/temmo.mjs setup` instead.
+Pick the agents with `--agent`, for example `npx @temmo/cli@latest setup --agent claude,cursor,opencode`. Setup copies itself to `~/.local/share/temmo/app`, so plugins and the UI keep working after npm clears its cache. From a clone, run `npm ci && node scripts/temmo.mjs setup` instead.
 
-If something does not work, run `npx @temmo/cli doctor`: it names the part that fails and the command that fixes it ([Doctor](troubleshooting.md#doctor)).
+If something does not work, run `npx @temmo/cli@latest doctor`: it names the part that fails and the command that fixes it ([Doctor](troubleshooting.md#doctor)).
 
 ## What setup does
 
@@ -41,9 +41,10 @@ If something does not work, run `npx @temmo/cli doctor`: it names the part that 
 
 5. **Installs the session runner** as the systemd user service `temmo-runner`. It starts and holds the sessions you start from the phone, and gets the `PATH` of the shell you run setup in, so it finds the same agents.
 6. **Installs the UI** as the systemd user service `temmo-ui` on `http://127.0.0.1:8795`. It builds `web/` first when no build exists.
-7. **Checks [OpenShell](#add-a-sandbox)** and says `sandbox: ready`, or prints the command that brings its gateway back. When it is missing, setup asks to install it, and never installs it without a yes.
-8. **Turns on phone access** after a yes ([Phone access](#phone-access)), not with `--no-ui`. When Tailscale is not ready, it prints the one next step; without a terminal, the steps by hand.
-9. **Prints a summary**: what works now, what does not, and the next step.
+7. **Installs the `temmo` command** in `~/.local/bin`; it runs the installed app. Setup keeps any other `temmo` it finds there or on `PATH`. If that folder is not on your `PATH`, setup says so; type `npx @temmo/cli@latest` instead of `temmo` until it is. A clone gets no command.
+8. **Checks [OpenShell](#add-a-sandbox)** and says `sandbox: ready`, or prints the command that brings its gateway back. When it is missing, setup asks to install it, and never installs it without a yes.
+9. **Turns on phone access** after a yes ([Phone access](#phone-access)), not with `--no-ui`. When Tailscale is not ready, it prints the one next step; without a terminal, the steps by hand.
+10. **Prints a summary**: what works now, what does not, and the next step.
 
 Setup says `running` only after the service itself answers, and waits up to a minute for that. It keeps a service file you already have. Without systemd it prints the command that runs each part by hand. With systemd and lingering off, it prints a note that the services stop when you log out, and the `loginctl enable-linger` command that keeps them running.
 
@@ -57,6 +58,18 @@ To upgrade, run `npx @temmo/cli@latest setup`. Setup replaces the copy in `~/.lo
 | `--port N` | Publish the bus on `127.0.0.1:N` instead of 8794 |
 | `--no-ui` | Install no UI service; an upgrade still updates one you have |
 | `--no-runner` | Skip the runner; most sessions then cannot start from the phone |
+
+## Uninstall
+
+```sh
+npx @temmo/cli@latest uninstall
+```
+
+It lists what setup installed and removes it after a yes: the user services with their `.service.d` folders, the plugin in each agent, the Postgres container, the app in `~/.local/share/temmo`, the `temmo` command, and the Tailscale address if `temmo phone` added it. Without a terminal it only prints the list; `--yes` removes without asking.
+
+It keeps your data and never touches a repo, worktree, branch or sandbox. It lists each thing it keeps with the command that deletes it: Postgres data, settings and tokens, session records, task lists, git worktrees and branches, and Docker images. For OpenShell it links [NVIDIA's removal steps](https://docs.nvidia.com/openshell/latest/about/installation).
+
+It refuses while a turn or a builder runs (`--force` overrides this), and where the services run a git checkout (`--checkout` overrides this and leaves the checkout).
 
 ## Add a sandbox
 

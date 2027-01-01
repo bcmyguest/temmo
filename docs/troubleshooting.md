@@ -11,8 +11,10 @@
 | `harnesses: none found on PATH` | Put `claude`, `codex`, `cursor-agent`, or `opencode` on `PATH` and rerun, or [install by hand](install.md). |
 | `ui: no systemd: run npm run ui in <checkout>` | Start the UI by hand; see [Install](install.md#the-ui-by-hand). |
 | `ui: build failed: …` | Setup exits 1 and installs no UI. Run `npm run build` in the checkout, or in `~/.local/share/temmo/app` after `npx`, and read its output. |
-| `temmo: … run temmo setup to switch to …` | `npm install -g` brings only the package. Run `temmo setup`: it installs that version's dependencies in `~/.local/share/temmo/app` and restarts the services. After an upgrade from 0.99 or older installed with `-g`, run it at once, because those services ran from the folder npm just replaced. |
+| `temmo: … run npx @temmo/cli@… setup to switch to …` | `npm install -g` brings only the package. Run the command shown: it installs that version's dependencies in `~/.local/share/temmo/app` and restarts the services. After an upgrade from 0.99 or older installed with `-g`, run it at once, because those services ran from the folder npm just replaced. |
 | `install: npm ci failed: …` | `~/.local/share/temmo/app` still holds the version it had. Fix the cause npm names (network, registry, disk) and rerun setup. |
+| `Docker … refuses your user` | Add yourself to the `docker` group and log in again: [Docker's post-install steps](https://docs.docker.com/engine/install/linux-postinstall/). Members of that group can act as root. |
+| `command: kept …, which setup did not write` | Another `temmo` is there. Setup leaves it; run Temmo with `npx @temmo/cli@latest`. |
 | `codex: installed; restart Codex and trust the hooks in /hooks` | Restart Codex and trust the plugin hooks in `/hooks`. |
 | A session says `… is not logged in` | Run the command it shows, then **Try again**; see [When an agent is not logged in](phone-ui.md#when-an-agent-is-not-logged-in). |
 
@@ -26,19 +28,19 @@ systemctl --user restart temmo-bus temmo-runner temmo-ui
 
 ## Doctor
 
-`temmo doctor` checks each part of the install and prints one line per part — `ok`, `warn` or `fail` — with the finding and the command that fixes it. `--json` prints the same lines as JSON; the exit code is 1 when any part fails. It is read-only: it changes and starts nothing. Every check has a time limit, and a check that hangs or throws becomes a `fail` line, so the report always prints.
+`temmo doctor` (or `npx @temmo/cli@latest doctor`) checks each part of the install and prints one line per part — `ok`, `warn` or `fail` — with the finding and the command that fixes it. `--json` prints the same lines as JSON; the exit code is 1 when any part fails. It is read-only: it changes and starts nothing. Every check has a time limit, and a check that hangs or throws becomes a `fail` line, so the report always prints.
 
 | Line | What it checks |
 |---|---|
 | `node` | The running Node satisfies `engines.node` from package.json. |
 | `config` | `defaults.json` exists and is valid JSON (warn when absent). |
-| `projects` | At least one project is recorded (warn when none). |
+| `projects` | At least one project is recorded (warn when none: a git repo joins once an agent starts in it). |
 | `postgres` | Postgres accepts a connection. Fix this one first: the bus and the runner need it. |
 | `bus`, `runner`, `ui` | The part answers its health probe. |
 | `temmo-bus`, `temmo-ui`, `temmo-runner` | The systemd user unit is active; a part that answers without it says "started by hand" (warn when a unit is installed but not running). |
 | `sandbox` | OpenShell is ready, through the same check `temmo setup` runs; warn only, since sessions then run on this machine. With [VM sandboxes](vm-sandbox.md) on, it checks `/dev/kvm` and the VM gateway instead of the Docker one. |
-| `git`, `gh`, `agents` | git is required (fail without it); a signed-in `gh` and at least one agent CLI on PATH are optional (warn). |
-| `version` | The running copy matches the app `temmo setup` installed. |
+| `git`, `gh`, `agents` | git is required (fail without it); a signed-in `gh` and at least one agent CLI on PATH are optional (warn). An agent that is not signed in warns with its sign-in command; OpenCode and pi cannot be checked. |
+| `version` | The running copy matches the app `temmo setup` installed, or is that app. |
 
 ## The plugin does nothing
 
