@@ -408,7 +408,8 @@ async function checkInactive(page, fixture) {
   assert.equal(await group.getAttribute("aria-expanded"), "false");
 }
 
-async function checkOperatorWorkflow(page) {
+export async function checkOperatorWorkflow(page) {
+  await page.getByRole("navigation", { name: "Sections" }).waitFor(); // Next.js puts the first address back while the page starts
   // Home shows the link only while Decisions holds an item no card on Home shows; otherwise the inbox opens by its route.
   const link = page.getByRole("main").locator("[data-waiting-elsewhere]");
   if (await link.count()) await link.click();
