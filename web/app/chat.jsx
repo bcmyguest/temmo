@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AUTH_CHECK } from "./chat-api";
 import { Console } from "./chat-console";
+import { askAccount } from "./early";
 import { Starting } from "./starting";
 
 // With GitHub sign-in on, a signed-out visitor sees only the sign-in button; a 401 or closed stream checks again.
@@ -12,7 +13,7 @@ export default function Chat() {
   const [account, setAccount] = useState(null);
   useEffect(() => {
     let live = true;
-    const check = () => fetch("/api/auth/me", { cache: "no-store" }).then(response => response.json())
+    const check = () => askAccount().then(response => response.json())
       .then(result => { if (live) setAccount(result); }, () => { if (live) setAccount(current => current || { enabled: false, user: null }); });
     check();
     window.addEventListener(AUTH_CHECK, check);

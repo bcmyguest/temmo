@@ -6,7 +6,9 @@ The server serves every project in `~/.config/temmo/projects.json`, each resolve
 
 ## Starting
 
-The page draws nothing of its own until eight scripts have loaded, so `web/app/starting.tsx` shows "Loading Temmo…" from the server's HTML. When a script fails, the page fetches the scripts again past the browser's cache, trying for 15 seconds because a deploy restarts the server, and reloads once per tab. If that fails, it shows "Temmo didn’t load" with a Reload button. The same screen stays until `/api/auth/me` answers. A start still going after 15 seconds shows the button without reloading.
+The page draws nothing of its own until its first scripts have loaded, so `web/app/starting.tsx` shows "Loading Temmo…" from the server's HTML. When a script fails, the page fetches the scripts again past the browser's cache, trying for 15 seconds because a deploy restarts the server, and reloads once per tab. If that fails, it shows "Temmo didn’t load" with a Reload button. The same screen stays until `/api/auth/me` answers. A start still going after 15 seconds shows the button without reloading.
+
+The page asks who is signed in and opens the stream of the screen in its address before the console's script is there (`web/app/early.ts`). The chat, the task board, Settings and every other part that Home does not show are scripts of their own (`web/app/screen-loads.ts`): the one the address names comes at the start, the rest one at a time while the page is quiet. A part that fails to load says so in its place, with a Reload button.
 
 ## UI settings
 
@@ -67,7 +69,7 @@ After a deploy, an open page shows an "Update available" toast when it reconnect
 
 **Switching screens is instant.** The console keeps the last view it saw of each of the newest six `/api/events` streams — the state snapshot, the activity rows and the A2UI surfaces (`web/lib/stream-views.js`) — and remembers them for as long as the tab is open. Switching back to a project, a session timeline, Subagents, Raw activity or Home renders that view at once, then the reconnected stream replaces it with the current state; the newest state always wins. Reading a view makes it the most recent, so a screen the operator keeps returning to is never the one dropped. A screen that was never loaded still waits for its first state frame, with the previous project list beside it so the sidebar never empties.
 
-A project, session or thread chat opens at its newest message and follows it. Every other view opens at its top the first time and never scrolls by itself; after that it returns to where this tab last left it, on Back and after a reload. Tasks also keeps its view and status filter. The browser's `sessionStorage` holds these places (`web/lib/view-memory.js`, `web/lib/keep-scroll.js`), and signing out removes them.
+A project, session or thread chat opens at its newest message and follows it. It draws the newest 20 rows first and adds the older ones above them 20 at a time while the page is quiet, without moving what the reader looks at (`web/app/older-messages.ts`). A quote's link to a message not drawn yet goes there once it is; a search result draws every row at once. Every other view opens at its top the first time and never scrolls by itself; after that it returns to where this tab last left it, on Back and after a reload. Tasks also keeps its view and status filter. The browser's `sessionStorage` holds these places (`web/lib/view-memory.js`, `web/lib/keep-scroll.js`), and signing out removes them.
 
 ## Home
 

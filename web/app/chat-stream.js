@@ -6,6 +6,7 @@ import { createLink, runStream } from "@/lib/stream-link";
 import { subscribeUiEvents } from "@/lib/ui-events";
 import { streamViews } from "@/lib/stream-views";
 import { AUTH_CHECK, checkBuild, initial } from "./chat-api";
+import { openStream } from "./early";
 
 const STALE_AFTER_MS = 20_000;
 
@@ -55,7 +56,7 @@ export function useStream({ requested, route, account, onReady }) {
     const view = streamViews.connect(requested);
     const stream = runStream({
       key: requested, link, connection, subscribe: subscribeUiEvents, current,
-      request: signal => fetch("/api/events?frames=agui&rows=1&" + requested, { headers: { Accept: "text/event-stream" }, signal }),
+      request: signal => openStream(requested, signal),
       again: () => setRevision(n => n + 1),
       onProblem: setProblem,
       onRefused: () => { if (account.enabled) window.dispatchEvent(new Event(AUTH_CHECK)); },

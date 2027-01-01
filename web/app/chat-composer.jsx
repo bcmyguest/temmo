@@ -16,6 +16,7 @@ import { patternMentionTargets } from "@/lib/mentions";
 import { quoteText } from "@/lib/quote";
 import { sendNowCuts, sendNowEffect } from "@/lib/harness-caps";
 import { isLive, sessionState } from "@/lib/session-state";
+import { modelsOf } from "@/lib/start-default";
 import { drafts } from "@/lib/view-memory";
 import { api } from "./chat-api";
 import { AttachImageButton, ImageDraft, ImagePicker } from "./chat-image";
@@ -27,19 +28,6 @@ import { HARNESS_LABELS } from "@/lib/new-session";
 
 // Touch pointers insert a newline on Enter; the send button sends.
 const COARSE_POINTER = "(pointer: coarse)";
-
-// Model lists per harness from the models action; an empty object when it fails.
-export function useModels(project) {
-  const [models, setModels] = useState({});
-  useEffect(() => {
-    let live = true;
-    fetch("/api/models", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ project }) })
-      .then(response => response.ok ? response.json() : {}).catch(() => ({}))
-      .then(list => { if (live && list && typeof list === "object" && !Array.isArray(list)) setModels(list); });
-    return () => { live = false; };
-  }, [project]);
-  return models;
-}
 
 const NO_COMMANDS = [];
 
@@ -55,8 +43,6 @@ function useCommands(project, target, wanted) {
   }, [key, wanted]);
   return listed[key] || NO_COMMANDS;
 }
-
-export const modelsOf = (models, harness) => Array.isArray(models[harness]) ? models[harness].filter(id => typeof id === "string" && id) : [];
 
 export function Composer({ conversation, agents, harnesses, teams = [], startable = [], models = {}, now, disabled, placeholder, routing, onSend, urgentable, replying, cancelReply, harness = "", initialDraft = "", sendBridgeRef, watch, picker }) {
   // The draft lives in the runtime composer; the per-conversation store mirrors it so a view switch restores it.

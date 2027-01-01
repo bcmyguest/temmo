@@ -3,7 +3,6 @@
 // pull-to-refresh, scroll memory, and the wiring from every action to its /api call.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, CircleStop, Coffee, CornerLeftUp, Eraser, GitPullRequest, Inbox, ListTodo, PanelLeft, PanelRight, Plus, RotateCw, Settings2, UserPlus } from "lucide-react";
-import { ThreadPrimitive, getExternalStoreMessages } from "@assistant-ui/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChatContainerContent, ChatContainerRoot, ChatContainerScrollAnchor } from "@/components/ui/chat-container";
@@ -11,17 +10,14 @@ import { ScrollButton } from "@/components/ui/scroll-button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { agentDetail } from "@/lib/agent-detail";
 import { chatThread, markTurns, subagentThread } from "@/lib/chat-turns";
-import { NewAgentComposer } from "./new-session";
-import { PatternsPage } from "./patterns-page";
 import { LandReviews } from "./land-reviews";
 import { DeployedBanner } from "./land-panel";
 import { UpdatesPaused } from "./updates-paused";
 import { PrFlow } from "./pr-flow";
 import { OutcomeRequest } from "./outcomes";
-import { sentNotice } from "./cards";
-import { ReviewTask, TaskBoard, TaskQuestionCard } from "./tasks";
+import { ActivityRow, CompactionMap, CompareView, DecisionQueue, NewAgentComposer, OpenRepo, PartNote, PatternsPage, ProgressFeed, ProjectInfo, ProjectsPage, ReviewTask, SessionPanel, SettingsPage, SubagentList, TaskBoard, TaskQuestionCard, usePart, WaitingItem } from "./screens";
+import { warmParts } from "./screen-loads";
 import { afterClear, liveRows, projectThread, sessionTurns, withoutAnswered } from "@/lib/project-feed";
 import { pendingSend, unconfirmed } from "@/lib/pending-sends";
 import { projectViewCounts, selectionHash } from "@/lib/selection";
@@ -30,7 +26,6 @@ import { compactBlocked } from "@/lib/harness-caps";
 import { canInterrupt, canStop, moveBlocked, ownerStatesOf, sessionState, stalledTurns } from "@/lib/session-state";
 import { useStable } from "@/lib/stable-value";
 import { modeCommand } from "@/lib/approval-mode";
-import { ActivityRow, Working } from "./activity";
 import { RunRequests } from "./run-requests";
 import { LoginNotice } from "./login-notice";
 import { PreviewLinks } from "./previews";
@@ -39,9 +34,7 @@ import { NotifyToggle } from "./notify";
 import { usePushState } from "./push-state";
 import { lastActivityOf } from "@/lib/thread-unread";
 import { readFleet } from "@/lib/fleet-threads";
-import { DecisionQueue, WaitingItem } from "./decisions";
-import { ProgressFeed } from "./progress-feed";
-import { SessionList, SessionMenu, StateChip, SubagentList } from "./home";
+import { SessionList, SessionMenu, StateChip } from "./home";
 import { FleetTabs } from "./fleet-tabs";
 import { MoveModel } from "./move-model";
 import { StallNotice } from "./stall-notice";
@@ -49,7 +42,6 @@ import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { SinceCard } from "./since-card";
 import { FirstProject } from "./first-project";
-import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
 import { useAnswers } from "./answer-line";
 import { readError, readResult } from "@/lib/action-result";
@@ -60,7 +52,6 @@ import { applySessionPanelTabPromotion, openSessionPick } from "@/lib/session-pa
 import { keepScroll } from "@/lib/keep-scroll";
 import { recentProjects } from "@/lib/recent-projects";
 import { conversationKey, views } from "@/lib/view-memory";
-import { ChatRuntimeProvider } from "@/components/chat/thread";
 import { Dot, StateText, WIDE, ago, peerOf, seatOf, short, useWide } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useConnection, useStream } from "./chat-stream";
@@ -68,40 +59,35 @@ import { ConnectionLight, PageProblem, isBlank } from "./connection-light";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { useExpected } from "./use-expected";
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
-import { FoundBanner, showFound, useFound } from "./found-messages";
+import { FoundBanner, useFound } from "./found-messages";
 import { RecentThreads } from "./fleet-threads";
 import { FactoryButton, FactoryControl, FactoryLine } from "./factory-control";
 import { FactoryPage } from "./factory-page";
 import { ContextChip } from "./context-chip";
 import { MessageSearch } from "./message-search";
 import { projectTab } from "./project-tabs";
-import { ProjectsPage } from "./projects-page";
 import { ThreadSidebar, sidebarProject } from "./thread-sidebar";
-import { SettingsPage } from "./settings-page";
 import { PhoneNav } from "./phone-nav";
-import { SessionPanel } from "./session-panel";
 import { ThreadSwitcher } from "./thread-switcher";
 import { SessionFacts } from "./session-facts";
-import { ThreadAgents } from "./thread-agents"; import { useComparePost } from "./compare-post"; import { CompareView } from "./compare-view";
+import { ThreadAgents } from "./thread-agents"; import { useComparePost } from "./compare-post";
 import { Problem } from "./problem";
 import { ThreadPlace } from "./thread-place";
 import { ThreadHeaderTools, WatchButton } from "./thread-watch-menu";
 import { AgentName } from "./agent-mark";
-import { OpenRepo } from "./open-repo";
-import { ProjectInfo } from "./project-info";
 import { PlanUsage, UsageWarning } from "./plan-usage";
-import { chatName, shortName } from "@/lib/thread-groups";
-import { ChatMessage, CompletionRow, LiveRow, QueueRow } from "./chat-message";
-import { Composer, modelsOf, useModels } from "./chat-composer";
+import { chatName } from "@/lib/thread-groups";
+import { modelsOf } from "@/lib/start-default";
+import { useModels } from "./use-models";
 const PULL_THRESHOLD_PX = 70;
 const PULL_MAX_PX = 110;
 const TICK_MS = 1000;
-// The composer's runtime only sends; the thread list has its own runtime.
-const NO_ENTRIES = [];
 // A sent message whose copy never arrives in the stream leaves the chat after this long.
 const PENDING_MS = 30_000;
 // The panel tabs a session hash can name; "activity" alone means the chat with no panel.
 const PANEL = ["diff", "pr", "subagents", "tasks", "raw"];
+// Screens with neither messages nor a composer.
+const NO_CHAT = ["tasks", "patterns", "threads", "settings", "factory", "pull-requests"];
 // A longer project name takes the phone header's two lines for itself.
 const LONG_NAME = 20;
 const USE_EVENTS = ["pointerdown", "wheel", "keydown"];
@@ -155,20 +141,22 @@ export function Console({ account }) {
   // A search result's stored messages, shown instead of the live window.
   const finding = selected.at || "";
   const found = useFound(selected, selected.project || data.project || "");
-  useEffect(() => { if (ready) warmSurfaces(); }, [ready]);
+  useEffect(() => { if (ready) { warmSurfaces(); void warmParts(); } }, [ready]);
   // Every view but a chat remembers its scroll; Home and a Sessions list also their Dead group.
   const memoryKey = home ? selected.level : compactions ? "history " + (selected.project || data.project || "") : listing ? "sessions " + (selected.project || data.project || "") : "";
   // A chat opens at its newest message and follows it; every other view opens at its top and stays where it is.
   const feed = !home && !listing && !compactions;
+  const { found: talk, failed: talkFailed } = usePart("conversation", !home && !listing && !NO_CHAT.includes(selected.level));
+  const drawn = ready && Boolean(talk);
   const [, remembered] = useState(0);
   useEffect(() => {
     // The found message scrolls to itself once it is drawn.
     if (finding) return;
     const list = stick.current?.scrollRef.current;
     if (!ready || !list) return;
-    if (feed) { stick.current.scrollToBottom("instant"); return; }
+    if (feed) { if (drawn) stick.current.scrollToBottom("instant"); return; }
     list.scrollTop = (memoryKey && views.get(memoryKey, {}).scrollTop) || 0;
-  }, [ready, requested, feed, memoryKey, selected.subagent, finding]);
+  }, [ready, drawn, requested, feed, memoryKey, selected.subagent, finding]);
   // The library follows new messages only; on a phone the keyboard shortens the list, and a chat at its end stays there.
   useEffect(() => {
     const list = stick.current?.scrollRef.current;
@@ -765,7 +753,6 @@ export function Console({ account }) {
           : <p className="py-16 text-center text-sm text-muted-foreground">Loading teams…</p>}
       </div>}
       {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} post={compare} project={project} thread={selected.thread} listed={currentThread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || settingsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
-        <ChatRuntimeProvider key={requested + ":" + (selected.subagent || "") + finding} entries={entries} operator={data.operator}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className={cn("mx-auto w-full max-w-3xl py-5", overview ? "gap-8 px-4" : "gap-5 px-3 md:px-4")}>
           {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
           {ready && (home || listing) && <>
@@ -803,26 +790,12 @@ export function Console({ account }) {
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
           {!home && !listing && !finding && !compactions && !compare.only && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
             {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : problem || isBlank(ready, connection) ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
-          {ready && !home && !listing && <ThreadPrimitive.Messages>
-              {({ message }) => {
-                const [entry] = getExternalStoreMessages(message) || [];
-                if (!entry) return null;
-                if (entry.activity) return entry.activity.type === "completion"
-                  ? <CompletionRow row={{ ...entry.activity, seat: seatOf(data.agents, entry.activity.agent) }} when={at => ago(at, now)} open={openAddress}/>
-                  : <ActivityRow row={entry.activity} when={at => ago(at, now)} now={now} goRun={goRun} openSession={openAddress} continued={entry.continued}/>;
-                return <ChatMessage message={entry.message} operator={data.operator} me={account.user?.login} now={now} open={openAddress} disabled={!ready || working} taskLinks={taskLinks}
-                  here={level === "session" ? selected.session : ""} continued={entry.continued}
-                  detail={level === "session" ? "" : agentDetail(data.agents.find(agent => agent.id === entry.message.from))} name={entry.message.from === selected.session ? "" : shortName(data.agents.find(agent => agent.id === entry.message.from))}
-                  act={payload => action("approve", payload, sentNotice(payload))} answer={(id, body) => action("reply", { question: id, body }, "Answer sent")}
-                  skip={payload => action("skip", payload, "Skipped")} setMode={changeMode}
-                  found={entry.message.id === finding ? showFound : undefined} stick={stick} replyFrom={finding ? undefined : target => setReplyTo(target)}/>;
-              }}
-            </ThreadPrimitive.Messages>}
-          {ready && watching && !finding && live.map(row => <LiveRow key={row.id} row={{ ...row, seat: seatOf(data.agents, row.agent) }} open={openAddress}/>)}
-          {ready && inline && !finding && !selected.subagent && <Working rows={rows} now={now} agents={data.agents}/>}
+          {ready && !home && !listing && (talk ? <talk.Messages entries={entries} agents={data.agents} operator={data.operator} me={account.user?.login} now={now} finding={finding} session={level === "session" ? selected.session : ""} disabled={!ready || working} taskLinks={taskLinks}
+            stick={stick} open={openAddress} goRun={goRun} replyFrom={setReplyTo} action={action} setMode={changeMode}/> : <PartNote failed={talkFailed} text="Loading conversation…" className="py-16"/>)}
+          {drawn && watching && !finding && live.map(row => <talk.LiveRow key={row.id} row={{ ...row, seat: seatOf(data.agents, row.agent) }} open={openAddress}/>)}
+          {drawn && inline && !finding && !selected.subagent && <talk.Working rows={rows} now={now} agents={data.agents}/>}
           <ChatContainerScrollAnchor/>
         </ChatContainerContent>
-        </ChatRuntimeProvider>
         <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 z-20 flex justify-center", pullSide === "top" ? "top-0" : "bottom-0")} style={{ transform: `translateY(${pullSide === "top" ? Math.min(pull, PULL_MAX_PX) - 44 : 44 - Math.min(pull, PULL_MAX_PX)}px)`, opacity: pull ? 1 : 0 }}>
           <span data-pull={pull >= PULL_THRESHOLD_PX ? "ready" : "pulling"} className={cn("grid size-9 place-items-center rounded-full bg-card text-muted-foreground shadow-raised", pull >= PULL_THRESHOLD_PX && "text-foreground")}>
             <RotateCw className="size-4" style={{ transform: `rotate(${pull * 4}deg)` }}/></span>
@@ -834,16 +807,15 @@ export function Console({ account }) {
       {prsView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"prs " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-3 py-3"><PrFlow/></div>}
       {factoryView && !patterns && !composing && <div ref={keepScroll} data-keep-scroll={"factory " + (selected.project || "")} className="min-h-0 flex-1 overflow-y-auto px-4 py-5"><FactoryPage key={project} project={project} tasks={data.tasks?.tasks} agents={data.agents} now={now} action={action} openTask={(at, id) => navigate({ project: at, level: "tasks", task: id })}/></div>}
       {noticeIn === "main" && actionNotice}
-      {!composing && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
+      {!composing && talk && queue.length > 0 && <section aria-label="Queued messages" className="mx-auto w-full max-w-3xl border-t bg-background">
         <h2 className="px-3 py-1 text-xs font-medium text-muted-foreground">Queued messages ({queue.length})</h2>
         <ul className="max-h-48 overflow-y-auto">
-          {queue.map(message => <QueueRow key={project + ":" + message.id} message={message} disabled={working || Boolean(message.by && message.by !== account.user?.login)}
+          {queue.map(message => <talk.QueueRow key={project + ":" + message.id} message={message} disabled={working || Boolean(message.by && message.by !== account.user?.login)}
             change={(item, queueAction, body) => action("queue", { target: item.to, id: item.id, queueAction, body },
               { edit: "Queue updated", cancel: "Message canceled", steer: "Sending now" }[queueAction])}/>)}
         </ul>
       </section>}
-      {!home && !listing && !patterns && !threadsView && !settingsView && !factoryView && !tasksView && !prsView && !composing && (!comparingTab || compare.asking) && <ChatRuntimeProvider key={requested + ":" + composeTask} entries={NO_ENTRIES} operator={data.operator} onSend={body => sendBridgeRef.current?.(body)}>
-        <Composer sendBridgeRef={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing || compare.held || (level === "thread" && !currentThread)} picker={compare.picker} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
+      {!home && !listing && !patterns && !threadsView && !settingsView && !factoryView && !tasksView && !prsView && !composing && (!comparingTab || compare.asking) && talk && <talk.ChatComposer key={requested + ":" + composeTask} operator={data.operator} bridge={sendBridgeRef} conversation={conversationKey(project, composeTask ? "#" + composeTask : level === "session" ? selected.session : level === "thread" ? "thread:" + selected.thread : "")} initialDraft={composeTask ? `#${composeTask} ` : ""} disabled={!ready || working || missing || compare.held || (level === "thread" && !currentThread)} picker={compare.picker} agents={data.agents} harnesses={data.harnesses} teams={data.teams} startable={data.startable} models={models} now={now} harness={level === "session" && agent?.peer || ""}
         placeholder={placeholder} routing={routing} watch={currentThread && !data.hosted && <WatchButton project={project} thread={currentThread} agents={data.agents || []} now={now}/>} urgentable replying={replyTo} cancelReply={() => setReplyTo(null)}
         onSend={async (body, urgent, command, sendAnyway, image) => {
           // Project chat never runs commands: a leading / there is ordinary chat.
@@ -862,8 +834,7 @@ export function Console({ account }) {
             if (composeHash && location.hash === composeHash) navigate({ project, level: "project" });
           }
           return sent;
-        }}/>
-      </ChatRuntimeProvider>}
+        }}/>}
     </main>
     {shownPanel && <SessionPanel wide={wide} tab={shownPanel} setTab={level === "session" ? setPanel : () => {}} close={closePanel} project={project} thread={currentThread} session={selected.session} diffRevision={panelDiffRevision}
       agent={{ name: sessionName, send: (body, sendAnyway) => action("send", { target: selected.session, body, literal: true, ...(sendAnyway ? { sendAnyway } : {}) }, "Notes sent") }}
