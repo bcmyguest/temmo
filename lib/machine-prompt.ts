@@ -9,6 +9,15 @@ export const SYSTEM_PROMPT_ENV = "TEMMO_SYSTEM_PROMPT";
 // Prompt text that harness machinery (task notifications, subagent hand-backs), other agents, or temmo produced.
 export const MACHINE_PREFIXES = ["<task-notification>", "[SYSTEM NOTIFICATION", "<agent-message", "<cross-session-message", "[temmo]", "Another Claude session sent a message", "[pulsar]", "<channel"];
 
+// What temmo appends to a session's first prompt for the agent alone: its address, how a sandbox hands in work
+// (lib/spawn.ts, runner/adapters/cli-sandbox.ts, lib/sandbox-pr.ts), and the lesson note (lib/lessons.ts).
+const AGENT_NOTE = /\n\n\[temmo\] (?:Your address is |Spawned agent: your address is |This sandbox has no git remote: )[^\n]*|\s*<temmo-lessons>[\s\S]*?<\/temmo-lessons>/g;
+
+/** A prompt without the notes temmo appended for the agent; a note the operator can act on, such as a failed worktree setup, stays. */
+export function withoutAgentNotes(prompt: string): string {
+  return prompt.replace(AGENT_NOTE, "");
+}
+
 /** True when prompt text came from harness machinery, another agent, or temmo itself. */
 export function machinePrompt(prompt: unknown): boolean {
   const text = typeof prompt === "string" ? prompt.trimStart() : "";

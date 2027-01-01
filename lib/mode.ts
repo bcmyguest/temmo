@@ -28,7 +28,7 @@ const HISTORY = "12h"; // how far back a read looks on the topic; the project re
 // The mode this machine last read for the project, beside its sessions, so a session with no record of its own knows it.
 const PROJECT_MODE_FILE = "operator-mode.json";
 export { AUTO_SCOPES, DEFAULT_AUTO_SCOPE, DEFAULT_MODE, MODES, parseMode, type Mode, type ModeRecord } from "./mode-record.ts";
-export { WAKE_ENV, WAKE_PROMPT, machinePrompt, operatorPrompt } from "./machine-prompt.ts";
+export { WAKE_ENV, WAKE_PROMPT, machinePrompt, operatorPrompt, withoutAgentNotes } from "./machine-prompt.ts";
 
 type ModeReadOptions = { poll?: (cfg: Cfg, topic: string, since: string) => Promise<Array<{ message: string }>> };
 

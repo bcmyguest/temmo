@@ -75,6 +75,8 @@ A project, session or thread chat opens at its newest message and follows it. Ev
 
 **Home** (`#home`, the landing page, the header's house button, or the sidebar logo) shows one card per session across every project: avatar, the thread or task title when it has one, else the name the harness set, with the `harness#label` address and the session's model beside it, project, state, last action (tool and summary), last active, "started by …", and running subagents nested under the card. A child session whose registry `parent` is listed nests under its parent. Cards group by state; Offline starts collapsed.
 
+With no project, Home and the Projects page show **No project yet** (`web/app/first-project.tsx`): start an agent in a git repo from a terminal, with the command of the first installed agent to copy. Home also offers [Open a repo](configuration.md).
+
 ### Session states
 
 Every screen takes a session's state from one rule, `sessionState` in `web/lib/session-state.js`. The first row that matches wins:
@@ -178,7 +180,7 @@ A **Go to agent** button sits on every Home card, its "started by" parent, each 
 
 A session's **Timeline** interleaves its direct thread and broadcast posts with its activity rows by time: each finished turn folds into one **Working on … · N steps** row, and its final reply shows as a bubble. Live tool calls show while a turn runs. The composer sits below. The project chat shows the broadcast topic, with a **finished** row per completed session turn (its first line of the final reply), a **failed** row per turn that failed for want of a login (its error's first line) and a **working on** row per busy session; tool calls stay out of it. **Raw activity** (the session's ⋯ menu) lists every tool call unfolded.
 
-Rows render by type: prompts as user bubbles, assistant text as Markdown, tool calls as an icon, the tool name, and a one-line summary (tap to see the input), results as a collapsed preview (tap to expand; **Full output** opens the attachment), and errors in red. A call and its result share a row when the harness supplies a call ID. A `compact` row marks a context compaction. **Working…** shows while an agent's latest event is a tool call without a result (for at most 15 minutes). The view follows the newest row like the chat and keeps the last 500 rows.
+Rows render by type: prompts as user bubbles, assistant text as Markdown, tool calls as an icon, the tool name, and a one-line summary (tap to see the input), results as a collapsed preview (tap to expand; **Full output** opens the attachment), and errors in red. Chat leaves out the notes temmo appends to a prompt for the agent alone: its address, the sandbox's git rules and the lesson list (`withoutAgentNotes` in `lib/machine-prompt.ts`). **Raw activity** keeps them. A call and its result share a row when the harness supplies a call ID. A `compact` row marks a context compaction. **Working…** shows while an agent's latest event is a tool call without a result (for at most 15 minutes). The view follows the newest row like the chat and keeps the last 500 rows.
 
 Use **Attach image** in the chat composer to preview and send a PNG, JPEG, GIF, or WebP image up to 15 MB, with an optional caption. Chat displays images inline in both directions. Tap a filename to open the full image. Use a text message to start a new agent or team with a tag.
 

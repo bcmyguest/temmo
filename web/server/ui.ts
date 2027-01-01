@@ -16,7 +16,7 @@ import { readAccountUsage, usageWarnPercent } from "../../lib/account-usage.ts";
 import { openRepo, OpenRepoError, repoChoices } from "../../lib/open-repo.ts";
 import { terminalHasDraft } from "../../lib/terminal-draft.ts";
 import { EventType } from "@ag-ui/core";
-import { AUTO_SCOPES, DEFAULT_MODE, MODES, latestMode, operatorPrompt, projectRecord, publishAfk, saveProjectMode, publishMode as publishModeAll, type ModeRecord } from "../../lib/mode.ts";
+import { AUTO_SCOPES, DEFAULT_MODE, MODES, latestMode, operatorPrompt, projectRecord, publishAfk, saveProjectMode, publishMode as publishModeAll, withoutAgentNotes, type ModeRecord } from "../../lib/mode.ts";
 import { DEFAULT_AWAY, explainMode, isIdleMinutes, AWAY_MODES } from "../../lib/mode-record.ts";
 import { buildEvent, encodeEnvelope, envelopeToEvent, projectEvent, readWireRecord } from "../../lib/agui.ts";
 import { ACTIVITY_BATCH, STREAM_ERROR } from "../lib/ui-events.js";
@@ -1120,7 +1120,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const first = new Map();
     for (const event of project.hub.events(project.activity)) {
       const item = activityItem(event);
-      if (item?.type === "prompt" && item.input && !first.has(item.agent)) first.set(item.agent, item.input);
+      if (item?.type === "prompt" && item.input && !first.has(item.agent)) first.set(item.agent, withoutAgentNotes(item.input));
     }
     return first;
   }
@@ -1510,7 +1510,6 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     return [...posts, ...direct].filter((item: Json) => !seen.has(item.id) && seen.add(item.id))
       .sort((a: Json, b: Json) => a.time - b.time || String(a.id).localeCompare(String(b.id)));
   }
-
 
   // Show system prompts and typed prompts in chat, with typed echoes removed.
   function terminalPrompts(activity: Json, sent: Json) {
