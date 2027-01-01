@@ -674,7 +674,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     const key = JSON.stringify([item.url, item.token]);
     if (!hubs.has(key)) {
       const hub = createHub(item, { keep: name => known.has(name),
-        hold: (name, candidates, later) => [...projects.values()].some(project => project.topic === name) ? holdOpenPrompts(candidates, later) : [] });
+        holdOf: name => [...projects.values()].some(project => project.topic === name) ? holdOpenPrompts : undefined });
       hubs.set(key, hub);
       searches.set(hub, createSearch(item, secretSeeds(env, [autoDefaults(env)?.tokenFile], [item.token, item.operatorToken])));
       hub.listen((name, events) => {

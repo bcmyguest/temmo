@@ -13,11 +13,11 @@ type Entry = { events: TransportEvent[]; held: TransportEvent[]; ids: Set<string
  * Picks, from events older than the window, those to keep readable: candidates in time order, later the events after them.
  * A closing event among the candidates or in later counts as well, so a prompt answered before it left the window is let go.
  */
-export type Hold = (topic: string, candidates: TransportEvent[], later: TransportEvent[]) => TransportEvent[];
+export type Hold = (candidates: TransportEvent[], later: TransportEvent[]) => TransportEvent[];
 type Listener = (topic: string, events: TransportEvent[]) => void;
 
 // One bus streaming subscription shared by every browser: history is fetched once per topic, then kept live.
-export function createHub(cfg: Cfg, { keep = () => false, hold }: { keep?: (topic: string) => boolean; hold?: Hold } = {}) {
+export function createHub(cfg: Cfg, { keep = () => false, holdOf = () => undefined }: { keep?: (topic: string) => boolean; holdOf?: (topic: string) => Hold | undefined } = {}) {
   const history = openHistory(cfg);
   const topics = new Map<string, Entry>();
   const listeners = new Set<Listener>();
@@ -41,9 +41,10 @@ export function createHub(cfg: Cfg, { keep = () => false, hold }: { keep?: (topi
     }
     const dropped = entry.events.splice(0, Math.max(0, entry.events.length - HISTORY_LIMIT));
     for (const ev of dropped) entry.ids.delete(ev.id);
+    const hold = holdOf(topic);
     if (hold && (dropped.length || (entry.held.length && added.length))) {
       // Held events are rechecked against what just arrived; dropped ones against what followed them.
-      entry.held = [...hold(topic, entry.held, added), ...(dropped.length ? hold(topic, dropped, entry.events) : [])].slice(-HISTORY_LIMIT);
+      entry.held = [...hold(entry.held, added), ...(dropped.length ? hold(dropped, entry.events) : [])].slice(-HISTORY_LIMIT);
     }
     if (added.length) for (const listener of listeners) listener(topic, added);
     return added;
@@ -101,10 +102,11 @@ export function createHub(cfg: Cfg, { keep = () => false, hold }: { keep?: (topi
         if (closed) return;
         if (events) history.add(topic, events);
         created.loaded = true;
-        // Older history is read once for what hold keeps, so an open prompt outlives a restart however much followed it.
+        // A topic with a hold has its older history read once, so an open prompt outlives a restart however much followed it.
+        const hold = holdOf(topic);
         const stored = hold ? history.events(topic) : history.events(topic, HISTORY_LIMIT);
         const recent = stored.slice(-HISTORY_LIMIT);
-        if (hold && stored.length > recent.length) created.held = hold(topic, stored.slice(0, -HISTORY_LIMIT), recent).slice(-HISTORY_LIMIT);
+        if (hold && stored.length > recent.length) created.held = hold(stored.slice(0, -HISTORY_LIMIT), recent).slice(-HISTORY_LIMIT);
         add(topic, recent, { replay: true });
         evict();
         schedule(RESUBSCRIBE_MS);

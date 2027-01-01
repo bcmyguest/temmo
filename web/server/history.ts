@@ -52,8 +52,8 @@ export function openHistory(cfg: StoreConfig): History {
   db.exec(`
     UPDATE OR IGNORE events SET topic = '${TOPIC_PREFIX}' || substr(topic, ${LEGACY_TOPIC_PREFIX.length + 1}),
       payload = CASE WHEN json_valid(payload) THEN json_set(payload, '$.topic', '${TOPIC_PREFIX}' || substr(topic, ${LEGACY_TOPIC_PREFIX.length + 1})) ELSE payload END
-      WHERE substr(topic, 1, ${LEGACY_TOPIC_PREFIX.length}) = '${LEGACY_TOPIC_PREFIX}';
-    DELETE FROM events WHERE substr(topic, 1, ${LEGACY_TOPIC_PREFIX.length}) = '${LEGACY_TOPIC_PREFIX}';
+      WHERE topic GLOB '${LEGACY_TOPIC_PREFIX}*';
+    DELETE FROM events WHERE topic GLOB '${LEGACY_TOPIC_PREFIX}*';
   `);
   const insert = db.prepare("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?)");
   const select = db.prepare("SELECT rowid AS sequence, payload FROM events WHERE topic = ? ORDER BY time, rowid");
