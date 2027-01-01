@@ -585,8 +585,8 @@ async function openDbosEngine({ pgUrl = "", now = Date.now, log = () => {}, appl
       await ready();
       const rows = await DBOS.listWorkflows({ workflowName: names, status: ["SUCCESS", "ERROR", "CANCELLED"], completedBefore: new Date(before).toISOString() });
       if (rows.length) await DBOS.deleteWorkflows(rows.map((r) => r.workflowID));
-      // Skipped-tick mirror rows outlive their visibility window; drop the old ones so the table stays small.
-      await pool.query("DELETE FROM ai_collab.skipped WHERE created_at < $1", [before]);
+      // Drop old skipped-tick rows so the table stays small, but only this engine's: others share the database.
+      await pool.query("DELETE FROM ai_collab.skipped WHERE created_at < $1 AND name = ANY($2)", [before, [...names, ...[...schedules.keys()].map(tickName)]]);
       return rows.length;
     },
     async drain(workflowId, topic) {
