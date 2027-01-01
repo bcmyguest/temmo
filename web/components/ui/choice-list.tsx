@@ -10,7 +10,7 @@ export type ChoiceOption = { label: string; description?: string; preview?: stri
 // The whole row is the radio or checkbox, filled when chosen; the list pulls out by the row's padding, so marks line up with the question.
 const ROW = cn("group flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
   "hover:bg-accent data-[checked]:picked",
-  "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-60 data-[disabled]:hover:bg-transparent");
+  "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-60 data-[checked]:data-[disabled]:opacity-100 data-[disabled]:hover:bg-transparent");
 const MARK = "mt-0.5 grid size-4 shrink-0 place-items-center border border-muted-foreground bg-background group-data-[checked]:border-selected-foreground group-data-[checked]:bg-selected-foreground";
 
 function Body({ id, option }: { id: string; option: ChoiceOption }) {

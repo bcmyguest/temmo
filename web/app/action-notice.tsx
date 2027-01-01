@@ -9,6 +9,7 @@ import { short } from "./chat-shared";
 import { Problem } from "./problem";
 
 const DONE_MS = 6_000;
+export const SAVING = "Saving…";
 
 export type Attempt = { path: string; payload: Record<string, unknown>; fallback: string; image?: File; kind?: string; turnEndAt?: number };
 type Failed = Failure & { id: number; key: string; at: string; attempt: Attempt };
@@ -19,7 +20,8 @@ export function useActionNotices() {
   const [failed, setFailed] = useState<Failed[]>([]);
   const count = useRef(0);
   useEffect(() => {
-    if (!notice) return;
+    // A change still on its way keeps its line until it is answered.
+    if (!notice || notice === SAVING) return;
     const timer = setTimeout(() => setNotice(""), DONE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -28,7 +30,7 @@ export function useActionNotices() {
     const key = failureKey(attempt.kind || attempt.path, attempt.payload);
     const id = ++count.current;
     setFailed(list => [...list.filter(item => item.key !== key), ...(read.ok ? [] : [{ ...read, id, key, at, attempt }])]);
-    if (!shown) return;
+    if (!shown) return setNotice(current => current === SAVING ? "" : current);
     setQuiet(false);
     setNotice(read.ok ? read.text : "");
   }, []);
@@ -71,6 +73,6 @@ export function ActionNotice({ notice, quiet, failed, at, disabled, retry, dismi
         </Problem>
       </div>)}
     </div>}
-    <div ref={line} role="status" tabIndex={-1} className={cn("px-1 text-center text-xs text-muted-foreground outline-none", quiet && "sr-only")}>{notice}</div>
+    <div ref={line} role="status" tabIndex={-1} className={cn("px-1 text-center text-xs text-muted-foreground outline-none", notice === SAVING && "py-2 text-sm text-foreground", quiet && "sr-only")}>{notice}</div>
   </div>;
 }

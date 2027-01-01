@@ -53,3 +53,13 @@ export function awayChoice(mode: string, scope: string | undefined, afk?: Afk): 
   const saved = afk?.away ?? DEFAULT_AWAY;
   return afkSource(mode, afk) === "away" ? { mode, ...(scope ? { scope } : {}), idle: saved.idle } : saved;
 }
+
+/** The state's mode, scope and afk once the operator's change is stored; the server's own rule is explainMode (lib/mode-record.ts). */
+export function afkAfter({ mode, scope, afk }: { mode: string; scope?: string; afk?: Afk }, change: AfkChange, now: number) {
+  if ("mode" in change) return { mode: change.mode, afkScope: change.scope, afk: afk && { ...afk, why: "manual" } };
+  const away = "away" in change ? change.away : afk?.away ?? DEFAULT_AWAY;
+  const promptAt = afk?.promptAt;
+  if ("away" in change && afk?.why === "manual" || !promptAt) return { mode, afkScope: scope, afk: { ...afk, away, why: "away" in change ? afk?.why : "no-signal" } };
+  if (now < promptAt + away.idle * 60_000) return { mode: "off", afkScope: undefined, afk: { ...afk, away, why: "present" } };
+  return { mode: away.mode, afkScope: away.scope, afk: { ...afk, away, why: "idle" } };
+}
