@@ -13,7 +13,7 @@ import { groupBoard, splitStopped } from "@/lib/factory-groups";
 import { stoppedNote } from "@/lib/task-board";
 import { ownerStatesOf } from "@/lib/session-state";
 import type { Agent } from "@/lib/thread-groups";
-import { askFactory, FactoryControl, type FactoryStatus } from "./factory-control";
+import { askFactory, FactoryControl, RESTARTING, SAVED, useTell, type FactoryStatus } from "./factory-control";
 import { agentLabel } from "./thread-agent-line";
 import type { Sent } from "./answer-line";
 import { TaskQuestionCard } from "./tasks";
@@ -133,7 +133,9 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
   const [view, setView] = useState<View>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState({ text: "", failed: false });
+  const [waiting, setWaiting] = useState(false);
+  const tell = useTell(project);
   const [sheet, setSheet] = useState(false);
   const [stale, setStale] = useState(false);
   const [settled, setSettled] = useState({ refreshing: false });
@@ -192,11 +194,15 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
     : [`${home.landedToday.length} landed today`, tick].filter(Boolean).join(" · ");
   const change = async (state: "running" | "draining") => {
     setBusy(true);
-    setMessage("");
-    const result = await askFactory(project, { state });
+    setMessage({ text: "", failed: false });
+    const result = await askFactory(project, { state }, fetch, () => setWaiting(true));
     setBusy(false);
+    setWaiting(false);
     if (result.ok) setView(last => last.kind === "ready" ? { kind: "ready", data: { ...last.data, status: result.status } } : last);
-    else setMessage("Not saved: " + result.error);
+    const text = result.ok ? SAVED : "Not saved: " + result.error;
+    tell(text, !result.ok, () => setMessage({ text, failed: !result.ok }));
+    // A restart failed the page's last read too, so its warning goes with the next one.
+    if (result.ok && stale) refresh();
   };
   const closeSheet = (open: boolean) => {
     setSheet(open);
@@ -210,14 +216,14 @@ export function FactoryPage({ project, tasks = [], agents = [], now, action, ope
         <p className="text-sm text-muted-foreground">{subline}</p>
       </div>
       {running
-        ? <button type="button" disabled={busy} onClick={() => change("draining")} className={LINK}>Pause</button>
-        : <button type="button" disabled={busy} onClick={() => change("running")} className={cn(LINK, SOLID)}>Start</button>}
+        ? <button type="button" disabled={busy} onClick={() => change("draining")} className={LINK}>{waiting ? RESTARTING : "Pause"}</button>
+        : <button type="button" disabled={busy} onClick={() => change("running")} className={cn(LINK, SOLID)}>{waiting ? RESTARTING : "Start"}</button>}
       <button type="button" onClick={() => setSheet(true)} aria-label={`Factory settings for ${project}`} title="Settings" className={cn(LINK, "size-11 shrink-0 px-0")}>
         <Settings2 aria-hidden className="size-5"/>
       </button>
     </div>
     {stale && <p role="status" className="mt-2 text-sm text-muted-foreground">Could not refresh the factory. Showing the last loaded state.</p>}
-    {message && <p role="alert" className="mt-2 text-sm text-destructive">{message}</p>}
+    <div role="status" className="text-sm">{message.text && <p role={message.failed ? "alert" : undefined} className={cn("mt-2", message.failed && "text-destructive")}>{message.text}</p>}</div>
     {home.needsYou.length > 0 && <Section title="Needs you" count={home.needsYou.filter(item => !sentTo(item.id)?.done).length}>
       {/* The Decisions page's question card and answer action: the same safeguards and no second answer path. */}
       <div className="space-y-3">{home.needsYou.map(item => {
