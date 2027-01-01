@@ -36,5 +36,5 @@ export const RUNNER_MODE_SUMMARIES = {
 
 /** What each harness's own name for a runner mode is, for a picker that has to be specific (Cursor's Smart Auto). */
 export const HARNESS_MODE_NAMES = {
-  cursor: { auto: "Smart Auto", "full-access": "Run everything" },
+  cursor: { auto: "Smart Auto" },
 };

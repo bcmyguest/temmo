@@ -3,6 +3,7 @@
 import { fuzzyRank } from "./fuzzy.js";
 import { MODE_LABELS, startModes } from "./start-mode.js";
 import { modelsOf } from "./start-default.js";
+import { HARNESS_MODE_NAMES } from "./permission-modes.js";
 
 export const HARNESS_LABELS = { claude: "Claude Code", codex: "Codex", cursor: "Grok", opencode: "OpenCode", pi: "pi" };
 /** The place pill's short label, and the full name its menu and aria-label use. */
@@ -102,6 +103,12 @@ export function moveActive(active, delta, length) {
 export function activeModel(listed, active) {
   if (!listed.length) return null;
   return listed[Math.min(Math.max(active, 0), listed.length - 1)];
+}
+
+/** What the permission pill calls a mode; full access names what it reaches, whatever the harness calls it. */
+export function permissionName(mode, harness, sandboxed = false) {
+  if (mode === "full-access") return sandboxed ? "Full access inside the sandbox" : "Full access to this machine";
+  return HARNESS_MODE_NAMES[harness]?.[mode] || mode;
 }
 
 /**
