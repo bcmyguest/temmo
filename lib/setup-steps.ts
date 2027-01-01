@@ -9,8 +9,9 @@ import { installedServices } from "./names.ts";
 import { OPENSHELL_INSTALL, OPENSHELL_NEEDS } from "./openshell-install.ts";
 import { askYesNo, phone } from "./phone.ts";
 import { originFromKey, planServe, serveStatus, tailscaleState } from "./phone-serve.ts";
+import { piMissing, piVersionProblem } from "./pi.ts";
 import { pgPasswordFile, pgReachable, postgresCommand } from "./postgres.ts";
-import { DOCKER_INSTALL } from "./setup-prereqs.ts";
+import { DOCKER_ACCESS, DOCKER_INSTALL, dockerRefused } from "./setup-prereqs.ts";
 import { type Part, type Run, type ServiceContext, type Which, POSTGRES_UP, WITHOUT_SANDBOX, checkSandbox, sandboxReport } from "./setup-services.ts";
 import { uiOriginSetting } from "./ui-origin.ts";
 
@@ -59,10 +60,15 @@ export async function startPostgres({ env, run, which, say }: Machine): Promise<
   if (external) { say("postgres: the server named by TEMMO_PG_HOST or TEMMO_PG_PORT does not answer"); return { up: false }; }
   if (!which("docker", env)) { say("postgres: not started; it needs Docker"); return { up: false, fix: DOCKER_INSTALL }; }
   say("postgres: starting it in Docker; the first run downloads its image");
-  const code = postgresCommand(["up"], { env, run: (cmd, args) => run(cmd, args, { env }) });
+  let refused = false;
+  const code = postgresCommand(["up"], { env, run: (cmd, args) => {
+    const r = run(cmd, args, { env });
+    refused = r.code !== 0 && dockerRefused(r.stderr);
+    return r;
+  } });
   if (code === 0 && await until(() => pgReachable(env), PG_START_MS)) { say("postgres: running"); return { up: true }; }
   say(code === 0 ? "postgres: started, but it does not answer" : "postgres: Docker could not start it");
-  return { up: false, fix: POSTGRES_UP };
+  return { up: false, fix: refused ? DOCKER_ACCESS : POSTGRES_UP };
 }
 
 /** Offers OpenShell's own installer, runs it on the terminal after a yes, and checks the sandbox again. */
@@ -123,4 +129,11 @@ export async function phoneAccess({ env: base, uiUrl, uiWorks, uiAnswers, run, w
   const origin = uiOriginSetting(env);
   say(`phone: on, at ${origin}\n\n${await qr(origin)}\n`);
   return { part: { works: true, note: "on" }, next: `on your phone, signed in to the same tailnet, scan the code or open ${origin}` };
+}
+
+// pi installs nothing: the runner loads lib/pi-extension.mjs with -e and pi's built-in MCP serves the tools (docs/pi.md).
+export function piNote(installed: boolean, run: Run): string {
+  if (!installed) return piMissing();
+  const r = run("pi", ["--version"], { env: { PI_OFFLINE: "1" } });
+  return piVersionProblem(`${r.stdout}\n${r.stderr}`) || "nothing to install; the runner loads the temmo extension with -e and pi's built-in MCP serves the tools";
 }

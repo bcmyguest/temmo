@@ -9,7 +9,7 @@
 
 A team of coding agents, sandboxed on your own machine, turns your backlog into pull requests.
 
-The sandbox is NVIDIA OpenShell, an optional install. Without it, agents run directly on your machine.
+The team is the factory: some agents plan, some build, some review. Agents started by agents, and builders (one agent working alone on one task), run only in a sandbox, [NVIDIA OpenShell](https://docs.nvidia.com/openshell/latest/about/installation). Setup offers to install it; without it they do not run. Only a session you start yourself can run outside the sandbox, as you.
 
 [![npm](https://img.shields.io/npm/v/@temmo/cli)](https://www.npmjs.com/package/@temmo/cli) [![License](https://img.shields.io/github/license/bcmyguest/temmo)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/bcmyguest/temmo)](https://github.com/bcmyguest/temmo)
 
@@ -32,15 +32,17 @@ Your coding agents keep working while you're away from the keyboard. Temmo runs 
 Linux host; macOS not yet. You need Node 24+, Docker, and at least one agent CLI on `PATH`.
 
 ```sh
-npx @temmo/cli setup
+npx @temmo/cli@latest setup
 ```
 
 Setup starts Postgres in Docker, installs Temmo for each agent it finds, and starts the app. Then it asks two questions, and does neither without your yes:
 
-- **Install the sandbox?** It shows the exact command first: NVIDIA's OpenShell installer, pinned to the release Temmo is tested with, which asks for your admin password.
+- **Install the sandbox?** It shows the exact command first: NVIDIA's OpenShell installer, pinned to the release Temmo is tested with, which asks for your admin password. The address is the one in [NVIDIA's OpenShell docs](https://docs.nvidia.com/openshell/latest/about/installation).
 - **Open the app on your phone?** With [Tailscale](https://tailscale.com/download) signed in on this machine and your phone, setup serves the app to your tailnet only, and prints the address and a QR code.
 
 It ends with what works, what does not, and the next step. Start an agent in any git repo and it shows up in the phone app. You can run setup again safely; it skips any step that has already finished.
+
+`npx @temmo/cli@latest uninstall` lists what setup installed, removes it after a yes, and keeps your data ([Uninstall](docs/quick-start.md#uninstall)).
 
 ### Sandbox
 

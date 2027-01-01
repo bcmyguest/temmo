@@ -17,7 +17,7 @@ export const BUILDER_HARNESSES = Object.freeze(["cursor", "codex", "claude", "op
 
 export const DEFAULT_MODEL = { cursor: FALLBACK_MODEL, codex: "gpt-6.2-sol", claude: "haiku", opencode: "opencode/deepseek-v4.1-flash-free" };
 
-const UNIT_PREFIX = "builder-";
+export const UNIT_PREFIX = "builder-";
 
 export const ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 

@@ -51,7 +51,7 @@ test("a service that systemd starts but that never answers is not called running
   const text = await m.setup();
   assert.doesNotMatch(text, /^(bus|runner): running/m);
   assert.match(text, /^runner: started temmo-runner, but it does not answer: Postgres is not running$/m);
-  assert.match(text, /next step: npx -p @temmo\/cli temmo postgres up/);
+  assert.match(text, /next step: npx -p @temmo\/cli@latest temmo postgres up/);
 });
 
 test("an existing runner unit is kept, and one that does not answer gets the restart command", async () => {

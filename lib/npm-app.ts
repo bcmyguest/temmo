@@ -5,6 +5,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { PACKAGE_NAME } from "./names.ts";
 import { readJson } from "./store.ts";
 
 type Run = (cmd: string, args: string[], opts: { cwd: string }) => { code: number; stdout: string; stderr: string };
@@ -27,8 +28,8 @@ export function appCli(root: string, home: string | undefined) {
   if (!home || !fs.existsSync(path.join(root, NPM_LOCK))) return { cli: "", note: "" };
   const app = appDir(home);
   const cli = path.join(app, "scripts", "temmo.mjs");
-  if (!fs.existsSync(cli)) return { cli: "", note: `temmo: ${versionOf(root)} is not set up yet: run temmo setup` };
-  const note = versionOf(app) === versionOf(root) ? "" : `temmo: running ${versionOf(app)}; run temmo setup to switch to ${versionOf(root)}`;
+  if (!fs.existsSync(cli)) return { cli: "", note: `temmo: ${versionOf(root)} is not set up yet: run npx ${PACKAGE_NAME}@${versionOf(root)} setup` };
+  const note = versionOf(app) === versionOf(root) ? "" : `temmo: running ${versionOf(app)}; run npx ${PACKAGE_NAME}@${versionOf(root)} setup to switch to ${versionOf(root)}`;
   return { cli, note };
 }
 

@@ -78,7 +78,7 @@ export function unitsDir(env: Env): string {
 }
 
 /** Effective [Service] WorkingDirectory and ExecStart across unit and drop-ins. */
-function parseService(unitText: string, dropIns: string[]): ServiceLines {
+export function parseService(unitText: string, dropIns: string[]): ServiceLines {
   let workingDirectory: string | null = null;
   let execStart: string[] = [];
   let killMode = "";

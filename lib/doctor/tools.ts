@@ -1,4 +1,5 @@
 /** The tool checks: git, gh, and at least one agent CLI on PATH. */
+import { hasLogin, loginNeed } from "../agent-login.ts";
 import { foreignCursor } from "../cursor-install.ts";
 import { HARNESSES, installedHarness } from "../setup.ts";
 import type { DoctorCheck } from "./types.ts";
@@ -22,11 +23,14 @@ export const checkGh: DoctorCheck = ({ env, run, which }) => {
     : { part: "gh", status: "warn", found: "not signed in", fix: "gh auth login" };
 };
 
-/** The agent CLIs setup can install plugins for; warns only when none is on PATH. */
-export const checkHarnesses: DoctorCheck = ({ env, which }) => {
+/** The agent CLIs setup can install plugins for; warns when none is on PATH or one is signed out. */
+export const checkHarnesses: DoctorCheck = async ({ env, which }) => {
   const found = HARNESSES.filter((h) => installedHarness(h, env, which)).map((h) => h.peer);
   const foreign = found.includes("cursor") ? "" : foreignCursor(which("cursor-agent", env));
   if (foreign) return { part: "agents", status: "warn", found: [...found, foreign].join(", "), fix: "install the Cursor CLI (https://cursor.com/install), then temmo setup" };
+  const logins = await Promise.all(found.map((peer) => hasLogin(peer, env)));
+  const out = found.filter((_, i) => logins[i] === false);
+  if (out.length) return { part: "agents", status: "warn", found: found.map((peer) => (out.includes(peer) ? `${peer} (not signed in)` : peer)).join(", "), fix: out.map((peer) => loginNeed(peer, { env }).command).join("; ") };
   return found.length
     ? { part: "agents", status: "ok", found: found.join(", ") }
     : { part: "agents", status: "warn", found: "no agent CLI on PATH (claude, codex, agent, opencode, pi)", fix: "install one of claude, codex, agent (Cursor), opencode, then temmo setup" };

@@ -57,7 +57,7 @@ export function setPhoneOrigin(env: Env, origin: string | null, serveAdded = fal
 }
 
 /** The stored phone record, or null when there is none or it is not the shape temmo wrote. */
-function phoneRecord(env: Env): PhoneRecord | null {
+export function phoneRecord(env: Env): PhoneRecord | null {
   const existing = readJson<Record<string, unknown>>(defaultsFile(env));
   const rec = existing && typeof existing === "object" ? existing.phone : undefined;
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) return null;

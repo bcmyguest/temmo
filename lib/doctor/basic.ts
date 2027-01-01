@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { configDir, listProjects } from "../config.ts";
-import { appCli, NPM_LOCK } from "../npm-app.ts";
+import { appCli, appDir, NPM_LOCK } from "../npm-app.ts";
 import { readJson } from "../store.ts";
 import type { DoctorCheck } from "./types.ts";
 
@@ -40,11 +40,12 @@ export const checkProjects: DoctorCheck = ({ env }) => {
   const projects = listProjects(env);
   return projects.length
     ? { part: "projects", status: "ok", found: `${projects.length}: ${projects.slice(0, SHOWN).map((p) => p.project).join(", ")}${projects.length > SHOWN ? ", …" : ""}` }
-    : { part: "projects", status: "warn", found: "no projects recorded", fix: "temmo setup" };
+    : { part: "projects", status: "warn", found: "no projects recorded", fix: "start an agent in a git repo; the repo then joins by itself" };
 };
 
 /** The running copy against the app temmo setup installed; appCli's note carries both findings. */
 export const checkVersion: DoctorCheck = ({ root, home }) => {
+  if (path.resolve(root) === path.resolve(appDir(home))) return { part: "version", status: "ok", found: `${readJson<{ version?: string }>(path.join(root, "package.json"))?.version}, the app setup installed` };
   if (!existsSync(path.join(root, NPM_LOCK))) return { part: "version", status: "ok", found: "dev checkout, no installed app to compare" };
   const note = appCli(root, home).note;
   return note

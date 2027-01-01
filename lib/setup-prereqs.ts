@@ -11,6 +11,8 @@ export interface Harness { peer: string; bin: string; fallback?: string }
 
 const DOCKER_TIMEOUT_MS = 15_000;
 export const DOCKER_INSTALL = "install Docker: https://docs.docker.com/engine/install/";
+// From Docker's own page; the group is as powerful as root there, so this is said and never run.
+export const DOCKER_ACCESS = "let your user reach Docker: sudo usermod -aG docker $USER, then log out and back in (members of that group can act as root: https://docs.docker.com/engine/install/linux-postinstall/)";
 export const HARNESSES: Harness[] = [
   { peer: "claude", bin: "claude" },
   { peer: "codex", bin: "codex" },
@@ -43,10 +45,14 @@ export function nodeTooOld(version: string = process.versions.node): boolean {
   return Number.parseInt(version, 10) < wantedNode();
 }
 
+/** Whether Docker runs but refuses this user its socket. */
+export const dockerRefused = (stderr: string): boolean => /permission denied/i.test(stderr) && /docker/i.test(stderr);
+
 // Asks the daemon through compose, so one call finds a missing plugin, a stopped daemon and a user without access.
 function dockerProblem(env: NodeJS.ProcessEnv, run: Run, which: Which): string {
   if (!which("docker", env)) return `Docker, for Temmo's Postgres: ${DOCKER_INSTALL}`;
   const r = run("docker", ["compose", "ls"], { env, timeout: DOCKER_TIMEOUT_MS });
+  if (r.code !== 0 && dockerRefused(r.stderr)) return `Docker is installed, but refuses your user: ${DOCKER_ACCESS}`;
   return r.code === 0 ? "" : `Docker is installed, but does not work for you: ${r.stderr.trim().split("\n")[0] || `exit ${r.code}`}`;
 }
 

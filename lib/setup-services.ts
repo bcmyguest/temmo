@@ -43,7 +43,7 @@ const START_TIMEOUT_MS = 60_000;
 const NO_POSTGRES_TIMEOUT_MS = 5000;
 const POLL_MS = 250;
 const OPENSHELL_TIMEOUT_MS = 15_000;
-export const POSTGRES_UP = "npx -p @temmo/cli temmo postgres up";
+export const POSTGRES_UP = "npx -p @temmo/cli@latest temmo postgres up";
 
 /** The PATH a service gets: this shell's, without folders that npx or the login session deletes, then the usual ones. */
 export function servicePath(env: Env, execPath = process.execPath): string {
