@@ -26,7 +26,7 @@ type HookEntry = { command?: string; [key: string]: unknown };
 
 // Our entries in ~/.cursor/hooks.json are recognised by this path fragment, so reinstalling replaces them.
 // Entries an install from before the rename wrote (plugins/local/ai-collab) count as ours too.
-const OWN_HOOK = /\/plugins\/local\/(?:temmo|ai-collab)\/scripts\/(?:temmo|ai-collab)-hook/;
+export const OWN_HOOK = /\/plugins\/local\/(?:temmo|ai-collab)\/scripts\/(?:temmo|ai-collab)-hook/;
 
 // The package files only (lib/plugin-copy.ts); hooks/ is dropped because Cursor would also run the Claude hooks in it.
 function cleanCopy(src: string, dest: string): void {

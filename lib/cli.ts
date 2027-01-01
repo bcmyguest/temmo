@@ -47,6 +47,7 @@ import { threadListen, threadMessages } from "./thread-channels.ts";
 import { archiveIdleCli } from "./archive-idle-cli.ts";
 import { MESSAGES_MAX } from "./thread-channel-store.ts";
 import { runnerRequest, runnerSocket } from "./runner-request.ts";
+import { uninstall } from "./uninstall.ts";
 import { approvalCli } from "./approval-cli.ts";
 
 export const USAGE = `usage: temmo <command>
@@ -55,6 +56,9 @@ export const USAGE = `usage: temmo <command>
                               moves an ai-collab install to temmo (--force: even while runner turns run)
   doctor [--json]             read-only health check of this install: one line per part (ok, warn, fail) with the fix;
                               exit 1 when any part fails
+  uninstall [--yes] [--force] [--checkout]
+                              remove what setup installed, after listing it and a yes; keeps your data and names it, each with its removal command
+                              (--yes: ask nothing; --force: even while turns run; --checkout: even when the services run a git checkout)
   phone [--yes | --status | --off]
                               make the UI reachable from a phone over Tailscale: serve the UI port privately (never funnel),
                               store the https origin in defaults.json, print the address; --off removes only what it added
@@ -453,6 +457,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
 
   if (cmd === "setup") return setup(rest, { env, out, stdin: io.stdin || process.stdin });
   if (cmd === "doctor") return doctor(rest, { env, out });
+  if (cmd === "uninstall") return uninstall(rest, { env, out, stdin: io.stdin || process.stdin });
   if (cmd === "phone") return phone(rest, { env, out, err, stdin: io.stdin || process.stdin });
   if (cmd === "approval") return approvalCli(rest, { env, out, err });
   if (cmd === "postgres") return postgresCommand(rest, { env });

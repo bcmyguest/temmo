@@ -25,6 +25,12 @@ export function pgPasswordFile(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(configDir(env), "pg-password");
 }
 
+/** The folder that holds the Postgres data, owned by the container's user. */
+export function pgDataDir(env: NodeJS.ProcessEnv = process.env): string {
+  // oncebitten-ignore temmo-dirs-from-config: must equal the bind path in deploy/postgres/compose.yaml, which ignores XDG_STATE_HOME
+  return env.TEMMO_PG_DATA || path.join(env.HOME || os.homedir(), ".local", "state", "temmo", "postgres");
+}
+
 /** Creates the Postgres password file (0600) if absent; never overwrites. Returns {file, password, created}. */
 export function ensurePgPassword({ env = process.env }: { env?: NodeJS.ProcessEnv } = {}): PgPassword {
   const file = pgPasswordFile(env);
@@ -99,8 +105,7 @@ export function postgresCommand(argv: string[] = [], { env = process.env, run = 
   if (sub === "up") {
     ensurePgPassword({ env });
     // Docker creates a missing bind folder as root, with its parents, and Temmo keeps its own state in the parent.
-    // oncebitten-ignore temmo-dirs-from-config: must equal the bind path in deploy/postgres/compose.yaml, which ignores XDG_STATE_HOME
-    fs.mkdirSync(env.TEMMO_PG_DATA || path.join(env.HOME || os.homedir(), ".local", "state", "temmo", "postgres"), { recursive: true, mode: 0o700 });
+    fs.mkdirSync(pgDataDir(env), { recursive: true, mode: 0o700 });
   }
   const r = run("docker", args);
   if (r.stdout) process.stdout.write(r.stdout);

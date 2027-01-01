@@ -21,7 +21,7 @@ export const OPENCODE_PLUGIN_FILE = "temmo.js";
 export const MCP_NAME = "temmo";
 export const CODE_MCP_NAME = "temmo-code";
 // First line of the shim; a plugins/temmo.js without it belongs to someone else and is left alone.
-const SHIM_MARK = "// temmo-managed";
+export const SHIM_MARK = "// temmo-managed";
 
 /** OpenCode's global config folder: $XDG_CONFIG_HOME/opencode, else ~/.config/opencode. */
 export function opencodeConfigDir({ home = os.homedir(), env = {} }: { home?: string; env?: NodeJS.ProcessEnv } = {}): string {
