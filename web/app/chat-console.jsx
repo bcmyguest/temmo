@@ -55,7 +55,7 @@ import { conversationKey, views } from "@/lib/view-memory";
 import { Dot, StateText, WIDE, ago, peerOf, seatOf, short, useWide } from "./chat-shared";
 import { api, selection, signOut, streamOf } from "./chat-api";
 import { useConnection, useStream } from "./chat-stream";
-import { ConnectionLight, PageProblem, isBlank } from "./connection-light";
+import { ConnectionLight, PageProblem, Slow, isBlank } from "./connection-light";
 import { ActionNotice, useActionNotices, useOpenFailures } from "./action-notice";
 import { useExpected } from "./use-expected";
 import { AWAY_STATES, AfkToggle } from "./chat-sidebar";
@@ -754,7 +754,7 @@ export function Console({ account }) {
       </div>}
       {!patterns && !composing && (comparingTab ? <CompareView key={selected.thread} post={compare} project={project} thread={selected.thread} listed={currentThread} tab={comparingTab} setTab={showTab} back={() => showTab("chat")} open={openAddress} previews={data.previews}/> : tasksView ? <div key={project} ref={keepScroll} data-keep-in={"tasks " + project} className="contents"><TaskBoard {...boardProps} ViewMenu={wide ? undefined : TaskViewMenu} taskId={selected.task}/></div> : threadsView || projectsView || settingsView || factoryView || prsView ? null : <ChatContainerRoot key={inbox ? "inbox" : progressView ? "progress" : home ? "home" : listing ? "sessions" : compactions ? "history" : "conversation"} follow={feed && !finding} contextRef={stick} className="relative min-h-0 flex-1" onTouchStart={pullStart} onTouchMove={pullMove} onTouchEnd={pullEnd} onTouchCancel={() => pullTo(0)}>
         <ChatContainerContent key={requested + ":" + (selected.subagent || "") + finding} className={cn("mx-auto w-full max-w-3xl py-5", overview ? "gap-8 px-4" : "gap-5 px-3 md:px-4")}>
-          {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}</p>}
+          {!ready && (home || listing || compactions) && !problem && !isBlank(ready, connection) && <p className="py-16 text-center text-sm text-muted-foreground">{compactions ? "Loading history…" : "Loading sessions…"}<Slow key={requested}/></p>}
           {ready && (home || listing) && <>
             {home && data.unavailable?.length > 0 && <p role="alert" className="text-xs text-destructive">Unavailable: {data.unavailable.join(", ")}</p>}
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
@@ -789,7 +789,7 @@ export function Console({ account }) {
           </>}
           {ready && compactions && <CompactionMap agents={data.agents || []} now={now}/>}
           {!home && !listing && !finding && !compactions && !compare.only && (!ready || (thread.length + live.length === 0 && queue.length === 0)) && <p className="py-16 text-center text-sm text-muted-foreground">
-            {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : problem || isBlank(ready, connection) ? "" : watching ? "Loading project chat…" : "Loading conversation…"}</p>}
+            {ready ? (level === "session" && selected.subagent ? "That subagent run is not in the recent activity." : ended ? "This session has ended, and the recent history holds none of its messages." : "No messages yet.") : problem || isBlank(ready, connection) ? "" : watching ? "Loading project chat…" : "Loading conversation…"}{!ready && !problem && !isBlank(ready, connection) && <Slow key={requested}/>}</p>}
           {ready && !home && !listing && (talk ? <talk.Messages entries={entries} agents={data.agents} operator={data.operator} me={account.user?.login} now={now} finding={finding} session={level === "session" ? selected.session : ""} disabled={!ready || working} taskLinks={taskLinks}
             stick={stick} open={openAddress} goRun={goRun} replyFrom={setReplyTo} action={action} setMode={changeMode}/> : <PartNote failed={talkFailed} text="Loading conversation…" className="py-16"/>)}
           {drawn && watching && !finding && live.map(row => <talk.LiveRow key={row.id} row={{ ...row, seat: seatOf(data.agents, row.agent) }} open={openAddress}/>)}

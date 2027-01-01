@@ -11,6 +11,8 @@ const SAID = { off: "", yellow: "Reconnecting", red: "No connection", green: "Co
 // Red is also longer and yellow also pulses, so the colour is not the only sign.
 const LOOK = { off: "", yellow: "w-6 bg-amber-500 motion-safe:animate-pulse dark:bg-amber-300", red: "w-12 bg-destructive", green: "w-6 bg-live" };
 
+const SLOW_MS = 5_000;
+
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const span = (ms: number) => ms < 60_000 ? Math.max(1, Math.round(ms / 1000)) + "\u00a0s" : ms < 3600_000 ? Math.round(ms / 60_000) + "\u00a0min" : Math.round(ms / 3600_000) + "\u00a0h";
 
@@ -47,8 +49,15 @@ export function ConnectionLight({ connection, freshAt, now, retry }: { connectio
   </div>;
 }
 
-/** Whether the page has nothing to show for want of a connection. */
-export const isBlank = (ready: boolean, { light }: Connection) => !ready && (light === "yellow" || light === "red");
+/** Whether the page has nothing to show because the connection failed; a first answer that is only slow is still loading. */
+export const isBlank = (ready: boolean, { light, unanswered }: Connection) => !ready && (light === "red" || light === "yellow" && !unanswered);
+
+/** What a loading line adds once it has stood for 5 s. */
+export function Slow() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), SLOW_MS); return () => clearTimeout(timer); }, []);
+  return slow ? <span role="status"> This is taking longer than usual.</span> : null;
+}
 
 /** An error of the page itself, or, with nothing saved to show, why the page is empty. */
 export function PageProblem({ problem, ready, connection, retry }: { problem: string; ready: boolean; connection: Connection; retry: () => void }) {
