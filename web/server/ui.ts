@@ -108,6 +108,7 @@ import { projectInfo, setProjectName } from "./project-info.ts";
 import { createAuth, isOwnRequest, type Auth } from "./auth.ts";
 import { createHub } from "./hub.ts";
 import { createSearch } from "./search.ts";
+import { attachmentOwner, chatEvents, createHistoryReader, type HistoryReader } from "./history-reader.ts";
 import { maskCredentials, secretSeeds } from "../../lib/redact.ts";
 import { sendToThread } from "../../lib/thread-channels.ts"; import { attemptAddresses, sessionRunNames } from "../../lib/comparison.ts"; import { changeFollowUp, noteFollowUp } from "../../lib/compare-follow-ups.ts";
 import { readerCopy } from "../../lib/thread-listening.ts";
@@ -621,6 +622,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   const hubs = new Map();
   // One message index per hub, over that hub's history.
   const searches = new Map<Json, ReturnType<typeof createSearch>>();
+  const readers = new Map<Json, HistoryReader>();
   const known = new Set();
   // Projects deleted in this process; they stay hidden until the next start.
   const removed = new Set();
@@ -676,6 +678,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const hub = createHub(item, { keep: name => known.has(name),
         holdOf: name => [...projects.values()].some(project => project.topic === name) ? holdOpenPrompts : undefined });
       hubs.set(key, hub);
+      readers.set(hub, createHistoryReader(item));
       searches.set(hub, createSearch(item, secretSeeds(env, [autoDefaults(env)?.tokenFile], [item.token, item.operatorToken])));
       hub.listen((name, events) => {
         for (const project of projects.values()) {
@@ -2332,23 +2335,17 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // The archive endpoint remains usable while transport is down.
-  function history(request: Request, by: string | undefined, body: Json) {
+  async function history(request: Request, by: string | undefined, body: Json) {
     const { project, harness, session } = view(new URL(request.url));
     if (typeof body.query !== "string" || body.query.length > 200) reject(400, "Invalid search query");
     if (hiddenProjects().has(project.cfg.project)) reject(404, "Project is closed");
     const store = project.hub.history;
     const conversation = JSON.stringify([project.cfg.project, harness, session]);
     const reader = by?.toLowerCase() || "";
-    const topics = new Map();
     const sequences = new Map();
-    function events(topic: Json) {
-      if (!topics.has(topic)) {
-        const rows = store.events(topic);
-        for (const row of rows) sequences.set(row.id, row.sequence);
-        topics.set(topic, rows);
-      }
-      return topics.get(topic);
-    }
+    const stored = await chatEvents(readers.get(project.hub) as HistoryReader, project, { harness, session }, {
+      peers: rows => rows.map(activityItem).filter(Boolean).map(item => peerOf(item.agent)), inbox: peer => inboxOf(project, peer), replyOf: event => entry(event)?.replyOf });
+    const events = (topic: string) => { const rows = stored(topic); for (const row of rows) sequences.set(row.id, row.sequence); return rows; };
     const list = messages(project, { harness, session }, agents(project, lastMessages(project)), { events, archived: true });
     const incoming = new Map(list.filter(item => item.from !== "operator" && !item.system && item.kind !== "Reply")
       .map(item => [item.id, sequences.get(item.id)]));
@@ -2540,7 +2537,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const contentType = request.headers.get("content-type")?.split(";")[0].trim();
       const upload = action === "send" && contentType === "multipart/form-data";
       if (!upload && contentType !== "application/json") reject(415, "JSON required");
-      if (action === "history") return history(request, by, await payload(request));
+      if (action === "history") return await history(request, by, await payload(request));
       if (action === "search") return await searchMessages(await payload(request), request.signal);
       if (action === "around") return await messagesAround(await payload(request));
       const { input, attachment }: { input: Json; attachment?: Json } = upload ? await imagePayload(request) : { input: await payload(request) };
@@ -3321,30 +3318,26 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
     if (auth && !(request && auth.user(request))) return json(401, { error: "Sign in with GitHub" });
     const text = TEXT_FILE.test(name);
     if (!text && !FILE_NAME.test(name)) return new Response("Not found", { status: 404 });
-    for (const project of projects.values()) {
-      const topics = text ? [project.activity] : [project.topic, ...project.inboxes.values()];
-      const found = topics.some(topic => project.hub.history.events(topic).some((event: Json) => attachmentOf(event, { text })?.file === name));
-      if (!found) continue;
-      let cached = cachedAttachment(project.cfg, name);
-      if (!cached) {
-        cached = await ensureAttachment(project.cfg, name, { signal: request?.signal })
-          .catch(() => null);
-      }
-      if (!cached) return new Response("Attachment unavailable", { status: 502 });
-      const headers = {
-        "content-type": cached.type, "cache-control": hosted ? "no-store" : "private, max-age=3600",
-        "x-content-type-options": "nosniff", "content-disposition": "inline",
-        "content-length": String(cached.size),
-        ...(text ? { "content-security-policy": "sandbox; default-src 'none'" } : {}),
-      };
-      // A HEAD or a conditional request needs no body; send the same headers with no read.
-      if (request?.method === "HEAD") return new Response(null, { headers });
-      const ifNoneMatch = request?.headers?.get?.("if-none-match");
-      const etag = `"${name}-${cached.size}"`;
-      if (ifNoneMatch === etag) return new Response(null, { status: 304, headers: { ...headers, etag } });
-      return new Response(readAttachmentFile(cached) as Uint8Array<ArrayBuffer>, { headers: { ...headers, etag } });
+    const project = await attachmentOwner([...projects.values()], name, text, item => readers.get(item.hub) as HistoryReader);
+    if (!project) return new Response("Not found", { status: 404 });
+    let cached = cachedAttachment(project.cfg, name);
+    if (!cached) {
+      cached = await ensureAttachment(project.cfg, name, { signal: request?.signal })
+        .catch(() => null);
     }
-    return new Response("Not found", { status: 404 });
+    if (!cached) return new Response("Attachment unavailable", { status: 502 });
+    const headers = {
+      "content-type": cached.type, "cache-control": hosted ? "no-store" : "private, max-age=3600",
+      "x-content-type-options": "nosniff", "content-disposition": "inline",
+      "content-length": String(cached.size),
+      ...(text ? { "content-security-policy": "sandbox; default-src 'none'" } : {}),
+    };
+    // A HEAD or a conditional request needs no body; send the same headers with no read.
+    if (request?.method === "HEAD") return new Response(null, { headers });
+    const ifNoneMatch = request?.headers?.get?.("if-none-match");
+    const etag = `"${name}-${cached.size}"`;
+    if (ifNoneMatch === etag) return new Response(null, { status: 304, headers: { ...headers, etag } });
+    return new Response(readAttachmentFile(cached) as Uint8Array<ArrayBuffer>, { headers: { ...headers, etag } });
   }
 
   // Read-only Harness² lesson library of one project, most-reinforced first per harness; count=1 answers only how many. Sign-in applies as to the event stream.
@@ -3661,7 +3654,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       runTerminal.close();
       // A worker still open would write its index into a state directory the caller removes next.
       previews.stop();
-      return Promise.all([...searches.values()].map(search => search.close())).then(() => {});
+      return Promise.all([...searches.values(), ...readers.values()].map(item => item.close())).then(() => {});
     },
   };
 }

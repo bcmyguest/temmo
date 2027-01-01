@@ -186,7 +186,7 @@ Rows render by type: prompts as user bubbles, assistant text as Markdown, tool c
 
 Use **Attach image** in the chat composer to preview and send a PNG, JPEG, GIF, or WebP image up to 15 MB, with an optional caption. Chat displays images inline in both directions. Tap a filename to open the full image. Use a text message to start a new agent or team with a tag.
 
-`/api/file/<name>` serves a `text/plain` file only when an activity event in memory references it; chat topics still serve images only. Each file is downloaded into a local cache once and then read from disk, so reloads and extra devices cost no refetch ([one download per attachment](messaging.md#one-download-per-attachment)).
+`/api/file/<name>` serves a `text/plain` file only when a stored activity event carries it as its attachment; chat topics still serve images only. The newest 500 events per topic are checked in memory; older ones are read by a worker thread (`web/server/history-worker.ts`), which also answers `/api/history`, so a long lookup holds up no other request. Each file is downloaded into a local cache once and then read from disk, so reloads and extra devices cost no refetch ([one download per attachment](messaging.md#one-download-per-attachment)).
 
 ### What came of an action
 
