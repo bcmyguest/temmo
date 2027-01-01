@@ -21,6 +21,10 @@ const BATCH = 200;
 // Between batches the history's writer gets the lock and the disk to itself: without the pause its writes took up to 2 s.
 const PAUSE_MS = 50;
 const IDLE_MS = 2000;
+// New events after which the history's write-ahead log is moved into its file here, where the wait for the disk holds up nobody.
+const CHECKPOINT_EVENTS = 1000;
+// Rows indexed again at a start: a power cut can take the history's newest rows, and others then get their numbers.
+const REINDEX = 1000;
 // A write that fails, as on a full disk, waits four times longer after each failure, up to this.
 const RETRY_MAX_MS = 5 * 60_000;
 // Another server on the same state directory holds the index's lock only for one batch.
@@ -42,6 +46,7 @@ type Row = { id: string; thread: string; session: string; shared: 0 | 1; bus: 0 
 const { source, file, seeds, stamp } = workerData as { source: string; file: string; seeds: string[]; stamp: string };
 let reading: ReturnType<typeof openSource> | null = null;
 let opened: ReturnType<typeof prepareIndex> | null = null;
+let checkpointedAt = 0;
 let retryAt = 0;
 let retryMs = IDLE_MS;
 // A prompt or final text already sent over the bus with the same words shows once, as in the chat.
@@ -121,6 +126,7 @@ function prepareIndex() {
         COMMIT;`);
     }
     db.prepare("SELECT rowid FROM words LIMIT 1").get();
+    db.prepare("UPDATE meta SET value = MAX(0, value - ?) WHERE key = 'cursor'").run(REINDEX);
     return {
       db,
       cursor: db.prepare("SELECT value FROM meta WHERE key = 'cursor'"),
@@ -247,6 +253,22 @@ function catchUp(): boolean {
   }
 }
 
+/** Moves the history's write-ahead log into its file. One that a reader held up is tried again at the next tick. */
+function checkpoint(): void {
+  try {
+    reading ??= openSource();
+    const last = Number(reading.lastEvent.get()?.seq);
+    if (last - checkpointedAt < CHECKPOINT_EVENTS) return;
+    const db = new DatabaseSync(source);
+    try {
+      const { log, checkpointed } = db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get() as { log: number; checkpointed: number };
+      if (log === checkpointed) checkpointedAt = last;
+    } finally { db.close(); }
+  } catch (error) {
+    console.error(maskCredentials(`temmo-ui: history checkpoint: ${(error as Error).message.replaceAll(dirname(file) + sep, "")}`));
+  }
+}
+
 function answer(request: SearchRequest): Json {
   // New messages are few once the index has caught up, so a query sees them without waiting for the next tick.
   catchUp();
@@ -258,6 +280,7 @@ function answer(request: SearchRequest): Json {
 
 function pump(): void {
   const more = catchUp();
+  checkpoint();
   setTimeout(pump, more ? PAUSE_MS : Math.max(IDLE_MS, retryAt - Date.now()));
 }
 

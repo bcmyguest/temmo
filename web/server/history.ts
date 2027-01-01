@@ -19,6 +19,11 @@ export type History = {
   close: () => void;
 };
 
+/** The write-ahead log's size at which the server moves it into the file itself. The search worker does that much earlier, off the event loop. */
+const WAL_MAX_BYTES = 64 * 1024 * 1024;
+const PAGE_BYTES = 4096;
+const LOCK_WAIT_MS = 5000;
+
 type StoreConfig = { stateDir: string; url: string; token?: string };
 
 /** The history database of one bus. */
@@ -27,15 +32,37 @@ export function historyFile(cfg: StoreConfig): string {
   return join(cfg.stateDir, "ui-history", key + ".sqlite");
 }
 
+const modeOf = (db: DatabaseSync) => db.prepare("PRAGMA journal_mode").get()?.journal_mode;
+
+/** Opens the file in write-ahead mode, where storing an event does not wait for the disk. A file another program holds, or a file system that cannot do it, opens in the old mode. */
+function openFile(file: string): DatabaseSync {
+  const open = () => new DatabaseSync(file, { timeout: LOCK_WAIT_MS });
+  const db = open();
+  try {
+    // SQLite can report the mode as on and then fail every write, so this asks for the write lock too.
+    db.exec("PRAGMA journal_mode = WAL; BEGIN IMMEDIATE; COMMIT");
+    return db;
+  } catch (error) {
+    console.error(`temmo-ui: the event history stays in its old mode: ${(error as Error).message}`);
+  }
+  if (modeOf(db) !== "wal") return db;
+  db.close();
+  // Only a connection with the file to itself can leave write-ahead mode where the shared memory it needs is missing.
+  const alone = open();
+  try { alone.exec("PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = DELETE"); } catch { /* another program uses the file in this mode, so it works there */ }
+  alone.close();
+  return open();
+}
+
 export function openHistory(cfg: StoreConfig): History {
   const file = historyFile(cfg);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   closeSync(openSync(file, "a", 0o600));
-  const db = new DatabaseSync(file);
+  const db = openFile(file);
   // Set by close(): every prepared statement below is finalized then, so a read that arrives after it must not run.
   let closed = false;
   db.exec(`
-    PRAGMA busy_timeout = 5000;
+    ${modeOf(db) === "wal" ? `PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = ${WAL_MAX_BYTES / PAGE_BYTES}; PRAGMA journal_size_limit = ${WAL_MAX_BYTES};` : ""}
     CREATE TABLE IF NOT EXISTS events (
       topic TEXT NOT NULL, id TEXT NOT NULL, time REAL NOT NULL, payload TEXT NOT NULL,
       PRIMARY KEY (topic, id)
