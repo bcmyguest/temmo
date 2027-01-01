@@ -80,7 +80,8 @@ export async function repoChoices({ env = process.env, run = execRun, held = fal
   let github: RepoChoices["github"] = [];
   let githubError: string | null = null;
   const last = lastListed.get(run);
-  const listed = held ? { status: 0, stdout: last?.stdout ?? "[]", stderr: "" } : await run("gh", ["repo", "list", "--no-archived", "--limit", String(REPO_LIMIT), "--json", "nameWithOwner,pushedAt"], { encoding: "utf8", env });
+  const listed = held ? { status: 0, stdout: last?.stdout ?? "[]", stderr: "" } : await run("gh", ["repo", "list", "--no-archived", "--limit", String(REPO_LIMIT), "--json", "nameWithOwner,pushedAt"], { encoding: "utf8", env })
+    .catch((error: NodeJS.ErrnoException) => ({ status: null, stdout: "", stderr: error.code === "ENOENT" ? "gh is not installed" : error.message }));
   if (listed.status === 0) {
     try {
       github = (JSON.parse(String(listed.stdout)) as Json[])
