@@ -19,6 +19,7 @@ const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 const FIELD = "w-full min-w-0 rounded-md border bg-background px-3 text-sm max-md:text-base";
 // What lib/open-repo.ts answers when the gh command does not exist.
 const GH_MISSING = "gh is not installed";
+const FACTORY = "agents start on it by themselves within 10 minutes: they plan, write code and open pull requests. Temmo calls this the factory.";
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
@@ -132,13 +133,13 @@ export function OpenRepo({ opened }: { opened: (project: string) => void }) {
         <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{picked.clones ? "Clones to " + picked.clones + " · " + picked.detail : picked.detail}</p>
       </div>
       {picked.mission === true
-        ? <p className="text-sm">It has a MISSION.md, so the factory starts on its next tick.</p>
+        ? <p className="text-sm">Its MISSION.md says what to build, so {FACTORY}</p>
         : <div className="flex flex-col gap-2">
           <label htmlFor="open-repo-mission" className="text-sm font-medium">What should the factory build?</label>
           <textarea id="open-repo-mission" rows={5} maxLength={4000} value={mission} disabled={busy} onChange={(event) => setMission(event.target.value)}
             className={FIELD + " min-h-32 py-2 leading-relaxed"} aria-describedby="open-repo-mission-help"/>
           <p id="open-repo-mission-help" className="text-xs text-muted-foreground">
-            {picked.mission === null ? "Saved as MISSION.md unless the repo has one; " : "Saved as MISSION.md; "}the PM turns it into goals. Left empty, the factory waits.
+            Once you say what to build, {FACTORY} Your text is saved as MISSION.md. {picked.mission === null ? "If the repo already has one, that one is used." : "Leave it empty and no agent starts."}
           </p>
         </div>}
       <button type="submit" disabled={busy} className={BUTTON + " " + SOLID + " min-h-11 w-full"}>
