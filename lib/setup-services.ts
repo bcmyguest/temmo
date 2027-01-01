@@ -1,6 +1,6 @@
 /**
  * What `temmo setup` does with the three user services and OpenShell: writes a missing unit, starts it, and says
- * "running" only after the service itself answers. OpenShell is checked, never installed.
+ * "running" only after the service itself answers. OpenShell is only checked here; lib/setup-steps.ts installs it after a yes.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -31,6 +31,8 @@ export interface ServiceContext {
   env: Env; root: string; run: Run; which: Which;
   /** Whether Postgres answers; the bus and the runner exit without it and retry until it does. */
   pgUp: boolean;
+  /** The fix when Postgres is down; POSTGRES_UP when absent. */
+  pgFix?: string;
   /** Set when this run replaced the installed copy, whose services then restart. */
   upgrade: Upgrade | null;
 }
@@ -123,14 +125,14 @@ async function waitForAnswer(name: string, answers: () => Promise<boolean>, run:
 }
 
 /** Installs and starts one user service, or checks the one already installed; an existing unit is never rewritten. */
-export async function ensureService(service: Service, { env, root, run, which, pgUp, upgrade }: ServiceContext): Promise<Part> {
+export async function ensureService(service: Service, { env, root, run, which, pgUp, pgFix = POSTGRES_UP, upgrade }: ServiceContext): Promise<Part> {
   const { role, answers, prepare } = service;
   const name = installedServices(env, [role])[0];
   const unit = path.join(unitsDir(env), `${name}.service`);
   const where = service.where ? ` on ${service.where}` : "";
   const needsPg = role !== "ui" && !pgUp;
   const timeoutMs = needsPg ? NO_POSTGRES_TIMEOUT_MS : START_TIMEOUT_MS;
-  const silent = (did: string, fix: string): Part => ({ works: false, note: `${did}, but it does not answer${needsPg ? ": Postgres is not running" : ""}`, fix: needsPg ? POSTGRES_UP : fix });
+  const silent = (did: string, fix: string): Part => ({ works: false, note: `${did}, but it does not answer${needsPg ? ": Postgres is not running" : ""}`, fix: needsPg ? pgFix : fix });
   const restart = `systemctl --user restart ${name}`;
   const log = `journalctl --user -u ${name} -n 20`;
   if (fs.existsSync(unit)) {
@@ -230,6 +232,10 @@ export function checkSandbox(ctx: ServiceContext, runner: Part): Part {
   return { works: true, note: startPlaceSetting(env) === "openshell" ? "ready. Sessions you start in a git repo run in it" : "ready. Your startPlace setting puts sessions outside it unless you pick OpenShell" };
 }
 
+/** What runs unprotected without OpenShell. */
+export const WITHOUT_SANDBOX = `  Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access.
+  Agents you start in a terminal run as you either way.`;
+
 /** What setup prints about the sandbox: one line when it is ready, the fix when it is not, and how to install it when it is missing. */
 export function sandboxReport({ note, fix, lead }: Part): string {
   if (fix !== OPENSHELL_INSTALL) return `sandbox: ${note}${lead ? `\n  ${lead}: ${fix}` : ""}`;
@@ -238,8 +244,7 @@ Sandbox (recommended): not installed yet
   Install OpenShell, so sessions you start from the phone can run in a sandbox:
     ${OPENSHELL_INSTALL}
   ${OPENSHELL_NEEDS} Then run setup again to finish.
-  Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access.
-  Agents you start in a terminal run as you either way.`;
+${WITHOUT_SANDBOX}`;
 }
 
 /** The one-line note for user services that stop at logout; "" when lingering is already on or systemd is absent. */

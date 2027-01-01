@@ -451,7 +451,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     return 3;
   }
 
-  if (cmd === "setup") return setup(rest, { env, out });
+  if (cmd === "setup") return setup(rest, { env, out, stdin: io.stdin || process.stdin });
   if (cmd === "doctor") return doctor(rest, { env, out });
   if (cmd === "phone") return phone(rest, { env, out, err, stdin: io.stdin || process.stdin });
   if (cmd === "approval") return approvalCli(rest, { env, out, err });

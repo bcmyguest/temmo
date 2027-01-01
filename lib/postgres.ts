@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { configDir } from "./config.ts";
 
@@ -93,9 +94,14 @@ export function pgReachable(env: NodeJS.ProcessEnv = process.env): Promise<boole
 export function postgresCommand(argv: string[] = [], { env = process.env, run = defaultRun, composeFile = defaultComposeFile() }: { env?: NodeJS.ProcessEnv; run?: Run; composeFile?: string } = {}): number {
   const sub = argv[0] || "status";
   // oxlint-disable-next-line quality/no-known-value-widening -- looked up by the runtime subcommand
-  const args = ({ up: ["compose", "-f", composeFile, "up", "-d"], down: ["compose", "-f", composeFile, "down"], status: ["compose", "-f", composeFile, "ps"] } as Record<string, string[] | undefined>)[sub];
+  const args = ({ up: ["compose", "-f", composeFile, "up", "-d", "--wait"], down: ["compose", "-f", composeFile, "down"], status: ["compose", "-f", composeFile, "ps"] } as Record<string, string[] | undefined>)[sub];
   if (!args) { process.stderr.write(`postgres: unknown command ${sub}; use up, down or status\n`); return 2; }
-  if (sub === "up") ensurePgPassword({ env });
+  if (sub === "up") {
+    ensurePgPassword({ env });
+    // Docker creates a missing bind folder as root, with its parents, and Temmo keeps its own state in the parent.
+    // oncebitten-ignore temmo-dirs-from-config: must equal the bind path in deploy/postgres/compose.yaml, which ignores XDG_STATE_HOME
+    fs.mkdirSync(env.TEMMO_PG_DATA || path.join(env.HOME || os.homedir(), ".local", "state", "temmo", "postgres"), { recursive: true, mode: 0o700 });
+  }
   const r = run("docker", args);
   if (r.stdout) process.stdout.write(r.stdout);
   if (r.code !== 0) process.stderr.write(r.stderr || `postgres: docker ${sub} failed\n`);

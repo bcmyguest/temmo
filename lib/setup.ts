@@ -1,9 +1,8 @@
 /**
- * `temmo setup`: writes defaults.json with a bus token, installs the local message bus and every
- * detected harness plugin, the session runner and the UI user service, checks OpenShell, then prints phone-access steps
- * and a summary. Reruns skip finished steps.
+ * `temmo setup`: names missing prerequisites, starts Postgres, writes defaults.json with a bus token, installs the local
+ * message bus and every detected harness plugin, the session runner and the UI user service, then OpenShell and phone
+ * access (each after a yes; without a terminal it prints the steps) and a summary. Reruns skip finished steps.
  */
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -22,15 +21,19 @@ import { NPM_LOCK, appCurrent, appDir, installApp } from "./npm-app.ts";
 import { PLUGIN_COPY_MAX_BYTES, packPluginCopy, pluginUpdateCommands } from "./plugin-copy.ts";
 
 export { PLUGIN_COPY_MAX_BYTES, packPluginCopy };
-import { type Part, type Run, type RunOptions, type RunResult, type ServiceContext, type Which, busAnswers, checkSandbox, ensureService, lingerNote, runnerAnswers, runnerUnit, sandboxReport, servicePath, summary, uiAnswers, unitWord } from "./setup-services.ts";
+import { type Harness, HARNESSES, defaultRun, defaultWhich, missingPrerequisites } from "./setup-prereqs.ts";
+import { type SetupInput, installSandbox, isTerminal, keepThroughInterrupt, phoneAccess, startPostgres } from "./setup-steps.ts";
+import { type Part, type Run, type ServiceContext, type Which, busAnswers, checkSandbox, ensureService, lingerNote, runnerAnswers, runnerUnit, sandboxReport, servicePath, summary, uiAnswers, unitWord } from "./setup-services.ts";
+import { OPENSHELL_INSTALL } from "./openshell-install.ts";
 import { installCursorPlugin, packageRoot } from "./install-cursor.ts";
 import { installOpenCode } from "./install-opencode.ts";
 import { piMissing, piVersionProblem } from "./pi.ts";
 
-export interface Harness { peer: string; bin: string; fallback?: string }
+export { type Harness, HARNESSES, defaultRun, defaultWhich };
+
 interface Defaults { url?: string; tokenFile?: string; peers?: string }
 interface Flags { port?: string; "no-ui"?: boolean; "no-runner"?: boolean; agent?: string[]; force?: boolean }
-interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]>; answers?: Partial<Answers> }
+interface SetupOptions { env?: NodeJS.ProcessEnv; home?: string; out?: NodeJS.WritableStream; stdin?: SetupInput; run?: Run; which?: Which; root?: string; turns?: (env: NodeJS.ProcessEnv) => Promise<string[]>; answers?: Partial<Answers> }
 /** The live checks behind "running", injectable for tests. */
 interface Answers { bus: typeof busAnswers; runner: typeof runnerAnswers; ui: typeof uiAnswers }
 
@@ -44,30 +47,9 @@ const COPIED_ENV = "TEMMO_SETUP_COPIED";
 // Claude and Codex copy their marketplace folder; a checkout with worktrees once made a 42 GB plugin cache.
 const SHARE_DIR = [".local", "share", "temmo"];
 const OPTIONS = { port: { type: "string" }, "no-ui": { type: "boolean" }, "no-runner": { type: "boolean" }, agent: { type: "string", multiple: true }, force: { type: "boolean" } } as const;
-export const HARNESSES = [
-  { peer: "claude", bin: "claude" },
-  { peer: "codex", bin: "codex" },
-  // Cursor renamed its CLI to `agent`; the older `cursor-agent` still counts as installed.
-  { peer: "cursor", bin: "agent", fallback: "cursor-agent" },
-  { peer: "opencode", bin: "opencode" },
-  { peer: "pi", bin: "pi" },
-];
-
 /** Whether one harness's CLI is installed: its binary, or else the fallback name older installs use. */
 export function installedHarness(h: Harness, env: NodeJS.ProcessEnv, which: Which): string {
   return notForeign(which(h.bin, env) || (h.fallback ? which(h.fallback, env) : ""), env);
-}
-
-export function defaultRun(cmd: string, args: string[], opts: RunOptions = {}): RunResult {
-  const r = spawnSync(cmd, args, { encoding: "utf8", ...opts, env: { ...process.env, ...opts.env } });
-  return { code: r.status ?? 1, stdout: r.stdout || "", stderr: r.stderr || String(r.error?.message || "") };
-}
-
-export function defaultWhich(bin: string, env: NodeJS.ProcessEnv): string {
-  for (const dir of String(env.PATH || "").split(path.delimiter)) {
-    if (dir && fs.existsSync(path.join(dir, bin))) return path.join(dir, bin);
-  }
-  return "";
 }
 
 function writePrivate(file: string, text: string): void {
@@ -250,8 +232,9 @@ WantedBy=default.target
 }
 
 // Builds the UI when this copy has no build; returns why it failed, or "".
-function buildUi(root: string, run: Run): string {
+function buildUi(root: string, run: Run, say: (line: string) => void): string {
   if (fs.existsSync(path.join(root, "web", productionDistDir(path.join(root, "web")), "BUILD_ID"))) return "";
+  say("ui: building the web app; this takes a minute or more");
   const r = run(process.execPath, [path.join(root, "deploy", "build-ui.mjs")], { cwd: root, env: { NO_COLOR: "1" } });
   if (r.code === 0) return "";
   // Next names the cause first and ends with its own stack.
@@ -276,7 +259,7 @@ function repointUnits(root: string, app: string, env: NodeJS.ProcessEnv, { run, 
 }
 
 // Installs the package in its own folder and reruns setup from there.
-function relocate(root: string, home: string, env: NodeJS.ProcessEnv, argv: string[], { run, say }: { run: Run; say: (line: string) => void }): number {
+async function relocate(root: string, home: string, env: NodeJS.ProcessEnv, argv: string[], { run, say }: { run: Run; say: (line: string) => void }): Promise<number> {
   const app = appDir(home);
   if (!appCurrent(root, app)) {
     say(`install: copying temmo to ${app} and installing its dependencies`);
@@ -284,7 +267,7 @@ function relocate(root: string, home: string, env: NodeJS.ProcessEnv, argv: stri
     if (failed) { say(`install: ${failed}`); return 1; }
   }
   repointUnits(root, app, env, { run, say });
-  return run(process.execPath, [path.join(app, "scripts", "temmo.mjs"), "setup", ...argv], { stdio: "inherit", env: { [COPIED_ENV]: "1" } }).code;
+  return (await keepThroughInterrupt(() => run(process.execPath, [path.join(app, "scripts", "temmo.mjs"), "setup", ...argv], { stdio: "inherit", env: { [COPIED_ENV]: "1" } }))).code;
 }
 
 /** The harnesses to install: --agent names (comma or repeated), else every one on PATH; throws on an unknown name. */
@@ -297,10 +280,15 @@ function chosenHarnesses(agents: string[] | undefined, env: NodeJS.ProcessEnv, w
 }
 
 /** Runs setup and returns an exit code; run, which and root are injectable for tests. */
-export async function setup(argv: string[] = [], { env = process.env, home = env.HOME || os.homedir(), out = process.stdout, run = defaultRun, which = defaultWhich, root = packageRoot(import.meta.url) as string, turns = inFlight, answers = {} }: SetupOptions = {}): Promise<number> {
+export async function setup(argv: string[] = [], { env = process.env, home = env.HOME || os.homedir(), out = process.stdout, stdin, run = defaultRun, which = defaultWhich, root = packageRoot(import.meta.url) as string, turns = inFlight, answers = {} }: SetupOptions = {}): Promise<number> {
   const say = (line: string) => out.write(`${line}\n`);
   let flags: Flags;
   try { flags = parseArgs({ args: argv, options: OPTIONS, strict: true }).values; } catch (err) { say(`setup: ${(err as Error).message}`); return 2; }
+  const ask = stdin && isTerminal(stdin, out) ? stdin : null;
+  if (!env[COPIED_ENV]) {
+    const missing = missingPrerequisites({ env, run, which, needsDocker: !await pgReachable(env) });
+    if (missing.length) say(["Missing on this machine:", ...missing.map((line) => `  - ${line}`), "Setup does the rest now; rerun it once these are installed.", ""].join("\n"));
+  }
   // The rename stops the old units before it moves their dirs: a running service could recreate an old dir between the
   // move and its symlink and split the state. It runs before the npx relocation, which then lands in the new share dir.
   const homeEnv = { ...env, HOME: home };
@@ -319,8 +307,8 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   let defaults = readJson<Defaults>(defaultsFile);
 
   const { bus: askBus, runner: askRunner, ui: askUi } = { bus: busAnswers, runner: runnerAnswers, ui: uiAnswers, ...answers };
-  const pgUp = await pgReachable(env);
-  const ctx: ServiceContext = { env: homeEnv, root, run, which, pgUp, upgrade: env[COPIED_ENV] ? {
+  const pg = await startPostgres({ env: homeEnv, run, which, say });
+  const ctx: ServiceContext = { env: homeEnv, root, run, which, pgUp: pg.up, pgFix: pg.fix, upgrade: env[COPIED_ENV] ? {
     hold: async () => { if (flags.force) return []; await holdTurns(homeEnv, HOLD_MS); return turns(homeEnv); },
     release: () => releaseTurns(homeEnv),
   } : null };
@@ -374,7 +362,7 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   // A replaced copy has no UI build, so an installed UI is kept working even with --no-ui.
   const hasUi = fs.existsSync(path.join(unitsDir(homeEnv), `${installedServices(homeEnv, ["ui"])[0]}.service`));
   if (!flags["no-ui"] || (ctx.upgrade && hasUi)) {
-    const ui = await ensureService({ role: "ui", text: () => uiUnit(root, homeEnv), manual: `run \`npm run build && npm run ui\` in ${root}`, where: UI_URL, answers: () => askUi(UI_URL), prepare: () => (uiBuild = buildUi(root, run)), adopt: true }, ctx);
+    const ui = await ensureService({ role: "ui", text: () => uiUnit(root, homeEnv), manual: `run \`npm run build && npm run ui\` in ${root}`, where: UI_URL, answers: () => askUi(UI_URL), prepare: () => (uiBuild = buildUi(root, run, say)), adopt: true }, ctx);
     say(`ui: ${ui.note}`);
     parts.push(["web app", ui]);
   }
@@ -382,11 +370,17 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   const linger = lingerNote(ctx);
   if (linger) say(linger);
 
-  const sandbox: Part = flags["no-runner"] && !runner.works ? { works: false, note: "not set up. It needs the session runner" } : checkSandbox(ctx, runner);
-  say(sandboxReport(sandbox));
+  let sandbox: Part = flags["no-runner"] && !runner.works ? { works: false, note: "not set up. It needs the session runner" } : checkSandbox(ctx, runner);
+  if (ask && sandbox.fix === OPENSHELL_INSTALL) sandbox = await installSandbox({ ctx, runner, missing: sandbox, out, stdin: ask, say });
+  else say(sandboxReport(sandbox));
   parts.push(["sandbox", sandbox]);
+  let next = `open ${UI_URL} and follow the phone steps above`;
   // Without the app the phone steps lead nowhere; --no-ui skips the app, so it skips the steps too.
-  if (!uiBuild && !flags["no-ui"]) say(`
+  if (ask && !flags["no-ui"]) {
+    const phone = await phoneAccess({ env: homeEnv, uiUrl: UI_URL, uiWorks: parts.some(([name, part]) => name === "web app" && part.works), uiAnswers: askUi, run, which, out, stdin: ask, say });
+    parts.push(["phone access", phone.part]);
+    next = phone.next;
+  } else if (!uiBuild && !flags["no-ui"]) say(`
 Phone access (setup changes nothing on your network):
   1. Install Tailscale on this machine and your phone, both signed in to one tailnet.
   2. tailscale serve --bg --https=443 ${UI_URL}
@@ -395,6 +389,6 @@ Phone access (setup changes nothing on your network):
   4. Open that URL on your phone and add it to the home screen.`);
   // The app stays empty until an agent has run once in a git repo (auto-projects in lib/config.ts).
   const first = listProjects(env).length ? "" : "start an agent in a git repo, so the app has a project, then ";
-  say(summary(parts, flags["no-ui"] ? `${first}rerun setup without --no-ui when you want the phone UI` : `${first}open ${UI_URL} and follow the phone steps above`));
+  say(summary(parts, flags["no-ui"] ? `${first}rerun setup without --no-ui when you want the phone UI` : `${first}${next}`));
   return uiBuild ? 1 : 0;
 }

@@ -4,6 +4,8 @@
 
 | Message | Fix |
 |---|---|
+| `Missing on this machine: …` | Install what it lists, then rerun setup. On a Node older than 24 setup stops there; otherwise it does the rest. |
+| `postgres: another server uses 127.0.0.1:5432` | Temmo's Postgres needs that port. Stop the other server, then rerun setup. |
 | `bus: no systemd: run ...` | No systemd user services; run `node scripts/temmo-bus.mjs` in the background, or install systemd. |
 | `temmo-bus: no token` | The bus found no token. Set `tokenFile` in `defaults.json`, or `TEMMO_BUS_TOKEN`. |
 | `harnesses: none found on PATH` | Put `claude`, `codex`, `cursor-agent`, or `opencode` on `PATH` and rerun, or [install by hand](install.md). |
