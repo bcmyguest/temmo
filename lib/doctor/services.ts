@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { installedServices, unitsDir, type ServiceRole } from "../names.ts";
 import { checkSandbox, POSTGRES_UP, type Part, type ServiceContext } from "../setup-services.ts";
+import { DOCKER_ACCESS, dockerRefused } from "../setup-prereqs.ts";
 import type { DoctorCheck } from "./types.ts";
 
 const hasUnit = (env: NodeJS.ProcessEnv, name: string) => existsSync(path.join(unitsDir(env), `${name}.service`));
@@ -14,9 +15,11 @@ function startFix(env: NodeJS.ProcessEnv, role: ServiceRole): string {
 }
 
 /** Postgres accepts a connection; the bus and the runner exit without it. */
-export const checkPostgres: DoctorCheck = async ({ probes }) => (await probes.postgres()
-  ? { part: "postgres", status: "ok", found: "accepts connections" }
-  : { part: "postgres", status: "fail", found: "does not accept connections; the bus and the runner need it", fix: POSTGRES_UP });
+export const checkPostgres: DoctorCheck = async ({ env, run, which, probes }) => {
+  if (await probes.postgres()) return { part: "postgres", status: "ok", found: "accepts connections" };
+  const refused = Boolean(which("docker", env)) && dockerRefused(run("docker", ["compose", "ls"]).stderr);
+  return { part: "postgres", status: "fail", found: `does not accept connections; the bus and the runner need it${refused ? "; Docker refuses your user" : ""}`, fix: refused ? DOCKER_ACCESS : POSTGRES_UP };
+};
 
 /** One part's health probe: the bus with the token from defaults.json, the runner on its socket, the UI at its URL. */
 export function answerCheck(role: ServiceRole): DoctorCheck {

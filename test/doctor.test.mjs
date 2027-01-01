@@ -61,7 +61,7 @@ test("projects: recorded projects are ok, none warns with the fix", async () => 
   const none = make();
   const warn = line(await report(none.opts), "projects");
   assert.equal(warn.status, "warn");
-  assert.equal(warn.fix, "temmo setup");
+  assert.equal(warn.fix, "start an agent in a git repo; the repo then joins by itself");
   mkdirSync(path.join(none.home, ".config", "temmo"), { recursive: true });
   writeFileSync(path.join(none.home, ".config", "temmo", "projects.json"),
     JSON.stringify([{ project: "demo", root: "/tmp/demo" }]) + "\n");

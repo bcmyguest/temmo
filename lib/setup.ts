@@ -22,12 +22,13 @@ import { PLUGIN_COPY_MAX_BYTES, packPluginCopy, pluginUpdateCommands } from "./p
 
 export { PLUGIN_COPY_MAX_BYTES, packPluginCopy };
 import { type Harness, HARNESSES, defaultRun, defaultWhich, missingPrerequisites } from "./setup-prereqs.ts";
-import { type SetupInput, installSandbox, isTerminal, keepThroughInterrupt, phoneAccess, startPostgres } from "./setup-steps.ts";
+import { type SetupInput, installSandbox, isTerminal, keepThroughInterrupt, phoneAccess, piNote, startPostgres } from "./setup-steps.ts";
 import { type Part, type Run, type ServiceContext, type Which, busAnswers, checkSandbox, ensureService, lingerNote, runnerAnswers, runnerUnit, sandboxReport, servicePath, summary, uiAnswers, unitWord } from "./setup-services.ts";
 import { OPENSHELL_INSTALL } from "./openshell-install.ts";
+import { installCommand } from "./temmo-command.ts";
+import { hasLogin, loginNeed } from "./agent-login.ts";
 import { installCursorPlugin, packageRoot } from "./install-cursor.ts";
 import { installOpenCode } from "./install-opencode.ts";
-import { piMissing, piVersionProblem } from "./pi.ts";
 
 export { type Harness, HARNESSES, defaultRun, defaultWhich };
 
@@ -88,8 +89,8 @@ WantedBy=default.target
 // Codex VS Code loads a plugin's hooks and skills but not its mcpServers, so an interactive Codex
 // gets no bus tools from the plugin alone. config.toml mcp_servers load in every Codex surface, and
 // Codex keys servers by name, so these coexist with the plugin's and the runner's -c declarations.
-const CODEX_FRAGMENT_BEGIN = "# BEGIN TEMMO MANAGED CODEX CONFIG FRAGMENT";
-const CODEX_FRAGMENT_END = "# END TEMMO MANAGED CODEX CONFIG FRAGMENT";
+export const CODEX_FRAGMENT_BEGIN = "# BEGIN TEMMO MANAGED CODEX CONFIG FRAGMENT";
+export const CODEX_FRAGMENT_END = "# END TEMMO MANAGED CODEX CONFIG FRAGMENT";
 // The fragment an install from before the rename wrote ([mcp_servers.ai-collab]); replaced by ours.
 const LEGACY_FRAGMENT_BEGIN = "# BEGIN AI-COLLAB MANAGED CODEX CONFIG FRAGMENT";
 const LEGACY_FRAGMENT_END = "# END AI-COLLAB MANAGED CODEX CONFIG FRAGMENT";
@@ -204,13 +205,6 @@ function installPlugin(peer: string, { root, home, env, run }: { root: string; h
   return r.ok === false ? `failed: ${r.message}` : "restart OpenCode";
 }
 
-// pi installs nothing: the runner loads lib/pi-extension.mjs with -e and pi's built-in MCP serves the tools (docs/pi.md).
-function piNote(h: Harness, { env, run, which }: { env: NodeJS.ProcessEnv; run: Run; which: Which }): string {
-  if (!installedHarness(h, env, which)) return piMissing();
-  const r = run("pi", ["--version"], { env: { PI_OFFLINE: "1" } });
-  return piVersionProblem(`${r.stdout}\n${r.stderr}`) || "nothing to install; the runner loads the temmo extension with -e and pi's built-in MCP serves the tools";
-}
-
 function uiUnit(root: string, env: NodeJS.ProcessEnv): string {
   const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
   return `[Unit]
@@ -322,7 +316,10 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
     if (fs.existsSync(path.join(unitsDir(homeEnv), `${installedServices(homeEnv, ["bus"])[0]}.service`))) bus = await busService(url, tokenFile, BUS_PORT);
     else {
       const works = await askBus(url, tokenFile);
-      bus = { works, note: works ? "running" : "it does not answer", fix: `start the server at ${url}` };
+      // Settings that setup wrote outlive an uninstall, so the local bus they name comes back.
+      const ours = tokenFile === path.join(path.dirname(defaultsFile), "bus-token") && /^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url);
+      bus = !works && ours ? await busService(url, tokenFile, Number(new URL(url).port))
+        : { works, note: works ? "running" : "it does not answer", fix: `start the server at ${url}` };
     }
     say(`bus: using ${url} from ${defaultsFile}; ${bus.note}`);
   } else {
@@ -342,15 +339,19 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
   say("projects: every git repo joins under its folder name; add an empty .temmo-off file to keep a repo out");
 
   if (!found.length) say("harnesses: none found on PATH (claude, codex, agent, opencode, pi); pick with --agent claude,cursor");
+  const signedOut: string[] = [];
   for (const h of found) {
     // Claude Code and Codex install through their CLI; Cursor and OpenCode plugins are plain files.
     if ((h.peer === "claude" || h.peer === "codex") && !installedHarness(h, env, which)) { say(`${h.peer}: ${h.bin} not found on PATH; install it, then rerun`); continue; }
-    if (h.peer === "pi") { say(`pi: ${piNote(h, { env, run, which })}`); continue; }
+    if (h.peer === "pi") { say(`pi: ${piNote(Boolean(installedHarness(h, env, which)), run)}`); continue; }
     const note = installPlugin(h.peer, { root, home, env, run });
-    say(`${h.peer}: ${note.startsWith("failed") || note.includes(" failed") ? note : `installed${note ? `; ${note}` : ""}`}`);
+    const login = await hasLogin(h.peer, homeEnv) === false ? loginNeed(h.peer, { env: homeEnv }).command as string : "";
+    if (login) signedOut.push(login);
+    say(`${h.peer}: ${note.startsWith("failed") || note.includes(" failed") ? note : `installed${note ? `; ${note}` : ""}`}${login ? `; not signed in, so it cannot work yet: run ${login}` : ""}`);
   }
 
   if (!found.some((h) => installedHarness(h, env, which))) parts.push(["agents", { works: false, note: "no agent CLI found on PATH", fix: "install one of claude, codex, agent (Cursor), opencode" }]);
+  else if (signedOut.length === found.length) parts.push(["agents", { works: false, note: "none is signed in", fix: signedOut[0] }]);
 
   const runner: Part = flags["no-runner"]
     ? { works: await askRunner(homeEnv), note: "skipped by --no-runner; most sessions cannot start from the phone" }
@@ -367,6 +368,7 @@ export async function setup(argv: string[] = [], { env = process.env, home = env
     parts.push(["web app", ui]);
   }
 
+  if (root === appDir(home)) say(installCommand({ env, home }));
   const linger = lingerNote(ctx);
   if (linger) say(linger);
 

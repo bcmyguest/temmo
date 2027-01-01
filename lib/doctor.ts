@@ -13,6 +13,7 @@ import { busAnswers, runnerAnswers, uiAnswers } from "./setup-services.ts";
 import { answerCheck, checkPostgres, checkSandboxPart, unitCheck } from "./doctor/services.ts";
 import { checkConfig, checkNode, checkProjects, checkVersion } from "./doctor/basic.ts";
 import { checkGit, checkGh, checkHarnesses } from "./doctor/tools.ts";
+import { temmoWord } from "./temmo-command.ts";
 import { CHECK_TIMEOUT_MS, COMMAND_TIMEOUT_MS, type DoctorCheck, type DoctorDeps, type DoctorLine } from "./doctor/types.ts";
 
 /** The parts doctor checks, in report order; the label names the line when the check itself cannot. */
@@ -99,6 +100,9 @@ export async function doctor(argv: string[] = [], {
     }, timeoutMs),
   };
   const lines = await Promise.all(CHECKS.map(([label, check]) => runCheck([label, check], deps, timeoutMs)));
-  out.write(`${formatDoctor(lines, argv.includes("--json"))}\n`);
+  const json = argv.includes("--json");
+  // A shell without the command gets the form it can run; --json keeps the short one.
+  const shown = json ? lines : lines.map((line) => ({ ...line, fix: line.fix?.replace(/\btemmo setup\b/, `${temmoWord(env)} setup`) }));
+  out.write(`${formatDoctor(shown, json)}\n`);
   return lines.some((line) => line.status === "fail") ? 1 : 0;
 }

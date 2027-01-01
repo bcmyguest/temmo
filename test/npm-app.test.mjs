@@ -100,14 +100,14 @@ test("the global temmo runs the installed app's CLI once there is one", (t) => {
   const help = temmo("help");
   assert.match(help.stdout, /^usage: temmo/);
   assert.equal(help.stderr, "");
-  assert.match(temmo("task", "help").stderr, /is not set up yet: run temmo setup/);
+  assert.ok(temmo("task", "help").stderr.includes(`is not set up yet: run npx @temmo/cli@${version} setup`));
 
   fs.mkdirSync(path.join(app, "scripts"), { recursive: true });
   fs.writeFileSync(path.join(app, "scripts", "temmo.mjs"), 'console.log("app", ...process.argv.slice(2));');
   fs.writeFileSync(path.join(app, "package.json"), '{"version":"0.0.1"}');
   const old = temmo("task", "list");
   assert.equal(old.stdout, "app task list\n");
-  assert.equal(old.stderr, `temmo: running 0.0.1; run temmo setup to switch to ${version}\n`);
+  assert.equal(old.stderr, `temmo: running 0.0.1; run npx @temmo/cli@${version} setup to switch to ${version}\n`);
   fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({ version }));
   assert.equal(temmo("task", "list").stderr, "");
 });
