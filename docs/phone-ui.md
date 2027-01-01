@@ -63,7 +63,7 @@ A small light at the top edge shows the connection (`web/lib/connection.ts`, `we
 | Red, longer | 30 s without a connection, a failed **Retry**, or a refusal that Temmo did not word, such as a proxy's 404. The page keeps retrying, except after such a refusal |
 | Green, 1.5 s | The connection is back after yellow or red |
 
-Tap the light to read what happens, since when and how old the page is, and to retry. A page error, such as an unknown project or a signed-out account, keeps its box in the page (`web/lib/stream-link.ts` separates the two). A screen with nothing saved says in the page that there is no connection.
+Tap the light to read what happens, since when and how old the page is, and to retry. A page error, such as an unknown project or a signed-out account, keeps its box in the page (`web/lib/stream-link.ts` separates the two). A screen with nothing saved shows its loading line while the first answer is out, and after 5 s adds that it is taking longer than usual. It says in the page that there is no connection only once an attempt failed or the light is red.
 
 After a deploy, an open page shows an "Update available" toast when it reconnects; tap Reload to load the new build. The page compares its build id with `GET /api/version`.
 

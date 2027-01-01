@@ -69,7 +69,7 @@ export function runStream({ key, link, connection, request, subscribe, current, 
   }
   function open() {
     const { signal } = controller = new AbortController();
-    connection.lost();
+    connection.asked();
     subscription = subscribe(() => request(signal).then(response => {
       if (response.ok && !signal.aborted) connection.reached();
       return response;
