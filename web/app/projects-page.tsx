@@ -6,6 +6,7 @@ import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
 import { heldNote } from "@/lib/factory-state";
 import { FactoryButton } from "./factory-control";
+import { FirstProject } from "./first-project";
 import { projectGroups, projectNames, projectRows, projectSummary } from "@/lib/project-rows";
 import { recentProjects } from "@/lib/recent-projects";
 import { CountBadge, type Project } from "./project-row";
@@ -52,6 +53,7 @@ export function ProjectsPage({ data, current, ready, disabled, navigate, openRep
         })}</ul>
       </section>)}
       {!ready && !rows.length && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">Loading projects…</p>}
+      {ready && !rows.length && !data.hosted && <div className="px-1 py-3"><FirstProject startable={data.startable}/></div>}
       {openRepo && <button type="button" onClick={openRepo} disabled={disabled} className={cn(ROW, "mt-1 text-sm disabled:opacity-50")}>
         <Plus aria-hidden className="size-4 text-muted-foreground"/>Open a repo
       </button>}

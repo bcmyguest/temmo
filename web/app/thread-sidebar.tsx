@@ -38,7 +38,7 @@ type Selected = { level: string; current?: string; project?: string; session?: s
 type Navigate = (next: Record<string, unknown>) => void;
 type Data = {
   project?: string; projects: Project[]; factories?: Record<string, FactoryBrief>; agents: Agent[]; threads?: Thread[]; closedProjects?: string[]; autoProjects?: string[];
-  decisions?: unknown[]; mode?: string; hosted?: boolean; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
+  decisions?: unknown[]; mode?: string; hosted?: boolean; startable?: string[]; runs?: PatternRun[]; tasks?: { tasks?: Parameters<typeof TasksStrip>[0]["tasks"] };
   // Sessions per project, as {running, inactive}: a live turn counts as running (web/lib/session-state.js sessionCounts).
   projectCounts?: Record<string, { running: number; inactive: number }>;
   // The held, failed and offline sessions projectCounts leaves out (quietCounts).

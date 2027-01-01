@@ -48,6 +48,7 @@ import { StallNotice } from "./stall-notice";
 import { RunningCount } from "./subagent-runs";
 import { Shipped } from "./shipped";
 import { SinceCard } from "./since-card";
+import { FirstProject } from "./first-project";
 import { CompactionMap } from "./compactions";
 import { activityRows, groupSubagents, subagentLabel } from "@/lib/activity-rows";
 import { useAnswers } from "./answer-line";
@@ -316,7 +317,7 @@ export function Console({ account }) {
   // Two pages only a phone has: a thread list and Projects.
   const threadsView = level === "threads", projectsView = level === "projects", settingsView = level === "settings";
   // Home's own overview: the other views of every project share its stream but not its cards.
-  const overview = level === "home";
+  const overview = level === "home", firstRun = overview && ready && !data.hosted && !data.projects.length;
   const identity = agent?.runName || agentName(agent);
   const sessionLabel = !agent?.generatedName ? agent?.name : "";
   // A picked project's own views read alike: the header's kicker names the project and its h1 the view. A session keeps
@@ -772,7 +773,7 @@ export function Console({ account }) {
             {overview && <UsageWarning usage={data.accountUsage} now={now}/>}
             {(overview || progressView) && <FleetTabs view={progressView ? "progress" : "home"} navigate={navigate}/>}
             {overview && data.since && <SinceCard since={data.since} openSession={openSession} navigate={navigate} action={action}/>}
-            {!inbox && !progressView && <SessionList waitingRow={overview && !wide} sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
+            {firstRun ? <FirstProject startable={data.startable} openRepo={threadProps.openRepo}/> : !inbox && !progressView && <SessionList waitingRow={overview && !wide} sessions={data.sessions} pending={data.sessionsPending} now={now} open={openCard} raw={openRaw} disabled={working} showProject={home} compact={home} waiting={home ? allDecisions : waitingHere}
               inactiveOpen={inactiveOpen} onInactiveToggle={rememberInactive}
               deadOpen={Boolean(views.get(memoryKey, {}).dead)} onDeadToggle={rememberDead}
               openAddress={(address, at) => openSession({ project: at, harness: peerOf(address), session: address })}
@@ -785,7 +786,7 @@ export function Console({ account }) {
                 })}/>}
             </SessionList>}
             {/* One list: on Home PrFlow is a line with the open count and the PRs that can land now; the PRs page has them all. */}
-            {overview && <PrFlow/>}
+            {overview && !firstRun && <PrFlow/>}
             {overview && data.projects.filter(item => item.paused).map(item =>
               <button key={item.id} type="button" className="flex min-h-11 items-center justify-between gap-2 border-b py-2 text-left text-sm"
                 onClick={() => navigate({ project: item.id, level: "project" })}>
