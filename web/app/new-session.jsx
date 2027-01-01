@@ -6,8 +6,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { HarnessLogo, hasLogo } from "./logos";
 import { cn } from "@/lib/utils";
-import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, DEFAULT_MODEL_LABEL } from "@/lib/new-session";
-import { HARNESS_MODE_NAMES, RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
+import { activeModel, codeModeField, flatModels, modeChoice, modeOptions, modelGroups, modelLabel, moveActive, harnessPlaces, permissionChoice, permissionName, DEFAULT_MODEL_LABEL } from "@/lib/new-session";
+import { RUNNER_MODE_SUMMARIES } from "@/lib/permission-modes";
 import { modelStore, recentModels, rememberModel } from "@/lib/model-memory";
 import { EMPTY_PICK, envChoice, envOptions, envPayload } from "@/lib/branch-picker";
 import { useCoarsePointer } from "./coarse-pointer";
@@ -80,14 +80,14 @@ function ModePill({ mode, harness, set }) {
 function PermissionPill({ choice, harness, set }) {
   const [open, setOpen] = useState(false);
   if (!choice) return null;
-  const names = HARNESS_MODE_NAMES[harness] || {};
-  const label = "Permission: " + (names[choice.current] || choice.label) + (choice.fixed ? " (OpenShell)" : "");
+  const name = permissionName(choice.current, harness, choice.fixed) || choice.label;
+  const label = "Permission: " + name;
   if (choice.fixed) return <span title={label} aria-label={label} data-permission-pick={choice.current}
-    className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground"><ShieldCheck aria-hidden className="size-3.5 shrink-0"/><span className="truncate">{names[choice.current] || choice.label}</span></span>;
+    className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground"><ShieldCheck aria-hidden className="size-3.5 shrink-0"/><span className="truncate">{name}</span></span>;
   return <Popover open={open} onOpenChange={setOpen}>
     <Pill open={open} label={label} data-permission-pick={choice.current}>
       <ShieldCheck aria-hidden className="size-3.5 shrink-0"/>
-      <span className="truncate font-medium text-foreground">{names[choice.current] || choice.label}</span>
+      <span className="truncate font-medium text-foreground">{name}</span>
     </Pill>
     <PopoverContent className="w-72">
       <MenuLabel>Permission · this thread</MenuLabel>
@@ -96,7 +96,7 @@ function PermissionPill({ choice, harness, set }) {
           onClick={() => { set(mode); setOpen(false); }}
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent aria-selected:picked max-sm:min-h-11">
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{names[mode] || mode}</span>
+            <span className="truncate">{permissionName(mode, harness)}</span>
             <span className="text-xs text-muted-foreground">{RUNNER_MODE_SUMMARIES[mode] || mode}</span>
           </span>
           {mode === choice.current && <Check className="size-3.5 shrink-0 text-foreground"/>}

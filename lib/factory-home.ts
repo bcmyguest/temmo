@@ -14,6 +14,8 @@ const MINUTE_MS = 60_000;
 export const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
 const BOARD = ["building", "review", "blocked"];
 
+/** Where the operator stands on a Merge question (mergeAsk in lib/merge-ask.ts); typed here because the web type check follows this file. */
+export type MergeAsk = "waiting" | "hold" | "merge";
 export type NeedsYou = { id: string; title: string; question: string; options: string[] };
 /** A Factory page step, set by lib/factory-step.ts; the types live here because the page's type check follows this file's imports. */
 export type StepName = "build" | "check" | "review" | "land";

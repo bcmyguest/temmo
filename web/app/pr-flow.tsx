@@ -4,6 +4,7 @@ import { ChevronRight, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { parseSelection } from "@/lib/selection.js";
+import type { MergeAsk } from "../../lib/factory-home";
 import { AUTO_MERGE_CHANGED, AutoMergeSetting } from "./auto-merge";
 import { api } from "./chat-api";
 import { DiffReview, type ReviewFile } from "./diff-review";
@@ -16,7 +17,7 @@ export type Gate = { merge: boolean; reason?: string };
 export type Refusals = { auto: string[]; direct: string[] };
 export type PrRow = {
   number: number; title: string; url: string; branch: string; headSha: string; additions: number; deletions: number;
-  task: string | null; approved: boolean; checks: string; gate: Gate; refusals?: Refusals; project: string; repo: string;
+  task: string | null; approved: boolean; ask?: MergeAsk; checks: string; gate: Gate; refusals?: Refusals; project: string; repo: string;
 };
 type Repo = { project: string; repo?: string; base?: string; error?: string };
 type Flow = { prs: PrRow[]; repos: Repo[]; enabled: boolean; error?: string; collisions?: CollisionMatrix; /** When GitHub gave this list, on one shown while it is asked again. */ asOf?: number; /** No answer came: a list already shown stays, and the page asks again. */ lost?: boolean };
@@ -135,7 +136,7 @@ export function PrFlow() {
   </h2>;
   if (!flow && home) return <section aria-label="PR flow">{heading}</section>;
   if (!flow) return <section aria-label="PR flow" className={SECTION}><p role="status" className={cn(QUIET, "py-16")}>Loading PRs…</p></section>;
-  const shown = home ? flow.prs.filter(pr => pr.gate.merge || (pr.approved && pr.checks === "success")) : flow.prs;
+  const shown = home ? flow.prs.filter(pr => pr.gate.merge || (pr.approved && !pr.ask && pr.checks === "success")) : flow.prs;
   const numbers = flow.prs.map(pr => pr.number);
   const failed = flow.repos.filter(repo => repo.error), empty = emptyText(flow.repos);
   return <section aria-label="PR flow" className={SECTION}>
@@ -178,8 +179,12 @@ function Actions({ pr, busy, autoMerge, land }: { pr: PrRow; busy: boolean; auto
   const { auto, direct } = refusalsOf(pr);
   // A direct merge exists only while auto-merge is off (lib/pr-flow.ts); with it on, the gate decides.
   const approve = autoMerge && pr.gate.merge, merge = !autoMerge && direct.length === 0;
+  // The sweep asks only once the PR is ready, so nothing but red or running checks stands between it and the answer.
+  const asked = pr.checks !== "failure" && pr.checks !== "pending" ? pr.ask : undefined;
+  if (asked === "merge") return <p className="text-xs">You answered Merge in Decisions. The factory merges it.</p>;
+  if (asked === "waiting") return <p className="text-xs break-words">Ready: <a href="#level=inbox" className="inline-flex items-center underline underline-offset-4 max-md:min-h-11">answer Merge in Decisions</a></p>;
   // An approved PR with green checks that auto-merge refuses only for its risk.
-  const landAnyway = autoMerge && !pr.gate.merge && pr.approved && pr.checks === "success";
+  const landAnyway = autoMerge && !pr.gate.merge && pr.approved && !pr.ask && pr.checks === "success";
   if (!approve && !merge) return <div className="text-xs break-words">
     <p>Not ready: {(autoMerge ? auto : direct).map(plain).join(", ")}</p>
     {landAnyway && <p className="text-muted-foreground">To land it anyway, merge it on GitHub or turn auto-merge off.</p>}

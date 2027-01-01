@@ -716,7 +716,8 @@ export function Console({ account }) {
         navigate={navigate} reopen={name => projectAction("reopen", name)} openTask={(owner, task) => navigate({ level: "tasks", project: owner, task })}/>}
       {level === "project" && project && data.project === project && data.factoryStatus && <FactoryLine project={project} status={data.factoryStatus} disabled={!ready || working} open={setFactoryOpen}/>}
       {level === "thread" && !comparingTab && <ThreadAgents comparing={compare.comparing} project={project} compare={() => showTab("compare")} thread={currentThread} agents={data.agents || []} now={now} openThread={navigate} open={openAddress}/>}
-      <div className={cn("flex flex-col gap-2 px-3 empty:hidden", composing && "min-h-0 flex-1 overflow-y-auto pb-3")}>
+      {/* On a full screen these notices scroll, so the message box below stays above the bottom bar. */}
+      <div className={cn("flex min-h-0 flex-col gap-2 overflow-y-auto px-3 empty:hidden", composing && "flex-1 pb-3")}>
         {composing && <div className="mx-auto mt-auto w-full max-w-3xl px-1 pb-2">
           <h2 className="text-lg font-bold">{startingIn ? "New agent in " + (startingIn.title || "Untitled") : "New thread"}</h2>
           <p className="text-sm text-muted-foreground">{startingIn ? "It joins the thread and works in its worktree." : "Describe the work; the first words become its title."}</p>

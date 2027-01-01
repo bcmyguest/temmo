@@ -3,6 +3,7 @@
 // gh runs through an injected `run`, as in lib/land.ts; tests pass a fake.
 import { checkState, execRun, HOST_CHECKOUT, LandRefused, PR_FIELDS, type LandRun } from "./land.ts";
 import { autoRefusals, directRefusals, forgeEnabled, githubForge, landPr, verdict, type Forge, type ForgePr, type Landed, type Verdict } from "./forge.ts";
+import { mergeAsk } from "./merge-ask.ts";
 import { collisionMatrixNow, type CollisionMatrix } from "./pr-collision.ts";
 import type { GateOptions } from "./merge-gate.ts";
 import { parseDiff, type DiffEntry } from "./diff-files.ts";
@@ -14,8 +15,8 @@ const REVIEW_WITHOUT_RISK = "its review set no risk level";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- gh prints JSON and the task store holds untyped records
 type Json = any;
-/** The fields of a task this flow reads: its build review (branch, commit, decision) and the risk the store records. */
-export type TaskLike = { id: string; risk?: string; review?: Json };
+/** The fields of a task this flow reads: its build review (branch, commit, decision), its merge question and the risk the store records. */
+export type TaskLike = { id: string; status?: string; risk?: string; review?: Json; question?: Json; progress?: Json };
 type Scope = { run?: LandRun; cwd?: string };
 /** A project's checkout, with the tasks whose reviews can approve its PRs. */
 export type PrProject = { project: string; cwd: string; tasks: TaskLike[] };
@@ -72,22 +73,28 @@ function linkedTask(tasks: TaskLike[], branch: string, headSha: string): TaskLik
   return onBranch.find(task => task.review.commit === headSha && task.review.decision?.action === "accept") ?? onBranch[0];
 }
 
-/** The forge's view of one PR: approved only when the linked review accepted this exact head. */
+/** The task whose Merge question in Decisions is about this PR at this head. */
+const askingTask = (tasks: TaskLike[], pr: Json) => tasks.find(task => task.status !== "done" && mergeAsk(task, pr.number, pr.headRefOid));
+
+/** The forge's view of one PR: approved only when the linked review accepted this exact head, or the factory approved it and asked to merge it. */
 export function forgePrOf(pr: Json, tasks: TaskLike[]): ForgePr {
-  const task = linkedTask(tasks, pr.headRefName, pr.headRefOid);
-  const approved = Boolean(task && task.review.commit === pr.headRefOid && task.review.decision?.action === "accept");
-  return { number: pr.number, headSha: pr.headRefOid, approved, risk: task?.risk, checks: pr.statusCheckRollup ?? [] };
+  const task = linkedTask(tasks, pr.headRefName, pr.headRefOid), asking = askingTask(tasks, pr);
+  const accepted = Boolean(task && task.review.commit === pr.headRefOid && task.review.decision?.action === "accept");
+  const answer = asking && mergeAsk(asking, pr.number, pr.headRefOid);
+  // After the answer Merge, only an accepted review lets this page merge too; the sweep merges the rest.
+  const ask = answer && !(answer === "merge" && accepted) ? answer : undefined;
+  return { number: pr.number, headSha: pr.headRefOid, approved: accepted || Boolean(asking), ...(ask ? { ask } : {}), risk: (task ?? asking)?.risk, checks: pr.statusCheckRollup ?? [] };
 }
 
 /** One row of the phone list: title, branch, linked task, approval, CI state, and the gate with the reason it refuses. */
 export function prRows(prs: Json[], tasks: TaskLike[], enabled: boolean) {
   return prs.map(pr => {
     const forge = forgePrOf(pr, tasks);
-    const task = linkedTask(tasks, pr.headRefName, pr.headRefOid);
+    const task = linkedTask(tasks, pr.headRefName, pr.headRefOid) ?? askingTask(tasks, pr);
     return {
       number: pr.number, title: pr.title, url: pr.url, branch: pr.headRefName, headSha: pr.headRefOid,
       additions: pr.additions, deletions: pr.deletions, task: task ? task.id : null,
-      approved: forge.approved, checks: checkState(forge.checks),
+      approved: forge.approved, ...(forge.ask ? { ask: forge.ask } : {}), checks: checkState(forge.checks),
       gate: gateOf(forge, enabled), refusals: refusalsOf(forge, enabled),
     };
   });
