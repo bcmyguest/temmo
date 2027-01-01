@@ -1,7 +1,7 @@
 "use client";
 // The factory control: the button that names a project's state, its status line, and the sheet that sets the state, the
 // window and the daily ceiling. States and enforcement live in lib/factory-switch.ts.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CalendarClock, CircleOff, Hourglass, Minus, Play, Plus } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxGroup } from "@ui-sdk/react/checkbox";
@@ -9,8 +9,9 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input";
 import { Radio, RadioGroup } from "@ui-sdk/react/radio";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { DAYS, DAY_NAMES, FACTORY_STATES, factoryWord, nextTickText, saveLimits, stateLabel, statusParts } from "@/lib/factory-state";
+import { DAYS, DAY_NAMES, FACTORY_STATES, askServer, factoryWord, nextTickText, saveLimits, stateLabel, statusParts } from "@/lib/factory-state";
 
 export type FactoryName = "off" | "draining" | "running" | "scheduled";
 export type FactoryPlan = { timeZone: string; window: { days: number[]; start: string; end: string } | null; runsPerDay: number | null };
@@ -25,6 +26,8 @@ export type FactoryChange = { state?: FactoryName; plan?: FactoryPlan; held?: bo
 /** The machine-wide limits the sheet edits; null goes back to the default. */
 export type LimitChange = { factoryRuns?: number | null; lanes?: number | null };
 type Save = (change: FactoryChange, limits?: LimitChange) => Promise<boolean>;
+/** How the last save went, and which part of the sheet it came from. */
+type Told = { from: "state" | "limits"; text: string; failed?: boolean };
 type Saved = { ok: true; status: FactoryStatus } | { ok: false; error: string };
 
 const ICONS = { off: CircleOff, draining: Hourglass, running: Play, scheduled: CalendarClock };
@@ -69,17 +72,29 @@ const withLimits = (status: FactoryStatus, { factoryRuns = status.runs.cap, lane
   ({ ...status, runs: { ...status.runs, cap: factoryRuns ?? DEFAULT_CAP }, lanes: lanes ?? DEFAULT_LANES });
 const settingsOf = ({ plan, lanes, runs }: FactoryStatus) => JSON.stringify([plan, lanes, runs.cap]);
 
-/** GET /api/factory-status?project=<id>, or POST /api/factory with a change; both answer the status. */
-export async function askFactory(project: string, change?: FactoryChange, request: typeof fetch = fetch): Promise<Saved> {
-  try {
-    const response = change
-      ? await request("/api/factory", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project, ...change }) })
-      : await request("/api/factory-status?project=" + encodeURIComponent(project), { cache: "no-store" });
-    const body = await response.json().catch(() => ({}));
-    return response.ok ? { ok: true, status: body.factory } : { ok: false, error: body.error || "HTTP " + response.status };
-  } catch {
-    return { ok: false, error: "the UI server did not answer" };
-  }
+export const SAVED = "Saved";
+export const RESTARTING = "Temmo is restarting…";
+
+/**
+ * GET /api/factory-status?project=<id>, or POST /api/factory with a change; both answer the status. A change sets fixed values,
+ * so with `waiting` it is repeated while Temmo restarts (web/lib/ask-server.ts).
+ */
+export async function askFactory(project: string, change?: FactoryChange, request: typeof fetch = fetch, waiting?: () => void): Promise<Saved> {
+  const result = change
+    ? await askServer("/api/factory", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project, ...change }) }, { request, waiting })
+    : await askServer("/api/factory-status?project=" + encodeURIComponent(project), { cache: "no-store" }, { request });
+  return result.ok ? { ok: true, status: result.body.factory } : result;
+}
+
+/** Tells how a save ended: through `show` while its screen is open, else in a toast. */
+export function useTell(project: string) {
+  const open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  return (text: string, failed: boolean, show: () => void) => {
+    if (open.current) show();
+    else if (failed) toast.error(`Factory in ${project}: ${text}`);
+    else toast.success(`Factory in ${project}: saved`);
+  };
 }
 
 /** The sheet's body: loads the project's status, and posts each change. */
@@ -87,6 +102,8 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
   const [status, setStatus] = useState<FactoryStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [told, setTold] = useState<Told | null>(null);
+  const tell = useTell(project);
   // The status the form was filled from; its edition restarts the form.
   const [filled, setFilled] = useState<{ from: FactoryStatus | null; edition: number }>({ from: null, edition: 0 });
   // Once a tick is due, read the status again: the runner may have stopped, or the factory changed elsewhere.
@@ -110,30 +127,33 @@ export function FactoryControl({ project, ask = askFactory }: { project: string;
   }, [project, ask]);
   const save: Save = async (change, limits) => {
     const before = status;
+    const from = change.plan ? "limits" : "state";
+    const waiting = () => setTold({ from, text: RESTARTING });
+    const end = (text: string, failed = false) => { setBusy(false); tell(text, failed, () => setTold({ from, text, failed })); };
     setBusy(true);
-    setError("");
+    setTold({ from, text: "Saving…" });
     // The state and the hold show at once; what follows from them waits for the server's answer.
     setStatus(last => last && { ...last, ...(change.state && !change.plan ? { state: change.state } : {}), ...(change.held === undefined ? {} : { held: change.held }) });
-    const refused = limits ? await saveLimits(limits) : "";
-    if (refused) { setBusy(false); setError("Not saved: " + refused); return false; }
+    const refused = limits ? await saveLimits(limits, fetch, waiting) : "";
+    if (refused) { end("Not saved: " + refused, true); return false; }
     // Counted as the form's own even when the rest is refused, so the next read does not call them someone else's.
     if (limits) {
       setStatus(last => last && withLimits(last, limits));
       setFilled(last => ({ ...last, from: last.from && withLimits(last.from, limits) }));
     }
-    const result = await ask(project, change);
-    setBusy(false);
+    const result = await ask(project, change, fetch, waiting);
     if (result.ok) {
       setStatus(result.status);
       if (change.plan) setFilled(last => ({ ...last, from: result.status }));
+      end(SAVED);
     } else {
       setStatus(before && limits ? withLimits(before, limits) : before);
-      setError((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error);
+      end((limits ? "Run limit and lanes saved. The rest was not saved: " : "Not saved: ") + result.error, true);
     }
     return result.ok;
   };
   if (!status) return <p className={cn("px-4 pb-6 text-sm", error ? "text-destructive" : "text-muted-foreground")} role={error ? "alert" : undefined}>{error ? "Could not load the factory: " + error : "Loading factory…"}</p>;
-  return <FactoryForm key={filled.edition} status={status} busy={busy} error={error} save={save}
+  return <FactoryForm key={filled.edition} status={status} busy={busy} told={told} save={save}
     stale={filled.from !== null && settingsOf(status) !== settingsOf(filled.from)} reload={() => setFilled(last => ({ from: status, edition: last.edition + 1 }))}/>;
 }
 
@@ -164,8 +184,10 @@ function Limit({ label, fallback, value, set }: { label: string; fallback: numbe
 const NEW_WINDOW = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
 const ZONES = "factory-time-zones";
 
+const Note = ({ told }: { told?: Told | null }): ReactNode => told && <p role={told.failed ? "alert" : undefined} className={cn("break-words", told.failed && "text-destructive")}>{told.text}</p>;
+
 /** stale: the settings changed since the form was filled. An untouched form reloads; one with edits waits for the operator. */
-export function FactoryForm({ status, busy, error, save, stale = false, reload }: { status: FactoryStatus; busy: boolean; error: string; save: Save; stale?: boolean; reload?: () => void }) {
+export function FactoryForm({ status, busy, told, save, stale = false, reload }: { status: FactoryStatus; busy: boolean; told?: Told | null; save: Save; stale?: boolean; reload?: () => void }) {
   const { plan } = status;
   // Scheduled needs a window before it can be saved, so picking it without one opens the form first.
   const [choosing, setChoosing] = useState(false);
@@ -207,8 +229,7 @@ export function FactoryForm({ status, busy, error, save, stale = false, reload }
       <p className="text-muted-foreground tabular-nums">{choosing ? "Not saved yet: set the window below." : statusParts(status).join(" · ")}</p>
       {idle && <p className="text-muted-foreground">Draining is unavailable: the factory is not running, so nothing drains.</p>}
       {status.problem && <p className="break-words text-destructive">{status.problem}</p>}
-      {busy && <p>Saving…</p>}
-      {error && <p role="alert" className="break-words text-destructive">{error}</p>}
+      {told?.from === "state" && <Note told={told}/>}
     </div>
     {status.tick && <NextTick tick={status.tick}/>}
     {idle && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
@@ -256,7 +277,11 @@ export function FactoryForm({ status, busy, error, save, stale = false, reload }
         <p className="min-w-0 flex-1 basis-48">Settings changed elsewhere. Reload to save; your edits here are lost.</p>
         <button type="button" onClick={reload} className={cn(BUTTON, "border")}>Reload</button>
       </div>}
-      <Button type="submit" disabled={busy || stale || (shown === "scheduled" && !window.days.length)} pendingAnnouncement="Saving" className={cn(BUTTON, SOLID, "self-end")}>{busy ? "Saving…" : choosing ? "Save and schedule" : "Save limits"}</Button>
+      <div className="flex items-center justify-end gap-3">
+        {/* "Saved" leaves once a field changes, so it never stands beside an unsaved edit. */}
+        <div role="status" className="min-w-0 flex-1 text-sm">{told?.from === "limits" && !busy && (told.failed || !edited) && <Note told={told}/>}</div>
+        <Button type="submit" disabled={busy || stale || (shown === "scheduled" && !window.days.length)} pendingAnnouncement="Saving" className={cn(BUTTON, SOLID, "shrink-0")}>{busy ? told?.text ?? "Saving…" : choosing ? "Save and schedule" : "Save limits"}</Button>
+      </div>
     </form>
   </div>;
 }

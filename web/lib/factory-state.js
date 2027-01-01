@@ -1,4 +1,7 @@
 // What the factory control says: state names, the one-line status and its times, read in the plan's own timezone.
+import { askServer } from "./ask-server.ts";
+
+export { askServer };
 
 export const FACTORY_STATES = [
   ["off", "Off", "No factory runs start and no tick work."],
@@ -54,23 +57,24 @@ export function nextTickText(tick, now) {
   return "Next tick in about " + [hours && hours + " h", minutes && minutes + " min"].filter(Boolean).join(" ");
 }
 
-/** Writes changed limits ({factoryRuns, lanes}; null means the default) over the ones defaults.json sets. Answers the error, or "". */
-export async function saveLimits(change, request = fetch) {
-  try {
-    const read = await request("/api/concurrency", { cache: "no-store" });
-    const view = await read.json().catch(() => ({}));
-    if (!read.ok) return view.error || "HTTP " + read.status;
-    // A server from before these fields cannot say what a write would drop.
-    if (!Array.isArray(view.problems) || !Array.isArray(view.set)) return "the UI server is older than this page; restart it, then save again";
-    // The write merges into the stored limits and keeps whatever is there, so a broken value must be fixed first, not saved over.
-    const broken = view.problems.filter(line => line.startsWith("concurrency"));
-    if (broken.length) return "fix defaults.json first: " + broken.join("; ");
-    // The server merges the change into the limits defaults.json already holds under the file's lock, so a save
-    // running at the same time keeps its own limit instead of this page replacing the whole key from what it read.
-    const response = await request("/api/concurrency", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ concurrency: change, merge: true }) });
-    if (response.ok) return "";
-    return (await response.json().catch(() => ({}))).error || "HTTP " + response.status;
-  } catch {
-    return "the UI server did not answer";
-  }
+/**
+ * Writes changed limits ({factoryRuns, lanes}; null means the default) over the ones defaults.json sets. Answers the error, or "".
+ * With `waiting`, it outlasts a restart (ask-server.ts): a repeated write sets the same limits again.
+ * @param {{ factoryRuns?: number | null, lanes?: number | null }} change
+ * @param {typeof fetch} [request]
+ * @param {() => void} [waiting]
+ */
+export async function saveLimits(change, request = fetch, waiting) {
+  const read = await askServer("/api/concurrency", { cache: "no-store" }, { request, waiting });
+  if (!read.ok) return read.error;
+  const view = read.body;
+  // A server from before these fields cannot say what a write would drop.
+  if (!Array.isArray(view.problems) || !Array.isArray(view.set)) return "the UI server is older than this page; restart it, then save again";
+  // The write merges into the stored limits and keeps whatever is there, so a broken value must be fixed first, not saved over.
+  const broken = view.problems.filter(line => line.startsWith("concurrency"));
+  if (broken.length) return "fix defaults.json first: " + broken.join("; ");
+  // The server merges the change into the limits defaults.json already holds under the file's lock, so a save
+  // running at the same time keeps its own limit instead of this page replacing the whole key from what it read.
+  const wrote = await askServer("/api/concurrency", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ concurrency: change, merge: true }) }, { request, waiting });
+  return wrote.ok ? "" : wrote.error;
 }
