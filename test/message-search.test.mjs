@@ -163,10 +163,10 @@ test("a locked index is kept and used once the lock is gone", async t => {
 });
 
 test("a history locked at the start is indexed once the lock is gone, with no search asked", async t => {
-  const { cfg, file, open, put } = store(t);
-  put(broadcastTopic("demo"), msg("operator", "all", "needle"));
+  const { cfg, file, open, put, history } = store(t);
+  put(broadcastTopic("demo"), msg("operator", "all", "needle")); history.close(); history.close = () => {}; // store() closes it again at the end
   const writer = new DatabaseSync(historyFile(cfg));
-  writer.exec("BEGIN EXCLUSIVE");
+  writer.exec("PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE"); // In write-ahead mode a writer cannot lock readers out.
   const lines = t.mock.method(process.stderr, "write", () => true).mock;
   open().search.start();
   const logged = () => lines.calls.map(call => String(call.arguments[0])).join("");

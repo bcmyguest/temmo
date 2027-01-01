@@ -20,7 +20,7 @@ Even a git process started without waiting costs that loop: Node forks on the ca
 
 Opening the app costs mostly script time. On a phone slowed 4x, Home shows in about 1.1 s and a chat in about 1.2 s, spent compiling and running the framework, the console and assistant-ui; the server answers in under 0.2 s. A static import in `web/app/chat-console.jsx` adds to every start, so give a screen Home does not show a part in `web/app/screen-loads.ts`, and ask for it early on every screen that draws it: a part only the quiet-time loading fetches comes about 1 s late.
 
-Message search stays off that loop: `web/server/search-worker.ts` is a worker thread that reads the history in batches of 200 rows, because the history uses a rollback journal and a long read delays its writer. Name worker files without a literal relative `.ts` path: `tools/build-package.mjs` rejects one left in `dist`.
+Message search stays off that loop: `web/server/search-worker.ts` is a worker thread that reads the history in batches of 200 rows, so that no read holds up the log's move into the file for long. It also makes that move (`checkpoint`), because the waits for the disk that come with it once stopped the server for seconds. Name worker files without a literal relative `.ts` path: `tools/build-package.mjs` rejects one left in `dist`.
 
 A start reads each topic's newest `HISTORY_LIMIT` stored events; only a topic with a hold (`holdOf` in `web/server/hub.ts`, a project's posts) has its whole history read, because every approval and question is published there. Reading it for the activity topics too (696,000 rows, 930 MB) kept the loop busy for over 7 s after each deploy.
 
