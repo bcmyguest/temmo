@@ -73,7 +73,7 @@ function refuse(err: Out, blockers: string[]): number {
 }
 
 /** Ask one y/N question on the terminal; anything but y/yes, and EOF, answer no. */
-function askYesNo(question: string, out: Out, stdin: KeyInput): Promise<boolean> {
+export function askYesNo(question: string, out: Out, stdin: KeyInput & { readableEnded?: boolean }): Promise<boolean> {
   return new Promise((resolve) => {
     out.write(`${question} [y/N] `);
     let buffer = "";
@@ -83,6 +83,8 @@ function askYesNo(question: string, out: Out, stdin: KeyInput): Promise<boolean>
       settled = true;
       stdin.off("data", onData);
       stdin.off("end", onEnd);
+      // A flowing stdin would keep the process alive and swallow the next answer.
+      stdin.pause();
       resolve(value);
     };
     const onData = (chunk: Buffer | string): void => {
@@ -91,8 +93,10 @@ function askYesNo(question: string, out: Out, stdin: KeyInput): Promise<boolean>
       if (line >= 0) answer(/^y(?:es)?$/i.test(buffer.slice(0, line).trim()));
     };
     const onEnd = (): void => answer(false);
+    if (stdin.readableEnded) return onEnd();
     stdin.on("data", onData);
     stdin.on("end", onEnd);
+    stdin.resume();
   });
 }
 
@@ -240,8 +244,8 @@ async function phoneOffHeld(env: Env, out: Out, err: Out, run: Run, which: Which
  * likes, so the lock is not held while asking; under the lock the serve status is read again and the command
  * stops when the plan changed since the question was asked.
  */
-async function phoneEnable({ env, out, err, stdin, run, which, yes }: {
-  env: Env; out: Out; err: Out; stdin?: KeyInput; run: Run; which: Which; yes: boolean;
+async function phoneEnable({ env, out, err, stdin, run, which, yes, callerRestarts }: {
+  env: Env; out: Out; err: Out; stdin?: KeyInput; run: Run; which: Which; yes: boolean; callerRestarts?: boolean;
 }): Promise<number> {
   const bin = which("tailscale", env);
   if (!bin) {
@@ -280,7 +284,9 @@ async function phoneEnable({ env, out, err, stdin, run, which, yes }: {
       ? `  Already serving ${origin}; the UI port is served at ${plan.entry.hostPort}, so no second entry is added\n`
       : `  serve ${target} to the tailnet: tailscale serve --bg --https=443 ${target}\n`);
   out.write(`  store the origin ${origin} in ${file}\n`);
-  out.write(`  leave the service files alone; the UI reads the origin at start, so restart it with: systemctl --user restart ${unit}\n`);
+  out.write(callerRestarts
+    ? `  restart ${unit}, which reads the origin at start\n`
+    : `  leave the service files alone; the UI reads the origin at start, so restart it with: systemctl --user restart ${unit}\n`);
   if (!yes) {
     const input = stdin || process.stdin;
     if (!input.isTTY) {
@@ -292,7 +298,7 @@ async function phoneEnable({ env, out, err, stdin, run, which, yes }: {
       return 1;
     }
   }
-  const held = await withLock(file, () => phoneEnableHeld({ env, out, err, run, bin, state, plan, origin, unit, file }), { waitMs: 0 });
+  const held = await withLock(file, () => phoneEnableHeld({ env, out, err, run, bin, state, plan, origin, unit, file, callerRestarts }), { waitMs: 0 });
   return held.locked ? held.value : busy(err);
 }
 
@@ -301,9 +307,9 @@ function planSignature(plan: ServePlan): string {
   return JSON.stringify({ ours: plan.ours, entry: plan.entry, reused: plan.reused, blockers: plan.blockers });
 }
 
-async function phoneEnableHeld({ env, out, err, run, bin, state, plan, origin, unit, file }: {
+async function phoneEnableHeld({ env, out, err, run, bin, state, plan, origin, unit, file, callerRestarts }: {
   env: Env; out: Out; err: Out; run: Run; bin: string; state: TailnetState; plan: ServePlan;
-  origin: string; unit: string; file: string;
+  origin: string; unit: string; file: string; callerRestarts?: boolean;
 }): Promise<number> {
   const target = uiTarget(env);
   // Before tailscale gets called: when defaults.json is not a JSON object the write below refuses — but only
@@ -329,7 +335,8 @@ async function phoneEnableHeld({ env, out, err, run, bin, state, plan, origin, u
   }
   const served = plan.entry !== null;
   if (!served) {
-    const result = run(bin, tsServeArgv(target));
+    // Attached: on a tailnet without HTTPS, tailscale prints the link that turns it on and waits for it.
+    const result = run(bin, tsServeArgv(target), { stdio: "inherit" });
     if (result.code !== 0) {
       err.write(`temmo phone: tailscale serve failed: ${result.stderr.trim() || result.stdout.trim() || `exited ${result.code}`}\n`);
       return 1;
@@ -355,12 +362,14 @@ async function phoneEnableHeld({ env, out, err, run, bin, state, plan, origin, u
     return 1;
   }
   out.write(served ? `Already serving ${origin}\n` : `Served: ${origin}\n`);
-  out.write(`Stored in ${file}. Restart the UI to read it: systemctl --user restart ${unit}\n`);
+  if (!callerRestarts) out.write(`Stored in ${file}. Restart the UI to read it: systemctl --user restart ${unit}\n`);
   return 0;
 }
 
 export type PhoneOptions = {
   env?: Env; out?: Out; err?: Out; stdin?: KeyInput; run?: Run; which?: Which; fetchImpl?: typeof fetch;
+  /** Set by setup, which restarts the UI itself after a success. */
+  callerRestarts?: boolean;
 };
 const PHONE_FLAGS = ["--yes", "--status", "--off"];
 
@@ -385,5 +394,5 @@ export async function phone(words: string[], options: PhoneOptions = {}): Promis
   }
   if (words.includes("--status")) return phoneStatus(env, out, err, run, which, options.fetchImpl);
   if (words.includes("--off")) return phoneOff(env, out, err, run, which);
-  return phoneEnable({ env, out, err, stdin: options.stdin, run, which, yes: words.includes("--yes") });
+  return phoneEnable({ env, out, err, stdin: options.stdin, run, which, yes: words.includes("--yes"), callerRestarts: options.callerRestarts });
 }

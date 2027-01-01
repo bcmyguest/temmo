@@ -31,25 +31,26 @@ Your coding agents keep working while you're away from the keyboard. Temmo runs 
 
 Linux host; macOS not yet. You need Node 24+, Docker, and at least one agent CLI on `PATH`.
 
-1. **Install Temmo.**
+```sh
+npx @temmo/cli setup
+```
 
-   ```sh
-   npx @temmo/cli postgres up
-   npx @temmo/cli setup
-   ```
+Setup starts Postgres in Docker, installs Temmo for each agent it finds, and starts the app. Then it asks two questions, and does neither without your yes:
 
-2. **Install the sandbox (recommended).** Install OpenShell, so sessions you start from the phone can run in a sandbox. It needs Docker or Podman and asks for your admin password. Then run setup again to finish.
+- **Install the sandbox?** It shows the exact command first: NVIDIA's OpenShell installer, pinned to the release Temmo is tested with, which asks for your admin password.
+- **Open the app on your phone?** With [Tailscale](https://tailscale.com/download) signed in on this machine and your phone, setup serves the app to your tailnet only, and prints the address and a QR code.
 
-   ```sh
-   curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh
-   npx @temmo/cli setup
-   ```
-
-Setup installs Temmo for each agent it finds, then prints what works, what does not, and the steps to open the app on your phone. Start an agent in any git repo and it shows up in the phone app. You can run setup again safely; it skips any step that has already finished.
+It ends with what works, what does not, and the next step. Start an agent in any git repo and it shows up in the phone app. You can run setup again safely; it skips any step that has already finished.
 
 ### Sandbox
 
 With OpenShell, the sessions you start from the phone in a git repo run in a sandbox unless you pick another place. Without it, builders and agents started by agents do not run, and a session you start runs as you, with your full access. Agents you start in a terminal run as you either way. With no sandbox, Temmo asks before it runs a session you start from the phone. [More about the sandbox](docs/quick-start.md#add-a-sandbox).
+
+If you said no, or ran setup without a terminal, rerun setup or install it yourself:
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.9 sh
+```
 
 A sandbox is a Docker container by default, which shares your machine's kernel. On Linux with `/dev/kvm` you can opt in to OpenShell microVMs, where each sandbox has its own kernel: [VM sandboxes](docs/vm-sandbox.md).
 
