@@ -13,9 +13,10 @@ import { EventType } from "@ag-ui/core";
 import { DOT_EVENT_MAX } from "../lib/catalog/dot.ts";
 import { redactingLog, secretSeeds } from "../lib/redact.ts";
 import { getPattern } from "../lib/catalog/patterns.ts";
-import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnter, cutPatternEntry, cutPatternLeave, cutPatternRun, launchPatternRun, listRuns, NOTE_MAX, preparePatternRun, RUN_ID, runStatus, settleRun } from "../lib/pattern-runs.ts";
+import { activatePatternTargets, applyPatternAdvance, CALL_PREFIX, cutPatternEnter, cutPatternLeave, cutPatternRun, launchPatternRun, listRuns, NOTE_MAX, preparePatternRun, RUN_ID, runStatus, settleRun } from "../lib/pattern-runs.ts";
 import { patternWorkflowId, runIdOfPatternWorkflow, runPatternWorkflow, seedPatternRun } from "../lib/pattern-workflow.ts";
 import { createPatternMember } from "../lib/pattern-member.ts";
+import { resumeCutStart } from "../lib/pattern-start-cut.ts";
 import { readState, statePath } from "../lib/state.ts";
 import { FRAME_SPARE, jsonBytes, TURN_SPARE } from "../lib/exec-stdin.ts";
 import { autoDefaults, hostStartsAllowed, MAX_BODY_CHARS, SESSION_LABEL, broadcastTopic, inboxTopic, isValidName, padRestartTokens, parentAddress, receiptsTopic, sessionLabel, stallLimitMs, startPlaceSetting, stateDir } from "../lib/config.ts";
@@ -300,6 +301,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
   const ciWatches: CiWatches = new Map();
   // The deploy drain: while it holds, no new turn starts (lib/turn-hold.ts, docs/deploy-drain.md).
   const turnHold = createTurnHold();
+  const booted = Promise.withResolvers<void>();
   let lastPruneAt = -Infinity;
   // In-memory read positions of the pump's peeks, keyed by lane, state file and topic; see recordPeek in lib/messaging.ts.
   const pumpPeeks = new Map();
@@ -1213,7 +1215,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         throw error;
       }
       return { nativeId: holder.live.nativeId };
-    }, builder ? {} : { onCut: () => ({ failed: "the runner stopped while the session opened" }) });
+    }, builder ? {} : { onCut: async () => { await releaseCancelled(project, wf.id); return { failed: "the runner stopped while the session opened" }; } });
     if (opened.failed) {
       // An open cut short by the cancel is the spec's aborted Check: the start ends without a session.
       if (spawn && wf.signal.aborted) traceSpawn("Check", parent, wf.id, { aborted: true });
@@ -1349,7 +1351,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
       const cut = async (runId: string | null, reason: Json) => {
         const result = await cutRun(s, runId, reason);
         if (builder) return { ...result, resumeBuilder: true };
-        if (!reports) return result;
+        // A pattern role's brief the harness never answered for is sent again, as a child's is; without it the run waits on an idle role.
+        if (!reports && !(patternRun && !runId && turns === 1)) return result;
         s.record.restartResumes = (s.record.restartResumes || 0) + 1;
         save(s);
         return s.record.restartResumes <= RESTART_RESUMES ? { ...result, resumeChild: true } : result;
@@ -2258,16 +2261,18 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     const { project } = input;
     const cfg = patternConfig(project);
     const launch = async (_cfg: Json, { patternRun, ...options }: Json) => {
-      if (options.call) return startCall(project, patternRun, options);
-      for (;;) {
-        wf.signal.throwIfAborted();
+      while (!wf.signal.aborted) {
         try {
-          return await startAndWait({ ...options, project }, patternRun);
+          const reply = options.call ? await startCall(project, patternRun, options) : await startAndWait({ ...options, project }, patternRun);
+          if (!wf.signal.aborted || reply?.status !== "failed") return reply;
         } catch (error: Json) {
+          if (wf.signal.aborted) break;
           if (error.status !== 429) throw error;
-          await wf.pause(Math.max(1, startGap.left()));
+          await wf.pause(Math.max(1, startGap.left())).catch(() => {});
         }
       }
+      // Not a failed start: the runner is stopping, and the next boot answers for the cut step.
+      throw Object.assign(new Error("the runner is stopping"), { stopping: true });
     };
     const notify = (address: string, text: Json) => send(address, { text });
     if (input.initial) {
@@ -2321,7 +2326,8 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const activated = await activatePatternTargets(cfg, runId, left.targets, left.arrival, { env, start: launch, notify });
         return { reply: { ...left.reply, ...activated, handoff: left.reply?.handoff } };
       },
-      cutEntry: (_input, runId) => cutPatternEntry(cfg, runId),
+      cutEntry: (_input, runId) => resumeCutStart({ cfg, runId, seed: () => seedPatternRun(input, runId, now), launch, signal: wf.signal },
+        { env, now, log, durable, sessions, booted: booted.promise, releaseCancelled, endedParent: member.endedParent }),
       cutLeave: (runId) => cutPatternLeave(cfg, runId),
       cutEnter: (runId, left) => cutPatternEnter(cfg, runId, left.targets),
       reply: replyToPattern,
@@ -2810,11 +2816,12 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
         const record: Json = own ? own.record : stored;
         if (record.builder) continue;
         const dead = !own && ["idle", "running"].includes(record.status) && (await durable.status(record.workflowId).catch(() => null))?.status === RECOVERY_LIMIT_STATUS;
-        if (!dead && (record.status !== "running" || record.run)) continue;
+        const unopened = !own && record.status === "starting" && !(await workflowOpen(record.workflowId)); // a restart cut its open
+        if (!dead && !unopened && (record.status !== "running" || record.run)) continue;
         // A recovered turn that is resuming its harness or already sent holds a handle; its own run events settle it.
         // A replaced session is closing (closeReplaced): a cut here would set it back to idle.
         if (own && (own.live || own.resuming || own.starting || record.replacedBy)) continue;
-        const reason = dead ? "stopped after too many runner restarts; send it a message to reopen it" : "runner restarted with no run in flight";
+        const reason = dead ? "stopped after too many runner restarts; send it a message to reopen it" : unopened ? "the runner stopped while the session opened" : "runner restarted with no run in flight";
         try {
           const gone = dead || !(await workflowOpen(record.workflowId));
           if (own) await (gone ? endSession(own, reason) : cutRun(own, null, reason));
@@ -2832,7 +2839,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
               }
             }
           }
-          log(dead ? `${record.address}: ended: ${reason}` : `${record.address}: running with no run after a restart; now ${gone ? "ended" : "idle"}`);
+          log(dead || unopened ? `${record.address}: ended: ${reason}` : `${record.address}: running with no run after a restart; now ${gone ? "ended" : "idle"}`);
         } catch (error: Json) {
           log(`failed to reconcile ${record.address}: ${error.message}`);
         }
@@ -2883,6 +2890,7 @@ export function createRunner({ projects, adapters, durable: rawDurable, env = pr
     await reconcileGhostRuns();
     void landLeft();
     startQueue.open();
+    booted.resolve();
     // Most slots free through endSession and start(); this pass also catches an edited limit and any other way a session ends.
     queueTimer = setInterval(() => startQueue.pump(), QUEUE_PUMP_MS);
     queueTimer.unref();

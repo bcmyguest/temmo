@@ -17,6 +17,7 @@ import { refreshCursorPlugin } from "./install-cursor.ts";
 import { withLock } from "./state.ts";
 import { writeJson } from "./store.ts";
 import { openTasks } from "./tasks.ts";
+import { startingRuns } from "./starting-runs.ts";
 import { passJs } from "./surfaces/types.ts";
 
 type Writer = { write: (chunk: string) => void }; type Run = typeof execRun;
@@ -33,6 +34,8 @@ type DrainState = { holding: boolean };
 // DRAIN_HOLD_MS renewed on every poll, so a deploy that dies lets the runner admit turns again.
 export const DEFER_MAX_MS = 10 * 60_000;
 export const DRAIN_WAIT_MS = 8 * 60_000;
+// Pattern runs being started hold an update too, but never longer than this from its first deferral.
+export const START_HOLD_MS = DEFER_MAX_MS + DRAIN_WAIT_MS;
 export const DRAIN_HOLD_MS = 15 * 60_000;
 const DRAIN_POLL_MS = 5000;
 
@@ -307,12 +310,17 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
   let deferred: DeployResult | null = null;
   // A drain the last tick left waiting still holds turns; a failure in this tick must lift it.
   if (auto && wasDeferred && last.drainingSince) drained.holding = true;
-  const drainTurns = async (): Promise<string[]> => {
+  const starting = (since: string) => auto && now() - Date.parse(since) < START_HOLD_MS ? startingRuns(env, now()) : [];
+  const waitList = (turns: string[], starts: string[]) => [
+    ...(turns.length ? [`${turns.length} turn(s) in flight (${turns.join(", ")})`] : []),
+    ...(starts.length ? [`${starts.length} ${starts.length === 1 ? "run" : "runs"} starting (${starts.join(", ")})`] : []),
+  ].join(", ");
+  const drainTurns = async (since: string): Promise<{ turns: string[]; starts: string[] }> => {
     const deadline = now() + DRAIN_WAIT_MS;
     for (;;) {
       if (await drain.hold(env, DRAIN_HOLD_MS)) drained.holding = true;
-      const turns = await inflight(env);
-      if (!turns.length || now() >= deadline) return turns;
+      const busy = { turns: await inflight(env), starts: starting(since) };
+      if ((!busy.turns.length && !busy.starts.length) || now() >= deadline) return busy;
       await wait(DRAIN_POLL_MS);
     }
   };
@@ -323,19 +331,19 @@ async function deployTree(flags: Flags, { env, run, hostCheckout, npm, nodePath,
     const target = dbosVersion(tree);
     const dbos = runningDbos && target && runningDbos !== target ? `DBOS app version changes ${runningDbos} -> ${target}` : null;
     let turns = await inflight(env);
-    if (auto && !dbos && turns.length) {
-      const since = wasDeferred ? last.deferredSince as string : iso(now());
-      const turnList = `${turns.length} turn(s) in flight (${turns.join(", ")})`;
+    const since = wasDeferred ? last.deferredSince as string : iso(now());
+    let starts = starting(since);
+    if (auto && !dbos && (turns.length || starts.length)) {
       if (now() - Date.parse(since) < DEFER_MAX_MS) {
-        deferred = { status: "deferred", deferredSince: since, line: `deferred: ${turnList} since ${since}` };
+        deferred = { status: "deferred", deferredSince: since, line: `deferred: ${waitList(turns, starts)} since ${since}` };
         return deferred.line as string;
       }
       const draining = wasDeferred && typeof last.drainingSince === "string" ? last.drainingSince as string : null;
       if (!late && !draining) return null;
       const drainFrom = draining ?? iso(now());
-      turns = await drainTurns();
-      if (turns.length) {
-        deferred = { status: "deferred", deferredSince: since, drainingSince: drainFrom, line: `deferred: draining, ${turns.length} turn(s) in flight (${turns.join(", ")}) since ${since}` };
+      ({ turns, starts } = await drainTurns(since));
+      if (turns.length || starts.length) {
+        deferred = { status: "deferred", deferredSince: since, drainingSince: drainFrom, line: `deferred: draining, ${waitList(turns, starts)} since ${since}` };
         return deferred.line as string;
       }
       deferred = null;

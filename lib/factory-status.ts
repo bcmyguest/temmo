@@ -6,7 +6,7 @@ import { factoryState, type FactoryState } from "./factory-switch.ts";
 import { listRuns } from "./pattern-runs.ts";
 import type { Cfg } from "./messaging.ts";
 
-type RunRecord = { pattern?: string; parent?: unknown; status?: string; startedAt?: number };
+type RunRecord = { pattern?: string; parent?: unknown; status?: string; startedAt?: number; neverStarted?: boolean };
 export type FactoryStatus = FactoryState & {
   runs: { inFlight: number; cap: number };
   /** Feature lanes the next factory run starts with. */
@@ -21,10 +21,10 @@ export type FactoryStatus = FactoryState & {
 
 const factoryRuns = (runs: RunRecord[]) => runs.filter((run) => run.pattern === "factory" && !run.parent);
 
-/** Factory runs started in the plan's calendar day, failed ones included. */
+/** Factory runs started in the plan's calendar day, failed ones included; a start a restart cut before any session opened is not. */
 export function runsToday(runs: RunRecord[], timeZone: string, now: number): number {
   const { start, end } = dayOf(now, timeZone);
-  return factoryRuns(runs).filter(({ startedAt = 0 }) => startedAt >= start && startedAt < end).length;
+  return factoryRuns(runs).filter(({ startedAt = 0, neverStarted }) => !neverStarted && startedAt >= start && startedAt < end).length;
 }
 
 /** Why the daily ceiling starts no further run now, or "" when it allows one. An unreadable plan allows none. */

@@ -18,6 +18,8 @@ A drain tick waits up to `DRAIN_WAIT_MS` (8 minutes). If turns are still running
 
 **Bound.** At most 5 minutes until the tick that first sees the move, 10 minutes of deferral, then the drain. The drain lasts as long as the longest turn that was already running when it began, because no new turn starts. A turn idle past the stall limit (`stallLimitMs`) does not count as in flight, so a hung harness cannot block the drain.
 
+**Starting runs.** A pattern run with a live role that has no session yet is being started, and a restart would cut that start. Auto-deploy counts such runs with the turns in flight (`lib/starting-runs.ts` reads the run files), so the check prints `deferred: 1 run starting (<run>) since <time>` and the next 5-minute check looks again. Two limits keep a stuck start from blocking updates: a start older than `STARTING_MAX_MS` (10 minutes) no longer counts, and no start counts once the update has waited `START_HOLD_MS` (18 minutes) since its first deferral. The turn hold does not stop new runs from starting, so the second limit also covers one start after another. A start cut after that is [started again once](teams.md).
+
 **Why not the alternatives.** Restarting at a fixed deadline would kill turns. Waiting for a natural quiet moment never ends on a busy box, which was the bug. Draining as soon as `main` moves would hold agents for every merge, even when a quiet moment comes a minute later. Deferring first gives that quiet moment a chance.
 
 **Cost.** During a drain, a session whose turn ended waits for the restart before its next turn. Its messages are not lost: they wait in the durable workflow or stay unreserved on the bus.
@@ -31,6 +33,7 @@ The `auto-deploy` schedule entry reports its outcome (`reportsOutcome`), so the 
 | `origin/main` is the shipped commit | `auto-deploy: ok (unchanged: main at <sha>) in N ms` |
 | Another tree is deployed (`--from`) | `auto-deploy: ok (held: <name> is deployed; run temmo deploy --main to return) in N ms`, cut at 160 characters like every outcome; the operator gets one [updates paused](phone-ui.md#deploy-a-branch-or-worktree) message per hold; `temmo deploy --main` returns to main |
 | Turns in flight, deferral not yet due | `auto-deploy: ok (deferred: N turn(s) in flight (...) since <time>) in N ms` |
+| A run is starting | `auto-deploy: ok (deferred: 1 run starting (<run>) since <time>) in N ms`; turns and starting runs share the line when both hold it |
 | Drain still waiting | `auto-deploy: ok (deferred: draining, N turn(s) in flight (...) since <time>) in N ms` |
 | Restarted | `auto-deploy: runner restarted during the run; not re-run`, then from the new runner `auto-deploy: restarted at <sha>` |
 
