@@ -1440,7 +1440,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const thread = (item: Json) => item.thread && !item.channelOf && ((fromOperator(item) && item.to === session) || (item.from === session && item.to === "operator"));
       const inbox = entries(events, inboxOf(project, peerOf(session)), () => true);
       const sent = withQueue(inbox);
-      list = [...sent.filter(thread), ...terminalPrompts(activity(session), [...topic, ...sent]),
+      list = [...sent.filter(thread), ...terminalPrompts(project, activity(session), [...topic, ...sent]),
         ...shared.filter((item: Json) => item.from === session).map((item: Json) => ({ ...item, scope: "all" })),
         ...answers.filter((answer: Json) => answer.asker === session).map(answerMessage)];
     } else if (harness) {
@@ -1457,7 +1457,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       // Only the mention's addressee answers it here; a reply from another session stays out.
       const mentionReplies = inbox.filter(item => item.thread && item.to === "operator" && mentions.has(item.replyOf) && item.from === mentions.get(item.replyOf).to)
         .map(item => ({ ...item, quote: { id: item.replyOf, sender: "operator", body: String(mentions.get(item.replyOf).body || "").slice(0, QUOTE_MAX) } }));
-      list = [...shared, ...mentionReplies, ...answers.map(answerMessage), ...terminalPrompts(activity(), sent)];
+      list = [...shared, ...mentionReplies, ...answers.map(answerMessage), ...terminalPrompts(project, activity(), sent)];
     }
     const { ends, endMeta, replies, senders } = outcomes(sharedEvents);
     // A reply carries its replied message's sender and opening text, even when that message is off the page.
@@ -1491,7 +1491,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
           return { ...item, answer: replies.get(item.question)[0], ...(by ? { answeredBy: by } : {}) };
         }
         if (item.kind === "Question" && ends.get(item.question) === "skipped") return { ...item, skipped: true };
-        const stated = item.from === "operator" && item.kind === "Message" && item.to && !item.terminal && !item.replyTo ? { ...item, receipt: receiptOf(project, item, agentList, reads) } : item;
+        const stated = item.from === "operator" && item.kind === "Message" && item.to && !item.terminal && !item.receipt && !item.replyTo ? { ...item, receipt: receiptOf(project, item, agentList, reads) } : item;
         return quoted(stated);
       });
   }
@@ -1512,9 +1512,10 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
   }
 
   // Show system prompts and typed prompts in chat, with typed echoes removed.
-  function terminalPrompts(activity: Json, sent: Json) {
+  function terminalPrompts(project: Json, activity: Json, sent: Json) {
+    const owned = new Set(listOwned(project.cfg).map((record: Json) => record.address));
     const prompts = activity.filter((item: Json) => item.type === "prompt" && item.input && (item.system || operatorPrompt(item.input)));
-    return terminalMessages(prompts, sent);
+    return terminalMessages(prompts, sent, (agent: string) => owned.has(agent));
   }
 
   // pending, sent (answered, the hook has not read it yet), or the end reason; with the decision or answers that applied.
