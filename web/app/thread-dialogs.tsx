@@ -9,9 +9,9 @@ import { cn } from "@/lib/utils";
 import type { ThreadRow } from "@/lib/thread-groups";
 import type { ThreadAction } from "./thread-sidebar";
 
-const DIALOG = "m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
-const BUTTON = "inline-flex min-h-9 items-center rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-2 max-md:min-h-11";
-const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
+export const DIALOG = "fixed inset-0 m-auto h-fit w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-raised outline-none backdrop:bg-black/40";
+export const BUTTON = "inline-flex min-h-9 items-center rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-2 max-md:min-h-11";
+export const SOLID = "bg-primary text-primary-foreground hover:bg-primary/90";
 
 /** The rename form for one thread; a rename stops the agent from renaming it. */
 export function RenameDialog({ thread, close, act }: { thread: ThreadRow | null; close: () => void; act?: ThreadAction }) {

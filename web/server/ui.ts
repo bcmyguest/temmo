@@ -41,7 +41,7 @@ import { IMAGE_FILE, TEXT_FILE, attachmentOf, ensureAttachment, cachedAttachment
 import { openQuestions, parseQuestionText } from "../../lib/questions.ts";
 import { approvalEnd, readReply } from "../../lib/operator.ts";
 import { PR_TOOL } from "../../lib/pr-card.ts";
-import { cleanName, disposeSession, listSessions, sessionPlace, worktreeGone } from "../../lib/sessions/registry.ts";
+import { cleanName, downReason, listOwned, listSessions, readOwned, sessionPlace, setNextPermission, worktreeGone } from "../../lib/sessions/registry.ts";
 import { sessionDetails } from "./session-details.ts";
 import { checkoutOf } from "../../lib/git-checkout.ts";
 import { canMove } from "../../lib/handoff.ts";
@@ -74,7 +74,7 @@ import { clearFields, modelFields, sessionHistory } from "../../lib/session-even
 import { compactionFields } from "../../lib/compaction.ts";
 import { checkTeamText, copyPattern, listPatterns, removableNames, removePattern, savePattern, saveTeamText, teamTemplates, teamTextOf } from "../../lib/catalog/patterns.ts";
 import { authorModel, authorTeam, saveAuthoredTeam } from "../../lib/catalog/author.ts";
-import { downReason, listOwned, readOwned, setNextPermission } from "../../lib/sessions/registry.ts";
+import { dispose, withoutDisposed } from "./dispose.ts";
 import { requestTeamPermission } from "../../lib/team-permission.ts";
 import { builderAssignment, recoverBuilder, stoppedBuilder } from "../../lib/builder.ts";
 import { REVIEW_ACTIONS, STATUSES, TaskNotFoundError, openTasks } from "../../lib/tasks.ts";
@@ -1096,7 +1096,7 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
       const wake = visibleWake(wakes.get(id), { ...data, statusAt: Date.parse(statuses.get(id)?.ts) || 0 });
       if (wake) data.wake = wake;
     }
-    return [...found.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt || b.seenAt - a.seenAt || a.id.localeCompare(b.id));
+    return withoutDisposed(cfg, [...found.values()]).sort((a, b) => b.lastMessageAt - a.lastMessageAt || b.seenAt - a.seenAt || a.id.localeCompare(b.id));
   }
 
   // Each session's newest activity row in memory.
@@ -3037,8 +3037,8 @@ export function createUi({ cfg, projects: configured = cfg ? [cfg] : [], allowed
         return json(200, outcome);
       }
       if (action === "dispose") {
-        disposeSession(cfg, target);
-        return json(200, { status: "Disposed", detail: target });
+        const answer = await dispose({ cfg, target, confirmed: input.confirmed === true, close: address => runner({ socket: runnerSocket(env) }).close(address), env });
+        broadcast(); return json(200, answer);
       }
       // Codex (app-server turn/interrupt) and OpenCode (its API); Claude and Cursor answer unsupported.
       if (action === "interrupt") {

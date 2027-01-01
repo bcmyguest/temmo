@@ -96,6 +96,8 @@ export interface OwnedRecord {
   grants?: string[];
   status: SessionStatus;
   run: { id: string; startedAt: number } | null;
+  // Where an ended session's work stayed when it did not all reach the host.
+  kept?: string;
   cut?: { runId: string; at: number; reason: string };
   // A turn's landing on the host worktree is under way; still set after a stop, so the next boot lands it.
   landing?: boolean;
@@ -108,8 +110,8 @@ export interface OwnedRecord {
 
 export interface CloseOptions {
   keepWork?: boolean;
-  // Sends the operator a message: the close kept work in the sandbox that is not on the host.
-  tell?: (text: string) => Promise<void>;
+  // Sends the operator a message about the sandbox; `work` is true when it names work that is not on the host.
+  tell?: (text: string, work?: boolean) => Promise<void>;
 }
 
 /** An account's plan usage, one entry per window (lib/account-usage.ts). */

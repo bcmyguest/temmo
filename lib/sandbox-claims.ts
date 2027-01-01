@@ -19,7 +19,7 @@ export { ensureSandboxBinary, linkDeps } from "./sandbox-setup.ts";
 
 export type Log = (line: string) => void;
 /** Sends the operator a message. */
-export type Tell = (text: string) => void | Promise<void>;
+export type Tell = (text: string, work?: boolean) => void | Promise<void>;
 export type Exec = (name: string, command: string[]) => Promise<Run>;
 /** How a landing prefixes its log lines and trails its commit of loose work. */
 export type Landing = { label: string; trailer: string };
@@ -358,7 +358,7 @@ export async function keepAfterClose(a: {
   if (!why) return false;
   a.log(`${a.label}: kept sandbox ${a.sandbox}: ${a.landed ? "" : "this session's work did not land; "}${why}`);
   const mine = held.find((copy) => copy.name === basename(a.cwd));
-  if (mine) await a.tell?.(heldNote(a.sandbox, mine.name, mine.keep));
+  if (mine) await a.tell?.(heldNote(a.sandbox, mine.name, mine.keep), true);
   const work = a.landed && a.own ? workdirName(a.own.cwd) : "";
   const done = work && !("error" in copies) && copies.work.some((copy) => copy.name === work && !copy.keep && !copy.linked);
   const gone = done && a.mayRemove() && await removeWork({ exec: a.exec, sandbox: a.sandbox, name: work, log: a.log, label: a.label });
@@ -620,7 +620,7 @@ async function removeLanded(a: { env: Env; exec: Exec; name: string; work: strin
     const why = "error" in found ? `could not check it: ${oneLine(found.error)}` : found.work.map((copy) => copy.keep || (copy.linked ? LINKED : "")).join("");
     if (why) {
       a.log(`${a.label}: kept ${WORK}/${a.work} in ${a.name}: ${why}`);
-      if (why !== LINKED) await a.tell?.(heldNote(a.name, a.work, why));
+      if (why !== LINKED) await a.tell?.(heldNote(a.name, a.work, why), true);
       return;
     }
   }
