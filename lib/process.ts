@@ -89,6 +89,19 @@ export function isRunning(proc: { pid?: unknown; start?: unknown } | null | unde
   return now?.start === proc.start && now?.state !== "Z";
 }
 
+// SIGKILL in a /proc status signal mask: bit 9 - 1.
+const KILL_BIT = 0x100n;
+
+/** Whether the process was sent SIGKILL. On a busy CPU it can count as running for a second more; an unreadable one is not known to be. */
+export function isKilled(pid: number): boolean {
+  try {
+    const pending = /^ShdPnd:\s*([0-9a-f]+)$/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1];
+    return pending !== undefined && (BigInt(`0x${pending}`) & KILL_BIT) !== 0n;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Sends sig to every process in group pgid. OpenShell sandboxes refuse group signals with EPERM, so it then signals
  * each member found in /proc. Throws nothing: a group or member that already exited is skipped.

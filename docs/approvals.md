@@ -130,7 +130,7 @@ A later hook event of the same session publishes `approval-end` with reason `ter
 |---|---|
 | Esc, **No**, or a closed terminal (Claude Code) | Claude stops the waiting hook with SIGTERM; the hook closes the card with reason `cancelled`. |
 | **No** with typed feedback (Claude Code) | No event and no signal. The waiting hook reads the call's result in the session transcript (`watchCall` in `lib/transcript.ts`) and closes its own card, so an identical later call keeps its card. |
-| The session process dies (`kill -9`, crash) | The waiting hook watches the harness process, not its own parent, which is a shell. The UI server on the same machine also closes any card whose recorded process has died (`tendTerminalPrompts` in `web/server/ui.ts`). Reason `cancelled`. |
+| The session process dies (`kill -9`, crash) | The waiting hook watches the harness process, not its own parent, which is a shell. It reads a pending SIGKILL as death, because a killed process can count as running for a second on a busy machine. The UI server on the same machine also closes any card whose recorded process has died (`tendTerminalPrompts` in `web/server/ui.ts`). Reason `cancelled`. |
 | **Skip** in the UI | Reason `skipped`, in any mode. It dismisses the card only: a waiting hook returns no decision and the terminal dialog stays open and usable. The phone can no longer answer that prompt. |
 
 Without a waiting hook, a denied prompt whose tool reports no failure stays open until the turn ends or the card expires, and a deny followed by an identical call closes the older of the two cards first.
