@@ -4,23 +4,21 @@
 // answered "spawn parent is not a live session" (runner/runner.ts spawnDepth).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { harnessProcess } from "../lib/process.ts";
 import { tempDir } from "./helpers/tmp.mjs";
 
 /**
- * A running process whose argv[0] is `bin`, standing still until killed. It is a copy of /bin/sleep, not a shell script:
- * a script's /proc cmdline is `/bin/sh <script>`, so argv[0] would not be the name under test.
+ * A running process whose argv[0] is `bin`, standing still until killed. It is Node under another argv[0]: a script's
+ * /proc cmdline starts with /bin/sh, and Ubuntu 26.04's /bin/sleep exits at once under any other name.
  */
 function standing(t, bin) {
   const dir = path.join(tempDir(t, "temmo-bin-"), "bin");
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, bin);
-  copyFileSync("/bin/sleep", file);
-  chmodSync(file, 0o755);
-  const child = spawn(file, ["30"], { stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"], { argv0: file, stdio: "ignore" });
   t.after(() => child.kill());
   return { child, wait: () => waitFor(() => { try { return readFileSync(`/proc/${child.pid}/cmdline`, "utf8").includes(bin); } catch { return false; } }) };
 }
@@ -49,9 +47,7 @@ test("a Cursor CLI process still matches", async (t) => {
   const dir = path.join(tempDir(t, "temmo-cursor-"), "cursor-agent");
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "cursor-agent");
-  copyFileSync("/bin/sleep", file);
-  chmodSync(file, 0o755);
-  const child = spawn(file, ["30"], { stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"], { argv0: file, stdio: "ignore" });
   t.after(() => child.kill());
   await waitFor(() => { try { return readFileSync(`/proc/${child.pid}/cmdline`, "utf8").includes("cursor-agent"); } catch { return false; } });
   assert.equal(harnessProcess("cursor", child.pid)?.pid, child.pid, "the Cursor CLI still matches");
